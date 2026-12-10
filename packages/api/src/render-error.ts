@@ -5,6 +5,7 @@ export type RenderErrorCode =
 	| "gpu-failed"
 	| "plugin-shader-failed"
 	| "program-resource-failed"
+	| "frame-preparation-failed"
 	| "nested-globe-not-allowed"
 	| "invalid-motion-gauge"
 	| "embedded-helmet-mesh-unavailable"
@@ -33,9 +34,9 @@ export class RenderFailure extends Error implements RenderErrorContext {
 	readonly requestId?: string;
 	readonly operation?: string;
 
-	constructor(value: unknown) {
+	constructor(value: unknown, options?: ErrorOptions) {
 		const context = normalizeRenderError(value);
-		super(context.message);
+		super(context.message, options);
 		this.name = "RenderFailure";
 		this.code = context.code;
 		this.textureId = context.textureId;
@@ -52,6 +53,7 @@ const KNOWN_CODES = new Set<RenderErrorCode>([
 	"gpu-failed",
 	"plugin-shader-failed",
 	"program-resource-failed",
+	"frame-preparation-failed",
 	"nested-globe-not-allowed",
 	"invalid-motion-gauge",
 	"embedded-helmet-mesh-unavailable",

@@ -9,7 +9,8 @@ import { useRafLoop } from "@/hooks/use-raf-loop";
 import { useContainerSize } from "@/hooks/use-container-size";
 import { useFullscreen } from "@/hooks/use-fullscreen";
 import { resolvePanoramicMetadata } from "@rimecut/plugin-panorama/runtime";
-import type { MediaSource } from "@rimecut/api";
+import { type MediaSource, normalizeRenderError } from "@rimecut/api";
+import { toast } from "sonner";
 import { hasEquirectangularVideoMetadata } from "@/lib/panorama/spherical-video";
 import {
 	CanvasRenderer,
@@ -239,12 +240,18 @@ function PreviewCanvas({
 	}, [editor]);
 	const reportPreviewFailure = useCallback(
 		(message: string, error: unknown) => {
-			if (isFatalCompositorError(error)) editor.playback.pause();
-			// Terminal failures (codec unsupported etc.) repeat every RAF
-			// frame with identical messages; log each distinct message once.
-			const key = `${message}::${error instanceof Error ? `${error.name}:${error.message}` : String(error)}`;
+			const failure = normalizeRenderError(error);
+			const requiredPreparationFailed =
+				failure.code === "frame-preparation-failed";
+			if (requiredPreparationFailed || isFatalCompositorError(error))
+				editor.playback.pause();
+			// Log each terminal message once per preview session.
+			const key = requiredPreparationFailed
+				? `${failure.code}::${failure.message}`
+				: `${message}::${error instanceof Error ? `${error.name}:${error.message}` : String(error)}`;
 			if (reportedFailureKeysRef.current.has(key)) return;
 			reportedFailureKeysRef.current.add(key);
+			if (requiredPreparationFailed) toast.error(failure.message);
 			const recovery = fallbackRecoveryRef.current;
 			if (recovery && recovery.session === editor.getHeadlessSession()) {
 				console.error("Main-thread preview fallback failed", {
@@ -781,6 +788,15 @@ function PreviewCanvas({
 							editor.getHeadlessSession() !== headlessSession
 						)
 							return;
+						if (
+							normalizeRenderError(error).code === "frame-preparation-failed"
+						) {
+							reportPreviewFailure(
+								"Headless preview frame preparation failed:",
+								error,
+							);
+							return;
+						}
 						// Unresolvable render inputs (e.g. template placeholder assets
 						// before media replacement) fail every frame; log once.
 						const key = `headless-render::${error instanceof Error ? `${error.name}:${error.message}` : String(error)}`;
