@@ -532,6 +532,7 @@ export function createWorkerPanoramaPrepare({
 			return;
 		}
 		const submitPreparePasses = ctx.submitPreparePasses;
+		const workerGpuPrograms = runtime.supportsGpuPrograms?.() === true;
 		const {
 			submitPreparePasses: _source,
 			previewCapture,
@@ -588,7 +589,7 @@ export function createWorkerPanoramaPrepare({
 								prefetch(
 									{
 										...prepareContext,
-										workerGpuPrograms: runtime.supportsGpuPrograms?.() === true,
+										workerGpuPrograms,
 										frame: next.frame,
 										requestedStitchMode: next.mode,
 										sourcePtsUs: next.frame.sourcePtsUs,
@@ -604,13 +605,13 @@ export function createWorkerPanoramaPrepare({
 				: undefined;
 		await stitchRuntime.prepareFrame({
 			...prepareContext,
+			workerGpuPrograms,
 			...(ctx.sourceVideoFrame && built.rear?.kind === "video-frame"
 				? {
 						decodedStereoFrames: [
 							ctx.sourceVideoFrame,
 							built.rear.source,
 						] as const,
-						workerGpuPrograms: runtime.supportsGpuPrograms?.() === true,
 					}
 				: {}),
 			frame: built.frame,

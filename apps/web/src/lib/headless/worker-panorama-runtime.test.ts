@@ -268,6 +268,8 @@ test.each([
 		colorCorrectionEnabled?: boolean;
 		colorCorrectionMethod?: string;
 		softAlphaMaskEnabled?: boolean;
+		workerGpuPrograms?: boolean;
+		decodedStereoFrames?: PanoramaStitchPrepareContext["decodedStereoFrames"];
 	}> = [];
 	const runtime = {
 		stitchModes: [mode],
@@ -280,6 +282,8 @@ test.each([
 				colorCorrectionEnabled: ctx.frame?.colorCorrectionEnabled,
 				colorCorrectionMethod: ctx.frame?.colorCorrectionMethod,
 				softAlphaMaskEnabled: ctx.frame?.softAlphaMaskEnabled,
+				workerGpuPrograms: ctx.workerGpuPrograms,
+				decodedStereoFrames: ctx.decodedStereoFrames,
 			});
 			return Promise.resolve();
 		},
@@ -306,7 +310,10 @@ test.each([
 			resetRuntimes: () => Promise.resolve(),
 			dispose: () => Promise.resolve(),
 		},
-		runtime: { getRearFrame: () => rear },
+		runtime: {
+			getRearFrame: () => rear,
+			supportsGpuPrograms: () => true,
+		},
 		continuity: new PanoramaContinuity(),
 	});
 	await prepare({
@@ -355,6 +362,8 @@ test.each([
 			colorCorrectionEnabled: true,
 			colorCorrectionMethod: mode === "disflow" ? "existing" : "disflow",
 			softAlphaMaskEnabled: mode === "adaptive",
+			workerGpuPrograms: true,
+			decodedStereoFrames: undefined,
 		},
 	]);
 });

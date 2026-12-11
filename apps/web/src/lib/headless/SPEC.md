@@ -33,6 +33,8 @@ This layer consumes the engine exposed by relay; the same contract does not mean
 
 ## Session, Media, and Frame Resources
 
+Worker panorama preparation reports GPU program support from the compositor. Providers can use GPU-backed source and rear textures even when a decoded stereo VideoFrame pair is unavailable for raw luma reads.
+
 [runtime-session-acquisition.ts](runtime-session-acquisition.ts) acquires lease, session, then media, publishing only after completion.
 On cancellation/failure it disposes the unpublished session first and releases the lease in finally; publication transfers ownership to the caller.
 The actual caller [editor-provider.tsx](../../components/providers/editor-provider.tsx) unbinds and cleans up in the same order.
