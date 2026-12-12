@@ -20,6 +20,8 @@ Pipeline scheduling belongs to `../ci/SPEC.md`; test surfaces and acceptance sco
 
 ## Builds and Artifacts
 
+desktop-release.mjs creates a release-only Tauri override and a complete signed Windows x86_64/macOS aarch64+x86_64 updater manifest. The manual GitHub Desktop release workflow builds Public main with UTC x.y.z-YYYY-MM-DD-HH identity, packages each target, validates all signed artifacts, uploads to a draft release, then publishes it as latest. Workflow concurrency serializes publication; existing-hour tags fail rather than silently overwriting. RIMECUT_UPDATE_PUBLIC_KEY is a repository variable, TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD are release secrets. No signing material is generated or committed here. GitHub unsigned development and Web builds retain their existing configuration.
+
 On a fresh checkout, `build:wasm` creates `rust/wasm/pkg` before frontend installation can resolve its `file:` dependencies. A failed install caused by missing generated WASM is repaired by building the real package and repeating installation; no placeholder bindings or lock regeneration are part of setup.
 
 `ci-cargo-fetch.mjs` supplies macOS Rust/native and portable Rust jobs with locked dependency preparation: offline cache check, bounded original-source fetch, configured Git mirror fallback and a final offline verification. Git URL rewriting uses a temporary configuration removed after the transaction, without changing the dependency URL/revision, developer settings or TLS policy. Linux retains its existing cache/quarantine/fetch helper, and Windows consumers retain the same-pipeline Cargo source artifact.

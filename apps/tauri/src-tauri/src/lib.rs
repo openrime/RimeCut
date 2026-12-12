@@ -1,3 +1,4 @@
+mod desktop_updater;
 // Force NVIDIA Optimus and AMD PowerXpress to route to the discrete GPU.
 // These PE export symbols are checked by the driver at process startup.
 #[cfg(target_os = "windows")]
@@ -166,6 +167,11 @@ pub fn run() {
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_process::init());
 
+    #[cfg(desktop)]
+    {
+        builder = builder.plugin(desktop_updater::plugin());
+    }
+
     #[cfg(target_os = "android")]
     {
         builder = builder.plugin(rimecut_android_activity_plugin::init());
@@ -180,6 +186,7 @@ pub fn run() {
         .manage(recording::RecordingCache::default())
         .invoke_handler({
             let commands: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+                desktop_updater::desktop_updates_enabled,
                 commands::media_persist_file,
                 commands::media_source_size,
                 commands::media_read_range,

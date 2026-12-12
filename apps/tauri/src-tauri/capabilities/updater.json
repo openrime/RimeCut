@@ -1,0 +1,7 @@
+{
+	"identifier": "desktop-updater",
+	"description": "Signed desktop updates for the main window",
+	"platforms": ["windows", "macOS", "linux"],
+	"windows": ["main"],
+	"permissions": ["updater:default"]
+}

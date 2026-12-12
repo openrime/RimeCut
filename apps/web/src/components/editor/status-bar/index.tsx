@@ -1,5 +1,7 @@
 "use client";
 
+import { UpdateIndicator } from "../dialogs/about-dialog";
+
 import { DownloadIndicator } from "./download-indicator";
 import { FpsReadout } from "./fps-readout";
 import { injectionDispatcher } from "@/lib/plugins/dispatcher";
@@ -24,6 +26,7 @@ function PluginStatusItems() {
 	return (
 		<div className="flex items-center gap-2">
 			{items.map((item, index) => (
+				// biome-ignore lint/suspicious/noArrayIndexKey: injection slots have no stable identities in the existing dispatcher contract.
 				<span key={`plugin-status-${index}`}>{item}</span>
 			))}
 		</div>
@@ -39,6 +42,7 @@ export function StatusBar() {
 		>
 			<div className="flex items-center gap-2">
 				<DownloadIndicator />
+				<UpdateIndicator />
 				<PluginStatusItems />
 			</div>
 			<FpsReadout />

@@ -10,6 +10,7 @@ const COMMON_CONTROLS_V6_MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8
 "#;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    println!("cargo:rerun-if-env-changed=RIMECUT_UPDATE_BUILT_AT");
     #[cfg(target_os = "windows")]
     {
         let attributes = tauri_build::Attributes::new()

@@ -11,6 +11,7 @@ references: [rimecut-architecture]
 
 ## Product Goals
 
+Desktop OTA uses the shared application-owned update service and About dialog: one startup check, a left status-bar entry for available/downloading/ready updates, manual background download, retained progress across dialog closure, and explicit install/restart after the save reminder. Web and mobile remain unsupported and perform no update requests. Failures remain retryable without logging remote credentials. Signed Tauri packages are verified before installation. Distribution builds inject an endpoint and verification key; unsigned development builds do not check. Public and downstream distributions have independent signing keys and endpoints; Public never imports downstream source or credentials. Base x.y.z comes from the Public host configuration. Display suffixes identify builds, while same-base update ordering uses build/publication time; hashes are never lexically ordered.
 
 RimeCut is an independent, multi-platform, desktop/mobile-first nonlinear video editor and a community-facing capability platform. It lets users organize media, arrange timelines, preview, apply effects and export their work in a shared editor; platform differences must not change project or editing semantics.
 
