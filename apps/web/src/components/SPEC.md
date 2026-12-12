@@ -26,6 +26,8 @@ The timeline filmstrip draws rotating rings inside visible cells which have not 
 
 ## Global Operations and Desktop Composition
 
+About and the update chip consume lib/desktop-updater.ts. The service owns in-flight operations independently of React mount lifetime and deduplicates concurrent checks/downloads/installs. The About dialog reports known-size or indeterminate progress; a click explicitly starts download or installation. Locale messages use the common.updater namespace with the existing fallback chain.
+
 All panorama canvas dragging (including Shift) consumes shared Rust/WASM anchored-angle intent solving with fixed roll. It captures this segment's starting pose/UV/camera/clip transform, then computes each target from the anchor and total displacement; 5°/15° yaw gain is fixed at the start and does not compensate across axes for grab residual. When nochange returns to the anchor, the existing preview is restored; explicit re-anchoring occurs only on out-of-output reentry or an AVM no-intersection case. It does not capture tilt pole limits or overwrite roll afterward; the complete pose flows through existing preview/atomic commit. The parameter panel retains single-axis semantics; mouse/single-finger share one path, and Shift is not a roll mode. See output camera contract 4.1 for input direction mapping, sampling consistency, and round-trip restoration.
 
 The desktop editor page places `EditorHeader` in the fixed header of the tools/assets column, while AgentPanel remains a separate adjustable column; global operations are not moved into AssetsPanel. Shared layout is also used by Tauri, while mobile layout retains its own composition entry.

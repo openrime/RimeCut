@@ -126,3 +126,26 @@ test("Tauri builds retain the WebDriver feature environment wrapper", () => {
 		"1",
 	);
 });
+
+test("ordinary E2E runs in PR/main CI and retains evidence while performance waits for artifacts", () => {
+	const e2e = workflow.jobs["e2e-web"];
+	assert.deepEqual(e2e.needs, ["build-wasm", "build-plugins"]);
+	assert.equal(e2e.if, undefined);
+	assert.equal(e2e["runs-on"], "ubuntu-24.04");
+	assert.equal(e2e.env.RIMECUT_E2E_SOFTWARE_GPU, "1");
+	assert.ok(
+		e2e.steps.some(
+			(step) => step.run === "node tests/ui_automation/run-web-core.mjs",
+		),
+	);
+	const browser = e2e.steps.find((step) => step.id === "chrome");
+	assert.equal(browser.with["chrome-version"], "152.0.7977.75");
+	assert.equal(browser.with["install-chromedriver"], true);
+	const evidence = e2e.steps.find(
+		(step) => step.uses === "actions/upload-artifact@v4",
+	);
+	assert.equal(evidence.if, "always()");
+	assert.equal(evidence.with.path, "e2e-results/web/");
+	// biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression.
+	assert.equal(workflow.jobs["performance-test"].if, "${{ false }}");
+});

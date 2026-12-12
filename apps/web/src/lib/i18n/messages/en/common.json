@@ -1,4 +1,21 @@
 {
+	"updater": {
+		"about": "About RimeCut",
+		"unsupported": "Online updates are unavailable in this build.",
+		"idle": "Ready to check",
+		"checking": "Checking for updates…",
+		"current": "You are up to date.",
+		"available": "Update available",
+		"downloading": "Downloading update",
+		"ready": "Update ready to install",
+		"installing": "Installing update…",
+		"error": "Update failed",
+		"check": "Check for updates",
+		"download": "Download in background",
+		"install": "Install and restart",
+		"save_before_install": "Save your project before installing. Installation closes the application.",
+		"update_failed": "The update failed. Check your connection or contact your release administrator, then retry."
+	},
 	"_meta": {
 		"namespace": "common",
 		"description": "Actions, labels, and errors shared across the app."

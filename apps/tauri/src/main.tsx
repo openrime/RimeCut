@@ -1,3 +1,4 @@
+import { initializeDesktopUpdater } from "./tauri/updater";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
@@ -37,6 +38,9 @@ if (process.env.NEXT_PUBLIC_DISABLE_PLUGINS !== "1") {
 }
 setLocalPluginDiscoverer(discoverTauriPlugins);
 setRendererVideoCache(runtimeVideoCache);
+void initializeDesktopUpdater().catch(() =>
+	console.warn("[updater] initialization failed"),
+);
 const root = document.getElementById("root");
 if (!root) throw new Error("RimeCut root element is missing");
 createRoot(root).render(

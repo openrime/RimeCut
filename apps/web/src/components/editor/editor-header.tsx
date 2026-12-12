@@ -52,6 +52,8 @@ import {
 	useSetLocale,
 	type Locale,
 } from "@/lib/i18n";
+import { AboutDialog } from "./dialogs/about-dialog";
+import { desktopUpdater } from "@/lib/desktop-updater";
 import { usePreferencesStore } from "@/stores/preferences-store";
 
 export function EditorHeader() {
@@ -233,6 +235,7 @@ function ProjectDropdown() {
 
 	return (
 		<>
+			<AboutDialog />
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
 					<Button
@@ -261,6 +264,9 @@ function ProjectDropdown() {
 						}
 					>
 						{t("project_file.export_button")}
+					</DropdownMenuItem>
+					<DropdownMenuItem onClick={() => desktopUpdater.setAboutOpen(true)}>
+						{t("updater.about")}
 					</DropdownMenuItem>
 					<DropdownMenuSeparator />
 					<DropdownMenuItem

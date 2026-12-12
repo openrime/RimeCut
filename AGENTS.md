@@ -43,6 +43,8 @@ The domain-neutral engine is maintained in the public openrime/rimeagent reposit
 
 ## Builds and verification
 
+Desktop update UI and lifecycle belong to Public. Downstream distributors inject endpoint/public-key configuration and sign their own packages; Public must not name or import a private release source. Release builds require the signing key and verification key. Display versions retain the shared x.y.z base with UTC build-hour or downstream build-identity suffix; never order hash suffixes lexically. Startup checks once, downloads require a click and survive dialog closure, and installation/restart requires an explicit user action. Verify channel/variant/platform separation and signature rejection before shipping.
+
 Use the pinned Bun through node scripts/with-bun.mjs. Fresh trees build real WASM before frontend installation:
 
 ```sh

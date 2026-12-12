@@ -144,3 +144,66 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cargo test --locked -p time -p bridge
+
+  e2e-web:
+    needs: [build-wasm, build-plugins]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      RIMECUT_E2E_SOFTWARE_GPU: '1'
+      RIMECUT_E2E_RESULTS: ${{ github.workspace }}/e2e-results/web
+      RIMECUT_E2E_FIXTURES: ${{ github.workspace }}/tests/ui_automation/fixtures
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: jetli/wasm-pack-action@v0.4.0
+        with:
+          version: v0.13.1
+      - uses: actions/download-artifact@v4
+        with:
+          name: core-wasm
+          path: rust/wasm/pkg/
+      - uses: actions/download-artifact@v4
+        with:
+          name: public-plugins
+          path: packages/
+      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y ffmpeg
+      - uses: browser-actions/setup-chrome@v2
+        id: chrome
+        with:
+          chrome-version: '152.0.7977.75'
+          install-chromedriver: true
+          install-dependencies: true
+      - run: node scripts/with-bun.mjs bun install --frozen-lockfile
+      - run: node scripts/with-bun.mjs bun install --cwd tests/ui_automation --frozen-lockfile
+      - name: Generate public synthetic fixture
+        run: |
+          mkdir -p tests/ui_automation/fixtures
+          ffmpeg -nostdin -v error -f lavfi -i testsrc2=s=640x320:d=2:r=30 -f lavfi -i sine=frequency=440:sample_rate=48000 -shortest -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac -y tests/ui_automation/fixtures/test-panoramic.mp4
+          ffmpeg -nostdin -v error -f lavfi -i testsrc2=s=320x240:d=1:r=30 -f lavfi -i sine=frequency=1000:sample_rate=48000 -shortest -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac -y tests/ui_automation/fixtures/test-video.mp4
+      - run: node scripts/with-bun.mjs bun run build:web
+      - name: Run public browser E2E
+        env:
+          RIMECUT_CHROME_BINARY: ${{ steps.chrome.outputs.chrome-path }}
+          RIMECUT_CHROMEDRIVER_BINARY: ${{ steps.chrome.outputs.chromedriver-path }}
+        run: node tests/ui_automation/run-web-core.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-web-results
+          path: e2e-results/web/
+          if-no-files-found: warn
+          retention-days: 7
+
+  # Await user-provided performance artifacts and runner setup before enabling.
+  performance-test:
+    if: ${{ false }}
+    runs-on: windows-latest
+    steps:
+      - run: echo "Performance E2E remains disabled until artifacts are ready."
