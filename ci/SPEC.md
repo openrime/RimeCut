@@ -21,6 +21,8 @@ The Linux Android Cargo fetch contract verifies mirror fallback from the recorde
 
 ## Toolchain and Artifact Evidence
 
+On Ubuntu 24.04 the GitHub browser job loads a user-namespace AppArmor allowance scoped to the exact pinned Chrome executable, preserving the Chrome sandbox and leaving global namespace restrictions unchanged. A bounded headless about:blank startup probe runs before the suite and retains its diagnostics; ChromeDriver verbose output and the failing WDIO tail remain available when session creation fails.
+
 Build commands and dependency versions belong to package.json, lockfiles and scripts/with-bun.mjs. GitHub pins the script-test runtime where Bun.YAML is required, while frozen dependency installation uses the repository's lockfile-compatible wrapper. Cargo's default target layout is shared by wasm-pack and the repository Cargo configuration; the workflow must not override CARGO_TARGET_DIR with a divergent path.
 
 Artifacts are transient workflow outputs, not source. The WASM archive contains rust/wasm/pkg; the plugin archive lists each package output directory explicitly to preserve package paths. Consumers verify required files through the build graph before installing. Cache contents are disposable optimizations, never correctness evidence.

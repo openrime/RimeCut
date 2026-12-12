@@ -180,6 +180,24 @@ jobs:
           chrome-version: '152.0.7977.75'
           install-chromedriver: true
           install-dependencies: true
+      - name: Allow the pinned Chrome sandbox on Ubuntu
+        env:
+          RIMECUT_CHROME_BINARY: ${{ steps.chrome.outputs.chrome-path }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RIMECUT_E2E_RESULTS"
+          # Ubuntu 24.04 restricts user namespaces for Chrome for Testing
+          # outside the system Chrome path. Scope the exception to this binary.
+          cat > "$RUNNER_TEMP/rimecut-chrome.apparmor" <<EOF
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile rimecut-ci-chrome "$RIMECUT_CHROME_BINARY" flags=(unconfined) {
+            userns,
+          }
+          EOF
+          sudo apparmor_parser -r "$RUNNER_TEMP/rimecut-chrome.apparmor"
+          timeout 20s "$RIMECUT_CHROME_BINARY" --headless=new --no-first-run --dump-dom about:blank > "$RIMECUT_E2E_RESULTS/chrome-startup.log" 2>&1
       - run: node scripts/with-bun.mjs bun install --frozen-lockfile
       - run: node scripts/with-bun.mjs bun install --cwd tests/ui_automation --frozen-lockfile
       - name: Generate public synthetic fixture

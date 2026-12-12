@@ -141,6 +141,16 @@ test("ordinary E2E runs in PR/main CI and retains evidence while performance wai
 	const browser = e2e.steps.find((step) => step.id === "chrome");
 	assert.equal(browser.with["chrome-version"], "152.0.7977.75");
 	assert.equal(browser.with["install-chromedriver"], true);
+	const sandbox = e2e.steps.find(
+		(step) => step.name === "Allow the pinned Chrome sandbox on Ubuntu",
+	);
+	assert.ok(
+		sandbox.run.includes('"$RIMECUT_CHROME_BINARY" flags=(unconfined)'),
+	);
+	assert.ok(sandbox.run.includes("userns,"));
+	assert.ok(sandbox.run.includes("chrome-startup.log"));
+	assert.ok(!sandbox.run.includes("--no-sandbox"));
+	assert.ok(!sandbox.run.includes("sysctl"));
 	const evidence = e2e.steps.find(
 		(step) => step.uses === "actions/upload-artifact@v4",
 	);
