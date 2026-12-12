@@ -32,6 +32,7 @@ One public Rust core owns platform-neutral project, editing, media, time and ren
 
 ## Product Boundaries
 
+GitHub PR/main CI runs the existing public browser E2E suite against a production Web build with verified generated WASM/plugins, Chrome/ChromeDriver 152.0.7977.75, FFmpeg-generated public H.264/AAC fixtures and software WebGPU in headless Chrome. The existing capability preflight must still succeed; unavailable GPU/WebCodecs is a failure. Evidence includes run identity, JUnit, diagnostics and screenshots even on failure. The performance-test job is explicitly disabled until the user uploads the required artifacts and requests enablement; software-rendered functional E2E is not a performance baseline or native hardware acceptance.
 
 Direct desktop Vite builds resolve a concrete host platform when TAURI_ENV_PLATFORM is absent or empty, while explicit Tauri cross-compilation targets remain authoritative. The same platform reaches main and Worker factories, preserving exact runtime descriptor identity with the native catalog. Mismatched descriptors still fail with provider/platform diagnostics; no compatibility check is weakened.
 

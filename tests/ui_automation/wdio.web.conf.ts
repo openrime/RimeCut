@@ -37,6 +37,15 @@ export const config: WebdriverIO.Config = {
 			"goog:chromeOptions": {
 				binary,
 				args: [
+					...(process.env.RIMECUT_E2E_SOFTWARE_GPU === "1"
+						? [
+								"--headless=new",
+								"--enable-unsafe-webgpu",
+								"--use-angle=swiftshader",
+								"--enable-features=Vulkan",
+								"--use-vulkan=swiftshader",
+							]
+						: []),
 					"--window-size=1600,1000",
 					"--no-first-run",
 					"--no-default-browser-check",

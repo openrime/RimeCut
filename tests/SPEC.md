@@ -34,6 +34,8 @@ This depends on trusted-runner observations, not cryptographic execution proof; 
 
 ## UI Surfaces, Selection and Lifecycle
 
+GitHub PR/main CI runs the existing public browser E2E suite against a production Web build with verified generated WASM/plugins, Chrome/ChromeDriver 152.0.7977.75, FFmpeg-generated public H.264/AAC fixtures and software WebGPU in headless Chrome. The existing capability preflight must still succeed; unavailable GPU/WebCodecs is a failure. Evidence includes run identity, JUnit, diagnostics and screenshots even on failure. The performance-test job is explicitly disabled until the user uploads the required artifacts and requests enablement; software-rendered functional E2E is not a performance baseline or native hardware acceptance.
+
 Issue #53 interaction regression must call production panorama_drag_pose and real WASM, covering poles, accumulated angles, nonzero roll, off-center input and reflected bases; all drags strictly preserve roll. Verify center-section rulers, fixed starting 5°/15° yaw gain, pure pitch without yaw compensation and same-direction ultra-wide response; test side rotation using actual relative-view matrices. Through the same actual UI path, use 1/4/16/64 events to verify endpoint consistency, pose/image restoration on returning to the anchor and nochange preview restoration. Pure functions repeating final expressions must not replace the UI call chain; exact fixed-point grabbing is no longer required. History-transaction, cancellation, playback-handback and save/reopen constraints remain.
 
 `ui_automation/package.json` independently locks the WDIO toolchain; `wdio.conf.ts` runs serially and outputs JUnit.
@@ -63,7 +65,7 @@ Android Linux/Windows packaged runners verify APKs, launch emulators, forward po
 `staged-esm/harness.ts` directly consumes the Tauri runtime-module bridge, checking split-package shared state, host namespaces, lazy imports and asset URLs.
 It also checks missing-submodule/path-escape diagnostics; `run-browser.mjs` judges headless-Chromium DOM state, not GPU/native-host compatibility.
 `run-packaged-linux.mjs` includes AppImage, Xvfb/DBus, process ownership, first-error diagnostics and residual cleanup.
-The public GitHub workflow covers portable WASM, plugin, Rust-logic, TypeScript, type and Web-build checks; desktop/mobile signing and hardware acceptance remain outside the public workflow.
+The public GitHub workflow covers portable WASM, plugin, Rust-logic, TypeScript, type, Web-build and ordinary browser E2E checks. Performance E2E remains explicitly disabled pending user-provided artifacts; desktop/mobile hardware acceptance remains outside this lane.
 That runner also references `test-color.mp4`, absent from current fixture lists; script existence cannot be presented as Linux acceptance.
 
 ## Performance and Verification Entries
