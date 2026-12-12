@@ -396,7 +396,7 @@ test("playback fills a bounded stereo queue without presentation feedback", asyn
 	await cache.releaseAll();
 });
 
-test("native lease conversion is admitted before the next sequential pair decode", async () => {
+test("native decode overlaps publication with one bounded successor pair", async () => {
 	const requests: number[] = [];
 	let conversions = 0;
 	const publication = Promise.withResolvers<void>();
@@ -428,13 +428,189 @@ test("native lease conversion is admitted before the next sequential pair decode
 		cache.setPlaybackActive(true);
 		await cache.getFrameAt({ ...request, time: 0 });
 		await new Promise((resolve) => setTimeout(resolve, 0));
-		expect(requests).toEqual([0, 0, 0.04, 0.04]);
+		// Pair 2 can decode while pair 1's conversion IPC is pending. It cannot
+		// be consumed or start pair 3 until pair 1 has been published.
+		expect(requests).toEqual([0, 0, 0.04, 0.04, 0.08, 0.08]);
+		expect(conversions).toBe(2);
+		expect(cache.getCurrentFrame(request.mediaId)?.timestamp).toBe(0);
+		expect(cache.getHeldFrameSourceSeconds(request.mediaId)).toBeCloseTo(0.04);
 		publication.resolve();
 		await new Promise((resolve) => setTimeout(resolve, 0));
-		expect(requests.length).toBeGreaterThan(4);
+		expect(requests).toEqual([0, 0, 0.04, 0.04, 0.08, 0.08, 0.12, 0.12]);
 	} finally {
 		publication.resolve();
 		await cache.releaseAll();
+	}
+});
+
+test("ordered capture returns a published head while its successor is still decoding", async () => {
+	const successor = Promise.withResolvers<void>();
+	const successorStarted = Promise.withResolvers<void>();
+	const invoke: typeof invokeNative = async (_plugin, command, ...args) => {
+		if (command === "media_open")
+			return { ...VIDEO_INFO, videoTrackCount: 2 } as never;
+		if (command === "media_decode_frame") {
+			const payload = args[0] as { mediaId: string; timeSecs: number };
+			if (payload.timeSecs === 0.08) {
+				successorStarted.resolve();
+				await successor.promise;
+			}
+			return decodedFrame(
+				payload,
+				`${payload.mediaId}:${payload.timeSecs}`,
+			) as never;
+		}
+		return undefined as never;
+	};
+	const cache = new NativeVideoCache(invoke, "windows");
+	const request = {
+		mediaId: "ordered-pipeline",
+		instanceKey: "preview",
+		source: SOURCE,
+	};
+	try {
+		await cache.getFrameAt({ ...request, time: 0 });
+		cache.setPlaybackActive(true);
+		const next = cache.getNextNativePreviewPair(
+			request.mediaId,
+			request.instanceKey,
+			0,
+		);
+		await successorStarted.promise;
+		const result = await Promise.race([
+			next,
+			new Promise<null>((resolve) => setTimeout(() => resolve(null), 50)),
+		]);
+		expect(result?.front.timestamp).toBeCloseTo(0.04);
+		expect(result?.rear.timestamp).toBeCloseTo(0.04);
+		expect(cache.hasPendingSeek()).toBe(true);
+	} finally {
+		successor.resolve();
+		await cache.releaseAll();
+	}
+});
+
+test("a one-pair GPU budget does not admit a successor behind publication", async () => {
+	const publication = Promise.withResolvers<void>();
+	const requests: number[] = [];
+	const invoke: typeof invokeNative = async (_plugin, command, ...args) => {
+		if (command === "media_open")
+			return {
+				...VIDEO_INFO,
+				width: 8192,
+				height: 8192,
+				videoTrackCount: 2,
+			} as never;
+		if (command === "media_decode_frame") {
+			const payload = args[0] as { mediaId: string; timeSecs: number };
+			requests.push(payload.timeSecs);
+			return decodedFrame(payload) as never;
+		}
+		return undefined as never;
+	};
+	const cache = new NativeVideoCache(
+		invoke,
+		"windows",
+		async () => {},
+		async (frame) => {
+			if (frame.timestamp > 0) await publication.promise;
+		},
+	);
+	try {
+		const request = { mediaId: "budget", source: SOURCE };
+		await cache.getFrameAt({ ...request, time: 0 });
+		cache.setPlaybackActive(true);
+		await cache.getFrameAt({ ...request, time: 0 });
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(requests).toEqual([0, 0, 0.04, 0.04]);
+		publication.resolve();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(requests).toEqual([0, 0, 0.04, 0.04]);
+	} finally {
+		publication.resolve();
+		await cache.releaseAll();
+	}
+});
+
+test.each([
+	"pause",
+	"seek",
+	"release",
+	"publication failure",
+] as const)("%s drains publishing and decoded successor eyes before reusing the owner", async (action) => {
+	const publication = Promise.withResolvers<void>();
+	const successor = Promise.withResolvers<void>();
+	const rearRetirement = Promise.withResolvers<void>();
+	const events: string[] = [];
+	const invoke: typeof invokeNative = async (_plugin, command, ...args) => {
+		if (command === "media_open")
+			return { ...VIDEO_INFO, videoTrackCount: 2 } as never;
+		const payload = args[0] as { mediaId: string; timeSecs: number };
+		if (command === "media_decode_frame") {
+			events.push(`decode:${payload.timeSecs}`);
+			if (payload.timeSecs === 0.08 && payload.mediaId.endsWith(":rear"))
+				await successor.promise;
+			return decodedFrame(
+				payload,
+				`${payload.mediaId}:${payload.timeSecs}`,
+			) as never;
+		}
+		if (command === "media_close") events.push("close");
+		return undefined as never;
+	};
+	const cache = new NativeVideoCache(
+		invoke,
+		"windows",
+		async (id, retain) => {
+			if (!retain) return;
+			events.push(`retire:${id}`);
+			if (id.endsWith(":rear:0.08")) await rearRetirement.promise;
+		},
+		async (frame) => {
+			if (frame.timestamp === 0.04) await publication.promise;
+		},
+	);
+	const errors = spyOn(console, "error").mockImplementation(() => {});
+	try {
+		const request = { mediaId: "drain", source: SOURCE };
+		await cache.getFrameAt({ ...request, time: 0 });
+		cache.setPlaybackActive(true);
+		await cache.getFrameAt({ ...request, time: 0 });
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(events.filter((e) => e.startsWith("decode:"))).toHaveLength(6);
+		let completion: Promise<unknown>;
+		if (action === "release") completion = cache.releaseAll();
+		else {
+			if (action === "seek") cache.cancelPendingSeeks();
+			if (action === "publication failure") {
+				publication.reject(new Error("conversion rejected"));
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			}
+			cache.setPlaybackActive(false);
+			completion = cache.getFrameAt({ ...request, time: 8 });
+		}
+		publication.resolve();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(events).not.toContain("decode:8");
+		expect(events).not.toContain("close");
+		successor.resolve();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(events.filter((e) => e.startsWith("retire:")).length).toBe(4);
+		expect(events).not.toContain("decode:8");
+		expect(events).not.toContain("close");
+		rearRetirement.resolve();
+		await completion;
+		if (action !== "release")
+			expect(cache.getCurrentFrame("drain")?.timestamp).toBe(8);
+		else expect(events.slice(-2)).toEqual(["close", "close"]);
+		if (action === "publication failure")
+			expect(errors).toHaveBeenCalledTimes(1);
+	} finally {
+		publication.resolve();
+		successor.resolve();
+		rearRetirement.resolve();
+		await cache.releaseAll();
+		errors.mockRestore();
 	}
 });
 
