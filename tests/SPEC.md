@@ -34,6 +34,8 @@ This depends on trusted-runner observations, not cryptographic execution proof; 
 
 ## UI Surfaces, Selection and Lifecycle
 
+Browser E2E records actual H.264 1080p hardware-preferred, software-preferred and no-preference probe results in preflight evidence. Failed export assertions cancel any active export and dismiss the settings dialog in afterEach, so an unavailable encoder cannot leave an overlay that blocks independent history or gauge assertions. This cleanup preserves the original failure and does not waive export availability or content checks.
+
 On Ubuntu 24.04 the GitHub browser job loads a user-namespace AppArmor allowance scoped to the exact pinned Chrome executable, preserving the Chrome sandbox and leaving global namespace restrictions unchanged. A bounded headless about:blank startup probe runs before the suite and retains its diagnostics; ChromeDriver verbose output and the failing WDIO tail remain available when session creation fails.
 
 GitHub PR/main CI runs the existing public browser E2E suite against a production Web build with verified generated WASM/plugins, Chrome/ChromeDriver 152.0.7977.75, FFmpeg-generated public H.264/AAC fixtures and software WebGPU in headless Chrome. The existing capability preflight must still succeed; unavailable GPU/WebCodecs is a failure. Evidence includes run identity, JUnit, diagnostics and screenshots even on failure. The performance-test job is explicitly disabled until the user uploads the required artifacts and requests enablement; software-rendered functional E2E is not a performance baseline or native hardware acceptance.

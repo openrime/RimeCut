@@ -83,6 +83,7 @@ export const config: WebdriverIO.Config = {
 				done: (value: {
 					webgpu: boolean;
 					webcodecs: boolean;
+					encoders?: Record<string, boolean | string>;
 					renderer: string | null;
 				}) => void,
 			) => {
@@ -95,7 +96,31 @@ export const config: WebdriverIO.Config = {
 					const context = document.createElement("canvas").getContext("webgl2");
 					const renderer = context?.getParameter(context.RENDERER) ?? null;
 					context?.getExtension("WEBGL_lose_context")?.loseContext();
+					const encoders: Record<string, boolean | string> = {};
+					if (typeof VideoEncoder !== "undefined") {
+						for (const hardwareAcceleration of [
+							"prefer-hardware",
+							"prefer-software",
+							"no-preference",
+						] as const) {
+							try {
+								encoders[hardwareAcceleration] =
+									(
+										await VideoEncoder.isConfigSupported({
+											codec: "avc1.640032",
+											width: 1920,
+											height: 1080,
+											bitrate: 20_200_000,
+											hardwareAcceleration,
+										})
+									).supported === true;
+							} catch (error) {
+								encoders[hardwareAcceleration] = String(error);
+							}
+						}
+					}
 					done({
+						encoders,
 						webgpu: Boolean(adapter),
 						webcodecs:
 							typeof VideoDecoder !== "undefined" &&
