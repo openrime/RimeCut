@@ -429,6 +429,7 @@ export class NativeVideoCache {
 			!this.playbackActive ||
 			this.scrubbing ||
 			this.sessionsSuspended ||
+			this.opened.get(sessionKey) !== info ||
 			this.soughtOwners.has(sessionKey) ||
 			this.pendingDecodes.has(sessionKey)
 		)
@@ -556,6 +557,7 @@ export class NativeVideoCache {
 				this.soughtOwners.has(sessionKey);
 			const decode = async (
 				media: OpenedMedia,
+				decodeTime = nativeTime,
 			): Promise<NativeDecodedFrameResponse | null> => {
 				const deadline = performance.now() + 5000;
 				while (
@@ -566,7 +568,7 @@ export class NativeVideoCache {
 					try {
 						return await this.invoke("native-codec", "media_decode_frame", {
 							mediaId: media.nativeMediaId,
-							timeSecs: nativeTime,
+							timeSecs: decodeTime,
 							exact,
 							sequential,
 						});
@@ -582,12 +584,10 @@ export class NativeVideoCache {
 				}
 				return null;
 			};
-			const primaryDecode = decode(info);
-			const rearDecode = rearInfo ? decode(rearInfo) : null;
-			let promise: Promise<void>;
-			let produced = false;
-			promise = (
-				rearDecode
+			const decodePair = (decodeTime: number) => {
+				const primaryDecode = decode(info, decodeTime);
+				const rearDecode = rearInfo ? decode(rearInfo, decodeTime) : null;
+				return rearDecode
 					? Promise.allSettled([primaryDecode, rearDecode]).then(
 							async ([front, rear]) => {
 								if (front.status === "fulfilled" && rear.status === "fulfilled")
@@ -613,142 +613,178 @@ export class NativeVideoCache {
 										: new Error("native pair decode failed");
 							},
 						)
-					: primaryDecode.then((primary) => [primary, null] as const)
-			)
-				.then(async ([primaryDecoded, rearDecoded]) => {
+					: primaryDecode.then((primary) => [primary, null] as const);
+			};
+			let promise: Promise<void>;
+			let produced = false;
+			let failed = false;
+			let ahead: ReturnType<typeof decodePair> | undefined;
+			const retirePair = async (
+				pictures: Awaited<ReturnType<typeof decodePair>>,
+			) => {
+				const results = await Promise.allSettled(
+					pictures.flatMap((picture) =>
+						picture ? [this.releaseNativeTexture(picture.textureId, true)] : [],
+					),
+				);
+				const failures = results.flatMap((result) =>
+					result.status === "rejected" ? [result.reason] : [],
+				);
+				if (failures.length)
+					throw new AggregateError(
+						failures,
+						"native decode-ahead retirement failed",
+					);
+			};
+			const publishPair = async ([primaryDecoded, rearDecoded]: Awaited<
+				ReturnType<typeof decodePair>
+			>): Promise<void> => {
+				if (
+					seekRevision !== this.seekRevision ||
+					(prefetch && playbackRevision !== this.playbackRevision)
+				) {
+					// Retire this cancelled request's publication before another
+					// decode can reuse its slot. Keep the per-owner pending gate
+					// until retirement finishes, as Public does for staged work.
+					await retirePair([primaryDecoded, rearDecoded]);
+					return;
+				}
+				if (
+					!primaryDecoded ||
+					this.pendingDecodes.get(sessionKey) !== promise ||
+					!this.isCurrentSession(sessionKey, generation) ||
+					this.opened.get(sessionKey) !== info
+				) {
+					await retirePair([primaryDecoded, rearDecoded]);
+					return;
+				}
+				// Camera tracks are frame-locked. Pair by request/output order;
+				// never seek, compare PTS or discard one eye to catch the other.
+				const rearFrame =
+					rearInfo && rearDecoded
+						? this.buildFrame({
+								info: rearInfo,
+								decoded: rearDecoded,
+							})
+						: null;
+				const frame = this.buildFrame({
+					info,
+					decoded: primaryDecoded,
+					pairedRear: rearFrame,
+				});
+				if (prefetch) {
 					if (
 						seekRevision !== this.seekRevision ||
-						(prefetch && playbackRevision !== this.playbackRevision)
+						playbackRevision !== this.playbackRevision
 					) {
-						// Retire this cancelled request's publication before another
-						// decode can reuse its slot. Keep the per-owner pending gate
-						// until retirement finishes, as Public does for staged work.
-						await Promise.all(
-							[primaryDecoded, rearDecoded]
-								.filter((frame) => frame !== null)
-								.map((frame) =>
-									this.releaseNativeTexture(frame.textureId, true),
-								),
-						);
+						await retirePair([primaryDecoded, rearDecoded]);
 						return;
 					}
+					// Submit conversion before requesting the next ordinal, but hide
+					// its IPC response latency behind one successor decode. The native
+					// decoder still enforces submission/fence backpressure. Reserve
+					// both the publishing pair and successor in the existing FIFO cap.
+					try {
+						const publication = this.publishPlaybackPair(frame, info);
+						const queue = this.decodedQueues.get(sessionKey) ?? [];
+						const tail = queue.at(-1) ?? this.frameCache.get(sessionKey);
+						const nextTime = frame.timestamp + frame.duration;
+						if (
+							sequential &&
+							frame.sampleIndex !== tail?.sampleIndex &&
+							queue.length + 2 <=
+								(this.playbackQueueDepths.get(sessionKey) ?? 1) &&
+							nextTime < info.durationSeconds - 1e-6
+						) {
+							ahead = decodePair(nextTime);
+							// Observe failure immediately; the owner below still drains it.
+							void ahead.catch(() => {});
+						}
+						await publication;
+					} catch (error) {
+						await retirePair([primaryDecoded, rearDecoded]);
+						throw error;
+					}
 					if (
-						!primaryDecoded ||
+						seekRevision !== this.seekRevision ||
+						playbackRevision !== this.playbackRevision ||
 						this.pendingDecodes.get(sessionKey) !== promise ||
 						!this.isCurrentSession(sessionKey, generation) ||
 						this.opened.get(sessionKey) !== info
 					) {
+						await retirePair([primaryDecoded, rearDecoded]);
 						return;
 					}
-					// Camera tracks are frame-locked. Pair by request/output order;
-					// never seek, compare PTS or discard one eye to catch the other.
-					const rearFrame =
-						rearInfo && rearDecoded
-							? this.buildFrame({
-									info: rearInfo,
-									decoded: rearDecoded,
-								})
-							: null;
-					const frame = this.buildFrame({
-						info,
-						decoded: primaryDecoded,
-						pairedRear: rearFrame,
-					});
-					if (prefetch) {
+					this.playbackSeeds.set(
+						sessionKey,
+						new Set([this.playbackFrameIdentity(frame)]),
+					);
+					const queue = this.decodedQueues.get(sessionKey) ?? [];
+					const tail = queue.at(-1) ?? this.frameCache.get(sessionKey);
+					if (
+						sequential
+							? frame.sampleIndex !== tail?.sampleIndex
+							: frame.timestamp > (tail?.timestamp ?? -1)
+					) {
 						if (
-							seekRevision !== this.seekRevision ||
-							playbackRevision !== this.playbackRevision
+							queue.length < (this.playbackQueueDepths.get(sessionKey) ?? 1)
 						) {
-							await Promise.all(
-								[frame, rearFrame].flatMap((picture) =>
-									picture?.kind === "native-texture"
-										? [this.releaseNativeTexture(picture.textureId, true)]
-										: [],
-								),
-							);
-							return;
-						}
-						// Convert and retire the native output lease now, on the GPU
-						// queue, before requesting the next ordinal. The conversion
-						// is submitted but never awaited to GPU completion, so decoder
-						// work overlaps conversion without depending on scene render.
-						try {
-							await this.publishPlaybackPair(frame, info);
-						} catch (error) {
-							await Promise.all(
-								[frame, rearFrame].flatMap((picture) =>
-									picture?.kind === "native-texture"
-										? [this.releaseNativeTexture(picture.textureId, true)]
-										: [],
-								),
-							);
-							throw error;
-						}
-						if (
-							seekRevision !== this.seekRevision ||
-							playbackRevision !== this.playbackRevision
-						) {
-							await Promise.all(
-								[frame, rearFrame].flatMap((picture) =>
-									picture?.kind === "native-texture"
-										? [this.releaseNativeTexture(picture.textureId, true)]
-										: [],
-								),
-							);
-							return;
-						}
-						this.playbackSeeds.set(
-							sessionKey,
-							new Set([this.playbackFrameIdentity(frame)]),
-						);
-						const queue = this.decodedQueues.get(sessionKey) ?? [];
-						const tail = queue.at(-1) ?? this.frameCache.get(sessionKey);
-						if (
-							sequential
-								? frame.sampleIndex !== tail?.sampleIndex
-								: frame.timestamp > (tail?.timestamp ?? -1)
-						) {
-							if (
-								queue.length < (this.playbackQueueDepths.get(sessionKey) ?? 1)
-							) {
-								queue.push(frame);
-								this.recordDecodedPrimary(sessionKey, frame);
-								produced = true;
-							}
-							this.decodedQueues.set(sessionKey, queue);
-							this.syncPrefetchedHead(sessionKey);
+							queue.push(frame);
+							this.recordDecodedPrimary(sessionKey, frame);
+							produced = true;
 						} else {
-							// An unadvanced response can still own a new publication.
-							// Discard it under the pending owner gate, preserving the
-							// held image. Otherwise its unconsumed fence can stall all
-							// later decode requests after the preview deduplicates it.
-							const held = this.frameCache.get(sessionKey);
-							const heldRearId =
-								held?.pairedRear?.kind === "native-texture"
-									? held.pairedRear.textureId
-									: undefined;
-							await Promise.all(
-								[frame, rearFrame].flatMap((picture) =>
-									picture &&
-									picture.textureId !== held?.textureId &&
-									picture.textureId !== heldRearId
-										? [this.releaseNativeTexture(picture.textureId)]
-										: [],
-								),
-							);
+							await retirePair([primaryDecoded, rearDecoded]);
 							return;
 						}
+						this.decodedQueues.set(sessionKey, queue);
+						this.syncPrefetchedHead(sessionKey);
 					} else {
-						this.commitDecodedPrimary(sessionKey, frame);
-						if (this.isFrameValid({ frame, time, info }))
-							this.soughtOwners.delete(sessionKey);
-						if (rearFrame) this.rearFrameCache.set(sessionKey, rearFrame);
+						// An unadvanced response can still own a new publication.
+						// Discard it under the pending owner gate, preserving the
+						// held image. Otherwise its unconsumed fence can stall all
+						// later decode requests after the preview deduplicates it.
+						const held = this.frameCache.get(sessionKey);
+						const heldRearId =
+							held?.pairedRear?.kind === "native-texture"
+								? held.pairedRear.textureId
+								: undefined;
+						await Promise.all(
+							[frame, rearFrame].flatMap((picture) =>
+								picture &&
+								picture.textureId !== held?.textureId &&
+								picture.textureId !== heldRearId
+									? [this.releaseNativeTexture(picture.textureId)]
+									: [],
+							),
+						);
+						return;
 					}
-					if (shouldPublishNativeFrame(this.playbackActive, this.scrubbing)) {
-						this.notify();
+				} else {
+					this.commitDecodedPrimary(sessionKey, frame);
+					if (this.isFrameValid({ frame, time, info }))
+						this.soughtOwners.delete(sessionKey);
+					if (rearFrame) this.rearFrameCache.set(sessionKey, rearFrame);
+				}
+				if (shouldPublishNativeFrame(this.playbackActive, this.scrubbing)) {
+					this.notify();
+				}
+			};
+			promise = decodePair(nativeTime)
+				.then(async (pair) => {
+					await publishPair(pair);
+					while (ahead) {
+						const next = ahead;
+						ahead = undefined;
+						await publishPair(await next);
 					}
 				})
+				.finally(async () => {
+					// A failed/cancelled publication must drain its already-started
+					// successor before another seek or session close reuses the owner.
+					if (ahead) await retirePair(await ahead);
+				})
 				.catch((err) => {
+					failed = true;
 					if (
 						this.pendingDecodes.get(sessionKey) === promise &&
 						this.isCurrentSession(sessionKey, generation)
@@ -765,7 +801,7 @@ export class NativeVideoCache {
 					}
 					if (prefetch) {
 						this.syncPrefetchedHead(sessionKey);
-						if (produced)
+						if (produced && !failed)
 							queueMicrotask(() =>
 								this.pumpNativeDecodeQueue(sessionKey, info),
 							);
@@ -820,7 +856,21 @@ export class NativeVideoCache {
 				nativeTime: from.timestamp + from.duration,
 				prefetch: true,
 			});
-		await this.pendingDecodes.get(key);
+		// A ready head is consumable even while its successor is decoding.
+		// Waiting for the whole owner drain would restore a batch barrier.
+		if (!this.decodedQueues.get(key)?.length) {
+			let unsubscribe = () => {};
+			const ready = new Promise<void>((resolve) => {
+				unsubscribe = this.subscribe(() => {
+					if (this.decodedQueues.get(key)?.length) resolve();
+				});
+			});
+			try {
+				await Promise.race([this.pendingDecodes.get(key), ready]);
+			} finally {
+				unsubscribe();
+			}
+		}
 		if (
 			revision !== this.seekRevision ||
 			orderedPlayback?.aborted ||
@@ -1752,7 +1802,7 @@ export const videoCache = new NativeVideoCache(
 	(id, retainImage) =>
 		invokeCommand("gpu_release_texture", { id, retainImage }),
 	async (frame, info) => {
-		await Promise.all(
+		const results = await Promise.allSettled(
 			[frame, frame.pairedRear]
 				.filter(
 					(picture): picture is CachedFrame =>
@@ -1772,5 +1822,13 @@ export const videoCache = new NativeVideoCache(
 					}),
 				),
 		);
+		const failures = results.flatMap((result) =>
+			result.status === "rejected" ? [result.reason] : [],
+		);
+		if (failures.length)
+			throw new AggregateError(
+				failures,
+				"native playback pair publication failed",
+			);
 	},
 );
