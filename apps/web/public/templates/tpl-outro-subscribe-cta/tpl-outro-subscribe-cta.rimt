@@ -1,0 +1,294 @@
+{
+  "manifest": {
+    "id": "tpl-outro-subscribe-cta",
+    "version": 1,
+    "name": "Subscribe CTA Outro",
+    "description": "Subscribe CTA outro with channel name and call-to-action",
+    "category": "outro",
+    "level": "template",
+    "duration": 600000,
+    "aspectRatio": "16:9",
+    "tags": [
+      "outro",
+      "subscribe",
+      "cta",
+      "youtube"
+    ],
+    "author": "RimeCut",
+    "thumbnail": "/effects/template_thumb.webp"
+  },
+  "params": [
+    {
+      "key": "channelName",
+      "label": "Channel Name",
+      "type": "text",
+      "default": "MY CHANNEL",
+      "group": "Text",
+      "bindings": [
+        {
+          "target": {
+            "type": "element-prop",
+            "elementId": "title-channel",
+            "path": "params.content"
+          }
+        }
+      ]
+    },
+    {
+      "key": "ctaText",
+      "label": "CTA Text",
+      "type": "text",
+      "default": "SUBSCRIBE & LIKE",
+      "group": "Text",
+      "bindings": [
+        {
+          "target": {
+            "type": "element-prop",
+            "elementId": "title-cta",
+            "path": "params.content"
+          }
+        }
+      ]
+    },
+    {
+      "key": "accentColor",
+      "label": "Accent Color",
+      "type": "color",
+      "default": "#FF0000",
+      "group": "Color",
+      "bindings": [
+        {
+          "target": {
+            "type": "element-prop",
+            "elementId": "title-cta",
+            "path": "params.color"
+          }
+        }
+      ]
+    },
+    {
+      "key": "duration",
+      "label": "Duration",
+      "type": "duration",
+      "default": 5,
+      "min": 3,
+      "max": 15,
+      "group": "Duration",
+      "bindings": []
+    }
+  ],
+  "scene": {
+    "id": "scene-subscribe-cta",
+    "name": "Subscribe CTA Outro",
+    "isMain": true,
+    "tracks": {
+      "overlay": [
+        {
+          "id": "track-text",
+          "name": "Text",
+          "type": "text",
+          "elements": [
+            {
+              "id": "title-channel",
+              "type": "text",
+              "name": "Channel Name",
+              "startTime": 36000,
+              "duration": 528000,
+              "trimStart": 0,
+              "trimEnd": 0,
+              "params": {
+                "content": "MY CHANNEL",
+                "fontSize": 56,
+                "fontFamily": "Inter",
+                "fontWeight": "bold",
+                "fontStyle": "normal",
+                "color": "#FFFFFF",
+                "textAlign": "center"
+              },
+              "animations": {
+                "opacity": {
+                  "keys": [
+                    {
+                      "id": "ch-fio-1",
+                      "time": 0,
+                      "value": 0,
+                      "segmentToNext": "bezier",
+                      "tangentMode": "auto"
+                    },
+                    {
+                      "id": "ch-fio-2",
+                      "time": 48000,
+                      "value": 1,
+                      "segmentToNext": "linear",
+                      "tangentMode": "auto"
+                    },
+                    {
+                      "id": "ch-fio-3",
+                      "time": 480000,
+                      "value": 1,
+                      "segmentToNext": "bezier",
+                      "tangentMode": "auto"
+                    },
+                    {
+                      "id": "ch-fio-4",
+                      "time": 528000,
+                      "value": 0,
+                      "segmentToNext": "linear",
+                      "tangentMode": "auto"
+                    }
+                  ]
+                }
+              },
+              "effects": []
+            },
+            {
+              "id": "title-cta",
+              "type": "text",
+              "name": "CTA",
+              "startTime": 96000,
+              "duration": 468000,
+              "trimStart": 0,
+              "trimEnd": 0,
+              "params": {
+                "content": "SUBSCRIBE & LIKE",
+                "fontSize": 28,
+                "fontFamily": "Inter",
+                "fontWeight": "normal",
+                "fontStyle": "normal",
+                "color": "#FF0000",
+                "textAlign": "center",
+                "letterSpacing": 4
+              },
+              "animations": {
+                "opacity": {
+                  "keys": [
+                    {
+                      "id": "cta-fio-1",
+                      "time": 0,
+                      "value": 0,
+                      "segmentToNext": "bezier",
+                      "tangentMode": "auto"
+                    },
+                    {
+                      "id": "cta-fio-2",
+                      "time": 60000,
+                      "value": 1,
+                      "segmentToNext": "linear",
+                      "tangentMode": "auto"
+                    },
+                    {
+                      "id": "cta-fio-3",
+                      "time": 408000,
+                      "value": 1,
+                      "segmentToNext": "bezier",
+                      "tangentMode": "auto"
+                    },
+                    {
+                      "id": "cta-fio-4",
+                      "time": 468000,
+                      "value": 0,
+                      "segmentToNext": "linear",
+                      "tangentMode": "auto"
+                    }
+                  ]
+                }
+              },
+              "effects": []
+            },
+            {
+              "id": "title-thanks",
+              "type": "text",
+              "name": "Thanks",
+              "startTime": 144000,
+              "duration": 420000,
+              "trimStart": 0,
+              "trimEnd": 0,
+              "params": {
+                "content": "Thanks for watching!",
+                "fontSize": 20,
+                "fontFamily": "Inter",
+                "fontWeight": "normal",
+                "fontStyle": "normal",
+                "color": "#999999",
+                "textAlign": "center"
+              },
+              "animations": {
+                "opacity": {
+                  "keys": [
+                    {
+                      "id": "thx-fio-1",
+                      "time": 0,
+                      "value": 0,
+                      "segmentToNext": "bezier",
+                      "tangentMode": "auto"
+                    },
+                    {
+                      "id": "thx-fio-2",
+                      "time": 60000,
+                      "value": 1,
+                      "segmentToNext": "linear",
+                      "tangentMode": "auto"
+                    },
+                    {
+                      "id": "thx-fio-3",
+                      "time": 360000,
+                      "value": 1,
+                      "segmentToNext": "bezier",
+                      "tangentMode": "auto"
+                    },
+                    {
+                      "id": "thx-fio-4",
+                      "time": 420000,
+                      "value": 0,
+                      "segmentToNext": "linear",
+                      "tangentMode": "auto"
+                    }
+                  ]
+                }
+              },
+              "effects": []
+            }
+          ],
+          "hidden": false
+        }
+      ],
+      "main": {
+        "id": "track-main",
+        "name": "Main",
+        "type": "video",
+        "elements": [
+          {
+            "id": "bg-video",
+            "type": "video",
+            "name": "Background Video",
+            "mediaId": "asset-bg-placeholder",
+            "startTime": 0,
+            "duration": 600000,
+            "trimStart": 0,
+            "trimEnd": 0,
+            "params": {},
+            "effects": [],
+            "masks": [],
+            "replaceable": true
+          }
+        ],
+        "transitions": [],
+        "muted": false,
+        "hidden": false
+      },
+      "audio": []
+    },
+    "bookmarks": [],
+    "createdAt": "2025-01-01T00:00:00.000Z",
+    "updatedAt": "2025-01-01T00:00:00.000Z"
+  },
+  "assets": [
+    {
+      "id": "asset-bg-placeholder",
+      "type": "image",
+      "name": "Background Media",
+      "url": "/effects/template_thumb.webp",
+      "placeholder": true
+    }
+  ]
+}

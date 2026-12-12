@@ -1,0 +1,89 @@
+{
+	"_meta": {
+		"namespace": "editor",
+		"description": "编辑器主壳：顶部菜单、导出按钮、场景视图。"
+	},
+	"toasts": {
+		"rename_failed_title": "重命名项目失败",
+		"delete_failed_title": "删除项目失败",
+		"generic_retry": "请重试"
+	},
+	"export": {
+		"button": "导出",
+		"scene_title": "导出场景：{name}",
+		"scene_title_active": "正在导出场景：{name}",
+		"errors": {
+			"main-scene-empty": "主场景为空。请先向主场景添加内容，或在场景面板中单独导出其他场景。",
+			"scene-empty": "此场景为空，请添加内容后再导出。",
+			"main-scene-not-found": "缺少主场景，请先创建主场景后再导出项目。",
+			"scene-not-found": "此场景已不存在，请关闭导出窗口并选择其他场景。"
+		},
+		"popover_title_idle": "导出项目",
+		"popover_title_active": "正在导出项目",
+		"cancel": "取消",
+		"failed_heading": "导出失败",
+		"unknown_error": "发生未知错误",
+		"copy": "复制",
+		"retry": "重试",
+		"progress_max": "100%",
+		"progress_current": "{percent, number, ::percent .}",
+		"section": {
+			"quality": "质量",
+			"resolution": "分辨率",
+			"audio": "音频",
+			"encoder": "编码器",
+			"save_location": "保存位置"
+		},
+		"quality_option": {
+			"efficient": "高效（{bitrate} Mbps）",
+			"balanced": "平衡（{bitrate} Mbps）",
+			"high": "高画质（{bitrate} Mbps）"
+		},
+		"include_audio": "在导出中包含音频",
+		"encoder": {
+			"h264": "H.264 — MP4",
+			"hevc": "HEVC — MP4",
+			"checking": "正在检测硬件编码…",
+			"hardware": "硬件编码",
+			"unsupported": "硬件编码不可用",
+			"probe_failed": "无法验证当前编码器的硬件支持。",
+			"current_config_unsupported": "当前 {encoder} 配置不支持硬件编码，请降低分辨率、帧率或画质。"
+		},
+		"save_location": {
+			"default": "下载文件夹（浏览器默认）",
+			"browse": "选择位置…",
+			"clear": "重置"
+		}
+	},
+	"scenes": {
+		"export_scene": "导出场景：{name}",
+		"sheet_title": "场景",
+		"sheet_title_select_mode": "选择场景（{count}）",
+		"sheet_description": "拖动以重新排序场景",
+		"sheet_description_select_mode": "选择要删除的场景",
+		"new_scene": "新建场景",
+		"new_scene_dialog_title": "新建场景",
+		"new_scene_dialog_description": "创建一个新的空白场景。",
+		"new_scene_placeholder": "场景名称",
+		"create": "创建",
+		"default_scene_name": "未命名场景",
+		"select": "选择",
+		"cancel_select": "取消",
+		"delete_selected": "删除（{count}）",
+		"empty": "暂无场景",
+		"main_badge": "主场景",
+		"add_to_main_track": "添加到主轨道",
+		"save_as_template": "另存为模板",
+		"delete_dialog_title": "删除场景",
+		"delete_dialog_body_singular": "确定要删除这个场景吗？此操作无法撤销。",
+		"delete_dialog_body_plural": "确定要删除 {count} 个场景吗？此操作无法撤销。",
+		"delete_confirm": "删除",
+		"toast_scene_created": "场景「{name}」已创建",
+		"toast_scene_created_failed": "创建场景失败",
+		"toast_delete_failed": "删除场景失败",
+		"toast_no_main_scene": "找不到主场景",
+		"toast_scene_empty": "场景为空，无内容可添加",
+		"toast_added_to_main": "「{name}」已添加到主轨道",
+		"toast_add_failed": "添加到主轨道失败"
+	}
+}

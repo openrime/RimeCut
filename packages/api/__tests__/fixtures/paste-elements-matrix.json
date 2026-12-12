@@ -1,0 +1,8080 @@
+{
+	"$comment": "Independent fixed whole-document paste oracles constructed offline from audited legacy global-minimum/above-source/first-available/default-track/main-prefix rules and standard SHA-256. No product executor or placement implementation generates expectations at test time. Tick endpoints are converted to nearest microseconds at 120 kHz. Each named placement scenario has explicit occupied/free track inputs.",
+	"protocolVersion": "1.21.0",
+	"cases": [
+		{
+			"name": "rich-all-types-and-identity",
+			"sceneId": "scene-main",
+			"inputDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 999999,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "main-existing",
+											"type": "video",
+											"name": "Existing main",
+											"startTime": 100,
+											"duration": 20000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media"
+										}
+									]
+								},
+								"overlay": [
+									{
+										"id": "source-overlay",
+										"name": "Overlay source",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-video",
+												"type": "video",
+												"name": "Source video",
+												"startTime": 1000,
+												"duration": 30000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media",
+												"sourceDuration": 90000,
+												"animations": {
+													"transform.position": {
+														"keys": [
+															{
+																"id": "old-x",
+																"time": 0,
+																"value": 1
+															},
+															{
+																"id": "old-y",
+																"time": 1,
+																"value": 2
+															}
+														]
+													}
+												},
+												"movements": [
+													{
+														"id": "move-old",
+														"label": "Move",
+														"channels": {
+															"x": [
+																{
+																	"time": 0,
+																	"value": 0
+																}
+															]
+														}
+													}
+												],
+												"opaque": {
+													"nullValue": null,
+													"raw": [true, null]
+												}
+											}
+										]
+									},
+									{
+										"id": "compatible-overlay",
+										"name": "Compatible",
+										"type": "video",
+										"hidden": false,
+										"elements": []
+									},
+									{
+										"id": "busy-overlay",
+										"name": "Busy",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "busy",
+												"type": "video",
+												"name": "Busy",
+												"startTime": 0,
+												"duration": 100000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "source-text",
+										"name": "Text source",
+										"type": "text",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-text-el",
+												"type": "text",
+												"name": "Text source",
+												"startTime": 5000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"text": "hello"
+											}
+										]
+									},
+									{
+										"id": "source-graphic",
+										"name": "Graphic source",
+										"type": "graphic",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-graphic-el",
+												"type": "graphic",
+												"name": "Graphic source",
+												"startTime": 7000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle"
+											}
+										]
+									},
+									{
+										"id": "source-effect",
+										"name": "Effect source",
+										"type": "effect",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-effect-el",
+												"type": "effect",
+												"name": "Effect source",
+												"startTime": 9000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur"
+											}
+										]
+									}
+								],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			},
+			"payload": {
+				"payloadVersion": 1,
+				"time": 50000,
+				"tracks": [
+					{
+						"sourceTrackId": "source-overlay",
+						"newTrackId": "new-rich-video",
+						"trackType": "video",
+						"elements": [
+							{
+								"newElementId": "paste-video",
+								"elementData": {
+									"type": "video",
+									"name": "Rich video",
+									"startTime": 1000,
+									"duration": 30000,
+									"trimStart": 0,
+									"trimEnd": 0,
+									"params": {
+										"opacity": 1
+									},
+									"mediaId": "video-media",
+									"sourceDuration": 90000,
+									"animations": {
+										"transform.position": {
+											"keys": [
+												{
+													"id": "old-x",
+													"time": 0,
+													"value": 1
+												},
+												{
+													"id": "old-y",
+													"time": 1,
+													"value": 2
+												}
+											]
+										}
+									},
+									"movements": [
+										{
+											"id": "move-old",
+											"label": "Move",
+											"channels": {
+												"x": [
+													{
+														"time": 0,
+														"value": 0
+													}
+												]
+											}
+										}
+									],
+									"opaque": {
+										"nullValue": null,
+										"raw": [true, null]
+									}
+								}
+							}
+						]
+					},
+					{
+						"sourceTrackId": "source-text",
+						"newTrackId": "new-rich-text",
+						"trackType": "text",
+						"elements": [
+							{
+								"newElementId": "paste-text",
+								"elementData": {
+									"type": "text",
+									"name": "",
+									"startTime": 5000,
+									"duration": 12000,
+									"trimStart": 0,
+									"trimEnd": 0,
+									"params": {
+										"style": null
+									},
+									"text": "rich text"
+								}
+							}
+						]
+					},
+					{
+						"sourceTrackId": "source-graphic",
+						"newTrackId": "new-rich-graphic",
+						"trackType": "graphic",
+						"elements": [
+							{
+								"newElementId": "paste-graphic",
+								"elementData": {
+									"type": "graphic",
+									"name": "Graphic",
+									"startTime": 7000,
+									"duration": 8000,
+									"trimStart": 0,
+									"trimEnd": 0,
+									"params": {
+										"opacity": 1
+									},
+									"shape": "rectangle"
+								}
+							}
+						]
+					},
+					{
+						"sourceTrackId": "source-effect",
+						"newTrackId": "new-rich-effect",
+						"trackType": "effect",
+						"elements": [
+							{
+								"newElementId": "paste-effect",
+								"elementData": {
+									"type": "effect",
+									"name": "Effect",
+									"startTime": 9000,
+									"duration": 5000,
+									"trimStart": 0,
+									"trimEnd": 0,
+									"params": {
+										"opacity": 1
+									},
+									"effectType": "blur"
+								}
+							}
+						]
+					},
+					{
+						"sourceTrackId": "source-audio",
+						"newTrackId": "new-rich-audio",
+						"trackType": "audio",
+						"elements": [
+							{
+								"newElementId": "paste-audio",
+								"elementData": {
+									"type": "audio",
+									"name": "Audio",
+									"startTime": 3000,
+									"duration": 10000,
+									"trimStart": 0,
+									"trimEnd": 0,
+									"params": {
+										"opacity": 1
+									},
+									"mediaId": "audio-media",
+									"sourceType": "upload",
+									"sourceAudio": {
+										"channel": 1
+									}
+								}
+							}
+						]
+					}
+				]
+			},
+			"status": "applied",
+			"parserAccepts": true,
+			"expectedDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 833333,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "main-existing",
+											"type": "video",
+											"name": "Existing main",
+											"startTime": 100,
+											"duration": 20000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media"
+										}
+									]
+								},
+								"overlay": [
+									{
+										"id": "source-overlay",
+										"name": "Overlay source",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-video",
+												"type": "video",
+												"name": "Source video",
+												"startTime": 1000,
+												"duration": 30000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media",
+												"sourceDuration": 90000,
+												"animations": {
+													"transform.position": {
+														"keys": [
+															{
+																"id": "old-x",
+																"time": 0,
+																"value": 1
+															},
+															{
+																"id": "old-y",
+																"time": 1,
+																"value": 2
+															}
+														]
+													}
+												},
+												"movements": [
+													{
+														"id": "move-old",
+														"label": "Move",
+														"channels": {
+															"x": [
+																{
+																	"time": 0,
+																	"value": 0
+																}
+															]
+														}
+													}
+												],
+												"opaque": {
+													"nullValue": null,
+													"raw": [true, null]
+												}
+											},
+											{
+												"type": "video",
+												"name": "Rich video",
+												"startTime": 50000,
+												"duration": 30000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media",
+												"sourceDuration": 90000,
+												"animations": {
+													"transform.position": {
+														"keys": [
+															{
+																"id": "paste-36d5effc3dae30bbcffaa10a51990adf11768d72234741c2d757c94ba2c8da82",
+																"time": 0,
+																"value": 1
+															},
+															{
+																"id": "paste-6b39c25297a10d15421982a861a8aa60b0bf2d66bc9cd30f3c9470ed7d0268bb",
+																"time": 1,
+																"value": 2
+															}
+														]
+													}
+												},
+												"movements": [
+													{
+														"id": "paste-4a943cc26e4dbd0124ad5c1f265ee7f606feae29662ac98319da3c359abfb8c7",
+														"label": "Move",
+														"channels": {
+															"x": [
+																{
+																	"time": 0,
+																	"value": 0
+																}
+															]
+														}
+													}
+												],
+												"opaque": {
+													"nullValue": null,
+													"raw": [true, null]
+												},
+												"id": "paste-video"
+											}
+										]
+									},
+									{
+										"id": "compatible-overlay",
+										"name": "Compatible",
+										"type": "video",
+										"hidden": false,
+										"elements": []
+									},
+									{
+										"id": "busy-overlay",
+										"name": "Busy",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "busy",
+												"type": "video",
+												"name": "Busy",
+												"startTime": 0,
+												"duration": 100000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "source-text",
+										"name": "Text source",
+										"type": "text",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-text-el",
+												"type": "text",
+												"name": "Text source",
+												"startTime": 5000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"text": "hello"
+											},
+											{
+												"type": "text",
+												"name": "",
+												"startTime": 54000,
+												"duration": 12000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"style": null
+												},
+												"text": "rich text",
+												"id": "paste-text"
+											}
+										]
+									},
+									{
+										"id": "source-graphic",
+										"name": "Graphic source",
+										"type": "graphic",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-graphic-el",
+												"type": "graphic",
+												"name": "Graphic source",
+												"startTime": 7000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle"
+											},
+											{
+												"type": "graphic",
+												"name": "Graphic",
+												"startTime": 56000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle",
+												"id": "paste-graphic"
+											}
+										]
+									},
+									{
+										"id": "source-effect",
+										"name": "Effect source",
+										"type": "effect",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-effect-el",
+												"type": "effect",
+												"name": "Effect source",
+												"startTime": 9000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur"
+											},
+											{
+												"type": "effect",
+												"name": "Effect",
+												"startTime": 58000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur",
+												"id": "paste-effect"
+											}
+										]
+									}
+								],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											},
+											{
+												"type": "audio",
+												"name": "Audio",
+												"startTime": 52000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												},
+												"id": "paste-audio"
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			}
+		},
+		{
+			"name": "above-source-track-reuse",
+			"sceneId": "scene-main",
+			"inputDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 999999,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "main-existing",
+											"type": "video",
+											"name": "Existing main",
+											"startTime": 100,
+											"duration": 20000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media"
+										}
+									]
+								},
+								"overlay": [
+									{
+										"id": "source-overlay",
+										"name": "Overlay source",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-video",
+												"type": "video",
+												"name": "Source video",
+												"startTime": 1000,
+												"duration": 30000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media",
+												"sourceDuration": 90000
+											}
+										]
+									},
+									{
+										"id": "compatible-overlay",
+										"name": "Compatible",
+										"type": "video",
+										"hidden": false,
+										"elements": []
+									},
+									{
+										"id": "busy-overlay",
+										"name": "Busy",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "busy",
+												"type": "video",
+												"name": "Busy",
+												"startTime": 0,
+												"duration": 100000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "source-text",
+										"name": "Text source",
+										"type": "text",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-text-el",
+												"type": "text",
+												"name": "Text source",
+												"startTime": 5000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"text": "hello"
+											}
+										]
+									},
+									{
+										"id": "source-graphic",
+										"name": "Graphic source",
+										"type": "graphic",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-graphic-el",
+												"type": "graphic",
+												"name": "Graphic source",
+												"startTime": 7000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle"
+											}
+										]
+									},
+									{
+										"id": "source-effect",
+										"name": "Effect source",
+										"type": "effect",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-effect-el",
+												"type": "effect",
+												"name": "Effect source",
+												"startTime": 9000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur"
+											}
+										]
+									}
+								],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			},
+			"payload": {
+				"payloadVersion": 1,
+				"time": 40000,
+				"tracks": [
+					{
+						"sourceTrackId": "source-overlay",
+						"newTrackId": "unused-track-id",
+						"trackType": "video",
+						"elements": [
+							{
+								"newElementId": "reuse-above",
+								"elementData": {
+									"type": "video",
+									"name": "Reuse",
+									"startTime": 1200,
+									"duration": 5000,
+									"trimStart": 0,
+									"trimEnd": 0,
+									"params": {
+										"opacity": 1
+									},
+									"mediaId": "video-media"
+								}
+							}
+						]
+					}
+				]
+			},
+			"status": "applied",
+			"parserAccepts": true,
+			"expectedDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 833333,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "main-existing",
+											"type": "video",
+											"name": "Existing main",
+											"startTime": 100,
+											"duration": 20000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media"
+										}
+									]
+								},
+								"overlay": [
+									{
+										"id": "source-overlay",
+										"name": "Overlay source",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-video",
+												"type": "video",
+												"name": "Source video",
+												"startTime": 1000,
+												"duration": 30000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media",
+												"sourceDuration": 90000
+											},
+											{
+												"type": "video",
+												"name": "Reuse",
+												"startTime": 40000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media",
+												"id": "reuse-above"
+											}
+										]
+									},
+									{
+										"id": "compatible-overlay",
+										"name": "Compatible",
+										"type": "video",
+										"hidden": false,
+										"elements": []
+									},
+									{
+										"id": "busy-overlay",
+										"name": "Busy",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "busy",
+												"type": "video",
+												"name": "Busy",
+												"startTime": 0,
+												"duration": 100000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "source-text",
+										"name": "Text source",
+										"type": "text",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-text-el",
+												"type": "text",
+												"name": "Text source",
+												"startTime": 5000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"text": "hello"
+											}
+										]
+									},
+									{
+										"id": "source-graphic",
+										"name": "Graphic source",
+										"type": "graphic",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-graphic-el",
+												"type": "graphic",
+												"name": "Graphic source",
+												"startTime": 7000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle"
+											}
+										]
+									},
+									{
+										"id": "source-effect",
+										"name": "Effect source",
+										"type": "effect",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-effect-el",
+												"type": "effect",
+												"name": "Effect source",
+												"startTime": 9000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur"
+											}
+										]
+									}
+								],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			}
+		},
+		{
+			"name": "first-compatible-track-reuse",
+			"sceneId": "scene-main",
+			"inputDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 999999,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "main-existing",
+											"type": "video",
+											"name": "Existing main",
+											"startTime": 100,
+											"duration": 20000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media"
+										}
+									]
+								},
+								"overlay": [
+									{
+										"id": "source-overlay",
+										"name": "Overlay source",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-video",
+												"type": "video",
+												"name": "Source video",
+												"startTime": 1000,
+												"duration": 30000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media",
+												"sourceDuration": 90000
+											}
+										]
+									},
+									{
+										"id": "compatible-overlay",
+										"name": "Compatible",
+										"type": "video",
+										"hidden": false,
+										"elements": []
+									},
+									{
+										"id": "busy-overlay",
+										"name": "Busy",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "busy",
+												"type": "video",
+												"name": "Busy",
+												"startTime": 0,
+												"duration": 100000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "source-text",
+										"name": "Text source",
+										"type": "text",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-text-el",
+												"type": "text",
+												"name": "Text source",
+												"startTime": 5000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"text": "hello"
+											}
+										]
+									},
+									{
+										"id": "source-graphic",
+										"name": "Graphic source",
+										"type": "graphic",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-graphic-el",
+												"type": "graphic",
+												"name": "Graphic source",
+												"startTime": 7000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle"
+											}
+										]
+									},
+									{
+										"id": "source-effect",
+										"name": "Effect source",
+										"type": "effect",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-effect-el",
+												"type": "effect",
+												"name": "Effect source",
+												"startTime": 9000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur"
+											}
+										]
+									}
+								],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			},
+			"payload": {
+				"payloadVersion": 1,
+				"time": 40000,
+				"tracks": [
+					{
+						"sourceTrackId": "busy-overlay",
+						"newTrackId": "unused-compatible",
+						"trackType": "video",
+						"elements": [
+							{
+								"newElementId": "reuse-first",
+								"elementData": {
+									"type": "video",
+									"name": "First",
+									"startTime": 120000,
+									"duration": 5000,
+									"trimStart": 0,
+									"trimEnd": 0,
+									"params": {
+										"opacity": 1
+									},
+									"mediaId": "video-media"
+								}
+							}
+						]
+					}
+				]
+			},
+			"status": "applied",
+			"parserAccepts": true,
+			"expectedDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 833333,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "main-existing",
+											"type": "video",
+											"name": "Existing main",
+											"startTime": 100,
+											"duration": 20000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media"
+										}
+									]
+								},
+								"overlay": [
+									{
+										"id": "source-overlay",
+										"name": "Overlay source",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-video",
+												"type": "video",
+												"name": "Source video",
+												"startTime": 1000,
+												"duration": 30000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media",
+												"sourceDuration": 90000
+											}
+										]
+									},
+									{
+										"id": "compatible-overlay",
+										"name": "Compatible",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"type": "video",
+												"name": "First",
+												"startTime": 40000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media",
+												"id": "reuse-first"
+											}
+										]
+									},
+									{
+										"id": "busy-overlay",
+										"name": "Busy",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "busy",
+												"type": "video",
+												"name": "Busy",
+												"startTime": 0,
+												"duration": 100000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "source-text",
+										"name": "Text source",
+										"type": "text",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-text-el",
+												"type": "text",
+												"name": "Text source",
+												"startTime": 5000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"text": "hello"
+											}
+										]
+									},
+									{
+										"id": "source-graphic",
+										"name": "Graphic source",
+										"type": "graphic",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-graphic-el",
+												"type": "graphic",
+												"name": "Graphic source",
+												"startTime": 7000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle"
+											}
+										]
+									},
+									{
+										"id": "source-effect",
+										"name": "Effect source",
+										"type": "effect",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-effect-el",
+												"type": "effect",
+												"name": "Effect source",
+												"startTime": 9000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur"
+											}
+										]
+									}
+								],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			}
+		},
+		{
+			"name": "missing-source-prepends-new-track",
+			"sceneId": "scene-main",
+			"inputDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 999999,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "occupied-main",
+											"type": "video",
+											"name": "occupied-main",
+											"startTime": 0,
+											"duration": 200000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media"
+										}
+									]
+								},
+								"overlay": [
+									{
+										"id": "compatible-overlay",
+										"name": "Compatible",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "occupied-compatible-overlay",
+												"type": "video",
+												"name": "occupied-compatible-overlay",
+												"startTime": 0,
+												"duration": 200000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "busy-overlay",
+										"name": "Busy",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "occupied-busy-overlay",
+												"type": "video",
+												"name": "occupied-busy-overlay",
+												"startTime": 0,
+												"duration": 200000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "source-text",
+										"name": "Text source",
+										"type": "text",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-text-el",
+												"type": "text",
+												"name": "Text source",
+												"startTime": 5000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"text": "hello"
+											}
+										]
+									},
+									{
+										"id": "source-graphic",
+										"name": "Graphic source",
+										"type": "graphic",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-graphic-el",
+												"type": "graphic",
+												"name": "Graphic source",
+												"startTime": 7000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle"
+											}
+										]
+									},
+									{
+										"id": "source-effect",
+										"name": "Effect source",
+										"type": "effect",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-effect-el",
+												"type": "effect",
+												"name": "Effect source",
+												"startTime": 9000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur"
+											}
+										]
+									}
+								],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			},
+			"payload": {
+				"payloadVersion": 1,
+				"time": 10000,
+				"tracks": [
+					{
+						"sourceTrackId": "deleted-source",
+						"newTrackId": "new-video",
+						"trackType": "video",
+						"elements": [
+							{
+								"newElementId": "from-deleted",
+								"elementData": {
+									"type": "video",
+									"name": "Deleted snapshot",
+									"startTime": 0,
+									"duration": 9000,
+									"trimStart": 0,
+									"trimEnd": 0,
+									"params": {
+										"opacity": 1
+									},
+									"mediaId": "video-media"
+								}
+							}
+						]
+					}
+				]
+			},
+			"status": "applied",
+			"parserAccepts": true,
+			"expectedDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 1666667,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "occupied-main",
+											"type": "video",
+											"name": "occupied-main",
+											"startTime": 0,
+											"duration": 200000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media"
+										}
+									]
+								},
+								"overlay": [
+									{
+										"id": "new-video",
+										"type": "video",
+										"name": "Video track",
+										"elements": [
+											{
+												"type": "video",
+												"name": "Deleted snapshot",
+												"startTime": 10000,
+												"duration": 9000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media",
+												"id": "from-deleted"
+											}
+										],
+										"hidden": false,
+										"muted": false
+									},
+									{
+										"id": "compatible-overlay",
+										"name": "Compatible",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "occupied-compatible-overlay",
+												"type": "video",
+												"name": "occupied-compatible-overlay",
+												"startTime": 0,
+												"duration": 200000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "busy-overlay",
+										"name": "Busy",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "occupied-busy-overlay",
+												"type": "video",
+												"name": "occupied-busy-overlay",
+												"startTime": 0,
+												"duration": 200000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "source-text",
+										"name": "Text source",
+										"type": "text",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-text-el",
+												"type": "text",
+												"name": "Text source",
+												"startTime": 5000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"text": "hello"
+											}
+										]
+									},
+									{
+										"id": "source-graphic",
+										"name": "Graphic source",
+										"type": "graphic",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-graphic-el",
+												"type": "graphic",
+												"name": "Graphic source",
+												"startTime": 7000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle"
+											}
+										]
+									},
+									{
+										"id": "source-effect",
+										"name": "Effect source",
+										"type": "effect",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-effect-el",
+												"type": "effect",
+												"name": "Effect source",
+												"startTime": 9000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur"
+											}
+										]
+									}
+								],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			}
+		},
+		{
+			"name": "sequential-groups-reuse-new-track",
+			"sceneId": "scene-main",
+			"inputDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 999999,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "occupied-main",
+											"type": "video",
+											"name": "occupied-main",
+											"startTime": 0,
+											"duration": 200000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media"
+										}
+									]
+								},
+								"overlay": [
+									{
+										"id": "compatible-overlay",
+										"name": "Compatible",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "occupied-compatible-overlay",
+												"type": "video",
+												"name": "occupied-compatible-overlay",
+												"startTime": 0,
+												"duration": 200000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "busy-overlay",
+										"name": "Busy",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "occupied-busy-overlay",
+												"type": "video",
+												"name": "occupied-busy-overlay",
+												"startTime": 0,
+												"duration": 200000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "source-text",
+										"name": "Text source",
+										"type": "text",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-text-el",
+												"type": "text",
+												"name": "Text source",
+												"startTime": 5000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"text": "hello"
+											}
+										]
+									},
+									{
+										"id": "source-graphic",
+										"name": "Graphic source",
+										"type": "graphic",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-graphic-el",
+												"type": "graphic",
+												"name": "Graphic source",
+												"startTime": 7000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle"
+											}
+										]
+									},
+									{
+										"id": "source-effect",
+										"name": "Effect source",
+										"type": "effect",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-effect-el",
+												"type": "effect",
+												"name": "Effect source",
+												"startTime": 9000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur"
+											}
+										]
+									}
+								],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			},
+			"payload": {
+				"payloadVersion": 1,
+				"time": 0,
+				"tracks": [
+					{
+						"sourceTrackId": "gone-a",
+						"newTrackId": "new-seq-a",
+						"trackType": "video",
+						"elements": [
+							{
+								"newElementId": "seq-a",
+								"elementData": {
+									"type": "video",
+									"name": "A",
+									"startTime": 0,
+									"duration": 1000,
+									"trimStart": 0,
+									"trimEnd": 0,
+									"params": {
+										"opacity": 1
+									},
+									"mediaId": "video-media"
+								}
+							}
+						]
+					},
+					{
+						"sourceTrackId": "gone-b",
+						"newTrackId": "new-seq-b",
+						"trackType": "video",
+						"elements": [
+							{
+								"newElementId": "seq-b",
+								"elementData": {
+									"type": "video",
+									"name": "B",
+									"startTime": 2000,
+									"duration": 1000,
+									"trimStart": 0,
+									"trimEnd": 0,
+									"params": {
+										"opacity": 1
+									},
+									"mediaId": "video-media"
+								}
+							}
+						]
+					}
+				]
+			},
+			"status": "applied",
+			"parserAccepts": true,
+			"expectedDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 1666667,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "occupied-main",
+											"type": "video",
+											"name": "occupied-main",
+											"startTime": 0,
+											"duration": 200000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media"
+										}
+									]
+								},
+								"overlay": [
+									{
+										"id": "new-seq-a",
+										"type": "video",
+										"name": "Video track",
+										"elements": [
+											{
+												"type": "video",
+												"name": "A",
+												"startTime": 0,
+												"duration": 1000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media",
+												"id": "seq-a"
+											},
+											{
+												"type": "video",
+												"name": "B",
+												"startTime": 2000,
+												"duration": 1000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media",
+												"id": "seq-b"
+											}
+										],
+										"hidden": false,
+										"muted": false
+									},
+									{
+										"id": "compatible-overlay",
+										"name": "Compatible",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "occupied-compatible-overlay",
+												"type": "video",
+												"name": "occupied-compatible-overlay",
+												"startTime": 0,
+												"duration": 200000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "busy-overlay",
+										"name": "Busy",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "occupied-busy-overlay",
+												"type": "video",
+												"name": "occupied-busy-overlay",
+												"startTime": 0,
+												"duration": 200000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "source-text",
+										"name": "Text source",
+										"type": "text",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-text-el",
+												"type": "text",
+												"name": "Text source",
+												"startTime": 5000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"text": "hello"
+											}
+										]
+									},
+									{
+										"id": "source-graphic",
+										"name": "Graphic source",
+										"type": "graphic",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-graphic-el",
+												"type": "graphic",
+												"name": "Graphic source",
+												"startTime": 7000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle"
+											}
+										]
+									},
+									{
+										"id": "source-effect",
+										"name": "Effect source",
+										"type": "effect",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-effect-el",
+												"type": "effect",
+												"name": "Effect source",
+												"startTime": 9000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur"
+											}
+										]
+									}
+								],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			}
+		},
+		{
+			"name": "negative-time-clamps-start",
+			"sceneId": "scene-main",
+			"inputDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 999999,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "main-existing",
+											"type": "video",
+											"name": "Existing main",
+											"startTime": 100,
+											"duration": 20000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media"
+										}
+									]
+								},
+								"overlay": [
+									{
+										"id": "compatible-overlay",
+										"name": "Compatible",
+										"type": "video",
+										"hidden": false,
+										"elements": []
+									},
+									{
+										"id": "busy-overlay",
+										"name": "Busy",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "busy",
+												"type": "video",
+												"name": "Busy",
+												"startTime": 0,
+												"duration": 100000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "source-text",
+										"name": "Text source",
+										"type": "text",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-text-el",
+												"type": "text",
+												"name": "Text source",
+												"startTime": 5000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"text": "hello"
+											}
+										]
+									},
+									{
+										"id": "source-graphic",
+										"name": "Graphic source",
+										"type": "graphic",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-graphic-el",
+												"type": "graphic",
+												"name": "Graphic source",
+												"startTime": 7000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle"
+											}
+										]
+									},
+									{
+										"id": "source-effect",
+										"name": "Effect source",
+										"type": "effect",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-effect-el",
+												"type": "effect",
+												"name": "Effect source",
+												"startTime": 9000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur"
+											}
+										]
+									}
+								],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			},
+			"payload": {
+				"payloadVersion": 1,
+				"time": -5000,
+				"tracks": [
+					{
+						"sourceTrackId": "gone",
+						"newTrackId": "negative-track",
+						"trackType": "video",
+						"elements": [
+							{
+								"newElementId": "negative",
+								"elementData": {
+									"type": "video",
+									"name": "Negative",
+									"startTime": 0,
+									"duration": 6000,
+									"trimStart": 0,
+									"trimEnd": 0,
+									"params": {
+										"opacity": 1
+									},
+									"mediaId": "video-media"
+								}
+							}
+						]
+					}
+				]
+			},
+			"status": "applied",
+			"parserAccepts": true,
+			"expectedDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 833333,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "main-existing",
+											"type": "video",
+											"name": "Existing main",
+											"startTime": 100,
+											"duration": 20000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media"
+										}
+									]
+								},
+								"overlay": [
+									{
+										"id": "compatible-overlay",
+										"name": "Compatible",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"type": "video",
+												"name": "Negative",
+												"startTime": 0,
+												"duration": 6000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media",
+												"id": "negative"
+											}
+										]
+									},
+									{
+										"id": "busy-overlay",
+										"name": "Busy",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "busy",
+												"type": "video",
+												"name": "Busy",
+												"startTime": 0,
+												"duration": 100000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "source-text",
+										"name": "Text source",
+										"type": "text",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-text-el",
+												"type": "text",
+												"name": "Text source",
+												"startTime": 5000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"text": "hello"
+											}
+										]
+									},
+									{
+										"id": "source-graphic",
+										"name": "Graphic source",
+										"type": "graphic",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-graphic-el",
+												"type": "graphic",
+												"name": "Graphic source",
+												"startTime": 7000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle"
+											}
+										]
+									},
+									{
+										"id": "source-effect",
+										"name": "Effect source",
+										"type": "effect",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-effect-el",
+												"type": "effect",
+												"name": "Effect source",
+												"startTime": 9000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur"
+											}
+										]
+									}
+								],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			}
+		},
+		{
+			"name": "empty-main-snaps-to-zero",
+			"sceneId": "scene-main",
+			"inputDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 999999,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": []
+								},
+								"overlay": [],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			},
+			"payload": {
+				"payloadVersion": 1,
+				"time": 20000,
+				"tracks": [
+					{
+						"sourceTrackId": "main",
+						"newTrackId": "new-main-copy",
+						"trackType": "video",
+						"elements": [
+							{
+								"newElementId": "main-snap",
+								"elementData": {
+									"type": "video",
+									"name": "Main",
+									"startTime": 1000,
+									"duration": 5000,
+									"trimStart": 0,
+									"trimEnd": 0,
+									"params": {
+										"opacity": 1
+									},
+									"mediaId": "video-media"
+								}
+							}
+						]
+					}
+				]
+			},
+			"status": "applied",
+			"parserAccepts": true,
+			"expectedDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 108333,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"type": "video",
+											"name": "Main",
+											"startTime": 0,
+											"duration": 5000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media",
+											"id": "main-snap"
+										}
+									]
+								},
+								"overlay": [],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			}
+		},
+		{
+			"name": "main-prefix-snap-shifts-group",
+			"sceneId": "scene-main",
+			"inputDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 999999,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "main-existing",
+											"type": "video",
+											"name": "main-existing",
+											"startTime": 50000,
+											"duration": 20000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media"
+										}
+									]
+								},
+								"overlay": [
+									{
+										"id": "source-overlay",
+										"name": "Overlay source",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "occupied-source-overlay",
+												"type": "video",
+												"name": "occupied-source-overlay",
+												"startTime": 0,
+												"duration": 100000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "compatible-overlay",
+										"name": "Compatible",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "occupied-compatible-overlay",
+												"type": "video",
+												"name": "occupied-compatible-overlay",
+												"startTime": 0,
+												"duration": 100000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "busy-overlay",
+										"name": "Busy",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "occupied-busy-overlay",
+												"type": "video",
+												"name": "occupied-busy-overlay",
+												"startTime": 0,
+												"duration": 100000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "source-text",
+										"name": "Text source",
+										"type": "text",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-text-el",
+												"type": "text",
+												"name": "Text source",
+												"startTime": 5000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"text": "hello"
+											}
+										]
+									},
+									{
+										"id": "source-graphic",
+										"name": "Graphic source",
+										"type": "graphic",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-graphic-el",
+												"type": "graphic",
+												"name": "Graphic source",
+												"startTime": 7000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle"
+											}
+										]
+									},
+									{
+										"id": "source-effect",
+										"name": "Effect source",
+										"type": "effect",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-effect-el",
+												"type": "effect",
+												"name": "Effect source",
+												"startTime": 9000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur"
+											}
+										]
+									}
+								],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			},
+			"payload": {
+				"payloadVersion": 1,
+				"time": 1000,
+				"tracks": [
+					{
+						"sourceTrackId": "main",
+						"newTrackId": "new-main-copy",
+						"trackType": "video",
+						"elements": [
+							{
+								"newElementId": "main-prefix",
+								"elementData": {
+									"type": "video",
+									"name": "Prefix",
+									"startTime": 5000,
+									"duration": 5000,
+									"trimStart": 0,
+									"trimEnd": 0,
+									"params": {
+										"opacity": 1
+									},
+									"mediaId": "video-media"
+								}
+							},
+							{
+								"newElementId": "main-prefix-second",
+								"elementData": {
+									"type": "video",
+									"name": "Prefix",
+									"startTime": 12000,
+									"duration": 3000,
+									"trimStart": 0,
+									"trimEnd": 0,
+									"params": {
+										"opacity": 1
+									},
+									"mediaId": "video-media"
+								}
+							}
+						]
+					}
+				]
+			},
+			"status": "applied",
+			"parserAccepts": true,
+			"expectedDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 833333,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "main-existing",
+											"type": "video",
+											"name": "main-existing",
+											"startTime": 50000,
+											"duration": 20000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media"
+										},
+										{
+											"type": "video",
+											"name": "Prefix",
+											"startTime": 0,
+											"duration": 5000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media",
+											"id": "main-prefix"
+										},
+										{
+											"type": "video",
+											"name": "Prefix",
+											"startTime": 7000,
+											"duration": 3000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media",
+											"id": "main-prefix-second"
+										}
+									]
+								},
+								"overlay": [
+									{
+										"id": "source-overlay",
+										"name": "Overlay source",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "occupied-source-overlay",
+												"type": "video",
+												"name": "occupied-source-overlay",
+												"startTime": 0,
+												"duration": 100000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "compatible-overlay",
+										"name": "Compatible",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "occupied-compatible-overlay",
+												"type": "video",
+												"name": "occupied-compatible-overlay",
+												"startTime": 0,
+												"duration": 100000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "busy-overlay",
+										"name": "Busy",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "occupied-busy-overlay",
+												"type": "video",
+												"name": "occupied-busy-overlay",
+												"startTime": 0,
+												"duration": 100000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "source-text",
+										"name": "Text source",
+										"type": "text",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-text-el",
+												"type": "text",
+												"name": "Text source",
+												"startTime": 5000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"text": "hello"
+											}
+										]
+									},
+									{
+										"id": "source-graphic",
+										"name": "Graphic source",
+										"type": "graphic",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-graphic-el",
+												"type": "graphic",
+												"name": "Graphic source",
+												"startTime": 7000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle"
+											}
+										]
+									},
+									{
+										"id": "source-effect",
+										"name": "Effect source",
+										"type": "effect",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-effect-el",
+												"type": "effect",
+												"name": "Effect source",
+												"startTime": 9000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur"
+											}
+										]
+									}
+								],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			}
+		},
+		{
+			"name": "boundary-overlap-and-zero-duration",
+			"sceneId": "scene-main",
+			"inputDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 999999,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "main-existing",
+											"type": "video",
+											"name": "Existing main",
+											"startTime": 100,
+											"duration": 20000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media"
+										}
+									]
+								},
+								"overlay": [
+									{
+										"id": "source-overlay",
+										"name": "Overlay source",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-video",
+												"type": "video",
+												"name": "Source video",
+												"startTime": 1000,
+												"duration": 30000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media",
+												"sourceDuration": 90000
+											}
+										]
+									},
+									{
+										"id": "compatible-overlay",
+										"name": "Compatible",
+										"type": "video",
+										"hidden": false,
+										"elements": []
+									},
+									{
+										"id": "busy-overlay",
+										"name": "Busy",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "busy",
+												"type": "video",
+												"name": "Busy",
+												"startTime": 0,
+												"duration": 100000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "source-text",
+										"name": "Text source",
+										"type": "text",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-text-el",
+												"type": "text",
+												"name": "Text source",
+												"startTime": 5000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"text": "hello"
+											}
+										]
+									},
+									{
+										"id": "source-graphic",
+										"name": "Graphic source",
+										"type": "graphic",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-graphic-el",
+												"type": "graphic",
+												"name": "Graphic source",
+												"startTime": 7000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle"
+											}
+										]
+									},
+									{
+										"id": "source-effect",
+										"name": "Effect source",
+										"type": "effect",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-effect-el",
+												"type": "effect",
+												"name": "Effect source",
+												"startTime": 9000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur"
+											}
+										]
+									}
+								],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			},
+			"payload": {
+				"payloadVersion": 1,
+				"time": 200000,
+				"tracks": [
+					{
+						"sourceTrackId": "source-overlay",
+						"newTrackId": "boundary-track",
+						"trackType": "video",
+						"elements": [
+							{
+								"newElementId": "zero",
+								"elementData": {
+									"type": "video",
+									"name": "Zero",
+									"startTime": 1000,
+									"duration": 0,
+									"trimStart": 0,
+									"trimEnd": 0,
+									"params": {
+										"opacity": 1
+									},
+									"mediaId": "video-media"
+								}
+							},
+							{
+								"newElementId": "boundary",
+								"elementData": {
+									"type": "video",
+									"name": "Boundary",
+									"startTime": 2000,
+									"duration": 1,
+									"trimStart": 0,
+									"trimEnd": 0,
+									"params": {
+										"opacity": 1
+									},
+									"mediaId": "video-media"
+								}
+							}
+						]
+					}
+				]
+			},
+			"status": "applied",
+			"parserAccepts": true,
+			"expectedDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 1675008,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "main-existing",
+											"type": "video",
+											"name": "Existing main",
+											"startTime": 100,
+											"duration": 20000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media"
+										}
+									]
+								},
+								"overlay": [
+									{
+										"id": "source-overlay",
+										"name": "Overlay source",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-video",
+												"type": "video",
+												"name": "Source video",
+												"startTime": 1000,
+												"duration": 30000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media",
+												"sourceDuration": 90000
+											},
+											{
+												"type": "video",
+												"name": "Zero",
+												"startTime": 200000,
+												"duration": 0,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media",
+												"id": "zero"
+											},
+											{
+												"type": "video",
+												"name": "Boundary",
+												"startTime": 201000,
+												"duration": 1,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media",
+												"id": "boundary"
+											}
+										]
+									},
+									{
+										"id": "compatible-overlay",
+										"name": "Compatible",
+										"type": "video",
+										"hidden": false,
+										"elements": []
+									},
+									{
+										"id": "busy-overlay",
+										"name": "Busy",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "busy",
+												"type": "video",
+												"name": "Busy",
+												"startTime": 0,
+												"duration": 100000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "source-text",
+										"name": "Text source",
+										"type": "text",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-text-el",
+												"type": "text",
+												"name": "Text source",
+												"startTime": 5000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"text": "hello"
+											}
+										]
+									},
+									{
+										"id": "source-graphic",
+										"name": "Graphic source",
+										"type": "graphic",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-graphic-el",
+												"type": "graphic",
+												"name": "Graphic source",
+												"startTime": 7000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle"
+											}
+										]
+									},
+									{
+										"id": "source-effect",
+										"name": "Effect source",
+										"type": "effect",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-effect-el",
+												"type": "effect",
+												"name": "Effect source",
+												"startTime": 9000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur"
+											}
+										]
+									}
+								],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			}
+		},
+		{
+			"name": "media-reference-and-nested-template",
+			"sceneId": "scene-main",
+			"inputDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 999999,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "main-existing",
+											"type": "video",
+											"name": "Existing main",
+											"startTime": 100,
+											"duration": 20000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media"
+										}
+									]
+								},
+								"overlay": [
+									{
+										"id": "source-overlay",
+										"name": "Overlay source",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-video",
+												"type": "video",
+												"name": "Source video",
+												"startTime": 1000,
+												"duration": 30000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media",
+												"sourceDuration": 90000
+											}
+										]
+									},
+									{
+										"id": "compatible-overlay",
+										"name": "Compatible",
+										"type": "video",
+										"hidden": false,
+										"elements": []
+									},
+									{
+										"id": "busy-overlay",
+										"name": "Busy",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "busy",
+												"type": "video",
+												"name": "Busy",
+												"startTime": 0,
+												"duration": 100000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "source-text",
+										"name": "Text source",
+										"type": "text",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-text-el",
+												"type": "text",
+												"name": "Text source",
+												"startTime": 5000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"text": "hello"
+											}
+										]
+									},
+									{
+										"id": "source-graphic",
+										"name": "Graphic source",
+										"type": "graphic",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-graphic-el",
+												"type": "graphic",
+												"name": "Graphic source",
+												"startTime": 7000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle"
+											}
+										]
+									},
+									{
+										"id": "source-effect",
+										"name": "Effect source",
+										"type": "effect",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-effect-el",
+												"type": "effect",
+												"name": "Effect source",
+												"startTime": 9000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur"
+											}
+										]
+									}
+								],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			},
+			"payload": {
+				"payloadVersion": 1,
+				"time": 10000,
+				"tracks": [
+					{
+						"sourceTrackId": "source-overlay",
+						"newTrackId": "template-track",
+						"trackType": "video",
+						"elements": [
+							{
+								"newElementId": "template-copy",
+								"elementData": {
+									"type": "template-clip",
+									"name": "Template",
+									"startTime": 0,
+									"duration": 3000,
+									"trimStart": 0,
+									"trimEnd": 0,
+									"params": {
+										"opacity": 1
+									},
+									"templateId": "nested-scene",
+									"templateScene": {
+										"id": "nested-scene",
+										"name": "Nested",
+										"isMain": false,
+										"order": 2,
+										"tracks": {
+											"main": {
+												"id": "nested-main",
+												"name": "Nested main",
+												"type": "video",
+												"hidden": false,
+												"elements": [
+													{
+														"id": "nested-el",
+														"type": "image",
+														"name": "Nested",
+														"startTime": 0,
+														"duration": 1000,
+														"trimStart": 0,
+														"trimEnd": 0,
+														"params": {
+															"opacity": 1
+														},
+														"mediaId": "image-media"
+													}
+												]
+											},
+											"overlay": [],
+											"audio": []
+										}
+									},
+									"mediaOverrides": {
+										"image": "image-media"
+									}
+								}
+							}
+						]
+					},
+					{
+						"sourceTrackId": "gone-library",
+						"newTrackId": "library-paste-track",
+						"trackType": "audio",
+						"elements": [
+							{
+								"newElementId": "library-paste",
+								"elementData": {
+									"type": "audio",
+									"name": "Library sound",
+									"startTime": 5000,
+									"duration": 1000,
+									"trimStart": 0,
+									"trimEnd": 0,
+									"params": {
+										"volume": 0
+									},
+									"sourceType": "library",
+									"sourceUrl": "https://example.invalid/library.ogg",
+									"opaque": {
+										"retained": null
+									}
+								}
+							}
+						]
+					}
+				]
+			},
+			"status": "applied",
+			"parserAccepts": true,
+			"expectedDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 833333,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "main-existing",
+											"type": "video",
+											"name": "Existing main",
+											"startTime": 100,
+											"duration": 20000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media"
+										}
+									]
+								},
+								"overlay": [
+									{
+										"id": "source-overlay",
+										"name": "Overlay source",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-video",
+												"type": "video",
+												"name": "Source video",
+												"startTime": 1000,
+												"duration": 30000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media",
+												"sourceDuration": 90000
+											}
+										]
+									},
+									{
+										"id": "compatible-overlay",
+										"name": "Compatible",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"type": "template-clip",
+												"name": "Template",
+												"startTime": 10000,
+												"duration": 3000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"templateId": "nested-scene",
+												"templateScene": {
+													"id": "nested-scene",
+													"name": "Nested",
+													"isMain": false,
+													"order": 2,
+													"tracks": {
+														"main": {
+															"id": "nested-main",
+															"name": "Nested main",
+															"type": "video",
+															"hidden": false,
+															"elements": [
+																{
+																	"id": "nested-el",
+																	"type": "image",
+																	"name": "Nested",
+																	"startTime": 0,
+																	"duration": 1000,
+																	"trimStart": 0,
+																	"trimEnd": 0,
+																	"params": {
+																		"opacity": 1
+																	},
+																	"mediaId": "image-media"
+																}
+															]
+														},
+														"overlay": [],
+														"audio": []
+													}
+												},
+												"mediaOverrides": {
+													"image": "image-media"
+												},
+												"id": "template-copy"
+											}
+										]
+									},
+									{
+										"id": "busy-overlay",
+										"name": "Busy",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "busy",
+												"type": "video",
+												"name": "Busy",
+												"startTime": 0,
+												"duration": 100000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "source-text",
+										"name": "Text source",
+										"type": "text",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-text-el",
+												"type": "text",
+												"name": "Text source",
+												"startTime": 5000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"text": "hello"
+											}
+										]
+									},
+									{
+										"id": "source-graphic",
+										"name": "Graphic source",
+										"type": "graphic",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-graphic-el",
+												"type": "graphic",
+												"name": "Graphic source",
+												"startTime": 7000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle"
+											}
+										]
+									},
+									{
+										"id": "source-effect",
+										"name": "Effect source",
+										"type": "effect",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-effect-el",
+												"type": "effect",
+												"name": "Effect source",
+												"startTime": 9000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur"
+											}
+										]
+									}
+								],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											},
+											{
+												"type": "audio",
+												"name": "Library sound",
+												"startTime": 15000,
+												"duration": 1000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"volume": 0
+												},
+												"sourceType": "library",
+												"sourceUrl": "https://example.invalid/library.ogg",
+												"opaque": {
+													"retained": null
+												},
+												"id": "library-paste"
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			}
+		},
+		{
+			"name": "source-deleted-clipboard-survives",
+			"sceneId": "scene-main",
+			"inputDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 999999,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "main-existing",
+											"type": "video",
+											"name": "Existing main",
+											"startTime": 100,
+											"duration": 20000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media"
+										}
+									]
+								},
+								"overlay": [
+									{
+										"id": "compatible-overlay",
+										"name": "Compatible",
+										"type": "video",
+										"hidden": false,
+										"elements": []
+									},
+									{
+										"id": "busy-overlay",
+										"name": "Busy",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "busy",
+												"type": "video",
+												"name": "Busy",
+												"startTime": 0,
+												"duration": 100000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "source-text",
+										"name": "Text source",
+										"type": "text",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-text-el",
+												"type": "text",
+												"name": "Text source",
+												"startTime": 5000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"text": "hello"
+											}
+										]
+									},
+									{
+										"id": "source-graphic",
+										"name": "Graphic source",
+										"type": "graphic",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-graphic-el",
+												"type": "graphic",
+												"name": "Graphic source",
+												"startTime": 7000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle"
+											}
+										]
+									},
+									{
+										"id": "source-effect",
+										"name": "Effect source",
+										"type": "effect",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-effect-el",
+												"type": "effect",
+												"name": "Effect source",
+												"startTime": 9000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur"
+											}
+										]
+									}
+								],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			},
+			"payload": {
+				"payloadVersion": 1,
+				"time": 60000,
+				"tracks": [
+					{
+						"sourceTrackId": "old-source",
+						"newTrackId": "survivor-track",
+						"trackType": "graphic",
+						"elements": [
+							{
+								"newElementId": "survivor",
+								"elementData": {
+									"type": "graphic",
+									"name": "Survivor",
+									"startTime": 100,
+									"duration": 7000,
+									"trimStart": 0,
+									"trimEnd": 0,
+									"params": {
+										"opacity": null
+									},
+									"shape": "circle"
+								}
+							}
+						]
+					}
+				]
+			},
+			"status": "applied",
+			"parserAccepts": true,
+			"expectedDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 833333,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "main-existing",
+											"type": "video",
+											"name": "Existing main",
+											"startTime": 100,
+											"duration": 20000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media"
+										}
+									]
+								},
+								"overlay": [
+									{
+										"id": "compatible-overlay",
+										"name": "Compatible",
+										"type": "video",
+										"hidden": false,
+										"elements": []
+									},
+									{
+										"id": "busy-overlay",
+										"name": "Busy",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "busy",
+												"type": "video",
+												"name": "Busy",
+												"startTime": 0,
+												"duration": 100000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "source-text",
+										"name": "Text source",
+										"type": "text",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-text-el",
+												"type": "text",
+												"name": "Text source",
+												"startTime": 5000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"text": "hello"
+											}
+										]
+									},
+									{
+										"id": "source-graphic",
+										"name": "Graphic source",
+										"type": "graphic",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-graphic-el",
+												"type": "graphic",
+												"name": "Graphic source",
+												"startTime": 7000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle"
+											},
+											{
+												"type": "graphic",
+												"name": "Survivor",
+												"startTime": 60000,
+												"duration": 7000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": null
+												},
+												"shape": "circle",
+												"id": "survivor"
+											}
+										]
+									},
+									{
+										"id": "source-effect",
+										"name": "Effect source",
+										"type": "effect",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-effect-el",
+												"type": "effect",
+												"name": "Effect source",
+												"startTime": 9000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur"
+											}
+										]
+									}
+								],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			}
+		},
+		{
+			"name": "late-missing-media-is-atomic",
+			"sceneId": "scene-main",
+			"inputDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 999999,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "main-existing",
+											"type": "video",
+											"name": "Existing main",
+											"startTime": 100,
+											"duration": 20000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media"
+										}
+									]
+								},
+								"overlay": [
+									{
+										"id": "source-overlay",
+										"name": "Overlay source",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-video",
+												"type": "video",
+												"name": "Source video",
+												"startTime": 1000,
+												"duration": 30000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media",
+												"sourceDuration": 90000
+											}
+										]
+									},
+									{
+										"id": "compatible-overlay",
+										"name": "Compatible",
+										"type": "video",
+										"hidden": false,
+										"elements": []
+									},
+									{
+										"id": "busy-overlay",
+										"name": "Busy",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "busy",
+												"type": "video",
+												"name": "Busy",
+												"startTime": 0,
+												"duration": 100000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "source-text",
+										"name": "Text source",
+										"type": "text",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-text-el",
+												"type": "text",
+												"name": "Text source",
+												"startTime": 5000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"text": "hello"
+											}
+										]
+									},
+									{
+										"id": "source-graphic",
+										"name": "Graphic source",
+										"type": "graphic",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-graphic-el",
+												"type": "graphic",
+												"name": "Graphic source",
+												"startTime": 7000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle"
+											}
+										]
+									},
+									{
+										"id": "source-effect",
+										"name": "Effect source",
+										"type": "effect",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-effect-el",
+												"type": "effect",
+												"name": "Effect source",
+												"startTime": 9000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur"
+											}
+										]
+									}
+								],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			},
+			"payload": {
+				"payloadVersion": 1,
+				"time": 0,
+				"tracks": [
+					{
+						"sourceTrackId": "source-overlay",
+						"newTrackId": "late-media-track",
+						"trackType": "video",
+						"elements": [
+							{
+								"newElementId": "late-media",
+								"elementData": {
+									"type": "video",
+									"name": "Late",
+									"startTime": 0,
+									"duration": 5000,
+									"trimStart": 0,
+									"trimEnd": 0,
+									"params": {
+										"opacity": 1
+									},
+									"mediaId": "missing-media"
+								}
+							}
+						]
+					}
+				]
+			},
+			"status": "failed",
+			"parserAccepts": true,
+			"expectedDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 999999,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "main-existing",
+											"type": "video",
+											"name": "Existing main",
+											"startTime": 100,
+											"duration": 20000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media"
+										}
+									]
+								},
+								"overlay": [
+									{
+										"id": "source-overlay",
+										"name": "Overlay source",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-video",
+												"type": "video",
+												"name": "Source video",
+												"startTime": 1000,
+												"duration": 30000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media",
+												"sourceDuration": 90000
+											}
+										]
+									},
+									{
+										"id": "compatible-overlay",
+										"name": "Compatible",
+										"type": "video",
+										"hidden": false,
+										"elements": []
+									},
+									{
+										"id": "busy-overlay",
+										"name": "Busy",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "busy",
+												"type": "video",
+												"name": "Busy",
+												"startTime": 0,
+												"duration": 100000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "source-text",
+										"name": "Text source",
+										"type": "text",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-text-el",
+												"type": "text",
+												"name": "Text source",
+												"startTime": 5000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"text": "hello"
+											}
+										]
+									},
+									{
+										"id": "source-graphic",
+										"name": "Graphic source",
+										"type": "graphic",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-graphic-el",
+												"type": "graphic",
+												"name": "Graphic source",
+												"startTime": 7000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle"
+											}
+										]
+									},
+									{
+										"id": "source-effect",
+										"name": "Effect source",
+										"type": "effect",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-effect-el",
+												"type": "effect",
+												"name": "Effect source",
+												"startTime": 9000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur"
+											}
+										]
+									}
+								],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			}
+		},
+		{
+			"name": "collision-preflight-is-atomic",
+			"sceneId": "scene-main",
+			"inputDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 999999,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "main-existing",
+											"type": "video",
+											"name": "Existing main",
+											"startTime": 100,
+											"duration": 20000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media"
+										}
+									]
+								},
+								"overlay": [
+									{
+										"id": "source-overlay",
+										"name": "Overlay source",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-video",
+												"type": "video",
+												"name": "Source video",
+												"startTime": 1000,
+												"duration": 30000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media",
+												"sourceDuration": 90000
+											}
+										]
+									},
+									{
+										"id": "compatible-overlay",
+										"name": "Compatible",
+										"type": "video",
+										"hidden": false,
+										"elements": []
+									},
+									{
+										"id": "busy-overlay",
+										"name": "Busy",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "busy",
+												"type": "video",
+												"name": "Busy",
+												"startTime": 0,
+												"duration": 100000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "source-text",
+										"name": "Text source",
+										"type": "text",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-text-el",
+												"type": "text",
+												"name": "Text source",
+												"startTime": 5000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"text": "hello"
+											}
+										]
+									},
+									{
+										"id": "source-graphic",
+										"name": "Graphic source",
+										"type": "graphic",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-graphic-el",
+												"type": "graphic",
+												"name": "Graphic source",
+												"startTime": 7000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle"
+											}
+										]
+									},
+									{
+										"id": "source-effect",
+										"name": "Effect source",
+										"type": "effect",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-effect-el",
+												"type": "effect",
+												"name": "Effect source",
+												"startTime": 9000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur"
+											}
+										]
+									}
+								],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			},
+			"payload": {
+				"payloadVersion": 1,
+				"time": 0,
+				"tracks": [
+					{
+						"sourceTrackId": "source-overlay",
+						"newTrackId": "collision-track",
+						"trackType": "video",
+						"elements": [
+							{
+								"newElementId": "main-existing",
+								"elementData": {
+									"type": "video",
+									"name": "Collision",
+									"startTime": 0,
+									"duration": 5000,
+									"trimStart": 0,
+									"trimEnd": 0,
+									"params": {
+										"opacity": 1
+									},
+									"mediaId": "video-media"
+								}
+							}
+						]
+					}
+				]
+			},
+			"status": "failed",
+			"parserAccepts": true,
+			"expectedDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 999999,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "main-existing",
+											"type": "video",
+											"name": "Existing main",
+											"startTime": 100,
+											"duration": 20000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media"
+										}
+									]
+								},
+								"overlay": [
+									{
+										"id": "source-overlay",
+										"name": "Overlay source",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-video",
+												"type": "video",
+												"name": "Source video",
+												"startTime": 1000,
+												"duration": 30000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media",
+												"sourceDuration": 90000
+											}
+										]
+									},
+									{
+										"id": "compatible-overlay",
+										"name": "Compatible",
+										"type": "video",
+										"hidden": false,
+										"elements": []
+									},
+									{
+										"id": "busy-overlay",
+										"name": "Busy",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "busy",
+												"type": "video",
+												"name": "Busy",
+												"startTime": 0,
+												"duration": 100000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "source-text",
+										"name": "Text source",
+										"type": "text",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-text-el",
+												"type": "text",
+												"name": "Text source",
+												"startTime": 5000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"text": "hello"
+											}
+										]
+									},
+									{
+										"id": "source-graphic",
+										"name": "Graphic source",
+										"type": "graphic",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-graphic-el",
+												"type": "graphic",
+												"name": "Graphic source",
+												"startTime": 7000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle"
+											}
+										]
+									},
+									{
+										"id": "source-effect",
+										"name": "Effect source",
+										"type": "effect",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-effect-el",
+												"type": "effect",
+												"name": "Effect source",
+												"startTime": 9000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur"
+											}
+										]
+									}
+								],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			}
+		},
+		{
+			"name": "parser-rejects-unknown-element-field",
+			"sceneId": "scene-main",
+			"inputDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 999999,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "main-existing",
+											"type": "video",
+											"name": "Existing main",
+											"startTime": 100,
+											"duration": 20000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media"
+										}
+									]
+								},
+								"overlay": [
+									{
+										"id": "source-overlay",
+										"name": "Overlay source",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-video",
+												"type": "video",
+												"name": "Source video",
+												"startTime": 1000,
+												"duration": 30000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media",
+												"sourceDuration": 90000
+											}
+										]
+									},
+									{
+										"id": "compatible-overlay",
+										"name": "Compatible",
+										"type": "video",
+										"hidden": false,
+										"elements": []
+									},
+									{
+										"id": "busy-overlay",
+										"name": "Busy",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "busy",
+												"type": "video",
+												"name": "Busy",
+												"startTime": 0,
+												"duration": 100000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "source-text",
+										"name": "Text source",
+										"type": "text",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-text-el",
+												"type": "text",
+												"name": "Text source",
+												"startTime": 5000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"text": "hello"
+											}
+										]
+									},
+									{
+										"id": "source-graphic",
+										"name": "Graphic source",
+										"type": "graphic",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-graphic-el",
+												"type": "graphic",
+												"name": "Graphic source",
+												"startTime": 7000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle"
+											}
+										]
+									},
+									{
+										"id": "source-effect",
+										"name": "Effect source",
+										"type": "effect",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-effect-el",
+												"type": "effect",
+												"name": "Effect source",
+												"startTime": 9000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur"
+											}
+										]
+									}
+								],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			},
+			"payload": {
+				"payloadVersion": 1,
+				"time": 0,
+				"tracks": [
+					{
+						"sourceTrackId": "source-overlay",
+						"newTrackId": "bad",
+						"trackType": "video",
+						"elements": [
+							{
+								"newElementId": "bad-e",
+								"elementData": {
+									"type": "video",
+									"name": "bad",
+									"startTime": 0,
+									"duration": 1,
+									"trimStart": 0,
+									"trimEnd": 0,
+									"params": {},
+									"opaqueUnknown": {
+										"keep": true
+									}
+								},
+								"unexpected": true
+							}
+						]
+					}
+				]
+			},
+			"status": "failed",
+			"parserAccepts": false,
+			"expectedDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 999999,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "main-existing",
+											"type": "video",
+											"name": "Existing main",
+											"startTime": 100,
+											"duration": 20000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media"
+										}
+									]
+								},
+								"overlay": [
+									{
+										"id": "source-overlay",
+										"name": "Overlay source",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-video",
+												"type": "video",
+												"name": "Source video",
+												"startTime": 1000,
+												"duration": 30000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media",
+												"sourceDuration": 90000
+											}
+										]
+									},
+									{
+										"id": "compatible-overlay",
+										"name": "Compatible",
+										"type": "video",
+										"hidden": false,
+										"elements": []
+									},
+									{
+										"id": "busy-overlay",
+										"name": "Busy",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "busy",
+												"type": "video",
+												"name": "Busy",
+												"startTime": 0,
+												"duration": 100000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "source-text",
+										"name": "Text source",
+										"type": "text",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-text-el",
+												"type": "text",
+												"name": "Text source",
+												"startTime": 5000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"text": "hello"
+											}
+										]
+									},
+									{
+										"id": "source-graphic",
+										"name": "Graphic source",
+										"type": "graphic",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-graphic-el",
+												"type": "graphic",
+												"name": "Graphic source",
+												"startTime": 7000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle"
+											}
+										]
+									},
+									{
+										"id": "source-effect",
+										"name": "Effect source",
+										"type": "effect",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-effect-el",
+												"type": "effect",
+												"name": "Effect source",
+												"startTime": 9000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur"
+											}
+										]
+									}
+								],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			}
+		},
+		{
+			"name": "parser-rejects-overflow-time",
+			"sceneId": "scene-main",
+			"inputDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 999999,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "main-existing",
+											"type": "video",
+											"name": "Existing main",
+											"startTime": 100,
+											"duration": 20000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media"
+										}
+									]
+								},
+								"overlay": [
+									{
+										"id": "source-overlay",
+										"name": "Overlay source",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-video",
+												"type": "video",
+												"name": "Source video",
+												"startTime": 1000,
+												"duration": 30000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media",
+												"sourceDuration": 90000
+											}
+										]
+									},
+									{
+										"id": "compatible-overlay",
+										"name": "Compatible",
+										"type": "video",
+										"hidden": false,
+										"elements": []
+									},
+									{
+										"id": "busy-overlay",
+										"name": "Busy",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "busy",
+												"type": "video",
+												"name": "Busy",
+												"startTime": 0,
+												"duration": 100000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "source-text",
+										"name": "Text source",
+										"type": "text",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-text-el",
+												"type": "text",
+												"name": "Text source",
+												"startTime": 5000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"text": "hello"
+											}
+										]
+									},
+									{
+										"id": "source-graphic",
+										"name": "Graphic source",
+										"type": "graphic",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-graphic-el",
+												"type": "graphic",
+												"name": "Graphic source",
+												"startTime": 7000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle"
+											}
+										]
+									},
+									{
+										"id": "source-effect",
+										"name": "Effect source",
+										"type": "effect",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-effect-el",
+												"type": "effect",
+												"name": "Effect source",
+												"startTime": 9000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur"
+											}
+										]
+									}
+								],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			},
+			"payload": {
+				"payloadVersion": 1,
+				"time": 9007199254740992,
+				"tracks": [
+					{
+						"sourceTrackId": "source-overlay",
+						"newTrackId": "overflow",
+						"trackType": "video",
+						"elements": [
+							{
+								"newElementId": "overflow-e",
+								"elementData": {
+									"type": "video",
+									"name": "Overflow",
+									"startTime": 0,
+									"duration": 1,
+									"trimStart": 0,
+									"trimEnd": 0,
+									"params": {
+										"opacity": 1
+									},
+									"mediaId": "video-media"
+								}
+							}
+						]
+					}
+				]
+			},
+			"status": "failed",
+			"parserAccepts": false,
+			"expectedDocument": {
+				"projectId": "paste-elements-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Paste matrix",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "test",
+						"appVersion": "0.5.0"
+					},
+					"metadataOpaque": [null, true]
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 999999,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineOpaque": "retain"
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video"
+						}
+					},
+					{
+						"mediaId": "image-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image"
+						}
+					},
+					{
+						"mediaId": "audio-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "audio"
+						}
+					}
+				],
+				"documentOpaque": {
+					"keep": [null, "opaque"]
+				},
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneEnvelopeOpaque": {
+							"keep": true
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "main-existing",
+											"type": "video",
+											"name": "Existing main",
+											"startTime": 100,
+											"duration": 20000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"opacity": 1
+											},
+											"mediaId": "video-media"
+										}
+									]
+								},
+								"overlay": [
+									{
+										"id": "source-overlay",
+										"name": "Overlay source",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-video",
+												"type": "video",
+												"name": "Source video",
+												"startTime": 1000,
+												"duration": 30000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media",
+												"sourceDuration": 90000
+											}
+										]
+									},
+									{
+										"id": "compatible-overlay",
+										"name": "Compatible",
+										"type": "video",
+										"hidden": false,
+										"elements": []
+									},
+									{
+										"id": "busy-overlay",
+										"name": "Busy",
+										"type": "video",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "busy",
+												"type": "video",
+												"name": "Busy",
+												"startTime": 0,
+												"duration": 100000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "video-media"
+											}
+										]
+									},
+									{
+										"id": "source-text",
+										"name": "Text source",
+										"type": "text",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-text-el",
+												"type": "text",
+												"name": "Text source",
+												"startTime": 5000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"text": "hello"
+											}
+										]
+									},
+									{
+										"id": "source-graphic",
+										"name": "Graphic source",
+										"type": "graphic",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-graphic-el",
+												"type": "graphic",
+												"name": "Graphic source",
+												"startTime": 7000,
+												"duration": 8000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"shape": "rectangle"
+											}
+										]
+									},
+									{
+										"id": "source-effect",
+										"name": "Effect source",
+										"type": "effect",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-effect-el",
+												"type": "effect",
+												"name": "Effect source",
+												"startTime": 9000,
+												"duration": 5000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"effectType": "blur"
+											}
+										]
+									}
+								],
+								"audio": [
+									{
+										"id": "source-audio",
+										"name": "Audio source",
+										"type": "audio",
+										"hidden": false,
+										"elements": [
+											{
+												"id": "source-audio-el",
+												"type": "audio",
+												"name": "Audio source",
+												"startTime": 3000,
+												"duration": 10000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {
+													"opacity": 1
+												},
+												"mediaId": "audio-media",
+												"sourceType": "upload",
+												"sourceAudio": {
+													"channel": 1
+												}
+											}
+										]
+									}
+								]
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"sceneOpaque": {
+								"keep": null
+							}
+						}
+					}
+				]
+			}
+		}
+	]
+}

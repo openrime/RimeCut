@@ -1,0 +1,3472 @@
+//! Native `native-codec` export driver.
+//!
+//! Rust owns the export schedule (`ExportPlan`/`ExportStep`), frame evaluation
+//! (`rimecut_timeline::scene_frame`) and terminal state. This module only
+//! materializes the resource requests the Rust frame builder returns and hands
+//! the final descriptor to the loaded native codec through `export_feed_frame`.
+//!
+//! GPU ownership is deliberately single-device: every texture upload and every
+//! `export_feed_frame` call targets the `RenderState` attached to the Tauri
+//! shell. The native plugin receives that same device through the registry host
+//! callbacks (`host_gpu_device`, `host_render_frame_to_gpu`); this driver never
+//! creates a second `wgpu` context and never readbacks pixels.
+//!
+//! Native audio is rejected explicitly. The declared native-codec ABI exposes
+//! `media_decode_frame` (video texture), `export_feed_frame`,
+//! `export_finish`, `export_cancel` and the host-PCM transport
+//! `export_feed_audio_binary_v1`. It declares no operation that decodes an
+//! audio source to PCM. Fabricating silence (or dropping the audio track)
+//! would violate output identity, so a request with `includeAudio` is
+//! rejected before a sink is opened and provider selection falls back to the
+//! public Web pipeline.
+//!
+//! `pool` destinations stay canonical in the request and result. The encoder
+//! writes the finished bitstream into an app-owned, export-only staging file
+//! (`<persistent_data_dir>/pool/<directory>/<key>`); the transport then reads
+//! exactly those bytes through the existing media-range commands, commits them
+//! to browser OPFS and releases the stage. Cancellation and failure remove only
+//! that job's staged file.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+use compositor::{FrameDescriptor, FrameItemDescriptor, LayerDescriptor};
+use parking_lot::Mutex;
+use rimecut_headless::{
+    AsyncExportJobDriver, BoxedFuture, EngineError, EngineErrorCode, ExportJobRequest, ExportStep,
+    ExportStepResult, MediaSourceDescriptor, MediaSourceKind, ProjectDocument,
+};
+use rimecut_timeline::scene_frame::{
+    build_scene_frame, SceneFrameMedia, SceneFrameRequest, SceneFrameTexture,
+};
+use rimecut_timeline::{
+    resolve_export_bitrate, resolve_export_codec, ExportBitrateRequest, ExportFrameRate,
+    ExportPlan, ExportQuality, ExportVideoCodec,
+};
+use serde_json::{json, Map, Value};
+
+use crate::native_plugins::NativePluginRegistry;
+use crate::rendering::state::RenderState;
+
+const NATIVE_CODEC_PLUGIN_ID: &str = "native-codec";
+const TICKS_PER_SECOND: i64 = 120_000;
+/// Capability a native export would need to mix audio itself. The loaded codec
+/// declares no such decode operation today (see the module comment).
+pub(super) const NATIVE_AUDIO_SOURCE_CAPABILITY: &str = "runtime.media.audio.decode/v1";
+const PUBLIC_WEB_FALLBACK: &str = "public-web";
+
+/// The decoder advances exact GOP work in bounded packet-ring segments.
+/// Pending is flow control; only that explicit result may retry the same
+/// request. Match the native decode/preview five-second completion bound.
+async fn decode_until_ready<F, Fut>(
+    mut invoke: F,
+    completion_bound: std::time::Duration,
+) -> Result<Value, String>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<Value, String>>,
+{
+    let deadline = tokio::time::Instant::now() + completion_bound;
+    loop {
+        match invoke().await {
+            Err(error) if error.contains("native-frame-pending:") => {
+                if tokio::time::Instant::now() >= deadline {
+                    return Err(format!(
+                        "native exact decode did not complete within {completion_bound:?}: {error}"
+                    ));
+                }
+                tokio::time::sleep_until(
+                    (tokio::time::Instant::now() + std::time::Duration::from_millis(1))
+                        .min(deadline),
+                )
+                .await;
+            }
+            result => return result,
+        }
+    }
+}
+
+/// Shared host state captured by the export factory. `native_registry` and
+/// `render_state` are also the handles the headless runtime attaches/clears.
+pub(super) struct NativeExportHost {
+    registry: Arc<Mutex<Option<Arc<NativePluginRegistry>>>>,
+    render_state: Arc<Mutex<Option<RenderState>>>,
+    media_sources: Arc<Mutex<HashMap<String, MediaSourceDescriptor>>>,
+    /// App-owned, export-only staging root. A `pool` destination is encoded
+    /// here and then committed to browser OPFS by the transport; this is not a
+    /// second media store.
+    stage_root: Arc<Mutex<Option<std::path::PathBuf>>>,
+}
+
+impl NativeExportHost {
+    pub(super) fn new() -> Self {
+        Self {
+            registry: Arc::new(Mutex::new(None)),
+            render_state: Arc::new(Mutex::new(None)),
+            media_sources: Arc::new(Mutex::new(HashMap::new())),
+            stage_root: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    pub(super) fn attach_stage_root(&self, root: std::path::PathBuf) {
+        *self.stage_root.lock() = Some(root);
+    }
+
+    pub(super) fn stage_root(&self) -> Option<std::path::PathBuf> {
+        self.stage_root.lock().clone()
+    }
+
+    /// Immutable media-source snapshot for one session. Export jobs bind this
+    /// snapshot when the factory runs, so a later `close_media` cannot change
+    /// the input identity of a job that is already scheduled.
+    pub(super) fn capture_session_sources(
+        &self,
+        session_id: &str,
+    ) -> HashMap<String, MediaSourceDescriptor> {
+        let prefix = format!("{session_id}:");
+        self.media_sources
+            .lock()
+            .iter()
+            .filter(|(key, _)| key.starts_with(&prefix))
+            .map(|(key, source)| (key.clone(), source.clone()))
+            .collect()
+    }
+
+    pub(super) fn registry(&self) -> Option<Arc<NativePluginRegistry>> {
+        self.registry.lock().clone()
+    }
+
+    pub(super) fn render_state(&self) -> Option<RenderState> {
+        self.render_state.lock().clone()
+    }
+
+    pub(super) fn media_source(&self, key: &str) -> Option<MediaSourceDescriptor> {
+        self.media_sources.lock().get(key).cloned()
+    }
+
+    pub(super) fn attach_registry(&self, registry: Arc<NativePluginRegistry>) {
+        *self.registry.lock() = Some(registry);
+    }
+
+    pub(super) fn attach_render_state(&self, state: RenderState) {
+        *self.render_state.lock() = Some(state);
+    }
+
+    pub(super) fn remember_media(&self, key: String, source: MediaSourceDescriptor) {
+        self.media_sources.lock().insert(key, source);
+    }
+
+    pub(super) fn update_media_metadata(
+        &self,
+        key: &str,
+        metadata: serde_json::Map<String, Value>,
+    ) {
+        if let Some(source) = self.media_sources.lock().get_mut(key) {
+            match source
+                .telemetry
+                .get_or_insert_with(|| Value::Object(Default::default()))
+            {
+                Value::Object(fields) => fields.extend(metadata),
+                value => *value = Value::Object(metadata),
+            }
+        }
+    }
+
+    pub(super) fn forget_media(&self, key: &str) {
+        self.media_sources.lock().remove(key);
+    }
+
+    pub(super) fn forget_session_media(&self, session_id: &str) {
+        let prefix = format!("{session_id}:");
+        self.media_sources
+            .lock()
+            .retain(|key, _| !key.starts_with(&prefix));
+    }
+
+    /// Shared fields for the `HeadlessRuntime` struct: attaching through the
+    /// runtime updates the exact handles captured by already-built sessions.
+    pub(super) fn registry_handle(&self) -> Arc<Mutex<Option<Arc<NativePluginRegistry>>>> {
+        self.registry.clone()
+    }
+
+    pub(super) fn render_state_handle(&self) -> Arc<Mutex<Option<RenderState>>> {
+        self.render_state.clone()
+    }
+}
+
+/// Build the host factory consumed by `InMemoryEngineOptions`.
+pub(super) fn factory(
+    host: Arc<NativeExportHost>,
+    native_provider_id: &'static str,
+) -> rimecut_headless::ExportJobDriverFactory {
+    Arc::new(move |request, plan, snapshot| {
+        let config = Arc::new(resolve_native_export_config(
+            request,
+            plan,
+            snapshot,
+            native_provider_id,
+            host.stage_root().as_deref(),
+        )?);
+        // Bind the session's media descriptors now. The host map is mutable
+        // (`close_media`/`dispose` remove entries) but a submitted job must
+        // keep the exact inputs the caller opened.
+        let sources = host.capture_session_sources(&request.session_id);
+        let registry = host.registry().ok_or_else(|| {
+            provider_unavailable(
+                "native export requires the loaded native-codec plugin registry",
+                "runtime.media.codec/v1",
+                Some(native_provider_id),
+            )
+        })?;
+        let render_state = host.render_state().ok_or_else(|| {
+            provider_unavailable(
+                "native export requires the shell RenderState to be attached",
+                "runtime.gpu.device/v1",
+                Some(native_provider_id),
+            )
+        })?;
+        if render_state.gpu.lock().is_none() {
+            return Err(provider_unavailable(
+                "native export GPU has not been initialized",
+                "runtime.gpu.device/v1",
+                Some(native_provider_id),
+            ));
+        }
+        let io = Arc::new(NativeExportIo::new(
+            config.clone(),
+            sources,
+            registry,
+            render_state,
+        ));
+        Ok(Arc::new(NativeExportDriver::new(config, io)) as Arc<dyn AsyncExportJobDriver>)
+    })
+}
+
+/// True when the driver refused a combination that the public Web pipeline can
+/// complete. `HeadlessRuntime::export_start` uses this to atomically move the
+/// session's codec and GPU selections to the public providers instead of
+/// returning success for a silently degraded native export.
+pub(super) fn is_public_web_fallback(error: &EngineError) -> bool {
+    error.detail.get("fallback").and_then(Value::as_str) == Some(PUBLIC_WEB_FALLBACK)
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct NativeExportConfig {
+    pub request: ExportJobRequest,
+    pub plan: ExportPlan,
+    pub provider_id: String,
+    pub scene_payload: Value,
+    pub background: Option<Value>,
+    pub media: HashMap<String, SceneFrameMedia>,
+    pub media_is_video: HashMap<String, bool>,
+    panoramic_media_ids: HashSet<String>,
+    pub width: u32,
+    pub height: u32,
+    pub position_scale: f64,
+    pub fps_numerator: u32,
+    pub fps_denominator: u32,
+    pub codec: String,
+    pub bitrate: u64,
+    pub include_audio: bool,
+    pub audio_sample_rate: u32,
+    pub audio_channels: u32,
+    pub output_path: String,
+    pub output_kind: MediaSourceKind,
+    /// Root the pool staging path was resolved under. Present only for `Pool`.
+    pub stage_root: Option<PathBuf>,
+}
+
+impl NativeExportConfig {
+    fn fps_float(&self) -> f64 {
+        if self.fps_denominator == 0 {
+            return 0.0;
+        }
+        f64::from(self.fps_numerator) / f64::from(self.fps_denominator)
+    }
+
+    fn duration_secs(&self) -> f64 {
+        let fps = self.fps_float();
+        if fps <= 0.0 {
+            0.0
+        } else {
+            self.plan.frame_count as f64 / fps
+        }
+    }
+}
+
+/// Parse and validate everything the native sink needs from the immutable
+/// request + document snapshot. Kept separate from the async driver so the
+/// fallback decision is a pure, testable precondition.
+pub(super) fn resolve_native_export_config(
+    request: &ExportJobRequest,
+    plan: &ExportPlan,
+    snapshot: &Value,
+    native_provider_id: &str,
+    stage_root: Option<&Path>,
+) -> Result<NativeExportConfig, EngineError> {
+    let document: ProjectDocument = serde_json::from_value(snapshot.clone()).map_err(|error| {
+        EngineError::new(
+            EngineErrorCode::ExportFailed,
+            format!("invalid export document snapshot: {error}"),
+        )
+    })?;
+
+    let codec_provider =
+        selected_provider(&document, "runtime.media.codec/v1").ok_or_else(|| {
+            provider_unavailable(
+                "export codec provider is not selected",
+                "runtime.media.codec/v1",
+                None,
+            )
+        })?;
+    let gpu_provider = selected_provider(&document, "runtime.gpu.device/v1").ok_or_else(|| {
+        provider_unavailable(
+            "export GPU provider is not selected",
+            "runtime.gpu.device/v1",
+            None,
+        )
+    })?;
+    if codec_provider != native_provider_id || gpu_provider != native_provider_id {
+        return Err(provider_unavailable(
+            "the selected codec/GPU provider pair is not the native runtime; the native driver cannot encode this request",
+            "runtime.media.codec/v1",
+            Some(native_provider_id),
+        )
+        .with_detail("codecProvider", codec_provider)
+        .with_detail("gpuProvider", gpu_provider));
+    }
+
+    let config = request.encoder_config.as_ref().and_then(Value::as_object);
+    let render_width = document
+        .render_settings
+        .as_ref()
+        .map(|settings| settings.width)
+        .filter(|width| *width > 0)
+        .ok_or_else(|| {
+            EngineError::new(
+                EngineErrorCode::ExportFailed,
+                "project renderSettings.width is required to resolve export dimensions",
+            )
+        })?;
+    let render_height = document
+        .render_settings
+        .as_ref()
+        .map(|settings| settings.height)
+        .filter(|height| *height > 0)
+        .ok_or_else(|| {
+            EngineError::new(
+                EngineErrorCode::ExportFailed,
+                "project renderSettings.height is required to resolve export dimensions",
+            )
+        })?;
+
+    let (width, height) = export_dimensions(config, render_width, render_height)?;
+    let position_scale = f64::from(width) / f64::from(render_width);
+    let (fps_numerator, fps_denominator) = config
+        .and_then(|config| config.get("fps"))
+        .and_then(Value::as_object)
+        .and_then(|fps| {
+            Some((
+                json_u32(fps.get("numerator"))?,
+                json_u32(fps.get("denominator"))?,
+            ))
+        })
+        .unwrap_or((
+            document.timeline.frame_rate_numerator,
+            document.timeline.frame_rate_denominator,
+        ));
+    if fps_numerator == 0 || fps_denominator == 0 {
+        return Err(EngineError::new(
+            EngineErrorCode::ExportFailed,
+            "export fps must contain positive numerator and denominator",
+        ));
+    }
+
+    let format = config
+        .and_then(|config| config.get("format"))
+        .and_then(Value::as_str)
+        .unwrap_or("mp4");
+    let codec = match config
+        .and_then(|config| config.get("codec"))
+        .and_then(Value::as_str)
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("h264") => "h264".to_owned(),
+        Some("hevc") => "hevc".to_owned(),
+        Some(other) => {
+            return Err(EngineError::new(
+                EngineErrorCode::HostUnsupported,
+                format!("native export codec {other:?} is not supported"),
+            )
+            .with_detail("fallback", PUBLIC_WEB_FALLBACK));
+        }
+        None => match resolve_export_codec(format) {
+            Some("hevc") => "hevc".to_owned(),
+            Some(_) => "h264".to_owned(),
+            None => {
+                return Err(EngineError::new(
+                    EngineErrorCode::HostUnsupported,
+                    format!("native export container {format:?} is not supported"),
+                )
+                .with_detail("fallback", PUBLIC_WEB_FALLBACK));
+            }
+        },
+    };
+    let quality = config
+        .and_then(|config| config.get("quality"))
+        .and_then(Value::as_str)
+        .unwrap_or("balanced");
+    let bitrate = config
+        .and_then(|config| json_u64(config.get("bitrate")))
+        .unwrap_or_else(|| {
+            // The native driver names the codec `h264`; the shared ladder uses
+            // the web vocabulary (`avc`). Unknown quality labels default to
+            // `balanced`, matching the previous driver behavior.
+            resolve_export_bitrate(&ExportBitrateRequest {
+                codec: if codec == "hevc" {
+                    ExportVideoCodec::Hevc
+                } else {
+                    ExportVideoCodec::Avc
+                },
+                quality: match quality {
+                    "efficient" => ExportQuality::Efficient,
+                    "high" => ExportQuality::High,
+                    _ => ExportQuality::Balanced,
+                },
+                width: f64::from(width),
+                height: f64::from(height),
+                fps: ExportFrameRate {
+                    numerator: fps_numerator,
+                    denominator: fps_denominator,
+                },
+            })
+        });
+    if bitrate == 0 {
+        return Err(EngineError::new(
+            EngineErrorCode::ExportFailed,
+            "native export bitrate must be nonzero",
+        ));
+    }
+
+    let include_audio = config
+        .and_then(|config| config.get("includeAudio"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let audio_sample_rate = config
+        .and_then(|config| json_u32(config.get("audioSampleRate")))
+        .unwrap_or(document.timeline.sample_rate);
+    let audio_channels = config
+        .and_then(|config| json_u32(config.get("audioChannels")))
+        .unwrap_or(document.timeline.channels);
+    if include_audio || !rimecut_timeline::export_audio_windows(plan).is_empty() {
+        return Err(missing_native_audio_source());
+    }
+
+    let scene = document
+        .scenes
+        .iter()
+        .find(|scene| scene.scene_id == request.scene_id)
+        .ok_or_else(|| {
+            EngineError::new(
+                EngineErrorCode::ExportFailed,
+                format!("scene not found: {}", request.scene_id),
+            )
+        })?;
+
+    let (output_path, output_kind, output_stage_root) = match request.destination.kind {
+        MediaSourceKind::NativePath
+        | MediaSourceKind::AppContainerPath
+        | MediaSourceKind::ContentUri => {
+            let locator = request.destination.locator.trim();
+            if locator.is_empty() {
+                return Err(EngineError::new(
+                    EngineErrorCode::HostUnsupported,
+                    "native export destination locator is empty",
+                )
+                .with_detail("fallback", PUBLIC_WEB_FALLBACK));
+            }
+            (locator.to_owned(), request.destination.kind, None)
+        }
+        MediaSourceKind::Pool => {
+            // The canonical destination stays `pool`; the encoder writes into
+            // the app-owned staging root and the transport commits the exact
+            // finished bytes to browser OPFS afterwards.
+            let root = stage_root.ok_or_else(|| {
+                provider_unavailable(
+                    "native export has no app-owned pool staging root attached",
+                    POOL_STORAGE_CAPABILITY,
+                    Some(native_provider_id),
+                )
+            })?;
+            let path = resolve_pool_stage_path(root, &request.destination.locator)?;
+            (
+                path.to_string_lossy().into_owned(),
+                MediaSourceKind::Pool,
+                Some(root.to_path_buf()),
+            )
+        }
+        MediaSourceKind::RemoteUrl => {
+            return Err(EngineError::new(
+                EngineErrorCode::HostUnsupported,
+                "native export cannot write to a remote URL destination",
+            )
+            .with_detail("destinationKind", format!("{:?}", request.destination.kind))
+            .with_detail("fallback", PUBLIC_WEB_FALLBACK));
+        }
+    };
+
+    let (media, media_is_video) = document_scene_media(&document, render_width, render_height);
+    let panoramic_media_ids = document
+        .media
+        .iter()
+        .filter(|reference| {
+            let metadata = &reference.metadata["panoramic"];
+            matches!(
+                metadata
+                    .get("projection")
+                    .or_else(|| metadata.get("type"))
+                    .and_then(Value::as_str),
+                Some("fisheye" | "equirectangular")
+            ) || metadata["needsStitching"].as_bool() == Some(true)
+                || metadata["sourceDevice"]
+                    .as_str()
+                    .is_some_and(|device| !device.is_empty())
+        })
+        .map(|reference| reference.media_id.clone())
+        .collect();
+
+    // The shared export plan already yields absolute scene ticks and
+    // output-relative PTS, so this offset is never re-applied to a scheduled
+    // frame. It only proves the request range is representable in media time.
+    let start_ticks = i64::try_from(
+        (i128::from(request.start_us) * i128::from(TICKS_PER_SECOND) + 500_000) / 1_000_000,
+    )
+    .map_err(|_| {
+        EngineError::new(
+            EngineErrorCode::ExportFailed,
+            "export start time exceeds the media-time range",
+        )
+    })?;
+    if start_ticks < 0 {
+        return Err(EngineError::new(
+            EngineErrorCode::ExportFailed,
+            "export start time must be nonnegative",
+        ));
+    }
+
+    Ok(NativeExportConfig {
+        request: request.clone(),
+        plan: plan.clone(),
+        provider_id: native_provider_id.to_owned(),
+        scene_payload: scene.payload.clone(),
+        background: document
+            .render_settings
+            .as_ref()
+            .map(|settings| settings.background.clone()),
+        media,
+        media_is_video,
+        panoramic_media_ids,
+        width,
+        height,
+        position_scale,
+        fps_numerator,
+        fps_denominator,
+        codec,
+        bitrate,
+        include_audio,
+        audio_sample_rate,
+        audio_channels,
+        output_path,
+        output_kind,
+        stage_root: output_stage_root,
+    })
+}
+
+/// Media dimensions/rotation the scene builder needs, derived from the bound
+/// document. Missing metadata falls back to the canvas size; video kinds come
+/// from the document's own media type so preview and export agree.
+pub(super) fn document_scene_media(
+    document: &ProjectDocument,
+    render_width: u32,
+    render_height: u32,
+) -> (HashMap<String, SceneFrameMedia>, HashMap<String, bool>) {
+    let mut media = HashMap::new();
+    let mut media_is_video = HashMap::new();
+    for reference in &document.media {
+        let Some(metadata) = reference.metadata.as_object() else {
+            continue;
+        };
+        let media_width = json_u32(metadata.get("width")).unwrap_or(render_width);
+        let media_height = json_u32(metadata.get("height")).unwrap_or(render_height);
+        let rotation = metadata
+            .get("rotation")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
+        media.insert(
+            reference.media_id.clone(),
+            SceneFrameMedia {
+                width: media_width.max(1),
+                height: media_height.max(1),
+                rotation,
+            },
+        );
+        media_is_video.insert(
+            reference.media_id.clone(),
+            metadata.get("type").and_then(Value::as_str) == Some("video"),
+        );
+    }
+    (media, media_is_video)
+}
+
+fn selected_provider<'a>(document: &'a ProjectDocument, capability: &str) -> Option<&'a str> {
+    document
+        .providers
+        .get(capability)
+        .map(|selection| selection.provider_id.as_str())
+}
+
+fn provider_unavailable(message: &str, capability: &str, selected: Option<&str>) -> EngineError {
+    let mut error = EngineError::new(EngineErrorCode::ProviderUnavailable, message)
+        .with_detail("capability", capability)
+        .with_detail("fallback", PUBLIC_WEB_FALLBACK);
+    if let Some(selected) = selected {
+        error = error.with_detail("selectedProvider", selected);
+    }
+    error
+}
+
+fn missing_native_audio_source() -> EngineError {
+    EngineError::new(
+        EngineErrorCode::ProviderUnavailable,
+        "native export cannot produce audio: no native audio-source decode operation is declared; export_feed_audio_binary_v1 accepts host-decoded PCM only",
+    )
+    .with_detail("capability", NATIVE_AUDIO_SOURCE_CAPABILITY)
+    .with_detail("declaredOperations", json!(["export_feed_audio_binary_v1"]))
+    .with_detail("requiredInput", "host-decoded PCM")
+    .with_detail("fallback", PUBLIC_WEB_FALLBACK)
+}
+
+fn export_dimensions(
+    config: Option<&Map<String, Value>>,
+    render_width: u32,
+    render_height: u32,
+) -> Result<(u32, u32), EngineError> {
+    if let (Some(width), Some(height)) = (
+        config.and_then(|config| json_u32(config.get("width"))),
+        config.and_then(|config| json_u32(config.get("height"))),
+    ) {
+        if width == 0 || height == 0 {
+            return Err(EngineError::new(
+                EngineErrorCode::ExportFailed,
+                "explicit export width and height must be positive",
+            ));
+        }
+        return Ok((width, height));
+    }
+    let resolution_height = config
+        .and_then(|config| json_u32(config.get("resolutionHeight")))
+        .unwrap_or(render_height)
+        .max(2);
+    let aspect = f64::from(render_width) / f64::from(render_height);
+    let scaled_width = (f64::from(resolution_height) * aspect / 2.0).round() * 2.0;
+    let width = (scaled_width as u32).max(2) & !1;
+    let height = resolution_height & !1;
+    Ok((width, height))
+}
+
+fn json_u32(value: Option<&Value>) -> Option<u32> {
+    let value = value?;
+    value
+        .as_u64()
+        .or_else(|| {
+            value
+                .as_f64()
+                .filter(|value| value.is_finite() && *value >= 0.0)
+                .map(|value| value as u64)
+        })
+        .and_then(|value| u32::try_from(value).ok())
+}
+
+fn json_u64(value: Option<&Value>) -> Option<u64> {
+    let value = value?;
+    value.as_u64().or_else(|| {
+        value
+            .as_f64()
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|value| value as u64)
+    })
+}
+
+/// Capability an attached native export staging root stands for. The root is
+/// export-only: committed output still lives in the browser OPFS pool.
+const POOL_STORAGE_CAPABILITY: &str = "runtime.storage.pool/v1";
+
+fn invalid_pool_locator(locator: &str, reason: &str) -> EngineError {
+    EngineError::new(
+        EngineErrorCode::ExportFailed,
+        format!("pool export locator {locator:?} is invalid: {reason}"),
+    )
+    .with_detail("destinationKind", "pool")
+    .with_detail("locator", locator.to_owned())
+}
+
+fn validate_pool_component(component: &str) -> Result<(), &'static str> {
+    if component.is_empty() {
+        return Err("empty path component");
+    }
+    if component == "." || component == ".." {
+        return Err("relative path component");
+    }
+    if component
+        .chars()
+        .any(|character| matches!(character, '/' | '\\' | ':' | '\0'))
+    {
+        return Err(
+            "path separators, drive prefixes and stream suffixes are not allowed in a component",
+        );
+    }
+    // Windows silently strips these, which would make the staged path differ
+    // from the committed pool key.
+    if component.ends_with(' ') || component.ends_with('.') {
+        return Err("trailing space or dot would be normalized by the filesystem");
+    }
+    Ok(())
+}
+
+/// Resolve a canonical pool locator (`<directory>/<key>`) to the app-owned
+/// staging path the native encoder writes. The `OPFSAdapter(directory).set(key)`
+/// contract has exactly one directory level and one key, so anything else is
+/// rejected instead of being reinterpreted.
+pub(super) fn resolve_pool_stage_path(root: &Path, locator: &str) -> Result<PathBuf, EngineError> {
+    if locator.is_empty() {
+        return Err(invalid_pool_locator(locator, "locator is empty"));
+    }
+    if locator.trim() != locator {
+        return Err(invalid_pool_locator(
+            locator,
+            "locator must not have surrounding whitespace",
+        ));
+    }
+    let components: Vec<&str> = locator.split('/').collect();
+    if components.len() != 2 {
+        return Err(invalid_pool_locator(
+            locator,
+            "expected exactly `<directory>/<key>`",
+        ));
+    }
+    for component in &components {
+        validate_pool_component(component)
+            .map_err(|reason| invalid_pool_locator(locator, reason))?;
+    }
+    Ok(root.join(components[0]).join(components[1]))
+}
+
+/// Prove the staged file really lives under the attached root after the
+/// directory exists. Lexical validation already rejected traversal; this also
+/// rejects a symlinked directory that escapes the app-owned root.
+fn verify_stage_containment(root: &Path, path: &Path) -> Result<(), EngineError> {
+    let root = root.canonicalize().map_err(|error| {
+        EngineError::new(
+            EngineErrorCode::ExportFailed,
+            format!("native export staging root is not accessible: {error}"),
+        )
+        .with_detail("stageRoot", root.to_string_lossy().into_owned())
+    })?;
+    let parent = path.parent().ok_or_else(|| {
+        EngineError::new(
+            EngineErrorCode::ExportFailed,
+            "native export staging path has no parent directory",
+        )
+    })?;
+    let parent = parent.canonicalize().map_err(|error| {
+        EngineError::new(
+            EngineErrorCode::ExportFailed,
+            format!("native export staging directory is not accessible: {error}"),
+        )
+        .with_detail("stageRoot", root.to_string_lossy().into_owned())
+    })?;
+    if !parent.starts_with(&root) {
+        return Err(EngineError::new(
+            EngineErrorCode::ExportFailed,
+            "native export staging path escapes the app-owned staging root",
+        )
+        .with_detail("stageRoot", root.to_string_lossy().into_owned())
+        .with_detail("stagePath", path.to_string_lossy().into_owned()));
+    }
+    Ok(())
+}
+
+/// Remove only one job's staged output. Missing files are already clean.
+fn remove_stage_file(path: &Path) {
+    let _ = std::fs::remove_file(path);
+}
+
+/// Host IO boundary. The real implementation talks to the native codec and the
+/// shared `RenderState`; tests substitute a sink that writes a real file so
+/// cancellation/failure/output-length behavior is exercised without a GPU.
+pub(super) trait NativeExportSink: Send + Sync {
+    fn begin<'a>(&'a self, config: &'a NativeExportConfig) -> BoxedFuture<'a, ()>;
+    fn feed<'a>(&'a self, frame: Value, timestamp_secs: f64) -> BoxedFuture<'a, ()>;
+    /// Returns the byte length reported by the encoder, when the ABI can
+    /// report one (Android content URIs). `None` means finalize must stat the
+    /// actual output path.
+    fn finish<'a>(&'a self) -> BoxedFuture<'a, Option<u64>>;
+    fn cancel<'a>(&'a self) -> BoxedFuture<'a, ()>;
+    fn materialize<'a>(
+        &'a self,
+        textures: &'a [SceneFrameTexture],
+        frame: &'a mut FrameDescriptor,
+    ) -> BoxedFuture<'a, ()>;
+    fn release<'a>(&'a self) -> BoxedFuture<'a, ()>;
+}
+
+/// Textures a single `materialize` call touched. `cacheable` ids stay in the
+/// compositor texture store because another frame at the same revision will
+/// reuse them; `ephemeral` ids are nested-scene outputs that only exist for
+/// this frame and are released as soon as the frame is submitted.
+#[derive(Default)]
+pub(super) struct MaterializeReport {
+    pub(super) cacheable: Vec<String>,
+    pub(super) ephemeral: Vec<String>,
+}
+
+/// Where a materializer resolves a session media descriptor.
+///
+/// Render sessions follow the live host map (they own it for the session's
+/// lifetime). Export jobs bind a [`MediaSourceCatalog::Captured`] snapshot the
+/// moment the factory runs, so `close_media`/`dispose` cannot change the input
+/// identity of an already submitted job.
+pub(super) enum MediaSourceCatalog {
+    Live(Arc<NativeExportHost>),
+    Captured(HashMap<String, MediaSourceDescriptor>),
+}
+
+impl MediaSourceCatalog {
+    fn get(&self, key: &str) -> Option<MediaSourceDescriptor> {
+        match self {
+            Self::Live(host) => host.media_source(key),
+            Self::Captured(sources) => sources.get(key).cloned(),
+        }
+    }
+}
+
+/// Session-scoped materializer shared by the export sink and the native
+/// preview driver. It owns only work that is independent of the export
+/// schedule: media decoders (one per occurrence for the lifetime of the
+/// session/job), uploaded texture recipes and nested-scene compositing. Every
+/// upload and render targets the single attached `RenderState`.
+pub(super) struct NativeResourceMaterializer {
+    sources: MediaSourceCatalog,
+    registry: Arc<NativePluginRegistry>,
+    render_state: RenderState,
+    session_id: String,
+    role: &'static str,
+    decoder_prefix: String,
+    media_is_video: HashMap<String, bool>,
+    opened_media: Mutex<HashMap<String, String>>,
+    uploaded: Mutex<HashMap<String, String>>,
+}
+
+impl NativeResourceMaterializer {
+    pub(super) fn new(
+        sources: MediaSourceCatalog,
+        registry: Arc<NativePluginRegistry>,
+        render_state: RenderState,
+        session_id: impl Into<String>,
+        media_is_video: HashMap<String, bool>,
+        decoder_prefix: impl Into<String>,
+        role: &'static str,
+    ) -> Self {
+        Self {
+            sources,
+            registry,
+            render_state,
+            session_id: session_id.into(),
+            role,
+            decoder_prefix: decoder_prefix.into(),
+            media_is_video,
+            opened_media: Mutex::new(HashMap::new()),
+            uploaded: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn media_key(&self, media_id: &str) -> String {
+        format!("{}:{}", self.session_id, media_id)
+    }
+
+    /// Owner-qualified texture-store key for a frame-scoped resource id.
+    /// Render sessions and export jobs share one `RenderState`, so unqualified
+    /// authored ids would collide across owners.
+    fn owned_id(&self, id: &str) -> String {
+        owner_texture_id(&self.decoder_prefix, id)
+    }
+
+    async fn open_media_for(
+        &self,
+        media_id: &str,
+        occurrence_id: &str,
+    ) -> Result<String, EngineError> {
+        let occurrence_key = format!("{occurrence_id}@{media_id}");
+        if let Some(native_id) = self.opened_media.lock().get(&occurrence_key).cloned() {
+            return Ok(native_id);
+        }
+        let source = self.sources.get(&self.media_key(media_id)).ok_or_else(|| {
+            EngineError::new(
+                EngineErrorCode::MediaSourceUnreadable,
+                format!(
+                    "{} media {media_id} has no opened host source; open it before rendering",
+                    self.role
+                ),
+            )
+            .with_detail("mediaId", media_id)
+            .with_detail("occurrenceId", occurrence_id)
+        })?;
+        if matches!(
+            source.kind,
+            MediaSourceKind::Pool | MediaSourceKind::RemoteUrl
+        ) {
+            return Err(EngineError::new(
+                EngineErrorCode::MediaSourceUnreadable,
+                format!("native {} cannot decode {:?} media {media_id}; only host-resolvable paths and content URIs are supported", self.role, source.kind),
+            )
+            .with_detail("mediaId", media_id)
+            .with_detail("fallback", PUBLIC_WEB_FALLBACK));
+        }
+        let native_id = format!("{}:{occurrence_key}", self.decoder_prefix);
+        self.registry
+            .invoke(
+                NATIVE_CODEC_PLUGIN_ID,
+                "media_open",
+                json!({
+                    "mediaId": native_id,
+                    "path": source.locator,
+                    "inputFd": null,
+                    "inputOffset": null,
+                    "inputLength": null,
+                }),
+            )
+            .await
+            .map_err(|error| {
+                EngineError::new(
+                    EngineErrorCode::MediaSourceUnreadable,
+                    format!(
+                        "native {} media open failed for {media_id}: {error}",
+                        self.role
+                    ),
+                )
+                .with_detail("mediaId", media_id)
+            })?;
+        self.opened_media
+            .lock()
+            .insert(occurrence_key, native_id.clone());
+        Ok(native_id)
+    }
+
+    async fn decode_texture(&self, texture: &SceneFrameTexture) -> Result<String, EngineError> {
+        let media_id = texture.media_id.as_deref().ok_or_else(|| {
+            EngineError::new(
+                EngineErrorCode::HostUnsupported,
+                format!(
+                    "native {} texture {} is missing its mediaId",
+                    self.role, texture.id
+                ),
+            )
+            .with_detail("textureId", texture.id.clone())
+        })?;
+        let native_id = self
+            .open_media_for(media_id, &texture.occurrence_id)
+            .await?;
+        let source_ticks = decoded_source_ticks(texture)?;
+        let time_secs = source_ticks / TICKS_PER_SECOND as f64;
+        let decoded = decode_until_ready(
+            || {
+                self.registry.invoke(
+                    NATIVE_CODEC_PLUGIN_ID,
+                    "media_decode_frame",
+                    json!({ "mediaId": native_id, "timeSecs": time_secs, "exact": true }),
+                )
+            },
+            std::time::Duration::from_secs(5),
+        )
+        .await
+        .map_err(|error| {
+            EngineError::new(
+                EngineErrorCode::ProviderRuntimeError,
+                format!(
+                    "native {} decode failed for {}: {error}",
+                    self.role, texture.id
+                ),
+            )
+            .with_detail("textureId", texture.id.clone())
+            .with_detail("mediaId", media_id.to_owned())
+        })?;
+        decoded
+            .get("textureId")
+            .and_then(serde_json::Value::as_str)
+            .filter(|value| !value.is_empty())
+            .map(ToOwned::to_owned)
+            .ok_or_else(|| {
+                EngineError::new(
+                    EngineErrorCode::ProviderRuntimeError,
+                    format!(
+                        "native {} decode returned no texture id for {}",
+                        self.role, texture.id
+                    ),
+                )
+                .with_detail("textureId", texture.id.clone())
+            })
+    }
+
+    fn load_image(&self, texture: &SceneFrameTexture, upload_id: &str) -> Result<(), EngineError> {
+        let media_id = texture.media_id.as_deref().ok_or_else(|| {
+            EngineError::new(
+                EngineErrorCode::HostUnsupported,
+                format!(
+                    "native {} image texture {} is missing its mediaId",
+                    self.role, texture.id
+                ),
+            )
+            .with_detail("textureId", texture.id.clone())
+        })?;
+        let source = self.sources.get(&self.media_key(media_id)).ok_or_else(|| {
+            EngineError::new(
+                EngineErrorCode::MediaSourceUnreadable,
+                format!(
+                    "native {} image {media_id} has no opened host source",
+                    self.role
+                ),
+            )
+            .with_detail("mediaId", media_id)
+        })?;
+        match source.kind {
+            MediaSourceKind::NativePath | MediaSourceKind::AppContainerPath => {
+                let signature = format!("image:{}:{:?}", source.locator, source.kind);
+                if self
+                    .uploaded
+                    .lock()
+                    .get(upload_id)
+                    .is_some_and(|current| current == &signature)
+                {
+                    return Ok(());
+                }
+                crate::rendering::commands::load_image_texture(
+                    &self.render_state,
+                    upload_id.to_owned(),
+                    source.locator,
+                )
+                .map_err(|error| {
+                    EngineError::new(
+                        EngineErrorCode::ProviderRuntimeError,
+                        format!(
+                            "native {} image load failed for {media_id}: {error}",
+                            self.role
+                        ),
+                    )
+                    .with_detail("mediaId", media_id)
+                })?;
+                self.uploaded.lock().insert(upload_id.to_owned(), signature);
+                Ok(())
+            }
+            MediaSourceKind::ContentUri => Err(EngineError::new(
+                EngineErrorCode::HostUnsupported,
+                format!(
+                    "native {} has no image decoder for content URI media {media_id}",
+                    self.role
+                ),
+            )
+            .with_detail("mediaId", media_id)
+            .with_detail("fallback", PUBLIC_WEB_FALLBACK)),
+            MediaSourceKind::Pool | MediaSourceKind::RemoteUrl => Err(EngineError::new(
+                EngineErrorCode::MediaSourceUnreadable,
+                format!(
+                    "native {} cannot read pool/remote image {media_id}",
+                    self.role
+                ),
+            )
+            .with_detail("mediaId", media_id)),
+        }
+    }
+
+    fn upload_recipe(
+        &self,
+        texture: &SceneFrameTexture,
+        upload_id: &str,
+        recipe: &Map<String, Value>,
+    ) -> Result<(), EngineError> {
+        let kind = recipe
+            .get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or(texture.kind.as_str());
+        let failure = |error: String| {
+            EngineError::new(
+                EngineErrorCode::ProviderRuntimeError,
+                format!("native {} recipe {} failed: {error}", self.role, texture.id),
+            )
+            .with_detail("textureId", texture.id.clone())
+        };
+        match kind {
+            "solid-color" => {
+                let color = recipe
+                    .get("color")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| failure("solid-color recipe is missing color".into()))?;
+                crate::rendering::commands::upload_solid_color_texture(
+                    &self.render_state,
+                    upload_id.to_owned(),
+                    color,
+                    texture.width,
+                    texture.height,
+                )
+                .map_err(failure)
+            }
+            "linear-gradient" => {
+                let angle = recipe
+                    .get("angleDegrees")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0) as f32;
+                let start = recipe
+                    .get("startColor")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| {
+                        failure("linear-gradient recipe is missing startColor".into())
+                    })?;
+                let end = recipe
+                    .get("endColor")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| failure("linear-gradient recipe is missing endColor".into()))?;
+                crate::rendering::commands::upload_linear_gradient_texture(
+                    &self.render_state,
+                    upload_id.to_owned(),
+                    texture.width,
+                    texture.height,
+                    angle,
+                    start,
+                    end,
+                )
+                .map_err(failure)
+            }
+            "mask-shape" => {
+                let shape = recipe
+                    .get("shape")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| failure("mask-shape recipe is missing shape".into()))?;
+                if shape == "pixelmask" || recipe.contains_key("matteTextureId") {
+                    return Err(EngineError::new(
+                        EngineErrorCode::HostUnsupported,
+                        format!(
+                            "native {} cannot materialize pixel-mask matte for {} without a provider-supplied matte texture",
+                            self.role, texture.id
+                        ),
+                    )
+                    .with_detail("textureId", texture.id.clone())
+                    .with_detail("capability", "mask-pixelmask")
+                    .with_detail("fallback", PUBLIC_WEB_FALLBACK));
+                }
+                let mut normalized = recipe.clone();
+                if !normalized.contains_key("maskWidth") {
+                    if let Some(value) = normalized.get("width").cloned() {
+                        normalized.insert("maskWidth".into(), value);
+                    }
+                }
+                if !normalized.contains_key("maskHeight") {
+                    if let Some(value) = normalized.get("height").cloned() {
+                        normalized.insert("maskHeight".into(), value);
+                    }
+                }
+                normalized.insert("width".into(), Value::from(texture.width));
+                normalized.insert("height".into(), Value::from(texture.height));
+                let recipe_json = serde_json::to_string(&normalized).map_err(|error| {
+                    failure(format!("mask-shape recipe encode failed: {error}"))
+                })?;
+                crate::rendering::commands::upload_mask_recipe_texture(
+                    &self.render_state,
+                    upload_id.to_owned(),
+                    &recipe_json,
+                    None,
+                )
+                .map_err(failure)
+            }
+            "graphic" | "css-background" => {
+                let recipe_json = serde_json::to_string(recipe)
+                    .map_err(|error| failure(format!("{kind} recipe encode failed: {error}")))?;
+                crate::rendering::commands::upload_recipe_texture(
+                    &self.render_state,
+                    upload_id.to_owned(),
+                    &recipe_json,
+                )
+                .map_err(failure)
+            }
+            "text" => {
+                let recipe_json = text_recipe_json(texture, recipe)?;
+                crate::rendering::commands::upload_recipe_texture(
+                    &self.render_state,
+                    upload_id.to_owned(),
+                    &recipe_json,
+                )
+                .map_err(failure)
+            }
+            other => Err(EngineError::new(
+                EngineErrorCode::HostUnsupported,
+                format!(
+                    "native {} does not implement texture recipe kind {other:?}",
+                    self.role
+                ),
+            )
+            .with_detail("textureId", texture.id.clone())
+            .with_detail("fallback", PUBLIC_WEB_FALLBACK)),
+        }
+    }
+
+    /// Render a fully materialized nested frame on the already-attached
+    /// compositor device and publish it under the parent texture id. The
+    /// resulting texture participates in the normal release lifecycle.
+    fn render_scene_texture(
+        &self,
+        texture: &SceneFrameTexture,
+        upload_id: &str,
+        frame: &FrameDescriptor,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.render_state.gpu.lock();
+        let runtime = guard.as_mut().ok_or_else(|| {
+            EngineError::new(
+                EngineErrorCode::ProviderUnavailable,
+                format!(
+                    "native {} scene texture requires the initialized GPU runtime",
+                    self.role
+                ),
+            )
+        })?;
+        let rendered = runtime
+            .compositor
+            .render_frame_to_texture(&runtime.context, frame)
+            .map_err(|error| {
+                EngineError::new(
+                    EngineErrorCode::RenderFailed,
+                    format!(
+                        "native {} nested scene render failed for {}: {error}",
+                        self.role, texture.id
+                    ),
+                )
+                .with_detail("textureId", texture.id.clone())
+            })?;
+        runtime.compositor.upsert_texture(
+            upload_id.to_owned(),
+            rendered,
+            frame.width,
+            frame.height,
+        );
+        drop(guard);
+        self.uploaded
+            .lock()
+            .insert(upload_id.to_owned(), "scene".to_owned());
+        Ok(())
+    }
+
+    /// Materialize `textures` for `frame` and record what this call touched.
+    /// Callers that return the frame to an owner retain `cacheable` entries
+    /// until the session/job ends; `ephemeral` nested outputs are released as
+    /// soon as the composited result is submitted.
+    pub(super) fn materialize_into<'a>(
+        &'a self,
+        textures: &'a [SceneFrameTexture],
+        frame: &'a mut FrameDescriptor,
+        report: &'a mut MaterializeReport,
+    ) -> BoxedFuture<'a, ()> {
+        Box::pin(async move {
+            let mut aliases: HashMap<String, String> = HashMap::new();
+            for texture in textures {
+                // Canonical template offscreen resource: Rust already supplied
+                // the nested output with exact full-path IDs. Materialize its
+                // child requests on this same device, render the child frame
+                // offscreen, and publish it under the parent texture id. No
+                // geometry/timing math happens here; the parent layer
+                // transform is owned by Rust.
+                if let Some(child) = texture.scene.as_ref() {
+                    reject_visual_diagnostics(&child.diagnostics)?;
+                    let mut child_frame = child.frame.clone();
+                    self.materialize_into(&child.textures, &mut child_frame, report)
+                        .await?;
+                    let owned_id = self.owned_id(&texture.id);
+                    self.render_scene_texture(texture, &owned_id, &child_frame)?;
+                    report.ephemeral.push(owned_id.clone());
+                    aliases.insert(texture.id.clone(), owned_id);
+                    continue;
+                }
+                if texture.kind == "pixelmask" {
+                    return Err(EngineError::new(
+                        EngineErrorCode::HostUnsupported,
+                        format!(
+                            "native {} cannot load provider pixel-mask matte {}",
+                            self.role, texture.id
+                        ),
+                    )
+                    .with_detail("textureId", texture.id.clone())
+                    .with_detail("capability", "mask-pixelmask")
+                    .with_detail("fallback", PUBLIC_WEB_FALLBACK));
+                }
+                if texture.kind == "scene" {
+                    return Err(EngineError::new(
+                        EngineErrorCode::ExportFailed,
+                        format!(
+                            "scene texture {} has no nested SceneFrameOutput",
+                            texture.id
+                        ),
+                    )
+                    .with_detail("textureId", texture.id.clone())
+                    .with_detail("occurrenceId", texture.occurrence_id.clone()));
+                }
+                if let Some(recipe) = texture.recipe.as_ref().and_then(Value::as_object) {
+                    let kind = recipe
+                        .get("kind")
+                        .and_then(Value::as_str)
+                        .unwrap_or(texture.kind.as_str());
+                    if matches!(
+                        kind,
+                        "solid-color"
+                            | "linear-gradient"
+                            | "mask-shape"
+                            | "text"
+                            | "graphic"
+                            | "css-background"
+                    ) {
+                        let owned_id = self.owned_id(&texture.id);
+                        let signature = format!(
+                            "recipe:{}x{}:{}",
+                            texture.width,
+                            texture.height,
+                            serde_json::to_string(recipe).unwrap_or_default()
+                        );
+                        let needs_upload = self
+                            .uploaded
+                            .lock()
+                            .get(&owned_id)
+                            .map(|current| current != &signature)
+                            .unwrap_or(true);
+                        if needs_upload {
+                            self.upload_recipe(texture, &owned_id, recipe)?;
+                            self.uploaded.lock().insert(owned_id.clone(), signature);
+                        }
+                        report.cacheable.push(owned_id.clone());
+                        aliases.insert(texture.id.clone(), owned_id);
+                        continue;
+                    }
+                }
+                let is_video = texture.kind == "video"
+                    || texture
+                        .media_id
+                        .as_ref()
+                        .and_then(|media_id| self.media_is_video.get(media_id))
+                        .copied()
+                        .unwrap_or(false);
+                if is_video {
+                    let native_texture_id = self.decode_texture(texture).await?;
+                    aliases.insert(texture.id.clone(), native_texture_id);
+                } else if texture.media_id.is_some() {
+                    let owned_id = self.owned_id(&texture.id);
+                    self.load_image(texture, &owned_id)?;
+                    report.cacheable.push(owned_id.clone());
+                    aliases.insert(texture.id.clone(), owned_id);
+                } else {
+                    return Err(EngineError::new(
+                        EngineErrorCode::HostUnsupported,
+                        format!(
+                            "native {} cannot materialize texture {} ({}) without a recipe or media source",
+                            self.role, texture.id, texture.kind
+                        ),
+                    )
+                    .with_detail("textureId", texture.id.clone())
+                    .with_detail("occurrenceId", texture.occurrence_id.clone())
+                    .with_detail("fallback", PUBLIC_WEB_FALLBACK));
+                }
+            }
+            rewrite_texture_ids(frame, &aliases);
+            Ok(())
+        })
+    }
+
+    /// Release specific texture-store entries (nested outputs, cache purge).
+    pub(super) fn release_ids(&self, ids: &[String]) {
+        if ids.is_empty() {
+            return;
+        }
+        let mut guard = self.render_state.gpu.lock();
+        let Some(runtime) = guard.as_mut() else {
+            return;
+        };
+        for id in ids {
+            runtime.compositor.release_texture(id);
+        }
+        drop(guard);
+        let mut uploaded = self.uploaded.lock();
+        for id in ids {
+            uploaded.remove(id);
+        }
+    }
+
+    /// Drop cached uploads that the latest frame no longer references. This
+    /// keeps session-scoped resources bounded by the active scene instead of
+    /// accumulating one texture per historical element.
+    pub(super) fn purge_unused(&self, keep: &std::collections::HashSet<String>) {
+        let stale: Vec<String> = self
+            .uploaded
+            .lock()
+            .keys()
+            .filter(|id| !keep.contains(*id))
+            .cloned()
+            .collect();
+        self.release_ids(&stale);
+    }
+
+    pub(super) fn release_textures(&self) {
+        let uploaded: Vec<String> = self.uploaded.lock().drain().map(|(id, _)| id).collect();
+        if uploaded.is_empty() {
+            return;
+        }
+        let mut guard = self.render_state.gpu.lock();
+        if let Some(runtime) = guard.as_mut() {
+            for id in uploaded {
+                runtime.compositor.release_texture(&id);
+            }
+        }
+    }
+
+    pub(super) async fn close_open_media(&self) {
+        let ids: Vec<String> = self.opened_media.lock().drain().map(|(_, id)| id).collect();
+        for id in ids {
+            let _ = self
+                .registry
+                .invoke(
+                    NATIVE_CODEC_PLUGIN_ID,
+                    "media_close",
+                    json!({ "mediaId": id }),
+                )
+                .await;
+        }
+    }
+}
+
+/// Decode time for a materialized video texture, in source ticks.
+///
+/// Rust resolve deliberately emits fractional source ticks for retimed
+/// positions, so the value crosses this boundary as an f64. Falling back to
+/// the timeline `localTime` would silently decode an untrimmed, unmapped
+/// sample.
+fn decoded_source_ticks(texture: &SceneFrameTexture) -> Result<f64, EngineError> {
+    let invalid = |message: String, raw: Option<&Value>| {
+        let mut error = EngineError::new(EngineErrorCode::HostMessageInvalid, message)
+            .with_detail("textureId", texture.id.clone())
+            .with_detail("occurrenceId", texture.occurrence_id.clone());
+        if let Some(raw) = raw {
+            error = error.with_detail("sourceTime", raw.clone());
+        }
+        error
+    };
+    match texture.source_time.as_ref() {
+        Some(Value::Number(number)) => number
+            .as_f64()
+            .filter(|ticks| ticks.is_finite())
+            .ok_or_else(|| {
+                invalid(
+                    format!(
+                        "native video texture {} has a non-finite sourceTime; refusing to decode the timeline time",
+                        texture.id
+                    ),
+                    texture.source_time.as_ref(),
+                )
+            }),
+        Some(other) => Err(invalid(
+            format!(
+                "native video texture {} has a non-numeric sourceTime; refusing to decode the timeline time",
+                texture.id
+            ),
+            Some(other),
+        )),
+        None => Err(invalid(
+            format!(
+                "native video texture {} is missing its sourceTime; refusing to decode the timeline time",
+                texture.id
+            ),
+            None,
+        )),
+    }
+}
+
+/// Qualify a frame-scoped resource id with the materializer that owns it.
+///
+/// Every materializer uploads into the one attached `RenderState`, so authored
+/// frame ids are only unique inside a frame. Owners (render sessions and
+/// export jobs) namespace them explicitly.
+fn owner_texture_id(owner: &str, id: &str) -> String {
+    format!("{owner}::{id}")
+}
+
+/// Encode a text texture recipe for the shared rasterizer.
+///
+/// The shared rasterizer owns background, decoration, text animation and
+/// animation timing, so the complete authored recipe crosses this boundary;
+/// narrowing it to the legacy fixed-font fields would rasterize plain static
+/// text. Geometry comes from the materialized texture.
+fn text_recipe_json(
+    texture: &SceneFrameTexture,
+    recipe: &Map<String, Value>,
+) -> Result<String, EngineError> {
+    let mut complete = recipe.clone();
+    complete.insert("kind".into(), Value::from("text"));
+    complete.insert("width".into(), Value::from(texture.width));
+    complete.insert("height".into(), Value::from(texture.height));
+    serde_json::to_string(&complete).map_err(|error| {
+        EngineError::new(
+            EngineErrorCode::ProviderRuntimeError,
+            format!("native text recipe encode failed: {error}"),
+        )
+        .with_detail("textureId", texture.id.clone())
+    })
+}
+
+/// Export-sink adapter: the codec lifecycle stays here, while all resource
+/// materialization is delegated to the shared session-scoped materializer.
+struct NativeExportIo {
+    config: Arc<NativeExportConfig>,
+    resources: NativeResourceMaterializer,
+    registry: Arc<NativePluginRegistry>,
+    encoder_started: AtomicBool,
+    frame_textures: Mutex<HashSet<String>>,
+}
+
+impl NativeExportIo {
+    fn new(
+        config: Arc<NativeExportConfig>,
+        sources: HashMap<String, MediaSourceDescriptor>,
+        registry: Arc<NativePluginRegistry>,
+        render_state: RenderState,
+    ) -> Self {
+        let resources = NativeResourceMaterializer::new(
+            MediaSourceCatalog::Captured(sources),
+            registry.clone(),
+            render_state,
+            config.request.session_id.clone(),
+            config.media_is_video.clone(),
+            format!("export:{}", config.request.job_id),
+            "export",
+        );
+        Self {
+            config,
+            resources,
+            registry,
+            encoder_started: AtomicBool::new(false),
+            frame_textures: Mutex::new(HashSet::new()),
+        }
+    }
+
+    fn release_textures(&self) {
+        self.resources.release_textures();
+    }
+
+    async fn close_open_media(&self) {
+        self.resources.close_open_media().await;
+    }
+
+    /// Prepare the app-owned staging file before the codec opens it. Only this
+    /// job's path is touched: the parent directory is shared with other jobs
+    /// of the same pool directory.
+    fn prepare_stage_output(&self) -> Result<(), EngineError> {
+        if self.config.output_kind != MediaSourceKind::Pool {
+            return Ok(());
+        }
+        let path = Path::new(&self.config.output_path);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|error| {
+                EngineError::new(
+                    EngineErrorCode::ExportFailed,
+                    format!("native export cannot create its staging directory: {error}"),
+                )
+                .with_detail("stagePath", self.config.output_path.clone())
+            })?;
+            if let Some(root) = self.config.stage_root.as_deref() {
+                verify_stage_containment(root, path)?;
+            }
+        }
+        // A retried job id must not observe bytes from the previous attempt.
+        remove_stage_file(path);
+        Ok(())
+    }
+
+    fn discard_stage_output(&self) {
+        if self.config.output_kind == MediaSourceKind::Pool {
+            remove_stage_file(Path::new(&self.config.output_path));
+        }
+    }
+}
+
+impl NativeExportSink for NativeExportIo {
+    fn begin<'a>(&'a self, config: &'a NativeExportConfig) -> BoxedFuture<'a, ()> {
+        Box::pin(async move {
+            let capabilities = self
+                .registry
+                .invoke(NATIVE_CODEC_PLUGIN_ID, "codec_capabilities", Value::Null)
+                .await
+                .map_err(|error| {
+                    EngineError::new(
+                        EngineErrorCode::ProviderUnavailable,
+                        format!("native codec did not report capabilities: {error}"),
+                    )
+                    .with_detail("capability", "runtime.media.codec/v1")
+                    .with_detail("fallback", PUBLIC_WEB_FALLBACK)
+                })?;
+            let encode = capabilities.get("encode").ok_or_else(|| {
+                EngineError::new(
+                    EngineErrorCode::ProviderUnavailable,
+                    "native codec capability report has no encode section",
+                )
+                .with_detail("capability", "runtime.media.codec/v1")
+                .with_detail("fallback", PUBLIC_WEB_FALLBACK)
+            })?;
+            if encode.get("available").and_then(Value::as_bool) != Some(true) {
+                return Err(EngineError::new(
+                    EngineErrorCode::ProviderUnavailable,
+                    "native codec reports encode unavailable",
+                )
+                .with_detail("capability", "runtime.media.codec/v1")
+                .with_detail("fallback", PUBLIC_WEB_FALLBACK));
+            }
+            let codecs = encode
+                .get("codecs")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            if !codecs
+                .iter()
+                .any(|codec| codec.as_str() == Some(config.codec.as_str()))
+            {
+                return Err(EngineError::new(
+                    EngineErrorCode::HostUnsupported,
+                    format!("native codec does not declare {} encoding", config.codec),
+                )
+                .with_detail("codec", config.codec.clone())
+                .with_detail("declared", Value::Array(codecs))
+                .with_detail("fallback", PUBLIC_WEB_FALLBACK));
+            }
+            let containers = encode
+                .get("containers")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            if !containers
+                .iter()
+                .any(|container| container.as_str() == Some("mp4"))
+            {
+                return Err(EngineError::new(
+                    EngineErrorCode::HostUnsupported,
+                    "native codec does not declare the mp4 container",
+                )
+                .with_detail("fallback", PUBLIC_WEB_FALLBACK));
+            }
+            if config.include_audio {
+                // Defensive: factory rejects audio requests before this point.
+                return Err(missing_native_audio_source());
+            }
+            self.prepare_stage_output()?;
+            self.registry
+                .invoke(
+                    NATIVE_CODEC_PLUGIN_ID,
+                    "export_begin",
+                    json!({
+                        "config": {
+                            "outputPath": config.output_path,
+                            "width": config.width,
+                            "height": config.height,
+                            "frameRate": config.fps_float(),
+                            "codec": config.codec,
+                            "bitrate": config.bitrate,
+                            "durationSecs": config.duration_secs(),
+                            "includeAudio": false,
+                            "audioSampleRate": config.audio_sample_rate,
+                            "audioChannels": config.audio_channels,
+                        }
+                    }),
+                )
+                .await
+                .map_err(|error| {
+                    EngineError::new(
+                        EngineErrorCode::ExportFailed,
+                        format!("native export begin failed: {error}"),
+                    )
+                    .with_detail("outputPath", config.output_path.clone())
+                })?;
+            self.encoder_started.store(true, Ordering::Release);
+            Ok(())
+        })
+    }
+
+    fn feed<'a>(&'a self, frame: Value, timestamp_secs: f64) -> BoxedFuture<'a, ()> {
+        Box::pin(async move {
+            self.registry
+                .invoke(
+                    NATIVE_CODEC_PLUGIN_ID,
+                    "export_feed_frame",
+                    json!({ "frame": frame, "timestampSecs": timestamp_secs }),
+                )
+                .await
+                .map_err(|error| {
+                    EngineError::new(
+                        EngineErrorCode::ExportFailed,
+                        format!("native export feed failed: {error}"),
+                    )
+                    .with_detail("timestampSecs", timestamp_secs)
+                })?;
+            // After the codec has consumed this frame, only the current
+            // frame's uploads are still needed. This bounds GPU memory for
+            // long exports whose text/recipe IDs change per frame.
+            let keep = self.frame_textures.lock().clone();
+            self.resources.purge_unused(&keep);
+            Ok(())
+        })
+    }
+
+    fn finish<'a>(&'a self) -> BoxedFuture<'a, Option<u64>> {
+        Box::pin(async move {
+            let output = self
+                .registry
+                .invoke(NATIVE_CODEC_PLUGIN_ID, "export_finish", json!({}))
+                .await
+                .map_err(|error| {
+                    EngineError::new(
+                        EngineErrorCode::ExportFailed,
+                        format!("native export finish failed: {error}"),
+                    )
+                })?;
+            self.encoder_started.store(false, Ordering::Release);
+            #[cfg(target_os = "ios")]
+            {
+                // Only a content-URI destination is a photo-library output.
+                // A pool destination is staged bytes the transport commits;
+                // saving the stage to Photos would claim an output the caller
+                // never asked for.
+                if self.config.output_kind == MediaSourceKind::ContentUri {
+                    self.registry
+                        .invoke(
+                            NATIVE_CODEC_PLUGIN_ID,
+                            "export_save_to_photos",
+                            json!({ "path": self.config.output_path }),
+                        )
+                        .await
+                        .map_err(|error| {
+                            EngineError::new(
+                                EngineErrorCode::ExportFailed,
+                                format!("native export photo-library save failed: {error}"),
+                            )
+                        })?;
+                }
+            }
+            self.release_textures();
+            self.close_open_media().await;
+            Ok(output.get("byteLength").and_then(Value::as_u64))
+        })
+    }
+
+    fn cancel<'a>(&'a self) -> BoxedFuture<'a, ()> {
+        Box::pin(async move {
+            let cancellation = if self.encoder_started.swap(false, Ordering::AcqRel) {
+                // The codec removes its partial output on cancel.
+                self.registry
+                    .invoke(NATIVE_CODEC_PLUGIN_ID, "export_cancel", json!({}))
+                    .await
+                    .map(|_| ())
+                    .map_err(|error| {
+                        EngineError::new(
+                            EngineErrorCode::ExportFailed,
+                            format!("native export cancel failed: {error}"),
+                        )
+                    })
+            } else {
+                Ok(())
+            };
+            // Cancellation owns only this job's staged file; a sibling job in
+            // the same pool directory keeps its bytes.
+            self.discard_stage_output();
+            self.release_textures();
+            self.close_open_media().await;
+            cancellation
+        })
+    }
+
+    fn materialize<'a>(
+        &'a self,
+        textures: &'a [SceneFrameTexture],
+        frame: &'a mut FrameDescriptor,
+    ) -> BoxedFuture<'a, ()> {
+        Box::pin(async move {
+            // Export keeps only the current frame's uploads and releases every
+            // remaining id in finish/cancel.
+            let mut report = MaterializeReport::default();
+            self.resources
+                .materialize_into(textures, frame, &mut report)
+                .await?;
+            let mut keep: HashSet<String> = report.cacheable.into_iter().collect();
+            keep.extend(report.ephemeral);
+            *self.frame_textures.lock() = keep;
+            Ok(())
+        })
+    }
+
+    fn release<'a>(&'a self) -> BoxedFuture<'a, ()> {
+        Box::pin(async move {
+            self.release_textures();
+            Ok(())
+        })
+    }
+}
+
+/// Visual omissions that the native host cannot compensate for. Optional
+/// plugin elements are deliberately isolated by Rust (`unsupported-element`),
+/// but effects, masks and background blur are supported builtins; rendering
+/// them as if absent would produce wrong media, so the export fails with a
+/// precise fallback diagnostic instead.
+pub(super) fn reject_visual_diagnostics(
+    diagnostics: &[rimecut_timeline::scene_frame::SceneFrameDiagnostic],
+) -> Result<(), EngineError> {
+    const FATAL_CODES: [&str; 6] = [
+        "missing-effect-provider",
+        "invalid-effect-provider",
+        "missing-background-provider",
+        "invalid-background-provider",
+        "unsupported-mask",
+        "missing-motion-gauge-provider",
+    ];
+    let Some(diagnostic) = diagnostics
+        .iter()
+        .find(|diagnostic| FATAL_CODES.contains(&diagnostic.code.as_str()))
+    else {
+        return Ok(());
+    };
+    Err(EngineError::new(
+        EngineErrorCode::HostUnsupported,
+        format!(
+            "native rendering cannot render {}: {}",
+            diagnostic.code, diagnostic.message
+        ),
+    )
+    .with_detail("diagnosticCode", diagnostic.code.clone())
+    .with_detail("occurrenceId", diagnostic.occurrence_id.clone())
+    .with_detail("fallback", PUBLIC_WEB_FALLBACK))
+}
+
+/// The native driver has no panorama pass contribution. Check the sampled
+/// scene (including nested frames) before a front-lens texture can reach the
+/// encoder. The existing export fallback materializes the same host provider
+/// as the preview, including its projection and paired-lens decode.
+fn reject_missing_panorama_provider(
+    textures: &[SceneFrameTexture],
+    panoramic_media_ids: &HashSet<String>,
+) -> Result<(), EngineError> {
+    for texture in textures {
+        if let Some(child) = &texture.scene {
+            reject_missing_panorama_provider(&child.textures, panoramic_media_ids)?;
+        }
+        if matches!(texture.kind.as_str(), "video" | "image")
+            && (texture
+                .media_id
+                .as_ref()
+                .is_some_and(|id| panoramic_media_ids.contains(id))
+                || matches!(
+                    texture.params.get("panorama.mode").and_then(Value::as_str),
+                    Some("little-planet" | "erp" | "avm")
+                ))
+        {
+            return Err(EngineError::new(
+                EngineErrorCode::HostUnsupported,
+                "native export requires a host panorama provider to render the active clip",
+            )
+            .with_detail("diagnosticCode", "missing-panorama-provider")
+            .with_detail("occurrenceId", texture.occurrence_id.clone())
+            .with_detail("fallback", PUBLIC_WEB_FALLBACK));
+        }
+    }
+    Ok(())
+}
+
+fn rewrite_texture_ids(frame: &mut FrameDescriptor, aliases: &HashMap<String, String>) {
+    if aliases.is_empty() {
+        return;
+    }
+    for item in &mut frame.items {
+        match item {
+            FrameItemDescriptor::Layer(layer) => rewrite_layer(layer, aliases),
+            FrameItemDescriptor::Transition(transition) => {
+                rewrite_layer(&mut transition.layer_a, aliases);
+                rewrite_layer(&mut transition.layer_b, aliases);
+            }
+            FrameItemDescriptor::SceneEffect {
+                effect_pass_groups,
+                mask,
+            } => {
+                rewrite_effect_pass_groups(effect_pass_groups, aliases);
+                rewrite_mask(mask, aliases);
+            }
+        }
+    }
+}
+
+fn rewrite_id(target: &mut String, aliases: &HashMap<String, String>) {
+    if let Some(alias) = aliases.get(target) {
+        *target = alias.clone();
+    }
+}
+
+fn rewrite_mask(
+    mask: &mut Option<compositor::LayerMaskDescriptor>,
+    aliases: &HashMap<String, String>,
+) {
+    let Some(mask) = mask.as_mut() else {
+        return;
+    };
+    rewrite_id(&mut mask.texture_id, aliases);
+}
+
+fn rewrite_effect_pass_groups(
+    groups: &mut [Vec<effects::EffectPass>],
+    aliases: &HashMap<String, String>,
+) {
+    for group in groups {
+        rewrite_effect_passes(group, aliases);
+    }
+}
+
+fn rewrite_effect_passes(passes: &mut [effects::EffectPass], aliases: &HashMap<String, String>) {
+    for pass in passes {
+        if let Some(aux) = pass.aux_texture_id.as_mut() {
+            rewrite_id(aux, aliases);
+        }
+    }
+}
+
+fn rewrite_layer(layer: &mut LayerDescriptor, aliases: &HashMap<String, String>) {
+    rewrite_id(&mut layer.texture_id, aliases);
+    rewrite_mask(&mut layer.mask, aliases);
+    rewrite_effect_pass_groups(&mut layer.effect_pass_groups, aliases);
+    rewrite_effect_passes(&mut layer.pre_transform_passes, aliases);
+}
+
+/// Driver owning schedule-step evaluation and terminal bookkeeping. The codec
+/// owns bytes; the driver only observes the finalized sink length.
+pub(super) struct NativeExportDriver {
+    config: Arc<NativeExportConfig>,
+    io: Arc<dyn NativeExportSink>,
+    cancel_requested: AtomicBool,
+    started: AtomicBool,
+    drained: AtomicBool,
+}
+
+impl NativeExportDriver {
+    fn new(config: Arc<NativeExportConfig>, io: Arc<dyn NativeExportSink>) -> Self {
+        Self {
+            config,
+            io,
+            cancel_requested: AtomicBool::new(false),
+            started: AtomicBool::new(false),
+            drained: AtomicBool::new(false),
+        }
+    }
+
+    #[cfg(test)]
+    fn with_io(config: Arc<NativeExportConfig>, io: Arc<dyn NativeExportSink>) -> Self {
+        Self::new(config, io)
+    }
+
+    fn cancelled(&self) -> EngineError {
+        EngineError::new(
+            EngineErrorCode::ExportCancelled,
+            "native export was cancelled",
+        )
+    }
+}
+
+impl AsyncExportJobDriver for NativeExportDriver {
+    fn provider_id(&self) -> &str {
+        &self.config.provider_id
+    }
+
+    fn initialize<'a>(
+        &'a self,
+        _document_snapshot: &'a Value,
+    ) -> BoxedFuture<'a, ExportStepResult> {
+        Box::pin(async move {
+            if self.cancel_requested.load(Ordering::Acquire) {
+                return Err(self.cancelled());
+            }
+            if self.started.swap(true, Ordering::AcqRel) {
+                return Err(EngineError::new(
+                    EngineErrorCode::ExportFailed,
+                    "native export driver was initialized twice",
+                ));
+            }
+            self.io.begin(&self.config).await?;
+            Ok(ExportStepResult::bytes(0))
+        })
+    }
+
+    fn drive<'a>(
+        &'a self,
+        step: ExportStep,
+        _document_snapshot: &'a Value,
+    ) -> BoxedFuture<'a, ExportStepResult> {
+        Box::pin(async move {
+            if self.cancel_requested.load(Ordering::Acquire) {
+                return Err(self.cancelled());
+            }
+            match step {
+                ExportStep::Frame {
+                    index,
+                    ticks,
+                    pts_us,
+                    ..
+                } => {
+                    let time = ticks;
+                    let request = SceneFrameRequest {
+                        payload: self.config.scene_payload.clone(),
+                        time,
+                        width: self.config.width,
+                        height: self.config.height,
+                        position_scale: self.config.position_scale,
+                        background: self.config.background.clone(),
+                        media: self.config.media.clone(),
+                        contributions: json!({}),
+                    };
+                    let output = build_scene_frame(&request).map_err(|error| {
+                        EngineError::new(
+                            EngineErrorCode::ExportFailed,
+                            format!("Rust scene frame build failed at tick {time}: {error}"),
+                        )
+                        .with_detail("ticks", time)
+                    })?;
+                    reject_visual_diagnostics(&output.diagnostics)?;
+                    reject_missing_panorama_provider(
+                        &output.textures,
+                        &self.config.panoramic_media_ids,
+                    )?;
+                    let mut frame = output.frame;
+                    self.io.materialize(&output.textures, &mut frame).await?;
+                    let value = serde_json::to_value(&frame).map_err(|error| {
+                        EngineError::new(
+                            EngineErrorCode::ExportFailed,
+                            format!("failed to serialize frame {index}: {error}"),
+                        )
+                    })?;
+                    let timestamp_secs = pts_us as f64 / 1_000_000.0;
+                    self.io.feed(value, timestamp_secs).await?;
+                    Ok(ExportStepResult::bytes(0))
+                }
+                ExportStep::AudioWindow { .. } => Err(missing_native_audio_source()),
+            }
+        })
+    }
+
+    fn finalize<'a>(&'a self, _document_snapshot: &'a Value) -> BoxedFuture<'a, ExportStepResult> {
+        Box::pin(async move {
+            if self.cancel_requested.load(Ordering::Acquire) {
+                return Err(self.cancelled());
+            }
+            let reported = self.io.finish().await?;
+            let bytes = match self.config.output_kind {
+                MediaSourceKind::ContentUri => reported.ok_or_else(|| {
+                    EngineError::new(
+                        EngineErrorCode::ExportFailed,
+                        "native export did not report the finalized content URI length; cannot verify non-empty media",
+                    )
+                    .with_detail("outputPath", self.config.output_path.clone())
+                })?,
+                _ => observe_output_length(&self.config.output_path)?,
+            };
+            if bytes == 0 {
+                if !self.config.output_path.starts_with("content://") {
+                    let _ = std::fs::remove_file(&self.config.output_path);
+                }
+                return Err(EngineError::new(
+                    EngineErrorCode::ExportFailed,
+                    "native export sink contains no finalized media bytes",
+                )
+                .with_detail("outputPath", self.config.output_path.clone()));
+            }
+            // The core has not acknowledged finalize yet. Cancellation can
+            // still win and must drain even a fully written staging file.
+            Ok(ExportStepResult::bytes(bytes))
+        })
+    }
+
+    fn request_cancel(&self) {
+        self.cancel_requested.store(true, Ordering::Release);
+    }
+
+    fn drain<'a>(&'a self) -> BoxedFuture<'a, ()> {
+        Box::pin(async move {
+            if self.drained.swap(true, Ordering::AcqRel) {
+                return Ok(());
+            }
+            let cancellation = self.io.cancel().await;
+            let release = self.io.release().await;
+            cancellation.and(release)
+        })
+    }
+}
+
+/// Observe the real sink instead of trusting a counter. Content URIs cannot be
+/// stat'ed as paths; the native codec reports their finalized length through
+/// `export_finish`, so `reported` is `Some` for that destination kind.
+fn observe_output_length(output_path: &str) -> Result<u64, EngineError> {
+    if output_path.starts_with("content://") {
+        return Err(EngineError::new(
+            EngineErrorCode::ExportFailed,
+            "native export did not report the finalized content URI length; cannot verify non-empty media",
+        )
+        .with_detail("outputPath", output_path.to_owned()));
+    }
+    let metadata = std::fs::metadata(output_path).map_err(|error| {
+        EngineError::new(
+            EngineErrorCode::ExportFailed,
+            format!("native export output is not readable: {error}"),
+        )
+        .with_detail("outputPath", output_path.to_owned())
+    })?;
+    if !metadata.is_file() {
+        return Err(EngineError::new(
+            EngineErrorCode::ExportFailed,
+            "native export output is not a file",
+        )
+        .with_detail("outputPath", output_path.to_owned()));
+    }
+    Ok(metadata.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rimecut_timeline::{build_export_plan, ExportFrameRate, ExportPlanRequest};
+    use std::path::{Path, PathBuf};
+
+    #[tokio::test]
+    async fn exact_decode_consumes_packet_backpressure_without_advancing_the_requested_output() {
+        let mut calls = 0;
+        let result = decode_until_ready(
+            || {
+                calls += 1;
+                std::future::ready(if calls < 4 {
+                    Err("native-frame-pending: exact seek is filling the packet ring".into())
+                } else {
+                    Ok(json!({"textureId":"trimmed-source", "sampleIndex":42}))
+                })
+            },
+            std::time::Duration::from_secs(5),
+        )
+        .await
+        .expect("exact output completes");
+        assert_eq!(calls, 4);
+        assert_eq!(result["textureId"], "trimmed-source");
+        let mut terminal_calls = 0;
+        let failure = decode_until_ready(
+            || {
+                terminal_calls += 1;
+                std::future::ready(Err("native device removed".into()))
+            },
+            std::time::Duration::from_secs(5),
+        )
+        .await
+        .expect_err("terminal errors propagate");
+        assert_eq!(failure, "native device removed");
+        assert_eq!(terminal_calls, 1);
+    }
+
+    #[tokio::test]
+    async fn exact_decode_pending_has_a_completion_bound() {
+        let failure = decode_until_ready(
+            || std::future::ready(Err("native-frame-pending: blocked consumer".into())),
+            std::time::Duration::ZERO,
+        )
+        .await
+        .expect_err("pending must not retry forever");
+        assert!(failure.contains("did not complete"));
+        assert!(failure.contains("blocked consumer"));
+    }
+
+    fn plan(frame_count: u32) -> ExportPlan {
+        build_export_plan(&ExportPlanRequest {
+            payload_version: 1,
+            duration_ticks: i64::from(frame_count) * 120_000,
+            fps: ExportFrameRate {
+                numerator: 1,
+                denominator: 1,
+            },
+            sample_rate: None,
+            audio_window_size_ms: None,
+            include_tail_frame: false,
+        })
+        .expect("plan")
+    }
+
+    fn document_json(destination_kind: &str, include_audio: bool) -> Value {
+        json!({
+            "projectId": "export-driver-test",
+            "schemaVersion": 2,
+            "revision": {"counter": 0, "hash": "0".repeat(64)},
+            "metadata": {
+                "title": "driver",
+                "createdAtMs": 0,
+                "updatedAtMs": 0,
+                "host": {"platform": "windows", "appVersion": "test"}
+            },
+            "providers": {
+                "runtime.media.codec/v1": {
+                    "providerId": "org.rimecut.native-windows",
+                    "capabilityVersion": "v1"
+                },
+                "runtime.gpu.device/v1": {
+                    "providerId": "org.rimecut.native-windows",
+                    "capabilityVersion": "v1"
+                }
+            },
+            "timeline": {
+                "durationMicroseconds": 2_000_000,
+                "frameRateNumerator": 1,
+                "frameRateDenominator": 1,
+                "sampleRate": 48_000,
+                "channels": 2
+            },
+            "renderSettings": {
+                "width": 640,
+                "height": 360,
+                "background": {"type": "solid", "color": "#000000"}
+            },
+            "media": [],
+            "scenes": [{
+                "sceneId": "scene",
+                "ownerFeatureId": "rimecut.timeline",
+                "payloadSchemaVersion": 1,
+                "payloadHash": "0".repeat(64),
+                "payload": {
+                    "id": "scene",
+                    "tracks": {
+                        "main": {"id": "main", "type": "video", "elements": [], "transitions": []},
+                        "overlay": [],
+                        "audio": []
+                    }
+                }
+            }],
+            "encoderConfig": {
+                "width": 640,
+                "height": 360,
+                "codec": "h264",
+                "bitrate": 4_000_000,
+                "includeAudio": include_audio
+            },
+            "destinationKind": destination_kind
+        })
+    }
+
+    fn request_at(kind: MediaSourceKind, locator: Option<String>) -> ExportJobRequest {
+        let mut request = ExportJobRequest {
+            session_id: "session".into(),
+            job_id: "job".into(),
+            scene_id: "scene".into(),
+            destination: MediaSourceDescriptor {
+                media_id: "out".into(),
+                kind,
+                locator: String::new(),
+                mime_type: Some("video/mp4".into()),
+                telemetry: None,
+            },
+            start_us: 0,
+            end_us: 2_000_000,
+            document_revision: None,
+            provider_set_id: None,
+            encoder_config: Some(json!({
+                "width": 640,
+                "height": 360,
+                "codec": "h264",
+                "bitrate": 4_000_000,
+                "includeAudio": false
+            })),
+        };
+        request.destination.locator = locator.unwrap_or_else(|| match kind {
+            MediaSourceKind::ContentUri => "content://media/external/video/media/7".into(),
+            _ => std::env::temp_dir()
+                .join(format!("rimecut-export-{}-out.mp4", std::process::id()))
+                .to_string_lossy()
+                .into_owned(),
+        });
+        request
+    }
+
+    fn resolve(
+        kind: MediaSourceKind,
+        include_audio: bool,
+    ) -> Result<NativeExportConfig, EngineError> {
+        resolve_at(kind, include_audio, None)
+    }
+
+    fn test_stage_root() -> PathBuf {
+        std::env::temp_dir().join(format!("rimecut-export-stage-{}", std::process::id()))
+    }
+
+    fn resolve_at(
+        kind: MediaSourceKind,
+        include_audio: bool,
+        locator: Option<String>,
+    ) -> Result<NativeExportConfig, EngineError> {
+        resolve_with_root(kind, include_audio, locator, Some(test_stage_root()))
+    }
+
+    fn resolve_with_root(
+        kind: MediaSourceKind,
+        include_audio: bool,
+        locator: Option<String>,
+        stage_root: Option<PathBuf>,
+    ) -> Result<NativeExportConfig, EngineError> {
+        let mut request = request_at(kind, locator);
+        if let Some(config) = request
+            .encoder_config
+            .as_mut()
+            .and_then(Value::as_object_mut)
+        {
+            config.insert("includeAudio".into(), Value::Bool(include_audio));
+        }
+        let snapshot = document_json("unused", include_audio);
+        resolve_native_export_config(
+            &request,
+            &plan(2),
+            &snapshot,
+            "org.rimecut.native-windows",
+            stage_root.as_deref(),
+        )
+    }
+
+    struct FileSink {
+        path: PathBuf,
+        frames: Mutex<Vec<(Value, f64)>>,
+        cancel_called: AtomicBool,
+        finish_called: AtomicBool,
+        fail_feed_after: Option<usize>,
+        reported_bytes: Option<u64>,
+        bytes_on_begin: usize,
+        begun: Mutex<Option<(String, u64, u32, u32, bool)>>,
+        gate_first_frame: bool,
+        gate_finish: bool,
+        finish_entered: Arc<tokio::sync::Notify>,
+        release_finish: Arc<tokio::sync::Notify>,
+        first_frame: Arc<tokio::sync::Notify>,
+        release_first_frame: Arc<tokio::sync::Notify>,
+    }
+
+    impl FileSink {
+        fn new(path: PathBuf) -> Self {
+            Self {
+                path,
+                frames: Mutex::new(Vec::new()),
+                cancel_called: AtomicBool::new(false),
+                finish_called: AtomicBool::new(false),
+                fail_feed_after: None,
+                reported_bytes: None,
+                bytes_on_begin: 0,
+                begun: Mutex::new(None),
+                gate_first_frame: false,
+                gate_finish: false,
+                finish_entered: Arc::new(tokio::sync::Notify::new()),
+                release_finish: Arc::new(tokio::sync::Notify::new()),
+                first_frame: Arc::new(tokio::sync::Notify::new()),
+                release_first_frame: Arc::new(tokio::sync::Notify::new()),
+            }
+        }
+    }
+
+    impl NativeExportSink for FileSink {
+        fn begin<'a>(&'a self, config: &'a NativeExportConfig) -> BoxedFuture<'a, ()> {
+            Box::pin(async move {
+                *self.begun.lock() = Some((
+                    config.codec.clone(),
+                    config.bitrate,
+                    config.width,
+                    config.height,
+                    config.include_audio,
+                ));
+                std::fs::write(&self.path, vec![0x5a_u8; self.bytes_on_begin]).map_err(
+                    |error| EngineError::new(EngineErrorCode::ExportFailed, error.to_string()),
+                )?;
+                Ok(())
+            })
+        }
+
+        fn feed<'a>(&'a self, frame: Value, timestamp_secs: f64) -> BoxedFuture<'a, ()> {
+            Box::pin(async move {
+                let gate = {
+                    let mut frames = self.frames.lock();
+                    frames.push((frame, timestamp_secs));
+                    if self
+                        .fail_feed_after
+                        .is_some_and(|limit| frames.len() > limit)
+                    {
+                        return Err(EngineError::new(
+                            EngineErrorCode::ExportFailed,
+                            "injected sink failure",
+                        ));
+                    }
+                    self.gate_first_frame && frames.len() == 1
+                };
+                if gate {
+                    self.first_frame.notify_one();
+                    self.release_first_frame.notified().await;
+                }
+                Ok(())
+            })
+        }
+
+        fn finish<'a>(&'a self) -> BoxedFuture<'a, Option<u64>> {
+            Box::pin(async move {
+                self.finish_called.store(true, Ordering::Release);
+                if self.gate_finish {
+                    self.finish_entered.notify_one();
+                    self.release_finish.notified().await;
+                }
+                Ok(self.reported_bytes)
+            })
+        }
+
+        fn cancel<'a>(&'a self) -> BoxedFuture<'a, ()> {
+            Box::pin(async move {
+                self.cancel_called.store(true, Ordering::Release);
+                let _ = std::fs::remove_file(&self.path);
+                Ok(())
+            })
+        }
+
+        fn materialize<'a>(
+            &'a self,
+            textures: &'a [SceneFrameTexture],
+            frame: &'a mut FrameDescriptor,
+        ) -> BoxedFuture<'a, ()> {
+            Box::pin(async move {
+                for texture in textures {
+                    return Err(EngineError::new(
+                        EngineErrorCode::HostUnsupported,
+                        format!("test sink cannot materialize {}", texture.id),
+                    ));
+                }
+                rewrite_texture_ids(frame, &HashMap::new());
+                Ok(())
+            })
+        }
+
+        fn release<'a>(&'a self) -> BoxedFuture<'a, ()> {
+            Box::pin(async move { Ok(()) })
+        }
+    }
+
+    fn job_with(
+        driver: Arc<NativeExportDriver>,
+        frames: u32,
+        path: &str,
+    ) -> Arc<dyn rimecut_headless::ExportJob> {
+        job_with_request(
+            driver,
+            frames,
+            request_at(MediaSourceKind::NativePath, Some(path.to_owned())),
+        )
+    }
+
+    fn job_with_request(
+        driver: Arc<NativeExportDriver>,
+        frames: u32,
+        request: ExportJobRequest,
+    ) -> Arc<dyn rimecut_headless::ExportJob> {
+        Arc::new(rimecut_headless::InMemoryExportJob::with_async_driver(
+            request,
+            plan(frames),
+            document_json("unused", false),
+            0,
+            None,
+            driver,
+        ))
+    }
+
+    #[tokio::test]
+    async fn active_panorama_requests_web_fallback_before_feeding_the_front_lens() {
+        let path = std::env::temp_dir().join(format!(
+            "rimecut-export-panorama-{}.mp4",
+            std::process::id()
+        ));
+        let path_text = path.to_string_lossy().into_owned();
+        let request = request_at(MediaSourceKind::NativePath, Some(path_text.clone()));
+        let mut snapshot = document_json("unused", false);
+        snapshot["media"] = json!([{
+            "mediaId": "pano",
+            "descriptorVersion": 1,
+            "metadata": {
+                "type": "video", "width": 2880, "height": 2880,
+                "panoramic": {"projection": "fisheye", "needsStitching": true}
+            }
+        }]);
+        snapshot["scenes"][0]["payload"]["tracks"]["main"]["elements"] = json!([{
+            "id": "late-panorama", "type": "video", "mediaId": "pano",
+            "startTime": 120_000, "duration": 120_000, "trimStart": 0, "trimEnd": 0,
+            "params": {}
+        }]);
+        let config = resolve_native_export_config(
+            &request,
+            &plan(2),
+            &snapshot,
+            "org.rimecut.native-windows",
+            None,
+        )
+        .expect("config");
+        let sink = Arc::new(FileSink::new(path.clone()));
+        let driver = Arc::new(NativeExportDriver::with_io(Arc::new(config), sink.clone()));
+        let result = job_with_request(driver, 2, request)
+            .result()
+            .await
+            .expect("job result");
+        let error = result.error.expect("native export needs a host provider");
+        assert_eq!(error.detail["diagnosticCode"], "missing-panorama-provider");
+        assert!(is_public_web_fallback(&error));
+        assert_eq!(
+            sink.frames.lock().len(),
+            1,
+            "only the earlier frame was fed"
+        );
+        assert!(sink.cancel_called.load(Ordering::Acquire));
+        assert!(!path.exists(), "the fallback leaves no partial output");
+    }
+
+    #[tokio::test]
+    async fn finalize_observes_actual_file_length() {
+        let path = std::env::temp_dir().join(format!(
+            "rimecut-export-identity-{}-{}.mp4",
+            std::process::id(),
+            "identity"
+        ));
+        let path_text = path.to_string_lossy().into_owned();
+        let config = Arc::new(
+            resolve_at(MediaSourceKind::NativePath, false, Some(path_text.clone()))
+                .expect("config"),
+        );
+        let mut sink = FileSink::new(path.clone());
+        sink.bytes_on_begin = 4096;
+        let sink = Arc::new(sink);
+        let driver = Arc::new(NativeExportDriver::with_io(config, sink.clone()));
+        let job = job_with(driver, 2, &path_text);
+        let result = job.result().await.expect("job result");
+        assert_eq!(
+            result.status,
+            rimecut_headless::ExportResultStatus::Succeeded
+        );
+        assert_eq!(
+            result.output.as_ref().expect("output").byte_length,
+            4096,
+            "bytes come from the observed file, not a counter"
+        );
+        assert_eq!(std::fs::metadata(&path).expect("output file").len(), 4096);
+        assert_eq!(
+            *sink.begun.lock(),
+            Some(("h264".to_owned(), 4_000_000, 640, 360, false)),
+            "export_begin consumes the explicit Rust job/encoder config"
+        );
+        let timestamps: Vec<f64> = sink
+            .frames
+            .lock()
+            .iter()
+            .map(|(_, timestamp)| *timestamp)
+            .collect();
+        assert_eq!(timestamps, vec![0.0, 1.0]);
+        assert!(sink.finish_called.load(Ordering::Acquire));
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[tokio::test]
+    async fn zero_length_sink_is_a_failure_not_success() {
+        let path = std::env::temp_dir().join(format!(
+            "rimecut-export-zero-{}-{}.mp4",
+            std::process::id(),
+            "zero"
+        ));
+        let path_text = path.to_string_lossy().into_owned();
+        let config = Arc::new(
+            resolve_at(MediaSourceKind::NativePath, false, Some(path_text.clone()))
+                .expect("config"),
+        );
+        let sink = Arc::new(FileSink::new(path.clone()));
+        let driver = Arc::new(NativeExportDriver::with_io(config, sink.clone()));
+        let job = job_with(driver, 1, &path_text);
+        let result = job.result().await.expect("job result");
+        assert_eq!(result.status, rimecut_headless::ExportResultStatus::Failed);
+        assert_eq!(
+            result.error.as_ref().map(|error| error.code),
+            Some(EngineErrorCode::ExportFailed)
+        );
+        assert!(sink.cancel_called.load(Ordering::Acquire));
+        assert!(!path.exists(), "the failed sink leaves no partial output");
+    }
+
+    #[tokio::test]
+    async fn cancel_drains_and_removes_partial_output() {
+        let path = std::env::temp_dir().join(format!(
+            "rimecut-export-cancel-{}-{}.mp4",
+            std::process::id(),
+            "cancel"
+        ));
+        let path_text = path.to_string_lossy().into_owned();
+        let config = Arc::new(
+            resolve_at(MediaSourceKind::NativePath, false, Some(path_text.clone()))
+                .expect("config"),
+        );
+        let mut sink = FileSink::new(path.clone());
+        sink.bytes_on_begin = 128;
+        sink.gate_first_frame = true;
+        let first_frame = sink.first_frame.clone();
+        let release_first_frame = sink.release_first_frame.clone();
+        let sink = Arc::new(sink);
+        let driver = Arc::new(NativeExportDriver::with_io(config, sink.clone()));
+        let job = job_with(driver, 2, &path_text);
+        let result_task = {
+            let job = job.clone();
+            tokio::spawn(async move { job.result().await })
+        };
+        first_frame.notified().await;
+        // `cancel()` sets the job's flag synchronously before its future is
+        // awaited; release the in-flight frame so the run loop can observe it.
+        let cancel_future = job.cancel();
+        release_first_frame.notify_one();
+        let result = result_task
+            .await
+            .expect("join export task")
+            .expect("job result");
+        cancel_future.await.expect("cancel completes");
+        assert_eq!(
+            result.status,
+            rimecut_headless::ExportResultStatus::Cancelled
+        );
+        assert!(sink.cancel_called.load(Ordering::Acquire));
+        assert!(!path.exists(), "partial output is removed, not kept");
+        assert!(!sink.finish_called.load(Ordering::Acquire));
+    }
+
+    #[tokio::test]
+    async fn failure_cancels_the_sink_and_permits_a_fresh_export() {
+        let path = std::env::temp_dir().join(format!(
+            "rimecut-export-failure-{}-{}.mp4",
+            std::process::id(),
+            "failure"
+        ));
+        let path_text = path.to_string_lossy().into_owned();
+        let config = Arc::new(
+            resolve_at(MediaSourceKind::NativePath, false, Some(path_text.clone()))
+                .expect("config"),
+        );
+        let mut sink = FileSink::new(path.clone());
+        sink.bytes_on_begin = 64;
+        sink.fail_feed_after = Some(0);
+        let sink = Arc::new(sink);
+        let driver = Arc::new(NativeExportDriver::with_io(config.clone(), sink.clone()));
+        let job = job_with(driver, 1, &path_text);
+        let result = job.result().await.expect("job result");
+        assert_eq!(result.status, rimecut_headless::ExportResultStatus::Failed);
+        assert!(sink.cancel_called.load(Ordering::Acquire));
+        assert!(!path.exists());
+
+        // A new driver instance over the same path can open a fresh sink and
+        // succeed; the previous failure did not poison the destination.
+        let retry_sink = Arc::new({
+            let mut sink = FileSink::new(path.clone());
+            sink.bytes_on_begin = 8;
+            sink
+        });
+        let retry = Arc::new(NativeExportDriver::with_io(config, retry_sink.clone()));
+        let retry_job = job_with(retry, 1, &path_text);
+        let retry_result = retry_job.result().await.expect("retry");
+        assert_eq!(
+            retry_result.status,
+            rimecut_headless::ExportResultStatus::Succeeded
+        );
+        assert_eq!(retry_result.output.expect("output").byte_length, 8);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn visual_omission_diagnostics_fail_instead_of_rendering_without_features() {
+        use rimecut_timeline::scene_frame::SceneFrameDiagnostic;
+        let diagnostic = SceneFrameDiagnostic {
+            code: "missing-background-provider".into(),
+            message: "Blur background requires an effect provider pass".into(),
+            occurrence_id: "background".into(),
+            raw: Value::Null,
+        };
+        let error = reject_visual_diagnostics(&[diagnostic]).expect_err("visual omission fails");
+        assert_eq!(error.code, EngineErrorCode::HostUnsupported);
+        assert_eq!(
+            error.detail.get("fallback").and_then(Value::as_str),
+            Some(PUBLIC_WEB_FALLBACK)
+        );
+        let isolated = SceneFrameDiagnostic {
+            code: "unsupported-element".into(),
+            message: "Unsupported element type future-plugin".into(),
+            occurrence_id: "main/future".into(),
+            raw: Value::Null,
+        };
+        reject_visual_diagnostics(&[isolated]).expect("optional plugin isolation is allowed");
+        let gauge = SceneFrameDiagnostic {
+            code: "missing-motion-gauge-provider".into(),
+            message: "Motion gauge requires host pose sampling".into(),
+            occurrence_id: "graphics/motion-attitude".into(),
+            raw: Value::Null,
+        };
+        let error = reject_visual_diagnostics(&[gauge]).expect_err("pose needs the host provider");
+        assert!(is_public_web_fallback(&error));
+    }
+
+    #[test]
+    fn export_host_shares_the_attached_render_state_handle() {
+        let host = NativeExportHost::new();
+        assert!(host.render_state().is_none());
+        let runtime_handle = host.render_state_handle();
+        *runtime_handle.lock() = Some(crate::rendering::state::RenderState::new());
+        assert!(
+            host.render_state().is_some(),
+            "the factory and runtime must observe the same RenderState; a second GPU device is never created"
+        );
+    }
+
+    #[test]
+    fn audio_request_is_rejected_with_exact_capability_diagnostic() {
+        let error = resolve(MediaSourceKind::NativePath, true).expect_err("audio unsupported");
+        assert_eq!(error.code, EngineErrorCode::ProviderUnavailable);
+        assert_eq!(
+            error.detail.get("capability").and_then(Value::as_str),
+            Some(NATIVE_AUDIO_SOURCE_CAPABILITY)
+        );
+        assert_eq!(
+            error.detail.get("fallback").and_then(Value::as_str),
+            Some(PUBLIC_WEB_FALLBACK)
+        );
+        assert!(is_public_web_fallback(&error));
+    }
+
+    #[test]
+    fn non_native_provider_pair_is_rejected_with_fallback() {
+        let request = request_at(MediaSourceKind::NativePath, None);
+        let mut snapshot = document_json("unused", false);
+        snapshot["providers"]["runtime.media.codec/v1"]["providerId"] =
+            Value::String("org.rimecut.web-codec".into());
+        let error = resolve_native_export_config(
+            &request,
+            &plan(2),
+            &snapshot,
+            "org.rimecut.native-windows",
+            None,
+        )
+        .expect_err("web provider pair is not native");
+        assert_eq!(error.code, EngineErrorCode::ProviderUnavailable);
+        assert_eq!(
+            error.detail.get("fallback").and_then(Value::as_str),
+            Some(PUBLIC_WEB_FALLBACK)
+        );
+        assert!(is_public_web_fallback(&error));
+    }
+
+    const POOL_LOCATOR: &str = "prj-conformance/export-7f3.mp4";
+
+    fn pool_config() -> NativeExportConfig {
+        resolve_with_root(
+            MediaSourceKind::Pool,
+            false,
+            Some(POOL_LOCATOR.to_owned()),
+            Some(test_stage_root()),
+        )
+        .expect("pool config")
+    }
+
+    #[test]
+    fn pool_destination_resolves_to_the_attached_stage_root() {
+        let config = pool_config();
+        let expected = test_stage_root()
+            .join("prj-conformance")
+            .join("export-7f3.mp4");
+        assert_eq!(Path::new(&config.output_path), expected.as_path());
+        assert_eq!(config.output_kind, MediaSourceKind::Pool);
+        assert_eq!(
+            config.request.destination.kind,
+            MediaSourceKind::Pool,
+            "the canonical request destination is never rewritten to a path"
+        );
+        assert_eq!(config.request.destination.locator, POOL_LOCATOR);
+        assert_eq!(
+            config.stage_root.as_deref(),
+            Some(test_stage_root().as_path())
+        );
+    }
+
+    #[test]
+    fn pool_destination_without_an_attached_stage_root_is_an_explicit_web_fallback() {
+        let error = resolve_with_root(
+            MediaSourceKind::Pool,
+            false,
+            Some(POOL_LOCATOR.to_owned()),
+            None,
+        )
+        .expect_err("no staging root");
+        assert_eq!(error.code, EngineErrorCode::ProviderUnavailable);
+        assert_eq!(
+            error.detail.get("capability").and_then(Value::as_str),
+            Some(POOL_STORAGE_CAPABILITY)
+        );
+        assert!(is_public_web_fallback(&error));
+    }
+
+    #[test]
+    fn pool_locator_traversal_and_non_pool_shapes_are_rejected() {
+        let root = test_stage_root();
+        for locator in [
+            "",
+            "   ",
+            "onlykey.mp4",
+            "prj/../escape.mp4",
+            "../prj/out.mp4",
+            "prj/nested/out.mp4",
+            "/prj/out.mp4",
+            "prj\\..\\escape.mp4",
+            "C:/prj/out.mp4",
+            "prj/out.mp4:stream",
+            "prj/..",
+            "prj/.",
+            "prj /out.mp4",
+            "prj/out.mp4 ",
+            "prj//out.mp4",
+        ] {
+            let error = match resolve_pool_stage_path(&root, locator) {
+                Ok(path) => panic!("locator {locator:?} must be rejected, resolved to {path:?}"),
+                Err(error) => error,
+            };
+            assert_eq!(
+                error.code,
+                EngineErrorCode::ExportFailed,
+                "locator {locator:?} is a malformed pool locator, not a capability gap"
+            );
+            assert!(
+                !is_public_web_fallback(&error),
+                "retrying a traversal on the public pipeline cannot help: {locator:?}"
+            );
+        }
+        assert_eq!(
+            resolve_pool_stage_path(&root, POOL_LOCATOR).expect("valid locator"),
+            root.join("prj-conformance").join("export-7f3.mp4")
+        );
+    }
+
+    #[test]
+    fn captured_sources_ignore_later_close_media() {
+        let host = Arc::new(NativeExportHost::new());
+        let source = MediaSourceDescriptor {
+            media_id: "media-1".into(),
+            kind: MediaSourceKind::NativePath,
+            locator: "/media/original.mp4".into(),
+            mime_type: Some("video/mp4".into()),
+            telemetry: None,
+        };
+        host.remember_media("session:media-1".into(), source.clone());
+        let captured = host.capture_session_sources("session");
+        // close_media removes the live entry while the submitted job is queued.
+        host.forget_media("session:media-1");
+        assert!(MediaSourceCatalog::Live(host.clone())
+            .get("session:media-1")
+            .is_none());
+        let bound = MediaSourceCatalog::Captured(captured);
+        assert_eq!(
+            bound.get("session:media-1").expect("captured").locator,
+            source.locator
+        );
+        assert_eq!(
+            host.capture_session_sources("other-session").len(),
+            0,
+            "capture is scoped to the exporting session"
+        );
+    }
+
+    #[tokio::test]
+    async fn pool_success_keeps_the_exact_staged_bytes_for_the_committed_destination() {
+        let root = test_stage_root();
+        let locator = format!("prj-{}/export-commit.mp4", std::process::id());
+        let config = Arc::new(
+            resolve_with_root(
+                MediaSourceKind::Pool,
+                false,
+                Some(locator.clone()),
+                Some(root.clone()),
+            )
+            .expect("pool config"),
+        );
+        let stage_path = PathBuf::from(&config.output_path);
+        std::fs::create_dir_all(stage_path.parent().expect("stage parent")).expect("stage dir");
+        // The codec writes the staged file itself; the sink writes exactly the
+        // same kind of bytes so the readback identity is exercised.
+        let mut sink = FileSink::new(stage_path.clone());
+        sink.bytes_on_begin = 4096;
+        let sink = Arc::new(sink);
+        let driver = Arc::new(NativeExportDriver::with_io(config.clone(), sink.clone()));
+        let job = job_with_request(
+            driver,
+            2,
+            request_at(MediaSourceKind::Pool, Some(locator.clone())),
+        );
+        let result = job.result().await.expect("job result");
+        assert_eq!(
+            result.status,
+            rimecut_headless::ExportResultStatus::Succeeded
+        );
+        let output = result.output.expect("output");
+        // The result keeps the canonical pool identity...
+        assert_eq!(output.destination.kind, MediaSourceKind::Pool);
+        assert_eq!(output.destination.locator, locator);
+        assert_eq!(output.byte_length, 4096);
+        // ...and the transport reads back exactly those bytes from the staged
+        // file that the shared resolver names.
+        let committed = resolve_pool_stage_path(&root, &locator).expect("resolve again");
+        assert_eq!(committed, stage_path);
+        let observed = std::fs::metadata(&committed).expect("staged output").len();
+        assert_eq!(observed, output.byte_length);
+        assert_eq!(
+            std::fs::read(&committed).expect("read staged bytes"),
+            vec![0x5a_u8; 4096]
+        );
+        assert!(
+            committed.exists(),
+            "successful staging is retained until the transport commits and releases it"
+        );
+        let _ = std::fs::remove_file(committed);
+    }
+
+    #[tokio::test]
+    async fn pool_cancel_removes_only_this_jobs_partial_stage() {
+        let root = test_stage_root();
+        let directory = format!("prj-{}-cleanup", std::process::id());
+        std::fs::create_dir_all(root.join(&directory)).expect("stage dir");
+        let sibling = root.join(&directory).join("sibling.mp4");
+        std::fs::write(&sibling, b"sibling-bytes").expect("sibling stage");
+        let locator = format!("{directory}/cancelled.mp4");
+        let config = Arc::new(
+            resolve_with_root(
+                MediaSourceKind::Pool,
+                false,
+                Some(locator.clone()),
+                Some(root.clone()),
+            )
+            .expect("pool config"),
+        );
+        let stage_path = PathBuf::from(&config.output_path);
+        let mut sink = FileSink::new(stage_path.clone());
+        sink.bytes_on_begin = 256;
+        sink.gate_first_frame = true;
+        let first_frame = sink.first_frame.clone();
+        let release_first_frame = sink.release_first_frame.clone();
+        let sink = Arc::new(sink);
+        let driver = Arc::new(NativeExportDriver::with_io(config, sink));
+        let job = job_with_request(
+            driver,
+            2,
+            request_at(MediaSourceKind::Pool, Some(locator.clone())),
+        );
+        let result_task = {
+            let job = job.clone();
+            tokio::spawn(async move { job.result().await })
+        };
+        first_frame.notified().await;
+        assert!(stage_path.exists(), "the codec wrote a partial stage");
+        let cancel_future = job.cancel();
+        release_first_frame.notify_one();
+        let result = result_task
+            .await
+            .expect("join export task")
+            .expect("job result");
+        cancel_future.await.expect("cancel completes");
+        assert_eq!(
+            result.status,
+            rimecut_headless::ExportResultStatus::Cancelled
+        );
+        assert!(
+            !stage_path.exists(),
+            "cancellation removes only this job's partial stage output"
+        );
+        assert_eq!(
+            std::fs::read(&sibling).expect("sibling survives"),
+            b"sibling-bytes",
+            "cleanup never touches another job's staged output"
+        );
+        let _ = std::fs::remove_dir_all(root.join(&directory));
+    }
+
+    #[tokio::test]
+    async fn pool_cancel_during_finalize_removes_finished_stage_before_terminal() {
+        let root = test_stage_root();
+        let directory = format!("prj-{}-finalize-cancel", std::process::id());
+        std::fs::create_dir_all(root.join(&directory)).expect("stage directory");
+        let sibling = root.join(&directory).join("sibling.mp4");
+        std::fs::write(&sibling, b"sibling-bytes").expect("sibling stage");
+        let locator = format!("{directory}/cancelled.mp4");
+        let config = Arc::new(
+            resolve_with_root(
+                MediaSourceKind::Pool,
+                false,
+                Some(locator.clone()),
+                Some(root.clone()),
+            )
+            .expect("pool config"),
+        );
+        let stage_path = PathBuf::from(&config.output_path);
+        let mut sink = FileSink::new(stage_path.clone());
+        sink.bytes_on_begin = 256;
+        sink.gate_finish = true;
+        let entered = sink.finish_entered.clone();
+        let release = sink.release_finish.clone();
+        let sink = Arc::new(sink);
+        let driver = Arc::new(NativeExportDriver::with_io(config, sink.clone()));
+        let job = job_with_request(driver, 1, request_at(MediaSourceKind::Pool, Some(locator)));
+        let running = {
+            let job = job.clone();
+            tokio::spawn(async move { job.result().await })
+        };
+        entered.notified().await;
+        assert!(
+            stage_path.exists(),
+            "the sink has finished bytes before acknowledgement"
+        );
+        let cancellation = job.cancel();
+        release.notify_one();
+        let result = running.await.expect("join export").expect("export result");
+        cancellation.await.expect("cancel drains");
+        assert_eq!(
+            result.status,
+            rimecut_headless::ExportResultStatus::Cancelled
+        );
+        assert!(result.output.is_none());
+        assert!(
+            !stage_path.exists(),
+            "cancelled finalize must not leave a completed pool stage"
+        );
+        assert!(sink.cancel_called.load(Ordering::Acquire));
+        assert_eq!(
+            std::fs::read(&sibling).expect("sibling survives"),
+            b"sibling-bytes"
+        );
+        let _ = std::fs::remove_dir_all(root.join(&directory));
+    }
+
+    #[tokio::test]
+    async fn pool_failure_removes_partial_stage_and_keeps_siblings() {
+        let root = test_stage_root();
+        let directory = format!("prj-{}-failure", std::process::id());
+        std::fs::create_dir_all(root.join(&directory)).expect("stage dir");
+        let sibling = root.join(&directory).join("sibling.mp4");
+        std::fs::write(&sibling, b"sibling-bytes").expect("sibling stage");
+        let locator = format!("{directory}/failed.mp4");
+        let config = Arc::new(
+            resolve_with_root(
+                MediaSourceKind::Pool,
+                false,
+                Some(locator.clone()),
+                Some(root.clone()),
+            )
+            .expect("pool config"),
+        );
+        let stage_path = PathBuf::from(&config.output_path);
+        let mut sink = FileSink::new(stage_path.clone());
+        sink.bytes_on_begin = 256;
+        sink.fail_feed_after = Some(0);
+        let sink = Arc::new(sink);
+        let driver = Arc::new(NativeExportDriver::with_io(config, sink));
+        let job = job_with_request(driver, 2, request_at(MediaSourceKind::Pool, Some(locator)));
+        let result = job.result().await.expect("job result");
+        assert_eq!(result.status, rimecut_headless::ExportResultStatus::Failed);
+        assert!(
+            !stage_path.exists(),
+            "failed export leaves no partial stage"
+        );
+        assert_eq!(
+            std::fs::read(&sibling).expect("sibling survives"),
+            b"sibling-bytes"
+        );
+        let _ = std::fs::remove_dir_all(root.join(&directory));
+    }
+
+    #[test]
+    fn explicit_encoder_config_wins_over_document_defaults() {
+        let config = resolve(MediaSourceKind::NativePath, false).expect("config");
+        assert_eq!(config.codec, "h264");
+        assert_eq!(config.bitrate, 4_000_000);
+        assert_eq!((config.width, config.height), (640, 360));
+        assert_eq!(config.position_scale, 1.0);
+        assert_eq!(config.output_kind, MediaSourceKind::NativePath);
+    }
+
+    #[test]
+    fn video_texture_ids_are_rewritten_to_the_decoded_gpu_handle() {
+        let mut frame = FrameDescriptor {
+            width: 640,
+            height: 360,
+            clear: compositor::CanvasClearDescriptor {
+                color: [0.0, 0.0, 0.0, 1.0],
+            },
+            items: vec![
+                FrameItemDescriptor::Layer(LayerDescriptor {
+                    texture_id: "source:main/a:0:video".into(),
+                    transform: compositor::QuadTransformDescriptor {
+                        center_x: 320.0,
+                        center_y: 180.0,
+                        width: 640.0,
+                        height: 360.0,
+                        rotation_degrees: 0.0,
+                        flip_x: false,
+                        flip_y: false,
+                    },
+                    opacity: 1.0,
+                    blend_mode: compositor::BlendMode::Normal,
+                    effect_pass_groups: Vec::new(),
+                    mask: None,
+                    pre_transform_passes: Vec::new(),
+                    globe: None,
+                    motion: None,
+                }),
+                FrameItemDescriptor::Transition(compositor::TransitionDescriptor {
+                    layer_a: LayerDescriptor {
+                        texture_id: "source:main/a:0:video".into(),
+                        transform: compositor::QuadTransformDescriptor {
+                            center_x: 1.0,
+                            center_y: 1.0,
+                            width: 1.0,
+                            height: 1.0,
+                            rotation_degrees: 0.0,
+                            flip_x: false,
+                            flip_y: false,
+                        },
+                        opacity: 1.0,
+                        blend_mode: compositor::BlendMode::Normal,
+                        effect_pass_groups: Vec::new(),
+                        mask: None,
+                        pre_transform_passes: Vec::new(),
+                        globe: None,
+                        motion: None,
+                    },
+                    layer_b: LayerDescriptor {
+                        texture_id: "recipe:text".into(),
+                        transform: compositor::QuadTransformDescriptor {
+                            center_x: 1.0,
+                            center_y: 1.0,
+                            width: 1.0,
+                            height: 1.0,
+                            rotation_degrees: 0.0,
+                            flip_x: false,
+                            flip_y: false,
+                        },
+                        opacity: 1.0,
+                        blend_mode: compositor::BlendMode::Normal,
+                        effect_pass_groups: Vec::new(),
+                        mask: None,
+                        pre_transform_passes: Vec::new(),
+                        globe: None,
+                        motion: None,
+                    },
+                    shader: "cross-dissolve".into(),
+                    progress: 0.5,
+                    uniforms: HashMap::new(),
+                }),
+            ],
+            time: 0.0,
+            frame_index: 0,
+        };
+        let mut aliases = HashMap::new();
+        aliases.insert(
+            "source:main/a:0:video".to_owned(),
+            "native-texture-42".to_owned(),
+        );
+        rewrite_texture_ids(&mut frame, &aliases);
+        match &frame.items[0] {
+            FrameItemDescriptor::Layer(layer) => assert_eq!(layer.texture_id, "native-texture-42"),
+            _ => panic!("layer"),
+        }
+        match &frame.items[1] {
+            FrameItemDescriptor::Transition(transition) => {
+                assert_eq!(transition.layer_a.texture_id, "native-texture-42");
+                assert_eq!(transition.layer_b.texture_id, "recipe:text");
+            }
+            _ => panic!("transition"),
+        }
+    }
+
+    fn video_texture(source_time: Option<Value>, local_time: i64) -> SceneFrameTexture {
+        SceneFrameTexture {
+            id: "source:main/track:element:0:video".into(),
+            kind: "video".into(),
+            occurrence_id: "main/track/element".into(),
+            media_id: Some("media-1".into()),
+            source_time,
+            local_time,
+            width: 640,
+            height: 360,
+            params: Map::new(),
+            recipe: None,
+            scene: None,
+        }
+    }
+
+    #[test]
+    fn fractional_retime_decodes_the_mapped_source_sample() {
+        // Rust resolve emits fractional source ticks for retimed positions;
+        // the decoder must receive the mapped source tick, not the timeline
+        // tick. Truncating to i64 would fall back to `localTime` and decode a
+        // completely different, untrimmed sample.
+        let retimed = video_texture(Some(json!(4_321.75)), 9_999);
+        assert_eq!(decoded_source_ticks(&retimed).expect("ticks"), 4_321.75);
+        let trimmed = video_texture(Some(json!(120_000.5)), 0);
+        assert_eq!(decoded_source_ticks(&trimmed).expect("ticks"), 120_000.5);
+    }
+
+    #[test]
+    fn malformed_or_missing_video_source_time_is_rejected_not_local_time() {
+        let missing = video_texture(None, 7_777);
+        let error = decoded_source_ticks(&missing).expect_err("missing sourceTime");
+        assert_eq!(error.code, EngineErrorCode::HostMessageInvalid);
+        assert_eq!(
+            error.detail.get("textureId").and_then(Value::as_str),
+            Some("source:main/track:element:0:video")
+        );
+        assert!(
+            error.message.contains("sourceTime"),
+            "diagnostic names the malformed field: {}",
+            error.message
+        );
+        let malformed = video_texture(Some(Value::String("4321.75".into())), 7_777);
+        let error = decoded_source_ticks(&malformed).expect_err("malformed sourceTime");
+        assert_eq!(error.code, EngineErrorCode::HostMessageInvalid);
+    }
+
+    #[test]
+    fn two_materializer_owners_never_share_uploaded_texture_ids() {
+        // Uploads are cached per materializer but land in one shared
+        // RenderState; without an owner namespace session B overwrites
+        // session A's pixels and disposing B deletes A's cached texture.
+        let first = owner_texture_id("render:session-a", "recipe:text");
+        let second = owner_texture_id("render:session-b", "recipe:text");
+        assert_ne!(first, second);
+        let exported = owner_texture_id("export:job-7", "recipe:text");
+        assert_ne!(first, exported);
+        assert_ne!(second, exported);
+        // Every owner keeps the same authored resource distinct from every
+        // other owner's, independently of the namespace spelling.
+        assert_ne!(
+            owner_texture_id("render:session-a", "source:main/a:0:video"),
+            owner_texture_id("render:session-b", "source:main/a:0:video")
+        );
+    }
+
+    #[test]
+    fn owner_namespacing_rewrites_masks_and_effect_aux_references() {
+        let mut aliases = HashMap::new();
+        for (authored, owned) in [
+            ("recipe:bg", "owner::recipe:bg"),
+            ("mask:main/a", "owner::mask:main/a"),
+            ("mask:aux", "owner::mask:aux"),
+        ] {
+            aliases.insert(authored.to_owned(), owned.to_owned());
+        }
+        let transform = || compositor::QuadTransformDescriptor {
+            center_x: 1.0,
+            center_y: 1.0,
+            width: 1.0,
+            height: 1.0,
+            rotation_degrees: 0.0,
+            flip_x: false,
+            flip_y: false,
+        };
+        let pass = |aux: &str| effects::EffectPass {
+            shader: "test".into(),
+            uniforms: HashMap::new(),
+            packed_params: None,
+            aux_texture_id: Some(aux.into()),
+            lut3d_asset_id: None,
+            bindings: HashMap::new(),
+            op: effects::PassOp::Render,
+            namespace: None,
+            textures: Vec::new(),
+            storage: Vec::new(),
+            resources: Vec::new(),
+            target: None,
+            dispatch: None,
+            copy: None,
+            clear: None,
+            packed_calibration: None,
+            capture_id: None,
+            readback: None,
+            capture_only: false,
+        };
+        let mut frame = FrameDescriptor {
+            width: 640,
+            height: 360,
+            clear: compositor::CanvasClearDescriptor {
+                color: [0.0, 0.0, 0.0, 1.0],
+            },
+            items: vec![
+                FrameItemDescriptor::Layer(LayerDescriptor {
+                    texture_id: "recipe:bg".into(),
+                    transform: transform(),
+                    opacity: 1.0,
+                    blend_mode: compositor::BlendMode::Normal,
+                    effect_pass_groups: vec![vec![pass("mask:aux")]],
+                    mask: Some(compositor::LayerMaskDescriptor {
+                        texture_id: "mask:main/a".into(),
+                        feather: 0.0,
+                        inverted: false,
+                    }),
+                    pre_transform_passes: vec![pass("mask:aux")],
+                    globe: None,
+                    motion: None,
+                }),
+                FrameItemDescriptor::SceneEffect {
+                    effect_pass_groups: vec![vec![pass("mask:aux")]],
+                    mask: Some(compositor::LayerMaskDescriptor {
+                        texture_id: "mask:main/a".into(),
+                        feather: 0.0,
+                        inverted: false,
+                    }),
+                },
+            ],
+            time: 0.0,
+            frame_index: 0,
+        };
+        rewrite_texture_ids(&mut frame, &aliases);
+        let FrameItemDescriptor::Layer(layer) = &frame.items[0] else {
+            panic!("layer")
+        };
+        assert_eq!(layer.texture_id, "owner::recipe:bg");
+        assert_eq!(
+            layer.mask.as_ref().map(|mask| mask.texture_id.as_str()),
+            Some("owner::mask:main/a"),
+            "mask references resolve to the owner namespace"
+        );
+        assert_eq!(
+            layer.effect_pass_groups[0][0].aux_texture_id.as_deref(),
+            Some("owner::mask:aux"),
+            "effect aux references resolve to the owner namespace"
+        );
+        assert_eq!(
+            layer.pre_transform_passes[0].aux_texture_id.as_deref(),
+            Some("owner::mask:aux")
+        );
+        let FrameItemDescriptor::SceneEffect {
+            effect_pass_groups,
+            mask,
+        } = &frame.items[1]
+        else {
+            panic!("scene effect")
+        };
+        assert_eq!(
+            effect_pass_groups[0][0].aux_texture_id.as_deref(),
+            Some("owner::mask:aux")
+        );
+        assert_eq!(
+            mask.as_ref().map(|mask| mask.texture_id.as_str()),
+            Some("owner::mask:main/a")
+        );
+    }
+
+    const TEST_FONT: &[u8] =
+        include_bytes!("../../../../../rust/crates/compositor/tests/fixtures/NotoSans-Regular.ttf");
+
+    fn rasterize_text_recipe(encoded: &str) -> Vec<u8> {
+        let font = compositor::RasterizerFont::from_bytes(TEST_FONT).expect("test font");
+        compositor::TextureRasterizer::rasterize_recipe_with_resources(encoded, None, Some(&font))
+            .expect("shared rasterizer")
+    }
+
+    fn opaque_pixels(rgba: &[u8]) -> usize {
+        rgba.chunks_exact(4).filter(|pixel| pixel[3] > 0).count()
+    }
+
+    #[test]
+    fn complete_text_recipes_render_background_decoration_and_animation() {
+        let texture: SceneFrameTexture = serde_json::from_value(json!({
+            "id": "recipe:text",
+            "kind": "text",
+            "occurrenceId": "main/title",
+            "localTime": 0,
+            "width": 96,
+            "height": 48,
+            "params": {},
+            "recipe": null
+        }))
+        .expect("texture");
+        let base = json!({
+            "kind": "text",
+            "content": "Hi",
+            "fontFamily": "Arial",
+            "fontSizePx": 20.0,
+            "fontWeight": "normal",
+            "fontStyle": "normal",
+            "textAlign": "center",
+            "letterSpacing": 0.0,
+            "lineHeightPx": 24.0,
+            "color": "#ffffff",
+            "x": 48.0,
+            "y": 24.0
+        });
+        let encode = |recipe: &Value| {
+            text_recipe_json(&texture, recipe.as_object().expect("recipe")).expect("text recipe")
+        };
+        let plain = rasterize_text_recipe(&encode(&base));
+        assert!(opaque_pixels(&plain) > 0, "baseline glyphs rasterize");
+
+        let mut decorated = base.clone();
+        decorated["background"] = json!({
+            "enabled": true,
+            "color": "#102030",
+            "paddingX": 12.0,
+            "paddingY": 8.0,
+            "offsetX": 0.0,
+            "offsetY": 0.0,
+            "cornerRadius": 4.0
+        });
+        let with_background = rasterize_text_recipe(&encode(&decorated));
+        assert_ne!(
+            with_background, plain,
+            "an authored text background must paint pixels, not be dropped"
+        );
+        assert!(
+            with_background
+                .chunks_exact(4)
+                .any(|pixel| pixel == [0x10u8, 0x20, 0x30, 0xff].as_slice()),
+            "the authored background color appears in the raster"
+        );
+
+        let mut underlined = base.clone();
+        underlined["textDecoration"] = json!("underline");
+        let with_decoration = rasterize_text_recipe(&encode(&underlined));
+        assert_ne!(
+            with_decoration, plain,
+            "authored text decoration must paint pixels"
+        );
+
+        let mut animated = base.clone();
+        animated["textAnimation"] = json!({
+            "entrance": {
+                "type": "fade-per-char",
+                "duration": 480.0,
+                "stagger": 0.0,
+                "unit": "character",
+                "easing": [0.0, 0.0, 1.0, 1.0]
+            }
+        });
+        animated["elementDuration"] = json!(480.0);
+        animated["localTime"] = json!(0.0);
+        let at_start = rasterize_text_recipe(&encode(&animated));
+        animated["localTime"] = json!(480.0);
+        let at_end = rasterize_text_recipe(&encode(&animated));
+        assert!(
+            opaque_pixels(&at_start) < opaque_pixels(&at_end),
+            "authored animation timing must reach the shared rasterizer"
+        );
+    }
+}

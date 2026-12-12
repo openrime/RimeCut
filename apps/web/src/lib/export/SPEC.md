@@ -1,0 +1,72 @@
+---
+id: web-export
+type: submodule-design
+status: draft
+title: Browser Export Orchestration and Output
+parent: web-app
+depends-on: [web-headless-adapter, web-renderer]
+---
+
+# Browser Export Orchestration and Output
+
+## Responsibilities and Non-Goals
+
+This directory owns UI export options/results, encoder configuration and probing, save targets, and streaming file destinations.
+Job orchestration is in `../headless/worker-exporter.ts`, and action execution in `../../services/renderer/scene-exporter.ts`.
+Rust owns plans, revision/codec identity binding, the action state machine, and terminal state; JS does not rebuild time-scheduling algorithms.
+Host differences are connected through aliases/shims; the public Web implementation does not call native commands directly.
+
+## Data, Configuration, and Units
+
+`index.ts` ExportOptions supports mp4/mp4-hevc, three quality levels, rational fps, audio, resolution, and saveTarget.
+UI ExportResult success/cancelled/output is not the same as Headless ExportResult status/destination.
+`defaults.ts` defaults to mp4, balanced, 1080p, with audio; the worker enables audio only when includeAudio === true.
+Canvas dimensions are pixels and aligned to even numbers; positionScale is the ratio of export width to project width.
+`encoder.ts` parses codec through WASM; `bitrate.ts` reads Rust bitrate policy through WASM, in bits/s.
+Web selects AVC/HEVC level by dimensions/bitrate/fps and prefers hardware, without setting framerate in VideoEncoderConfig.
+Offline sample times determine playback rate, avoiding browser treatment of nominal fps as a real-time hardware throughput threshold.
+Rust frame actions carry timeline ticks and ptsUs/durationUs; mediabunny timestamp/duration are converted to seconds.
+The header exports Main Scene even when the editor is viewing another scene. Non-main nodes in the Scenes panel expose an explicit export action, passing `ExportOptions.sceneId` through the same settings dialog and render/audio pipeline without changing the active scene. The target's ID and complete track span, including its audio tail, come from one captured Session snapshot. Empty or missing targets return structured errors before encoder/output acquisition; an empty Main Scene never silently exports another scene. Scene exports append the scene name to the output filename. Exporting does not rewrite project duration, active scene or revision. ProjectManager turns rejected preparation/IO operations into a visible failed result and clears its exporting state so dismissal and retry remain available.
+audioWindow uses startSample/sampleCount/sampleRate, with PTS in microseconds; PCM rate mismatch fails explicitly.
+progress is the completedMicroseconds/totalMicroseconds ratio, not encoder wall-clock time.
+`availability.ts` checks selected native and container/codec capabilities for configured native, otherwise probes VideoEncoder.
+Probe exceptions return probe-failed, unsupported returns unavailable; available does not guarantee successful real encoding.
+
+## Revision, Provider Capture, and Cancellation
+
+createWorkerExportJob() synchronously constructs the WASM controller before host IO; a request revision mismatch makes the factory fail directly.
+The execution document changes providers only to the resolved providerSet; it does not write fallback identity back to authored pins.
+The factory copies the media array and captures a frame-runtime reference; it does not deep-copy or permanently freeze all browser objects.
+job.result starts lazily and reuses the same Promise; progress subscribers immediately receive the latest status.
+cancel triggers AbortController and awaits start; the request signal is also wired to cancellation and removed when done.
+Cancellation is controller requestCancel plus an exporter flag, drained through the action protocol; it does not kill in-progress encode/IO awaits.
+The Web worker accepts only pool destinations, whose locator must include directory/key; non-pool destinations fail explicitly during host setup.
+
+## Output Commit and Resource Release
+
+`streaming-output.ts` uses WritableStream for absolute byte-position writes, supporting MP4 header backfill.
+byteLength records the maximum write end rather than the sum of chunk lengths; scene exporter streams to the destination in 16 MiB chunks.
+Without saveTarget it writes a temporary OPFS exports file; toBlob returns a Blob supported by the file, without assembling a full JS byte array.
+With a FileSystemFileHandle it writes the destination directly; Web returns a host-support error for string paths.
+`save-target.ts` returns null when the picker is unavailable or user AbortError occurs, and throws other errors; the caller decides the subsequent default flow.
+close commits the writable; discard deletes temporary OPFS files, or aborts uncommitted swap writes for a picked file.
+These cleanup methods do not guarantee cross-file transactions under disk failure or undo a user target after close.
+The scene exporter first closes the sample source, then finalizes the muxer, awaits finalizeOutput, and only then acknowledges.
+worker finalizeOutput writes the temporary Blob as a File to the pool's OPFSAdapter, then closes; only successful terminal state sets committed.
+Failure/cancellation cleans temporary output, deleting the pool key if uncommitted; success also discards the temporary file while retaining the pool file.
+cleanupHost is idempotent and best-effort, releasing rasterizer, disposing/awaiting scene resources, and releasing audio without overwriting Rust terminal state.
+Prepared frames, VideoSample/AudioSample, and owned export leases are released in finally.
+Windows Tauri scene exporter uses an exclusive export surface and fails if the capability is missing, calling endExport at completion; other platforms use the compositor canvas.
+
+## Confirmed Native Export Gates (Issue #47)
+
+The following remain future acceptance gates and are not closed without measurement; an executable current path does not satisfy them by itself: GPU-backed input and a real gpuInput report; no silent downgrade after native failure; bounded parallelism/FIFO/deduplication and frame leases; real 4K throughput and memory measurement; measured H.264/HEVC (including audio); frozen same-material parity and independent GO per stream. The current implementation still differs, including audio through a public-web fallback diagnostic and serial materialization of texture requests; these are incomplete items.
+
+## Host Differences, Evidence, and Limitations
+
+Aliases are in `../../../../tauri/vite.config.ts`, with corresponding `../../../../tauri/src/shims/native-streaming-output.ts`.
+That shim writes to string paths, deletes partial output on abort, and toBlob calls readFile; Web's no-whole-file-read claim does not apply.
+`encoder.test.ts`/`bitrate.test.ts`/`availability.test.ts` check policy and probe routing.
+`streaming-output.test.ts`/`save-target.test.ts` check absolute positions, abort, picker behavior, and rejection of host paths.
+`../headless/worker-exporter.test.ts` checks revision, valid Provider projection, setup-failure cleanup, and cancellation priority.
+This was static source/test/reference inspection only, without tests, encoding, disk-failure, or Tauri device verification; end-to-end export is not claimed.

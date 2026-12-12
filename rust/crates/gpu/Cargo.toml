@@ -1,0 +1,63 @@
+[package]
+name = "gpu"
+version = "0.1.15"
+edition = "2024"
+
+[dependencies]
+bytemuck = { workspace = true }
+thiserror = { workspace = true }
+wgpu = { workspace = true }
+
+[dev-dependencies]
+pollster = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+crossbeam-queue = "0.3"
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+objc2 = "0.6.3"
+objc2-metal = { version = "0.3.2", features = ["MTLDevice", "MTLTexture"] }
+wgpu-hal = { version = "29", features = ["metal"] }
+wgpu-types = "29"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+wgpu-hal = { version = "29", features = ["dx12"] }
+wgpu-types = "29"
+windows = { version = "0.62", features = [
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Direct3D11on12",
+    "Win32_Graphics_Direct3D12",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Dxgi",
+    "Win32_Foundation",
+] }
+
+# The native decoder publishes D3D11 textures that the host opens on its D3D12
+# device. Reproducing that handoff needs a D3D11 producer in-process.
+[target.'cfg(target_os = "windows")'.dev-dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D_Fxc",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_System_Threading",
+] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+ash = "0.38"
+libc = "0.2"
+ndk-sys = "0.6"
+wgpu-hal = { version = "29", features = ["vulkan"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = { workspace = true }
+web-sys = { workspace = true, features = ["console", "Document", "Window", "HtmlCanvasElement", "CanvasRenderingContext2d", "OffscreenCanvasRenderingContext2d", "ImageData", "VideoFrame"] }
+
+[features]
+default = []
+wasm = ["wgpu/webgl", "wgpu/webgpu"]
+android-interop = []
+android-device-test = ["android-interop"]
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(web_sys_unstable_apis)'] }

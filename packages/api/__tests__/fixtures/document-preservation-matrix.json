@@ -1,0 +1,4634 @@
+{
+	"$comment": "Independent complete input and full document oracles. Semantic retime owns duration=120000, rate=2 (maintainPitch remains absent), timeline duration=1000000. Revisions alone are excluded from fixed expected documents; native/WASM evidence compares them strictly.",
+	"seed": {
+		"projectId": "document-preservation-matrix",
+		"schemaVersion": 2,
+		"revision": {
+			"counter": 0,
+			"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+		},
+		"metadata": {
+			"title": "Preservation",
+			"createdAtMs": 0,
+			"updatedAtMs": 0,
+			"metaExtra": [
+				null,
+				{
+					"keep": true
+				}
+			],
+			"host": {
+				"platform": "web",
+				"appVersion": "0.5.0",
+				"hostExtra": {
+					"keep": null
+				}
+			}
+		},
+		"providers": {
+			"compute.test.operation/v1": {
+				"providerId": "org.rimecut.native-catalog-none",
+				"capabilityVersion": "v1",
+				"config": {
+					"opaque": [null, true]
+				},
+				"selectionExtra": {
+					"keep": 3
+				}
+			}
+		},
+		"timeline": {
+			"durationMicroseconds": 2000000,
+			"frameRateNumerator": 30,
+			"frameRateDenominator": 1,
+			"sampleRate": 48000,
+			"channels": 2,
+			"timelineExtra": "preserve"
+		},
+		"renderSettings": {
+			"width": 640,
+			"height": 320,
+			"background": {
+				"type": "color",
+				"color": "#123456",
+				"opaque": [1, null]
+			},
+			"canvasSizeMode": "custom",
+			"lastCustomCanvasSize": {
+				"width": 640,
+				"height": 320,
+				"canvasExtra": {
+					"n": null
+				}
+			},
+			"originalCanvasSize": {
+				"width": 1280,
+				"height": 720,
+				"originalExtra": ["x"]
+			},
+			"extensions": {
+				"nested": {
+					"raw": [null, 7]
+				}
+			},
+			"renderExtra": {
+				"keep": true
+			}
+		},
+		"documentExtra": ["root", null],
+		"currentSceneId": "scene-main",
+		"media": [
+			{
+				"mediaId": "source-media",
+				"descriptorVersion": 1,
+				"metadata": {
+					"kind": "video",
+					"duration": 240000,
+					"opaque": [
+						null,
+						{
+							"raw": true
+						}
+					]
+				},
+				"mediaExtra": {
+					"keep": "media"
+				}
+			}
+		],
+		"scenes": [
+			{
+				"sceneId": "scene-main",
+				"ownerFeatureId": "rimecut.timeline",
+				"payloadSchemaVersion": 1,
+				"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+				"sceneExtra": {
+					"keep": null
+				},
+				"payload": {
+					"id": "scene-main",
+					"name": "Main",
+					"isMain": true,
+					"order": 0,
+					"tracks": {
+						"overlay": [],
+						"audio": [],
+						"main": {
+							"id": "main",
+							"name": "Main",
+							"type": "video",
+							"hidden": false,
+							"elements": [
+								{
+									"id": "clip",
+									"name": "Clip",
+									"type": "video",
+									"startTime": 0,
+									"duration": 240000,
+									"trimStart": 0,
+									"trimEnd": 0,
+									"mediaId": "source-media",
+									"sourceDuration": 240000,
+									"params": {},
+									"opaque": {
+										"raw": [null, 2]
+									}
+								}
+							]
+						}
+					},
+					"bookmarks": [],
+					"createdAt": "2026-10-20T00:00:00Z",
+					"updatedAt": "2026-10-20T00:00:00Z",
+					"opaque": {
+						"background": {
+							"nested": null
+						},
+						"metadata": [1, null],
+						"config": {
+							"x": true
+						}
+					}
+				}
+			}
+		]
+	},
+	"cases": [
+		{
+			"name": "retime-all-envelopes",
+			"source": "Hand-authored full raw oracle: only the named command-owned fields differ; no executor generates this expectation.",
+			"inputDocument": {
+				"projectId": "document-preservation-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Preservation",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"metaExtra": [
+						null,
+						{
+							"keep": true
+						}
+					],
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0",
+						"hostExtra": {
+							"keep": null
+						}
+					}
+				},
+				"providers": {
+					"compute.test.operation/v1": {
+						"providerId": "org.rimecut.native-catalog-none",
+						"capabilityVersion": "v1",
+						"config": {
+							"opaque": [null, true]
+						},
+						"selectionExtra": {
+							"keep": 3
+						}
+					}
+				},
+				"timeline": {
+					"durationMicroseconds": 2000000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": "preserve"
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 320,
+					"background": {
+						"type": "color",
+						"color": "#123456",
+						"opaque": [1, null]
+					},
+					"canvasSizeMode": "custom",
+					"lastCustomCanvasSize": {
+						"width": 640,
+						"height": 320,
+						"canvasExtra": {
+							"n": null
+						}
+					},
+					"originalCanvasSize": {
+						"width": 1280,
+						"height": 720,
+						"originalExtra": ["x"]
+					},
+					"extensions": {
+						"nested": {
+							"raw": [null, 7]
+						}
+					},
+					"renderExtra": {
+						"keep": true
+					}
+				},
+				"documentExtra": ["root", null],
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"duration": 240000,
+							"opaque": [
+								null,
+								{
+									"raw": true
+								}
+							]
+						},
+						"mediaExtra": {
+							"keep": "media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneExtra": {
+							"keep": null
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"overlay": [],
+								"audio": [],
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "clip",
+											"name": "Clip",
+											"type": "video",
+											"startTime": 0,
+											"duration": 240000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"sourceDuration": 240000,
+											"params": {},
+											"opaque": {
+												"raw": [null, 2]
+											}
+										}
+									]
+								}
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00Z",
+							"updatedAt": "2026-10-20T00:00:00Z",
+							"opaque": {
+								"background": {
+									"nested": null
+								},
+								"metadata": [1, null],
+								"config": {
+									"x": true
+								}
+							}
+						}
+					}
+				]
+			},
+			"kind": "timeline.edit-retime",
+			"payload": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "clip",
+				"action": "set-constant",
+				"rate": 2
+			},
+			"status": "applied",
+			"expectedDocument": {
+				"projectId": "document-preservation-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Preservation",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"metaExtra": [
+						null,
+						{
+							"keep": true
+						}
+					],
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0",
+						"hostExtra": {
+							"keep": null
+						}
+					}
+				},
+				"providers": {
+					"compute.test.operation/v1": {
+						"providerId": "org.rimecut.native-catalog-none",
+						"capabilityVersion": "v1",
+						"config": {
+							"opaque": [null, true]
+						},
+						"selectionExtra": {
+							"keep": 3
+						}
+					}
+				},
+				"timeline": {
+					"durationMicroseconds": 1000000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": "preserve"
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 320,
+					"background": {
+						"type": "color",
+						"color": "#123456",
+						"opaque": [1, null]
+					},
+					"canvasSizeMode": "custom",
+					"lastCustomCanvasSize": {
+						"width": 640,
+						"height": 320,
+						"canvasExtra": {
+							"n": null
+						}
+					},
+					"originalCanvasSize": {
+						"width": 1280,
+						"height": 720,
+						"originalExtra": ["x"]
+					},
+					"extensions": {
+						"nested": {
+							"raw": [null, 7]
+						}
+					},
+					"renderExtra": {
+						"keep": true
+					}
+				},
+				"documentExtra": ["root", null],
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"duration": 240000,
+							"opaque": [
+								null,
+								{
+									"raw": true
+								}
+							]
+						},
+						"mediaExtra": {
+							"keep": "media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneExtra": {
+							"keep": null
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"overlay": [],
+								"audio": [],
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "clip",
+											"name": "Clip",
+											"type": "video",
+											"startTime": 0,
+											"duration": 120000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"sourceDuration": 240000,
+											"params": {},
+											"opaque": {
+												"raw": [null, 2]
+											},
+											"retime": {
+												"rate": 2
+											}
+										}
+									]
+								}
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00Z",
+							"updatedAt": "2026-10-20T00:00:00Z",
+							"opaque": {
+								"background": {
+									"nested": null
+								},
+								"metadata": [1, null],
+								"config": {
+									"x": true
+								}
+							}
+						}
+					}
+				]
+			}
+		},
+		{
+			"name": "retime-null-originalCanvasSize",
+			"source": "Hand-authored full raw oracle: only the named command-owned fields differ; no executor generates this expectation.",
+			"inputDocument": {
+				"projectId": "document-preservation-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Preservation",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"metaExtra": [
+						null,
+						{
+							"keep": true
+						}
+					],
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0",
+						"hostExtra": {
+							"keep": null
+						}
+					}
+				},
+				"providers": {
+					"compute.test.operation/v1": {
+						"providerId": "org.rimecut.native-catalog-none",
+						"capabilityVersion": "v1",
+						"config": {
+							"opaque": [null, true]
+						},
+						"selectionExtra": {
+							"keep": 3
+						}
+					}
+				},
+				"timeline": {
+					"durationMicroseconds": 2000000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": "preserve"
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 320,
+					"background": {
+						"type": "color",
+						"color": "#123456",
+						"opaque": [1, null]
+					},
+					"canvasSizeMode": "custom",
+					"lastCustomCanvasSize": {
+						"width": 640,
+						"height": 320,
+						"canvasExtra": {
+							"n": null
+						}
+					},
+					"originalCanvasSize": null,
+					"extensions": {
+						"nested": {
+							"raw": [null, 7]
+						}
+					},
+					"renderExtra": {
+						"keep": true
+					}
+				},
+				"documentExtra": ["root", null],
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"duration": 240000,
+							"opaque": [
+								null,
+								{
+									"raw": true
+								}
+							]
+						},
+						"mediaExtra": {
+							"keep": "media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneExtra": {
+							"keep": null
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"overlay": [],
+								"audio": [],
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "clip",
+											"name": "Clip",
+											"type": "video",
+											"startTime": 0,
+											"duration": 240000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"sourceDuration": 240000,
+											"params": {},
+											"opaque": {
+												"raw": [null, 2]
+											}
+										}
+									]
+								}
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00Z",
+							"updatedAt": "2026-10-20T00:00:00Z",
+							"opaque": {
+								"background": {
+									"nested": null
+								},
+								"metadata": [1, null],
+								"config": {
+									"x": true
+								}
+							}
+						}
+					}
+				]
+			},
+			"kind": "timeline.edit-retime",
+			"payload": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "clip",
+				"action": "set-constant",
+				"rate": 2
+			},
+			"status": "applied",
+			"expectedDocument": {
+				"projectId": "document-preservation-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Preservation",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"metaExtra": [
+						null,
+						{
+							"keep": true
+						}
+					],
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0",
+						"hostExtra": {
+							"keep": null
+						}
+					}
+				},
+				"providers": {
+					"compute.test.operation/v1": {
+						"providerId": "org.rimecut.native-catalog-none",
+						"capabilityVersion": "v1",
+						"config": {
+							"opaque": [null, true]
+						},
+						"selectionExtra": {
+							"keep": 3
+						}
+					}
+				},
+				"timeline": {
+					"durationMicroseconds": 1000000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": "preserve"
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 320,
+					"background": {
+						"type": "color",
+						"color": "#123456",
+						"opaque": [1, null]
+					},
+					"canvasSizeMode": "custom",
+					"lastCustomCanvasSize": {
+						"width": 640,
+						"height": 320,
+						"canvasExtra": {
+							"n": null
+						}
+					},
+					"originalCanvasSize": null,
+					"extensions": {
+						"nested": {
+							"raw": [null, 7]
+						}
+					},
+					"renderExtra": {
+						"keep": true
+					}
+				},
+				"documentExtra": ["root", null],
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"duration": 240000,
+							"opaque": [
+								null,
+								{
+									"raw": true
+								}
+							]
+						},
+						"mediaExtra": {
+							"keep": "media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneExtra": {
+							"keep": null
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"overlay": [],
+								"audio": [],
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "clip",
+											"name": "Clip",
+											"type": "video",
+											"startTime": 0,
+											"duration": 120000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"sourceDuration": 240000,
+											"params": {},
+											"opaque": {
+												"raw": [null, 2]
+											},
+											"retime": {
+												"rate": 2
+											}
+										}
+									]
+								}
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00Z",
+							"updatedAt": "2026-10-20T00:00:00Z",
+							"opaque": {
+								"background": {
+									"nested": null
+								},
+								"metadata": [1, null],
+								"config": {
+									"x": true
+								}
+							}
+						}
+					}
+				]
+			}
+		},
+		{
+			"name": "retime-null-lastCustomCanvasSize",
+			"source": "Hand-authored full raw oracle: only the named command-owned fields differ; no executor generates this expectation.",
+			"inputDocument": {
+				"projectId": "document-preservation-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Preservation",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"metaExtra": [
+						null,
+						{
+							"keep": true
+						}
+					],
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0",
+						"hostExtra": {
+							"keep": null
+						}
+					}
+				},
+				"providers": {
+					"compute.test.operation/v1": {
+						"providerId": "org.rimecut.native-catalog-none",
+						"capabilityVersion": "v1",
+						"config": {
+							"opaque": [null, true]
+						},
+						"selectionExtra": {
+							"keep": 3
+						}
+					}
+				},
+				"timeline": {
+					"durationMicroseconds": 2000000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": "preserve"
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 320,
+					"background": {
+						"type": "color",
+						"color": "#123456",
+						"opaque": [1, null]
+					},
+					"canvasSizeMode": "custom",
+					"lastCustomCanvasSize": null,
+					"originalCanvasSize": {
+						"width": 1280,
+						"height": 720,
+						"originalExtra": ["x"]
+					},
+					"extensions": {
+						"nested": {
+							"raw": [null, 7]
+						}
+					},
+					"renderExtra": {
+						"keep": true
+					}
+				},
+				"documentExtra": ["root", null],
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"duration": 240000,
+							"opaque": [
+								null,
+								{
+									"raw": true
+								}
+							]
+						},
+						"mediaExtra": {
+							"keep": "media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneExtra": {
+							"keep": null
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"overlay": [],
+								"audio": [],
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "clip",
+											"name": "Clip",
+											"type": "video",
+											"startTime": 0,
+											"duration": 240000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"sourceDuration": 240000,
+											"params": {},
+											"opaque": {
+												"raw": [null, 2]
+											}
+										}
+									]
+								}
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00Z",
+							"updatedAt": "2026-10-20T00:00:00Z",
+							"opaque": {
+								"background": {
+									"nested": null
+								},
+								"metadata": [1, null],
+								"config": {
+									"x": true
+								}
+							}
+						}
+					}
+				]
+			},
+			"kind": "timeline.edit-retime",
+			"payload": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "clip",
+				"action": "set-constant",
+				"rate": 2
+			},
+			"status": "applied",
+			"expectedDocument": {
+				"projectId": "document-preservation-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Preservation",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"metaExtra": [
+						null,
+						{
+							"keep": true
+						}
+					],
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0",
+						"hostExtra": {
+							"keep": null
+						}
+					}
+				},
+				"providers": {
+					"compute.test.operation/v1": {
+						"providerId": "org.rimecut.native-catalog-none",
+						"capabilityVersion": "v1",
+						"config": {
+							"opaque": [null, true]
+						},
+						"selectionExtra": {
+							"keep": 3
+						}
+					}
+				},
+				"timeline": {
+					"durationMicroseconds": 1000000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": "preserve"
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 320,
+					"background": {
+						"type": "color",
+						"color": "#123456",
+						"opaque": [1, null]
+					},
+					"canvasSizeMode": "custom",
+					"lastCustomCanvasSize": null,
+					"originalCanvasSize": {
+						"width": 1280,
+						"height": 720,
+						"originalExtra": ["x"]
+					},
+					"extensions": {
+						"nested": {
+							"raw": [null, 7]
+						}
+					},
+					"renderExtra": {
+						"keep": true
+					}
+				},
+				"documentExtra": ["root", null],
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"duration": 240000,
+							"opaque": [
+								null,
+								{
+									"raw": true
+								}
+							]
+						},
+						"mediaExtra": {
+							"keep": "media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneExtra": {
+							"keep": null
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"overlay": [],
+								"audio": [],
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "clip",
+											"name": "Clip",
+											"type": "video",
+											"startTime": 0,
+											"duration": 120000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"sourceDuration": 240000,
+											"params": {},
+											"opaque": {
+												"raw": [null, 2]
+											},
+											"retime": {
+												"rate": 2
+											}
+										}
+									]
+								}
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00Z",
+							"updatedAt": "2026-10-20T00:00:00Z",
+							"opaque": {
+								"background": {
+									"nested": null
+								},
+								"metadata": [1, null],
+								"config": {
+									"x": true
+								}
+							}
+						}
+					}
+				]
+			}
+		},
+		{
+			"name": "retime-missing-options",
+			"source": "Hand-authored full raw oracle: only the named command-owned fields differ; no executor generates this expectation.",
+			"inputDocument": {
+				"projectId": "document-preservation-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Preservation",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"metaExtra": [
+						null,
+						{
+							"keep": true
+						}
+					],
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0",
+						"hostExtra": {
+							"keep": null
+						}
+					}
+				},
+				"providers": {
+					"compute.test.operation/v1": {
+						"providerId": "org.rimecut.native-catalog-none",
+						"capabilityVersion": "v1",
+						"config": {
+							"opaque": [null, true]
+						},
+						"selectionExtra": {
+							"keep": 3
+						}
+					}
+				},
+				"timeline": {
+					"durationMicroseconds": 2000000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": "preserve"
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 320,
+					"background": {
+						"type": "color",
+						"color": "#123456",
+						"opaque": [1, null]
+					},
+					"renderExtra": {
+						"keep": true
+					}
+				},
+				"documentExtra": ["root", null],
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"duration": 240000,
+							"opaque": [
+								null,
+								{
+									"raw": true
+								}
+							]
+						},
+						"mediaExtra": {
+							"keep": "media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneExtra": {
+							"keep": null
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"overlay": [],
+								"audio": [],
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "clip",
+											"name": "Clip",
+											"type": "video",
+											"startTime": 0,
+											"duration": 240000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"sourceDuration": 240000,
+											"params": {},
+											"opaque": {
+												"raw": [null, 2]
+											}
+										}
+									]
+								}
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00Z",
+							"updatedAt": "2026-10-20T00:00:00Z",
+							"opaque": {
+								"background": {
+									"nested": null
+								},
+								"metadata": [1, null],
+								"config": {
+									"x": true
+								}
+							}
+						}
+					}
+				]
+			},
+			"kind": "timeline.edit-retime",
+			"payload": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "clip",
+				"action": "set-constant",
+				"rate": 2
+			},
+			"status": "applied",
+			"expectedDocument": {
+				"projectId": "document-preservation-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Preservation",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"metaExtra": [
+						null,
+						{
+							"keep": true
+						}
+					],
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0",
+						"hostExtra": {
+							"keep": null
+						}
+					}
+				},
+				"providers": {
+					"compute.test.operation/v1": {
+						"providerId": "org.rimecut.native-catalog-none",
+						"capabilityVersion": "v1",
+						"config": {
+							"opaque": [null, true]
+						},
+						"selectionExtra": {
+							"keep": 3
+						}
+					}
+				},
+				"timeline": {
+					"durationMicroseconds": 1000000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": "preserve"
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 320,
+					"background": {
+						"type": "color",
+						"color": "#123456",
+						"opaque": [1, null]
+					},
+					"renderExtra": {
+						"keep": true
+					}
+				},
+				"documentExtra": ["root", null],
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"duration": 240000,
+							"opaque": [
+								null,
+								{
+									"raw": true
+								}
+							]
+						},
+						"mediaExtra": {
+							"keep": "media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneExtra": {
+							"keep": null
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"overlay": [],
+								"audio": [],
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "clip",
+											"name": "Clip",
+											"type": "video",
+											"startTime": 0,
+											"duration": 120000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"sourceDuration": 240000,
+											"params": {},
+											"opaque": {
+												"raw": [null, 2]
+											},
+											"retime": {
+												"rate": 2
+											}
+										}
+									]
+								}
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00Z",
+							"updatedAt": "2026-10-20T00:00:00Z",
+							"opaque": {
+								"background": {
+									"nested": null
+								},
+								"metadata": [1, null],
+								"config": {
+									"x": true
+								}
+							}
+						}
+					}
+				]
+			}
+		},
+		{
+			"name": "settings-partial",
+			"source": "Hand-authored full raw oracle: only the named command-owned fields differ; no executor generates this expectation.",
+			"inputDocument": {
+				"projectId": "document-preservation-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Preservation",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"metaExtra": [
+						null,
+						{
+							"keep": true
+						}
+					],
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0",
+						"hostExtra": {
+							"keep": null
+						}
+					}
+				},
+				"providers": {
+					"compute.test.operation/v1": {
+						"providerId": "org.rimecut.native-catalog-none",
+						"capabilityVersion": "v1",
+						"config": {
+							"opaque": [null, true]
+						},
+						"selectionExtra": {
+							"keep": 3
+						}
+					}
+				},
+				"timeline": {
+					"durationMicroseconds": 2000000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": "preserve"
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 320,
+					"background": {
+						"type": "color",
+						"color": "#123456",
+						"opaque": [1, null]
+					},
+					"canvasSizeMode": "custom",
+					"lastCustomCanvasSize": {
+						"width": 640,
+						"height": 320,
+						"canvasExtra": {
+							"n": null
+						}
+					},
+					"originalCanvasSize": {
+						"width": 1280,
+						"height": 720,
+						"originalExtra": ["x"]
+					},
+					"extensions": {
+						"nested": {
+							"raw": [null, 7]
+						}
+					},
+					"renderExtra": {
+						"keep": true
+					}
+				},
+				"documentExtra": ["root", null],
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"duration": 240000,
+							"opaque": [
+								null,
+								{
+									"raw": true
+								}
+							]
+						},
+						"mediaExtra": {
+							"keep": "media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneExtra": {
+							"keep": null
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"overlay": [],
+								"audio": [],
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "clip",
+											"name": "Clip",
+											"type": "video",
+											"startTime": 0,
+											"duration": 240000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"sourceDuration": 240000,
+											"params": {},
+											"opaque": {
+												"raw": [null, 2]
+											}
+										}
+									]
+								}
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00Z",
+							"updatedAt": "2026-10-20T00:00:00Z",
+							"opaque": {
+								"background": {
+									"nested": null
+								},
+								"metadata": [1, null],
+								"config": {
+									"x": true
+								}
+							}
+						}
+					}
+				]
+			},
+			"kind": "project.update-settings",
+			"payload": {
+				"frameRateNumerator": 24,
+				"width": 1280,
+				"background": {
+					"type": "color",
+					"color": "#abcdef"
+				}
+			},
+			"status": "applied",
+			"expectedDocument": {
+				"projectId": "document-preservation-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Preservation",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"metaExtra": [
+						null,
+						{
+							"keep": true
+						}
+					],
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0",
+						"hostExtra": {
+							"keep": null
+						}
+					}
+				},
+				"providers": {
+					"compute.test.operation/v1": {
+						"providerId": "org.rimecut.native-catalog-none",
+						"capabilityVersion": "v1",
+						"config": {
+							"opaque": [null, true]
+						},
+						"selectionExtra": {
+							"keep": 3
+						}
+					}
+				},
+				"timeline": {
+					"durationMicroseconds": 2000000,
+					"frameRateNumerator": 24,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": "preserve"
+				},
+				"renderSettings": {
+					"width": 1280,
+					"height": 320,
+					"background": {
+						"type": "color",
+						"color": "#abcdef"
+					},
+					"canvasSizeMode": "custom",
+					"lastCustomCanvasSize": {
+						"width": 640,
+						"height": 320,
+						"canvasExtra": {
+							"n": null
+						}
+					},
+					"originalCanvasSize": {
+						"width": 1280,
+						"height": 720,
+						"originalExtra": ["x"]
+					},
+					"extensions": {
+						"nested": {
+							"raw": [null, 7]
+						}
+					},
+					"renderExtra": {
+						"keep": true
+					}
+				},
+				"documentExtra": ["root", null],
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"duration": 240000,
+							"opaque": [
+								null,
+								{
+									"raw": true
+								}
+							]
+						},
+						"mediaExtra": {
+							"keep": "media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneExtra": {
+							"keep": null
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"overlay": [],
+								"audio": [],
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "clip",
+											"name": "Clip",
+											"type": "video",
+											"startTime": 0,
+											"duration": 240000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"sourceDuration": 240000,
+											"params": {},
+											"opaque": {
+												"raw": [null, 2]
+											}
+										}
+									]
+								}
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00Z",
+							"updatedAt": "2026-10-20T00:00:00Z",
+							"opaque": {
+								"background": {
+									"nested": null
+								},
+								"metadata": [1, null],
+								"config": {
+									"x": true
+								}
+							}
+						}
+					}
+				]
+			}
+		},
+		{
+			"name": "metadata-title",
+			"source": "Hand-authored full raw oracle: only the named command-owned fields differ; no executor generates this expectation.",
+			"inputDocument": {
+				"projectId": "document-preservation-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Preservation",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"metaExtra": [
+						null,
+						{
+							"keep": true
+						}
+					],
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0",
+						"hostExtra": {
+							"keep": null
+						}
+					}
+				},
+				"providers": {
+					"compute.test.operation/v1": {
+						"providerId": "org.rimecut.native-catalog-none",
+						"capabilityVersion": "v1",
+						"config": {
+							"opaque": [null, true]
+						},
+						"selectionExtra": {
+							"keep": 3
+						}
+					}
+				},
+				"timeline": {
+					"durationMicroseconds": 2000000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": "preserve"
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 320,
+					"background": {
+						"type": "color",
+						"color": "#123456",
+						"opaque": [1, null]
+					},
+					"canvasSizeMode": "custom",
+					"lastCustomCanvasSize": {
+						"width": 640,
+						"height": 320,
+						"canvasExtra": {
+							"n": null
+						}
+					},
+					"originalCanvasSize": {
+						"width": 1280,
+						"height": 720,
+						"originalExtra": ["x"]
+					},
+					"extensions": {
+						"nested": {
+							"raw": [null, 7]
+						}
+					},
+					"renderExtra": {
+						"keep": true
+					}
+				},
+				"documentExtra": ["root", null],
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"duration": 240000,
+							"opaque": [
+								null,
+								{
+									"raw": true
+								}
+							]
+						},
+						"mediaExtra": {
+							"keep": "media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneExtra": {
+							"keep": null
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"overlay": [],
+								"audio": [],
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "clip",
+											"name": "Clip",
+											"type": "video",
+											"startTime": 0,
+											"duration": 240000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"sourceDuration": 240000,
+											"params": {},
+											"opaque": {
+												"raw": [null, 2]
+											}
+										}
+									]
+								}
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00Z",
+							"updatedAt": "2026-10-20T00:00:00Z",
+							"opaque": {
+								"background": {
+									"nested": null
+								},
+								"metadata": [1, null],
+								"config": {
+									"x": true
+								}
+							}
+						}
+					}
+				]
+			},
+			"kind": "project.update-metadata",
+			"payload": {
+				"title": "Updated"
+			},
+			"status": "applied",
+			"expectedDocument": {
+				"projectId": "document-preservation-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Updated",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"metaExtra": [
+						null,
+						{
+							"keep": true
+						}
+					],
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0",
+						"hostExtra": {
+							"keep": null
+						}
+					}
+				},
+				"providers": {
+					"compute.test.operation/v1": {
+						"providerId": "org.rimecut.native-catalog-none",
+						"capabilityVersion": "v1",
+						"config": {
+							"opaque": [null, true]
+						},
+						"selectionExtra": {
+							"keep": 3
+						}
+					}
+				},
+				"timeline": {
+					"durationMicroseconds": 2000000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": "preserve"
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 320,
+					"background": {
+						"type": "color",
+						"color": "#123456",
+						"opaque": [1, null]
+					},
+					"canvasSizeMode": "custom",
+					"lastCustomCanvasSize": {
+						"width": 640,
+						"height": 320,
+						"canvasExtra": {
+							"n": null
+						}
+					},
+					"originalCanvasSize": {
+						"width": 1280,
+						"height": 720,
+						"originalExtra": ["x"]
+					},
+					"extensions": {
+						"nested": {
+							"raw": [null, 7]
+						}
+					},
+					"renderExtra": {
+						"keep": true
+					}
+				},
+				"documentExtra": ["root", null],
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"duration": 240000,
+							"opaque": [
+								null,
+								{
+									"raw": true
+								}
+							]
+						},
+						"mediaExtra": {
+							"keep": "media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneExtra": {
+							"keep": null
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"overlay": [],
+								"audio": [],
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "clip",
+											"name": "Clip",
+											"type": "video",
+											"startTime": 0,
+											"duration": 240000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"sourceDuration": 240000,
+											"params": {},
+											"opaque": {
+												"raw": [null, 2]
+											}
+										}
+									]
+								}
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00Z",
+							"updatedAt": "2026-10-20T00:00:00Z",
+							"opaque": {
+								"background": {
+									"nested": null
+								},
+								"metadata": [1, null],
+								"config": {
+									"x": true
+								}
+							}
+						}
+					}
+				]
+			}
+		},
+		{
+			"name": "provider-update",
+			"source": "Hand-authored full raw oracle: only the named command-owned fields differ; no executor generates this expectation.",
+			"inputDocument": {
+				"projectId": "document-preservation-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Preservation",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"metaExtra": [
+						null,
+						{
+							"keep": true
+						}
+					],
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0",
+						"hostExtra": {
+							"keep": null
+						}
+					}
+				},
+				"providers": {
+					"compute.test.operation/v1": {
+						"providerId": "org.rimecut.native-catalog-none",
+						"capabilityVersion": "v1",
+						"config": {
+							"opaque": [null, true]
+						},
+						"selectionExtra": {
+							"keep": 3
+						}
+					}
+				},
+				"timeline": {
+					"durationMicroseconds": 2000000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": "preserve"
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 320,
+					"background": {
+						"type": "color",
+						"color": "#123456",
+						"opaque": [1, null]
+					},
+					"canvasSizeMode": "custom",
+					"lastCustomCanvasSize": {
+						"width": 640,
+						"height": 320,
+						"canvasExtra": {
+							"n": null
+						}
+					},
+					"originalCanvasSize": {
+						"width": 1280,
+						"height": 720,
+						"originalExtra": ["x"]
+					},
+					"extensions": {
+						"nested": {
+							"raw": [null, 7]
+						}
+					},
+					"renderExtra": {
+						"keep": true
+					}
+				},
+				"documentExtra": ["root", null],
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"duration": 240000,
+							"opaque": [
+								null,
+								{
+									"raw": true
+								}
+							]
+						},
+						"mediaExtra": {
+							"keep": "media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneExtra": {
+							"keep": null
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"overlay": [],
+								"audio": [],
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "clip",
+											"name": "Clip",
+											"type": "video",
+											"startTime": 0,
+											"duration": 240000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"sourceDuration": 240000,
+											"params": {},
+											"opaque": {
+												"raw": [null, 2]
+											}
+										}
+									]
+								}
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00Z",
+							"updatedAt": "2026-10-20T00:00:00Z",
+							"opaque": {
+								"background": {
+									"nested": null
+								},
+								"metadata": [1, null],
+								"config": {
+									"x": true
+								}
+							}
+						}
+					}
+				]
+			},
+			"kind": "project.set-provider",
+			"payload": {
+				"capability": "compute.test.operation/v1",
+				"providerId": "org.rimecut.native-catalog-none",
+				"capabilityVersion": "v1",
+				"config": {
+					"updated": [null, 4]
+				}
+			},
+			"status": "applied",
+			"expectedDocument": {
+				"projectId": "document-preservation-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Preservation",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"metaExtra": [
+						null,
+						{
+							"keep": true
+						}
+					],
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0",
+						"hostExtra": {
+							"keep": null
+						}
+					}
+				},
+				"providers": {
+					"compute.test.operation/v1": {
+						"providerId": "org.rimecut.native-catalog-none",
+						"capabilityVersion": "v1",
+						"config": {
+							"updated": [null, 4]
+						},
+						"selectionExtra": {
+							"keep": 3
+						}
+					}
+				},
+				"timeline": {
+					"durationMicroseconds": 2000000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": "preserve"
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 320,
+					"background": {
+						"type": "color",
+						"color": "#123456",
+						"opaque": [1, null]
+					},
+					"canvasSizeMode": "custom",
+					"lastCustomCanvasSize": {
+						"width": 640,
+						"height": 320,
+						"canvasExtra": {
+							"n": null
+						}
+					},
+					"originalCanvasSize": {
+						"width": 1280,
+						"height": 720,
+						"originalExtra": ["x"]
+					},
+					"extensions": {
+						"nested": {
+							"raw": [null, 7]
+						}
+					},
+					"renderExtra": {
+						"keep": true
+					}
+				},
+				"documentExtra": ["root", null],
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"duration": 240000,
+							"opaque": [
+								null,
+								{
+									"raw": true
+								}
+							]
+						},
+						"mediaExtra": {
+							"keep": "media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneExtra": {
+							"keep": null
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"overlay": [],
+								"audio": [],
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "clip",
+											"name": "Clip",
+											"type": "video",
+											"startTime": 0,
+											"duration": 240000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"sourceDuration": 240000,
+											"params": {},
+											"opaque": {
+												"raw": [null, 2]
+											}
+										}
+									]
+								}
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00Z",
+							"updatedAt": "2026-10-20T00:00:00Z",
+							"opaque": {
+								"background": {
+									"nested": null
+								},
+								"metadata": [1, null],
+								"config": {
+									"x": true
+								}
+							}
+						}
+					}
+				]
+			}
+		},
+		{
+			"name": "invalid-width",
+			"source": "Hand-authored full raw oracle: only the named command-owned fields differ; no executor generates this expectation.",
+			"inputDocument": {
+				"projectId": "document-preservation-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Preservation",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"metaExtra": [
+						null,
+						{
+							"keep": true
+						}
+					],
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0",
+						"hostExtra": {
+							"keep": null
+						}
+					}
+				},
+				"providers": {
+					"compute.test.operation/v1": {
+						"providerId": "org.rimecut.native-catalog-none",
+						"capabilityVersion": "v1",
+						"config": {
+							"opaque": [null, true]
+						},
+						"selectionExtra": {
+							"keep": 3
+						}
+					}
+				},
+				"timeline": {
+					"durationMicroseconds": 2000000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": "preserve"
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 320,
+					"background": {
+						"type": "color",
+						"color": "#123456",
+						"opaque": [1, null]
+					},
+					"canvasSizeMode": "custom",
+					"lastCustomCanvasSize": {
+						"width": 640,
+						"height": 320,
+						"canvasExtra": {
+							"n": null
+						}
+					},
+					"originalCanvasSize": {
+						"width": 1280,
+						"height": 720,
+						"originalExtra": ["x"]
+					},
+					"extensions": {
+						"nested": {
+							"raw": [null, 7]
+						}
+					},
+					"renderExtra": {
+						"keep": true
+					}
+				},
+				"documentExtra": ["root", null],
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"duration": 240000,
+							"opaque": [
+								null,
+								{
+									"raw": true
+								}
+							]
+						},
+						"mediaExtra": {
+							"keep": "media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneExtra": {
+							"keep": null
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"overlay": [],
+								"audio": [],
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "clip",
+											"name": "Clip",
+											"type": "video",
+											"startTime": 0,
+											"duration": 240000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"sourceDuration": 240000,
+											"params": {},
+											"opaque": {
+												"raw": [null, 2]
+											}
+										}
+									]
+								}
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00Z",
+							"updatedAt": "2026-10-20T00:00:00Z",
+							"opaque": {
+								"background": {
+									"nested": null
+								},
+								"metadata": [1, null],
+								"config": {
+									"x": true
+								}
+							}
+						}
+					}
+				]
+			},
+			"kind": "project.update-settings",
+			"payload": {
+				"width": 0
+			},
+			"status": "failed",
+			"expectedDocument": {
+				"projectId": "document-preservation-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Preservation",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"metaExtra": [
+						null,
+						{
+							"keep": true
+						}
+					],
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0",
+						"hostExtra": {
+							"keep": null
+						}
+					}
+				},
+				"providers": {
+					"compute.test.operation/v1": {
+						"providerId": "org.rimecut.native-catalog-none",
+						"capabilityVersion": "v1",
+						"config": {
+							"opaque": [null, true]
+						},
+						"selectionExtra": {
+							"keep": 3
+						}
+					}
+				},
+				"timeline": {
+					"durationMicroseconds": 2000000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": "preserve"
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 320,
+					"background": {
+						"type": "color",
+						"color": "#123456",
+						"opaque": [1, null]
+					},
+					"canvasSizeMode": "custom",
+					"lastCustomCanvasSize": {
+						"width": 640,
+						"height": 320,
+						"canvasExtra": {
+							"n": null
+						}
+					},
+					"originalCanvasSize": {
+						"width": 1280,
+						"height": 720,
+						"originalExtra": ["x"]
+					},
+					"extensions": {
+						"nested": {
+							"raw": [null, 7]
+						}
+					},
+					"renderExtra": {
+						"keep": true
+					}
+				},
+				"documentExtra": ["root", null],
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"duration": 240000,
+							"opaque": [
+								null,
+								{
+									"raw": true
+								}
+							]
+						},
+						"mediaExtra": {
+							"keep": "media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneExtra": {
+							"keep": null
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"overlay": [],
+								"audio": [],
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "clip",
+											"name": "Clip",
+											"type": "video",
+											"startTime": 0,
+											"duration": 240000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"sourceDuration": 240000,
+											"params": {},
+											"opaque": {
+												"raw": [null, 2]
+											}
+										}
+									]
+								}
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00Z",
+							"updatedAt": "2026-10-20T00:00:00Z",
+							"opaque": {
+								"background": {
+									"nested": null
+								},
+								"metadata": [1, null],
+								"config": {
+									"x": true
+								}
+							}
+						}
+					}
+				]
+			}
+		},
+		{
+			"name": "invalid-mode",
+			"source": "Hand-authored full raw oracle: only the named command-owned fields differ; no executor generates this expectation.",
+			"inputDocument": {
+				"projectId": "document-preservation-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Preservation",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"metaExtra": [
+						null,
+						{
+							"keep": true
+						}
+					],
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0",
+						"hostExtra": {
+							"keep": null
+						}
+					}
+				},
+				"providers": {
+					"compute.test.operation/v1": {
+						"providerId": "org.rimecut.native-catalog-none",
+						"capabilityVersion": "v1",
+						"config": {
+							"opaque": [null, true]
+						},
+						"selectionExtra": {
+							"keep": 3
+						}
+					}
+				},
+				"timeline": {
+					"durationMicroseconds": 2000000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": "preserve"
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 320,
+					"background": {
+						"type": "color",
+						"color": "#123456",
+						"opaque": [1, null]
+					},
+					"canvasSizeMode": "custom",
+					"lastCustomCanvasSize": {
+						"width": 640,
+						"height": 320,
+						"canvasExtra": {
+							"n": null
+						}
+					},
+					"originalCanvasSize": {
+						"width": 1280,
+						"height": 720,
+						"originalExtra": ["x"]
+					},
+					"extensions": {
+						"nested": {
+							"raw": [null, 7]
+						}
+					},
+					"renderExtra": {
+						"keep": true
+					}
+				},
+				"documentExtra": ["root", null],
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"duration": 240000,
+							"opaque": [
+								null,
+								{
+									"raw": true
+								}
+							]
+						},
+						"mediaExtra": {
+							"keep": "media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneExtra": {
+							"keep": null
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"overlay": [],
+								"audio": [],
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "clip",
+											"name": "Clip",
+											"type": "video",
+											"startTime": 0,
+											"duration": 240000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"sourceDuration": 240000,
+											"params": {},
+											"opaque": {
+												"raw": [null, 2]
+											}
+										}
+									]
+								}
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00Z",
+							"updatedAt": "2026-10-20T00:00:00Z",
+							"opaque": {
+								"background": {
+									"nested": null
+								},
+								"metadata": [1, null],
+								"config": {
+									"x": true
+								}
+							}
+						}
+					}
+				]
+			},
+			"kind": "project.update-settings",
+			"payload": {
+				"canvasSizeMode": null
+			},
+			"status": "failed",
+			"expectedDocument": {
+				"projectId": "document-preservation-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Preservation",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"metaExtra": [
+						null,
+						{
+							"keep": true
+						}
+					],
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0",
+						"hostExtra": {
+							"keep": null
+						}
+					}
+				},
+				"providers": {
+					"compute.test.operation/v1": {
+						"providerId": "org.rimecut.native-catalog-none",
+						"capabilityVersion": "v1",
+						"config": {
+							"opaque": [null, true]
+						},
+						"selectionExtra": {
+							"keep": 3
+						}
+					}
+				},
+				"timeline": {
+					"durationMicroseconds": 2000000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": "preserve"
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 320,
+					"background": {
+						"type": "color",
+						"color": "#123456",
+						"opaque": [1, null]
+					},
+					"canvasSizeMode": "custom",
+					"lastCustomCanvasSize": {
+						"width": 640,
+						"height": 320,
+						"canvasExtra": {
+							"n": null
+						}
+					},
+					"originalCanvasSize": {
+						"width": 1280,
+						"height": 720,
+						"originalExtra": ["x"]
+					},
+					"extensions": {
+						"nested": {
+							"raw": [null, 7]
+						}
+					},
+					"renderExtra": {
+						"keep": true
+					}
+				},
+				"documentExtra": ["root", null],
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"duration": 240000,
+							"opaque": [
+								null,
+								{
+									"raw": true
+								}
+							]
+						},
+						"mediaExtra": {
+							"keep": "media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneExtra": {
+							"keep": null
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"overlay": [],
+								"audio": [],
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "clip",
+											"name": "Clip",
+											"type": "video",
+											"startTime": 0,
+											"duration": 240000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"sourceDuration": 240000,
+											"params": {},
+											"opaque": {
+												"raw": [null, 2]
+											}
+										}
+									]
+								}
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00Z",
+							"updatedAt": "2026-10-20T00:00:00Z",
+							"opaque": {
+								"background": {
+									"nested": null
+								},
+								"metadata": [1, null],
+								"config": {
+									"x": true
+								}
+							}
+						}
+					}
+				]
+			}
+		},
+		{
+			"name": "invalid-extensions",
+			"source": "Hand-authored full raw oracle: only the named command-owned fields differ; no executor generates this expectation.",
+			"inputDocument": {
+				"projectId": "document-preservation-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Preservation",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"metaExtra": [
+						null,
+						{
+							"keep": true
+						}
+					],
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0",
+						"hostExtra": {
+							"keep": null
+						}
+					}
+				},
+				"providers": {
+					"compute.test.operation/v1": {
+						"providerId": "org.rimecut.native-catalog-none",
+						"capabilityVersion": "v1",
+						"config": {
+							"opaque": [null, true]
+						},
+						"selectionExtra": {
+							"keep": 3
+						}
+					}
+				},
+				"timeline": {
+					"durationMicroseconds": 2000000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": "preserve"
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 320,
+					"background": {
+						"type": "color",
+						"color": "#123456",
+						"opaque": [1, null]
+					},
+					"canvasSizeMode": "custom",
+					"lastCustomCanvasSize": {
+						"width": 640,
+						"height": 320,
+						"canvasExtra": {
+							"n": null
+						}
+					},
+					"originalCanvasSize": {
+						"width": 1280,
+						"height": 720,
+						"originalExtra": ["x"]
+					},
+					"extensions": {
+						"nested": {
+							"raw": [null, 7]
+						}
+					},
+					"renderExtra": {
+						"keep": true
+					}
+				},
+				"documentExtra": ["root", null],
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"duration": 240000,
+							"opaque": [
+								null,
+								{
+									"raw": true
+								}
+							]
+						},
+						"mediaExtra": {
+							"keep": "media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneExtra": {
+							"keep": null
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"overlay": [],
+								"audio": [],
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "clip",
+											"name": "Clip",
+											"type": "video",
+											"startTime": 0,
+											"duration": 240000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"sourceDuration": 240000,
+											"params": {},
+											"opaque": {
+												"raw": [null, 2]
+											}
+										}
+									]
+								}
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00Z",
+							"updatedAt": "2026-10-20T00:00:00Z",
+							"opaque": {
+								"background": {
+									"nested": null
+								},
+								"metadata": [1, null],
+								"config": {
+									"x": true
+								}
+							}
+						}
+					}
+				]
+			},
+			"kind": "project.update-settings",
+			"payload": {
+				"extensions": []
+			},
+			"status": "failed",
+			"expectedDocument": {
+				"projectId": "document-preservation-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Preservation",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"metaExtra": [
+						null,
+						{
+							"keep": true
+						}
+					],
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0",
+						"hostExtra": {
+							"keep": null
+						}
+					}
+				},
+				"providers": {
+					"compute.test.operation/v1": {
+						"providerId": "org.rimecut.native-catalog-none",
+						"capabilityVersion": "v1",
+						"config": {
+							"opaque": [null, true]
+						},
+						"selectionExtra": {
+							"keep": 3
+						}
+					}
+				},
+				"timeline": {
+					"durationMicroseconds": 2000000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": "preserve"
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 320,
+					"background": {
+						"type": "color",
+						"color": "#123456",
+						"opaque": [1, null]
+					},
+					"canvasSizeMode": "custom",
+					"lastCustomCanvasSize": {
+						"width": 640,
+						"height": 320,
+						"canvasExtra": {
+							"n": null
+						}
+					},
+					"originalCanvasSize": {
+						"width": 1280,
+						"height": 720,
+						"originalExtra": ["x"]
+					},
+					"extensions": {
+						"nested": {
+							"raw": [null, 7]
+						}
+					},
+					"renderExtra": {
+						"keep": true
+					}
+				},
+				"documentExtra": ["root", null],
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"duration": 240000,
+							"opaque": [
+								null,
+								{
+									"raw": true
+								}
+							]
+						},
+						"mediaExtra": {
+							"keep": "media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneExtra": {
+							"keep": null
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"overlay": [],
+								"audio": [],
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "clip",
+											"name": "Clip",
+											"type": "video",
+											"startTime": 0,
+											"duration": 240000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"sourceDuration": 240000,
+											"params": {},
+											"opaque": {
+												"raw": [null, 2]
+											}
+										}
+									]
+								}
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00Z",
+							"updatedAt": "2026-10-20T00:00:00Z",
+							"opaque": {
+								"background": {
+									"nested": null
+								},
+								"metadata": [1, null],
+								"config": {
+									"x": true
+								}
+							}
+						}
+					}
+				]
+			}
+		},
+		{
+			"name": "unknown-command-setting",
+			"source": "Hand-authored full raw oracle: only the named command-owned fields differ; no executor generates this expectation.",
+			"inputDocument": {
+				"projectId": "document-preservation-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Preservation",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"metaExtra": [
+						null,
+						{
+							"keep": true
+						}
+					],
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0",
+						"hostExtra": {
+							"keep": null
+						}
+					}
+				},
+				"providers": {
+					"compute.test.operation/v1": {
+						"providerId": "org.rimecut.native-catalog-none",
+						"capabilityVersion": "v1",
+						"config": {
+							"opaque": [null, true]
+						},
+						"selectionExtra": {
+							"keep": 3
+						}
+					}
+				},
+				"timeline": {
+					"durationMicroseconds": 2000000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": "preserve"
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 320,
+					"background": {
+						"type": "color",
+						"color": "#123456",
+						"opaque": [1, null]
+					},
+					"canvasSizeMode": "custom",
+					"lastCustomCanvasSize": {
+						"width": 640,
+						"height": 320,
+						"canvasExtra": {
+							"n": null
+						}
+					},
+					"originalCanvasSize": {
+						"width": 1280,
+						"height": 720,
+						"originalExtra": ["x"]
+					},
+					"extensions": {
+						"nested": {
+							"raw": [null, 7]
+						}
+					},
+					"renderExtra": {
+						"keep": true
+					}
+				},
+				"documentExtra": ["root", null],
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"duration": 240000,
+							"opaque": [
+								null,
+								{
+									"raw": true
+								}
+							]
+						},
+						"mediaExtra": {
+							"keep": "media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneExtra": {
+							"keep": null
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"overlay": [],
+								"audio": [],
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "clip",
+											"name": "Clip",
+											"type": "video",
+											"startTime": 0,
+											"duration": 240000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"sourceDuration": 240000,
+											"params": {},
+											"opaque": {
+												"raw": [null, 2]
+											}
+										}
+									]
+								}
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00Z",
+							"updatedAt": "2026-10-20T00:00:00Z",
+							"opaque": {
+								"background": {
+									"nested": null
+								},
+								"metadata": [1, null],
+								"config": {
+									"x": true
+								}
+							}
+						}
+					}
+				]
+			},
+			"kind": "project.update-settings",
+			"payload": {
+				"futureSetting": true
+			},
+			"status": "failed",
+			"expectedDocument": {
+				"projectId": "document-preservation-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Preservation",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"metaExtra": [
+						null,
+						{
+							"keep": true
+						}
+					],
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0",
+						"hostExtra": {
+							"keep": null
+						}
+					}
+				},
+				"providers": {
+					"compute.test.operation/v1": {
+						"providerId": "org.rimecut.native-catalog-none",
+						"capabilityVersion": "v1",
+						"config": {
+							"opaque": [null, true]
+						},
+						"selectionExtra": {
+							"keep": 3
+						}
+					}
+				},
+				"timeline": {
+					"durationMicroseconds": 2000000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": "preserve"
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 320,
+					"background": {
+						"type": "color",
+						"color": "#123456",
+						"opaque": [1, null]
+					},
+					"canvasSizeMode": "custom",
+					"lastCustomCanvasSize": {
+						"width": 640,
+						"height": 320,
+						"canvasExtra": {
+							"n": null
+						}
+					},
+					"originalCanvasSize": {
+						"width": 1280,
+						"height": 720,
+						"originalExtra": ["x"]
+					},
+					"extensions": {
+						"nested": {
+							"raw": [null, 7]
+						}
+					},
+					"renderExtra": {
+						"keep": true
+					}
+				},
+				"documentExtra": ["root", null],
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"duration": 240000,
+							"opaque": [
+								null,
+								{
+									"raw": true
+								}
+							]
+						},
+						"mediaExtra": {
+							"keep": "media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneExtra": {
+							"keep": null
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"overlay": [],
+								"audio": [],
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "clip",
+											"name": "Clip",
+											"type": "video",
+											"startTime": 0,
+											"duration": 240000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"sourceDuration": 240000,
+											"params": {},
+											"opaque": {
+												"raw": [null, 2]
+											}
+										}
+									]
+								}
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00Z",
+							"updatedAt": "2026-10-20T00:00:00Z",
+							"opaque": {
+								"background": {
+									"nested": null
+								},
+								"metadata": [1, null],
+								"config": {
+									"x": true
+								}
+							}
+						}
+					}
+				]
+			}
+		},
+		{
+			"name": "provider-id-change",
+			"source": "Independent full-document oracle: changed provider identity discards old selection extras and replaces config.",
+			"inputDocument": {
+				"projectId": "document-preservation-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Preservation",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"metaExtra": [
+						null,
+						{
+							"keep": true
+						}
+					],
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0",
+						"hostExtra": {
+							"keep": null
+						}
+					}
+				},
+				"providers": {
+					"compute.test.operation/v1": {
+						"providerId": "org.rimecut.native-catalog-none",
+						"capabilityVersion": "v1",
+						"config": {
+							"opaque": [null, true]
+						},
+						"selectionExtra": {
+							"keep": 3
+						}
+					}
+				},
+				"timeline": {
+					"durationMicroseconds": 2000000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": "preserve"
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 320,
+					"background": {
+						"type": "color",
+						"color": "#123456",
+						"opaque": [1, null]
+					},
+					"canvasSizeMode": "custom",
+					"lastCustomCanvasSize": {
+						"width": 640,
+						"height": 320,
+						"canvasExtra": {
+							"n": null
+						}
+					},
+					"originalCanvasSize": {
+						"width": 1280,
+						"height": 720,
+						"originalExtra": ["x"]
+					},
+					"extensions": {
+						"nested": {
+							"raw": [null, 7]
+						}
+					},
+					"renderExtra": {
+						"keep": true
+					}
+				},
+				"documentExtra": ["root", null],
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"duration": 240000,
+							"opaque": [
+								null,
+								{
+									"raw": true
+								}
+							]
+						},
+						"mediaExtra": {
+							"keep": "media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneExtra": {
+							"keep": null
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"overlay": [],
+								"audio": [],
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "clip",
+											"name": "Clip",
+											"type": "video",
+											"startTime": 0,
+											"duration": 240000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"sourceDuration": 240000,
+											"params": {},
+											"opaque": {
+												"raw": [null, 2]
+											}
+										}
+									]
+								}
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00Z",
+							"updatedAt": "2026-10-20T00:00:00Z",
+							"opaque": {
+								"background": {
+									"nested": null
+								},
+								"metadata": [1, null],
+								"config": {
+									"x": true
+								}
+							}
+						}
+					}
+				]
+			},
+			"kind": "project.set-provider",
+			"payload": {
+				"capability": "compute.test.operation/v1",
+				"providerId": "org.rimecut.unknown-provider",
+				"capabilityVersion": "v1"
+			},
+			"status": "applied",
+			"expectedDocument": {
+				"projectId": "document-preservation-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Preservation",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"metaExtra": [
+						null,
+						{
+							"keep": true
+						}
+					],
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0",
+						"hostExtra": {
+							"keep": null
+						}
+					}
+				},
+				"providers": {
+					"compute.test.operation/v1": {
+						"providerId": "org.rimecut.unknown-provider",
+						"capabilityVersion": "v1"
+					}
+				},
+				"timeline": {
+					"durationMicroseconds": 2000000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": "preserve"
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 320,
+					"background": {
+						"type": "color",
+						"color": "#123456",
+						"opaque": [1, null]
+					},
+					"canvasSizeMode": "custom",
+					"lastCustomCanvasSize": {
+						"width": 640,
+						"height": 320,
+						"canvasExtra": {
+							"n": null
+						}
+					},
+					"originalCanvasSize": {
+						"width": 1280,
+						"height": 720,
+						"originalExtra": ["x"]
+					},
+					"extensions": {
+						"nested": {
+							"raw": [null, 7]
+						}
+					},
+					"renderExtra": {
+						"keep": true
+					}
+				},
+				"documentExtra": ["root", null],
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"duration": 240000,
+							"opaque": [
+								null,
+								{
+									"raw": true
+								}
+							]
+						},
+						"mediaExtra": {
+							"keep": "media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneExtra": {
+							"keep": null
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"overlay": [],
+								"audio": [],
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "clip",
+											"name": "Clip",
+											"type": "video",
+											"startTime": 0,
+											"duration": 240000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"sourceDuration": 240000,
+											"params": {},
+											"opaque": {
+												"raw": [null, 2]
+											}
+										}
+									]
+								}
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00Z",
+							"updatedAt": "2026-10-20T00:00:00Z",
+							"opaque": {
+								"background": {
+									"nested": null
+								},
+								"metadata": [1, null],
+								"config": {
+									"x": true
+								}
+							}
+						}
+					}
+				]
+			}
+		},
+		{
+			"name": "provider-version-change",
+			"source": "Independent full-document oracle: changed provider identity discards old selection extras and replaces config.",
+			"inputDocument": {
+				"projectId": "document-preservation-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Preservation",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"metaExtra": [
+						null,
+						{
+							"keep": true
+						}
+					],
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0",
+						"hostExtra": {
+							"keep": null
+						}
+					}
+				},
+				"providers": {
+					"compute.test.operation/v1": {
+						"providerId": "org.rimecut.native-catalog-none",
+						"capabilityVersion": "v1",
+						"config": {
+							"opaque": [null, true]
+						},
+						"selectionExtra": {
+							"keep": 3
+						}
+					}
+				},
+				"timeline": {
+					"durationMicroseconds": 2000000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": "preserve"
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 320,
+					"background": {
+						"type": "color",
+						"color": "#123456",
+						"opaque": [1, null]
+					},
+					"canvasSizeMode": "custom",
+					"lastCustomCanvasSize": {
+						"width": 640,
+						"height": 320,
+						"canvasExtra": {
+							"n": null
+						}
+					},
+					"originalCanvasSize": {
+						"width": 1280,
+						"height": 720,
+						"originalExtra": ["x"]
+					},
+					"extensions": {
+						"nested": {
+							"raw": [null, 7]
+						}
+					},
+					"renderExtra": {
+						"keep": true
+					}
+				},
+				"documentExtra": ["root", null],
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"duration": 240000,
+							"opaque": [
+								null,
+								{
+									"raw": true
+								}
+							]
+						},
+						"mediaExtra": {
+							"keep": "media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneExtra": {
+							"keep": null
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"overlay": [],
+								"audio": [],
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "clip",
+											"name": "Clip",
+											"type": "video",
+											"startTime": 0,
+											"duration": 240000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"sourceDuration": 240000,
+											"params": {},
+											"opaque": {
+												"raw": [null, 2]
+											}
+										}
+									]
+								}
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00Z",
+							"updatedAt": "2026-10-20T00:00:00Z",
+							"opaque": {
+								"background": {
+									"nested": null
+								},
+								"metadata": [1, null],
+								"config": {
+									"x": true
+								}
+							}
+						}
+					}
+				]
+			},
+			"kind": "project.set-provider",
+			"payload": {
+				"capability": "compute.test.operation/v1",
+				"providerId": "org.rimecut.native-catalog-none",
+				"capabilityVersion": "v2",
+				"config": {
+					"updated": [null, 4]
+				}
+			},
+			"status": "applied",
+			"expectedDocument": {
+				"projectId": "document-preservation-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Preservation",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"metaExtra": [
+						null,
+						{
+							"keep": true
+						}
+					],
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0",
+						"hostExtra": {
+							"keep": null
+						}
+					}
+				},
+				"providers": {
+					"compute.test.operation/v1": {
+						"providerId": "org.rimecut.native-catalog-none",
+						"capabilityVersion": "v2",
+						"config": {
+							"updated": [null, 4]
+						}
+					}
+				},
+				"timeline": {
+					"durationMicroseconds": 2000000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": "preserve"
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 320,
+					"background": {
+						"type": "color",
+						"color": "#123456",
+						"opaque": [1, null]
+					},
+					"canvasSizeMode": "custom",
+					"lastCustomCanvasSize": {
+						"width": 640,
+						"height": 320,
+						"canvasExtra": {
+							"n": null
+						}
+					},
+					"originalCanvasSize": {
+						"width": 1280,
+						"height": 720,
+						"originalExtra": ["x"]
+					},
+					"extensions": {
+						"nested": {
+							"raw": [null, 7]
+						}
+					},
+					"renderExtra": {
+						"keep": true
+					}
+				},
+				"documentExtra": ["root", null],
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"duration": 240000,
+							"opaque": [
+								null,
+								{
+									"raw": true
+								}
+							]
+						},
+						"mediaExtra": {
+							"keep": "media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneExtra": {
+							"keep": null
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"overlay": [],
+								"audio": [],
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "clip",
+											"name": "Clip",
+											"type": "video",
+											"startTime": 0,
+											"duration": 240000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"sourceDuration": 240000,
+											"params": {},
+											"opaque": {
+												"raw": [null, 2]
+											}
+										}
+									]
+								}
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00Z",
+							"updatedAt": "2026-10-20T00:00:00Z",
+							"opaque": {
+								"background": {
+									"nested": null
+								},
+								"metadata": [1, null],
+								"config": {
+									"x": true
+								}
+							}
+						}
+					}
+				]
+			}
+		},
+		{
+			"name": "provider-identity-change",
+			"source": "Independent full-document oracle: changed provider identity discards old selection extras and replaces config.",
+			"inputDocument": {
+				"projectId": "document-preservation-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Preservation",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"metaExtra": [
+						null,
+						{
+							"keep": true
+						}
+					],
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0",
+						"hostExtra": {
+							"keep": null
+						}
+					}
+				},
+				"providers": {
+					"compute.test.operation/v1": {
+						"providerId": "org.rimecut.native-catalog-none",
+						"capabilityVersion": "v1",
+						"config": {
+							"opaque": [null, true]
+						},
+						"selectionExtra": {
+							"keep": 3
+						}
+					}
+				},
+				"timeline": {
+					"durationMicroseconds": 2000000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": "preserve"
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 320,
+					"background": {
+						"type": "color",
+						"color": "#123456",
+						"opaque": [1, null]
+					},
+					"canvasSizeMode": "custom",
+					"lastCustomCanvasSize": {
+						"width": 640,
+						"height": 320,
+						"canvasExtra": {
+							"n": null
+						}
+					},
+					"originalCanvasSize": {
+						"width": 1280,
+						"height": 720,
+						"originalExtra": ["x"]
+					},
+					"extensions": {
+						"nested": {
+							"raw": [null, 7]
+						}
+					},
+					"renderExtra": {
+						"keep": true
+					}
+				},
+				"documentExtra": ["root", null],
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"duration": 240000,
+							"opaque": [
+								null,
+								{
+									"raw": true
+								}
+							]
+						},
+						"mediaExtra": {
+							"keep": "media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneExtra": {
+							"keep": null
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"overlay": [],
+								"audio": [],
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "clip",
+											"name": "Clip",
+											"type": "video",
+											"startTime": 0,
+											"duration": 240000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"sourceDuration": 240000,
+											"params": {},
+											"opaque": {
+												"raw": [null, 2]
+											}
+										}
+									]
+								}
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00Z",
+							"updatedAt": "2026-10-20T00:00:00Z",
+							"opaque": {
+								"background": {
+									"nested": null
+								},
+								"metadata": [1, null],
+								"config": {
+									"x": true
+								}
+							}
+						}
+					}
+				]
+			},
+			"kind": "project.set-provider",
+			"payload": {
+				"capability": "compute.test.operation/v1",
+				"providerId": "org.rimecut.unknown-provider",
+				"capabilityVersion": "v2"
+			},
+			"status": "applied",
+			"expectedDocument": {
+				"projectId": "document-preservation-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Preservation",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"metaExtra": [
+						null,
+						{
+							"keep": true
+						}
+					],
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0",
+						"hostExtra": {
+							"keep": null
+						}
+					}
+				},
+				"providers": {
+					"compute.test.operation/v1": {
+						"providerId": "org.rimecut.unknown-provider",
+						"capabilityVersion": "v2"
+					}
+				},
+				"timeline": {
+					"durationMicroseconds": 2000000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": "preserve"
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 320,
+					"background": {
+						"type": "color",
+						"color": "#123456",
+						"opaque": [1, null]
+					},
+					"canvasSizeMode": "custom",
+					"lastCustomCanvasSize": {
+						"width": 640,
+						"height": 320,
+						"canvasExtra": {
+							"n": null
+						}
+					},
+					"originalCanvasSize": {
+						"width": 1280,
+						"height": 720,
+						"originalExtra": ["x"]
+					},
+					"extensions": {
+						"nested": {
+							"raw": [null, 7]
+						}
+					},
+					"renderExtra": {
+						"keep": true
+					}
+				},
+				"documentExtra": ["root", null],
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"duration": 240000,
+							"opaque": [
+								null,
+								{
+									"raw": true
+								}
+							]
+						},
+						"mediaExtra": {
+							"keep": "media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"sceneExtra": {
+							"keep": null
+						},
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"tracks": {
+								"overlay": [],
+								"audio": [],
+								"main": {
+									"id": "main",
+									"name": "Main",
+									"type": "video",
+									"hidden": false,
+									"elements": [
+										{
+											"id": "clip",
+											"name": "Clip",
+											"type": "video",
+											"startTime": 0,
+											"duration": 240000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"sourceDuration": 240000,
+											"params": {},
+											"opaque": {
+												"raw": [null, 2]
+											}
+										}
+									]
+								}
+							},
+							"bookmarks": [],
+							"createdAt": "2026-10-20T00:00:00Z",
+							"updatedAt": "2026-10-20T00:00:00Z",
+							"opaque": {
+								"background": {
+									"nested": null
+								},
+								"metadata": [1, null],
+								"config": {
+									"x": true
+								}
+							}
+						}
+					}
+				]
+			}
+		}
+	],
+	"invalidRevisions": [
+		{
+			"name": "empty",
+			"revision": {}
+		},
+		{
+			"name": "missing-counter",
+			"revision": {
+				"hash": ""
+			}
+		},
+		{
+			"name": "negative-counter",
+			"revision": {
+				"counter": -1,
+				"hash": ""
+			}
+		},
+		{
+			"name": "fractional-counter",
+			"revision": {
+				"counter": 0.5,
+				"hash": ""
+			}
+		},
+		{
+			"name": "string-counter",
+			"revision": {
+				"counter": "0",
+				"hash": ""
+			}
+		},
+		{
+			"name": "null-counter",
+			"revision": {
+				"counter": null,
+				"hash": ""
+			}
+		},
+		{
+			"name": "array-revision",
+			"revision": []
+		},
+		{
+			"name": "null-revision",
+			"revision": null
+		},
+		{
+			"name": "numeric-hash",
+			"revision": {
+				"counter": 0,
+				"hash": 7
+			}
+		},
+		{
+			"name": "missing-hash",
+			"revision": {
+				"counter": 0
+			}
+		},
+		{
+			"name": "null-hash",
+			"revision": {
+				"counter": 0,
+				"hash": null
+			}
+		},
+		{
+			"name": "unknown-key",
+			"revision": {
+				"counter": 0,
+				"hash": "",
+				"unexpected": true
+			}
+		},
+		{
+			"name": "u64-overflow-counter",
+			"revision": {
+				"counter": 18446744073709551616,
+				"hash": ""
+			}
+		},
+		{
+			"name": "unsafe-integer-counter",
+			"revision": { "counter": 9007199254740992, "hash": "" }
+		},
+		{
+			"name": "large-u64-counter",
+			"revision": { "counter": 18014398509481984, "hash": "" }
+		}
+	]
+}

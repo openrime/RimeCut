@@ -1,0 +1,243 @@
+{
+	"version": "1.0",
+	"strategies": [
+		{
+			"id": "recover-element-not-found",
+			"toolPattern": ".*",
+			"errorPattern": "not found|找不到",
+			"priority": "high",
+			"recovery": [
+				"STOP: Do NOT retry with the same ID",
+				"Call get_timeline() to refresh the full element list",
+				"Match by name or 8-char ID prefix from the refreshed list",
+				"If the element was just split, the old ID no longer exists — use the new IDs from get_timeline"
+			],
+			"maxRetries": 1
+		},
+		{
+			"id": "recover-overlap",
+			"toolPattern": "move_element|add_video|add_audio|add_text",
+			"errorPattern": "overlap|conflict|suggestedStartTime",
+			"priority": "high",
+			"recovery": [
+				"Check the error response for 'suggestedStartTime' — use that value directly",
+				"If no suggestion, call get_timeline() to find an empty time slot on this track",
+				"Alternative: use add_track() to create a new track and place the element there"
+			],
+			"maxRetries": 2
+		},
+		{
+			"id": "recover-transition-exists",
+			"toolPattern": "add_transition",
+			"errorPattern": "already|exists|already applied",
+			"priority": "medium",
+			"recovery": [
+				"A transition already exists at this cut point",
+				"To replace: first call remove_transition(trackId, elementAId, elementBId)",
+				"Then call add_transition with the new type"
+			],
+			"maxRetries": 1
+		},
+		{
+			"id": "recover-transition-no-pair",
+			"toolPattern": "add_transition",
+			"errorPattern": "No adjacent clip pair|no.*pair|position the playhead",
+			"priority": "high",
+			"recovery": [
+				"No valid clip pair found at the current position",
+				"Call get_timeline() to identify adjacent clips on the same video track",
+				"Specify elementAId and elementBId explicitly in the add_transition call",
+				"Ensure there is NO gap between the two clips — they must be adjacent"
+			],
+			"maxRetries": 1
+		},
+		{
+			"id": "recover-track-type-mismatch",
+			"toolPattern": "move_element|add_video|add_audio",
+			"errorPattern": "track type|audio.*video|video.*audio|incompatible",
+			"priority": "high",
+			"recovery": [
+				"Element type and track type are incompatible",
+				"Video/image elements → Main or Overlay tracks only",
+				"Audio elements → Audio tracks only",
+				"Text elements → Overlay tracks only",
+				"Omit the trackId parameter to let auto-placement choose the right track"
+			],
+			"maxRetries": 1
+		},
+		{
+			"id": "recover-split-out-of-range",
+			"toolPattern": "split_element",
+			"errorPattern": "outside.*range|outside element",
+			"priority": "medium",
+			"recovery": [
+				"The split time is outside the element's time range",
+				"Call get_timeline() to check the element's startTime and duration",
+				"Split time must be strictly between startTime and (startTime + duration)",
+				"Remember: time is in seconds"
+			],
+			"maxRetries": 1
+		},
+		{
+			"id": "recover-keyframe-out-of-range",
+			"toolPattern": "upsert_keyframe",
+			"errorPattern": "exceeds.*duration|out of range",
+			"priority": "medium",
+			"recovery": [
+				"Keyframe time exceeds the element's duration",
+				"Keyframe time is LOCAL to the element (0 = element start)",
+				"Call get_timeline() to check the element's duration in seconds",
+				"Keyframe time must be between 0 and element duration"
+			],
+			"maxRetries": 1
+		},
+		{
+			"id": "recover-negative-time",
+			"toolPattern": ".*",
+			"errorPattern": "negative|cannot be negative|< 0",
+			"priority": "medium",
+			"recovery": [
+				"Time parameter was negative — all times must be >= 0",
+				"Double-check your arithmetic, especially when computing relative times",
+				"Use Math.max(0, value) as a safety measure"
+			],
+			"maxRetries": 1
+		},
+		{
+			"id": "recover-media-not-found",
+			"toolPattern": "add_video|add_audio",
+			"errorPattern": "Media.*not found",
+			"priority": "high",
+			"recovery": [
+				"The media asset ID or name doesn't match any item in the library",
+				"The error message lists all available media assets — pick one from that list",
+				"Try matching by partial name (case-insensitive) or 8-char ID prefix"
+			],
+			"maxRetries": 1
+		},
+		{
+			"id": "recover-media-type-wrong",
+			"toolPattern": "add_video|add_audio",
+			"errorPattern": "not video|not audio|Use add_audio|Use add_video",
+			"priority": "medium",
+			"recovery": [
+				"Wrong tool for this media type",
+				"Use add_video for video/image files",
+				"Use add_audio for audio files",
+				"Check the error message for the actual media type"
+			],
+			"maxRetries": 1
+		},
+		{
+			"id": "recover-unknown-transition",
+			"toolPattern": "add_transition",
+			"errorPattern": "Unknown transition|not found.*transition",
+			"priority": "medium",
+			"recovery": [
+				"The transition type name was not recognized",
+				"Call list_transitions() first to see all available transition types",
+				"Use the exact display name or type key from the list",
+				"Fuzzy matching is supported: try a simpler keyword (e.g. 'dissolve', 'burn')"
+			],
+			"maxRetries": 1
+		},
+		{
+			"id": "recover-unknown-effect",
+			"toolPattern": "add_effect",
+			"errorPattern": "Unknown effect|effect.*not found|invalid.*effect",
+			"priority": "medium",
+			"recovery": [
+				"The effect type was not recognized",
+				"Call list_effects() first to see all available effect types with their keys",
+				"Use the exact type key from the list"
+			],
+			"maxRetries": 1
+		},
+		{
+			"id": "recover-unknown-lut",
+			"toolPattern": "add_lut",
+			"errorPattern": "Unknown.*lut|lut.*not found|invalid.*lut",
+			"priority": "medium",
+			"recovery": [
+				"The LUT ID was not recognized",
+				"Call list_luts() first to see all available LUT presets",
+				"Use the exact name from the list"
+			],
+			"maxRetries": 1
+		},
+		{
+			"id": "recover-duration-non-positive",
+			"toolPattern": ".*",
+			"errorPattern": "duration must be positive|duration.*<= 0|duration.*zero",
+			"priority": "low",
+			"recovery": [
+				"Duration must be > 0 seconds",
+				"Minimum practical duration is ~0.1s",
+				"Check your calculation — you may have subtracted incorrectly"
+			],
+			"maxRetries": 1
+		},
+		{
+			"id": "recover-generic-tool-failure",
+			"toolPattern": ".*",
+			"errorPattern": ".*",
+			"priority": "low",
+			"recovery": [
+				"The tool call failed — review the error message carefully",
+				"Call get_timeline() to refresh your understanding of the current state",
+				"If the same tool fails twice, explain the issue to the user instead of retrying"
+			],
+			"maxRetries": 2
+		},
+		{
+			"id": "recover-track-not-found",
+			"toolPattern": "move_element|add_video|add_audio|add_text",
+			"errorPattern": "Track.*not found|trackId.*invalid",
+			"priority": "medium",
+			"recovery": [
+				"The specified track does not exist",
+				"Call get_timeline() to get the current list of track IDs",
+				"Omit the trackId parameter to use auto-placement",
+				"If you need a specific track type, create it first with add_track()"
+			],
+			"maxRetries": 1
+		},
+		{
+			"id": "recover-invalid-property",
+			"toolPattern": "upsert_keyframe",
+			"errorPattern": "invalid.*property|property.*not supported|unknown property",
+			"priority": "medium",
+			"recovery": [
+				"The property path is not a valid animatable property",
+				"Valid paths: transform.positionX, transform.positionY, transform.scaleX, transform.scaleY, transform.rotate, opacity, volume",
+				"Use full dot-notation paths (transform.scaleX, not scaleX)",
+				"Property names are case-sensitive"
+			],
+			"maxRetries": 1
+		},
+		{
+			"id": "recover-speed-invalid",
+			"toolPattern": "set_speed",
+			"errorPattern": "speed.*invalid|speed.*range|speed must be",
+			"priority": "low",
+			"recovery": [
+				"Speed value is out of range",
+				"Valid range: 0.25 to 4.0 (1.0 = normal speed)",
+				"0.5 = half speed (slow motion), 2.0 = double speed"
+			],
+			"maxRetries": 1
+		},
+		{
+			"id": "recover-volume-range",
+			"toolPattern": "set_element_volume",
+			"errorPattern": "volume.*range|volume must be|volume.*between",
+			"priority": "low",
+			"recovery": [
+				"Volume is normalized 0-1, not 0-100",
+				"Use 0.5 for 50% volume, 1.0 for full volume",
+				"For background music under voice, use 0.15-0.3"
+			],
+			"maxRetries": 1
+		}
+	]
+}

@@ -1,0 +1,51 @@
+{
+	"_meta": {
+		"namespace": "common",
+		"description": "Actions, labels, and errors shared across the app."
+	},
+	"actions": {
+		"save": "Save",
+		"cancel": "Cancel",
+		"confirm": "Confirm",
+		"retry": "Retry",
+		"close": "Close",
+		"delete": "Delete",
+		"rename": "Rename"
+	},
+	"language": {
+		"label": "Language",
+		"switch_hint": "Choose the language for menus, panels and dialogs."
+	},
+	"project_file": {
+		"relink": "Reconnect media…",
+		"offline": "Missing media does not prevent opening the project. Select each replacement explicitly; clip timing, effects and media IDs remain unchanged.",
+		"choose": "Choose replacement…",
+		"choose_files": "Choose multiple files…",
+		"batch_hint": "Choose files, then select a replacement for each missing item below. Nothing is matched automatically. Choosing files again clears these selections.",
+		"files_selected": "{count, plural, one {# file chosen} other {# files chosen}}",
+		"not_selected": "No replacement selected",
+		"apply_selected": "Reconnect selected ({count})",
+		"relinking": "Reconnecting…",
+		"no_missing": "All project media is connected.",
+		"batch_success": "Reconnected {count, plural, one {# selected item} other {# selected items}}.",
+		"batch_failed": "Reconnected {succeeded}; failed to reconnect {failed}. Review the errors and retry failed selections.",
+		"project_changed": "The active project changed. Reopen the reconnect dialog.",
+		"import": "Import project .rimp…",
+		"export": "Export project .rimp…",
+		"export_button": "Export Project",
+		"description": "Save the timeline, media metadata and provider selections. Source media files are not included.",
+		"locators": "Include local media locators (local / CLI use)",
+		"privacy": "Off by default for sharing. Locators may reveal private directories or usernames. Browser pool references cannot be read directly by CLI.",
+		"save": "Choose location and export"
+	},
+	"editor_header": {
+		"exit_project": "Exit project",
+		"shortcuts": "Shortcuts",
+		"capability": "Capability",
+		"acknowledgement": "Acknowledgement"
+	},
+	"errors": {
+		"runtime_error_title": "Runtime error",
+		"no_stack": "(no stack)"
+	}
+}

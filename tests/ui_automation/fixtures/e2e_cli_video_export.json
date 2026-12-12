@@ -1,0 +1,90 @@
+{
+	"projectId": "e2e-cli-video-export",
+	"schemaVersion": 2,
+	"revision": {
+		"counter": 1,
+		"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+	},
+	"metadata": {
+		"title": "CLI export e2e",
+		"createdAtMs": 0,
+		"updatedAtMs": 0,
+		"host": {
+			"platform": "cli",
+			"appVersion": "0.1.0"
+		}
+	},
+	"timeline": {
+		"durationMicroseconds": 240000,
+		"frameRateNumerator": 30,
+		"frameRateDenominator": 1,
+		"sampleRate": 48000,
+		"channels": 2
+	},
+	"renderSettings": {
+		"width": 1920,
+		"height": 1080,
+		"background": {
+			"kind": "color",
+			"color": "#000000"
+		}
+	},
+	"media": [
+		{
+			"mediaId": "m-vid",
+			"descriptorVersion": 1,
+			"metadata": {
+				"locator": "native-path:tests/ui_automation/fixtures/e2e_video.mp4",
+				"name": "e2e_video.mp4"
+			}
+		}
+	],
+	"scenes": [
+		{
+			"sceneId": "scene-1",
+			"ownerFeatureId": "rimecut.timeline",
+			"payloadSchemaVersion": 1,
+			"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+			"payload": {
+				"sceneId": "scene-1",
+				"ownerFeatureId": "rimecut.timeline",
+				"payloadSchemaVersion": 1,
+				"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+				"scenePayload": {
+					"id": "scene-1",
+					"name": "Main",
+					"isMain": true,
+					"createdAt": "1970-01-01T00:00:00.000Z",
+					"updatedAt": "1970-01-01T00:00:00.000Z",
+					"bookmarks": [],
+					"tracks": {
+						"audio": [],
+						"main": {
+							"id": "main",
+							"name": "Main",
+							"type": "video",
+							"hidden": false,
+							"muted": false,
+							"elements": [
+								{
+									"id": "vid-1",
+									"type": "video",
+									"name": "SMPTE",
+									"mediaId": "m-vid",
+									"startTime": 0,
+									"duration": 240000,
+									"trimStart": 0,
+									"trimEnd": 240000,
+									"params": {}
+								}
+							]
+						},
+						"overlay": []
+					}
+				}
+			}
+		}
+	],
+	"currentSceneId": "scene-1",
+	"providers": {}
+}

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <radialGradient id="core" cx=".34" cy=".26" r=".8">
+      <stop stop-color="#f1f5f9"/>
+      <stop offset=".46" stop-color="#94a3b8"/>
+      <stop offset="1" stop-color="#334155"/>
+    </radialGradient>
+  </defs>
+  <circle cx="256" cy="256" r="202" stroke="#94a3b8" stroke-opacity=".25" stroke-width="2"/>
+  <ellipse cx="256" cy="256" rx="202" ry="64" transform="rotate(-24 256 256)" stroke="#94a3b8" stroke-opacity=".2" stroke-width="2"/>
+  <path d="M256 256 372 352" stroke="#22c55e" stroke-width="15" stroke-linecap="round"/>
+  <path d="m349 350 32 10-12-32" fill="#22c55e"/>
+  <path d="M256 256 410 211" stroke="#ef4444" stroke-width="15" stroke-linecap="round"/>
+  <path d="m387 201 32 8-22 23" fill="#ef4444"/>
+  <path d="M256 256 256 87" stroke="#3b82f6" stroke-width="15" stroke-linecap="round"/>
+  <path d="m238 105 18-31 18 31" fill="#3b82f6"/>
+  <circle cx="256" cy="256" r="53" fill="url(#core)"/>
+  <circle cx="256" cy="256" r="53" stroke="#e2e8f0" stroke-opacity=".5" stroke-width="2"/>
+  <g font-family="sans-serif" font-size="32" font-weight="700" text-anchor="middle">
+    <text x="442" y="216" fill="#ef4444">X</text>
+    <text x="393" y="397" fill="#22c55e">Y</text>
+    <text x="256" y="56" fill="#3b82f6">Z</text>
+  </g>
+</svg>

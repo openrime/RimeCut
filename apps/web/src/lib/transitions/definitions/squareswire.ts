@@ -1,0 +1,65 @@
+import type { TransitionDefinition } from "../types";
+
+export const squareswireTransitionDefinition: TransitionDefinition = {
+	type: "transition-squareswire",
+	name: "Squareswire",
+	category: "gl-transitions",
+	keywords: ["squareswire"],
+	params: [
+		{
+			key: "directionX",
+			label: "direction X",
+			type: "number",
+			default: 2.0,
+			min: -10,
+			max: 10,
+			step: 0.1,
+		},
+		{
+			key: "directionY",
+			label: "direction Y",
+			type: "number",
+			default: 1.0,
+			min: -10,
+			max: 10,
+			step: 0.1,
+		},
+		{
+			key: "smoothness",
+			label: "smoothness",
+			type: "number",
+			default: 1.6,
+			min: -10,
+			max: 10,
+			step: 0.01,
+		},
+		{
+			key: "squaresX",
+			label: "squares X",
+			type: "number",
+			default: 2.0,
+			min: -10,
+			max: 10,
+			step: 0.1,
+		},
+		{
+			key: "squaresY",
+			label: "squares Y",
+			type: "number",
+			default: 10.0,
+			min: -10,
+			max: 10,
+			step: 0.1,
+		},
+	],
+	renderer: {
+		shader: "transition-squareswire",
+		buildUniforms: ({ transitionParams }) => ({
+			directionX: transitionParams.directionX as number,
+			directionY: transitionParams.directionY as number,
+			smoothness: transitionParams.smoothness as number,
+			squaresX: transitionParams.squaresX as number,
+			squaresY: transitionParams.squaresY as number,
+		}),
+	},
+};

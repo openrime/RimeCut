@@ -1,0 +1,29 @@
+{
+	"_meta": {
+		"namespace": "landing",
+		"description": "公開首頁：Hero、導覽、頁尾。"
+	},
+	"meta": {
+		"title": "RimeCut —— 開源影片編輯器",
+		"description": "簡潔而強大的影片編輯器，在瀏覽器裡就能完成剪輯工作。"
+	},
+	"nav": {
+		"privacy": "隱私",
+		"terms": "條款",
+		"terms_of_use": "使用條款",
+		"projects_cta": "專案",
+		"open_menu": "開啟選單",
+		"close_menu": "關閉選單"
+	},
+	"hero": {
+		"tagline_open_source": "開源的",
+		"tagline_video_editor": "影片編輯器",
+		"subtitle": "一款簡潔而強大的影片編輯器，專注把活兒做完。跨平台可用。",
+		"cta": "試用搶先版"
+	},
+	"footer": {
+		"tagline": "一款簡潔而強大的影片編輯器。",
+		"links_heading": "連結",
+		"copyright": "© {year} RimeCut。保留所有權利。"
+	}
+}

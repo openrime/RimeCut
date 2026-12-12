@@ -1,0 +1,2606 @@
+use std::collections::HashMap;
+use std::ffi::c_void;
+#[cfg(target_os = "android")]
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::{Component, Path, PathBuf};
+#[cfg(target_os = "android")]
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
+use libloading::Library;
+#[cfg(target_os = "android")]
+use rimecut_plugin_api::AndroidContext;
+use rimecut_plugin_api::{
+    supports_native_binary_payload_abi, supports_native_plugin_abi, BinaryPayloadV2, ByteSlice,
+    D3d12TextureLease, D3d12PlanarTextureLease, GpuResourceHandle, NativeCallResult, NativeHostV2, NativePluginDescriptorV4,
+    NativePluginEntryFn, NativePluginFreeFn, NativePluginInvokeAsyncFn, NativePluginInvokeFn,
+    GPU_RESOURCE_AHARDWARE_BUFFER, GPU_RESOURCE_D3D11_DEVICE, GPU_RESOURCE_D3D11_TEXTURE,
+    GPU_RESOURCE_D3D12_DEVICE, GPU_RESOURCE_D3D12_TEXTURE, GPU_RESOURCE_D3D12_TEXTURE_LEASE,
+    GPU_RESOURCE_D3D11_ON12_DEVICE, GPU_RESOURCE_D3D12_PLANAR_TEXTURE_LEASE,
+    GPU_RESOURCE_GL_TEXTURE, GPU_RESOURCE_METAL_DEVICE, GPU_RESOURCE_METAL_TEXTURE,
+    GPU_RESOURCE_NONE, GPU_RESOURCE_VULKAN_IMAGE, HOST_CALL_OK, NATIVE_BINARY_PAYLOAD_ABI_VERSION,
+    NATIVE_CALL_OK, NATIVE_CALL_PENDING, NATIVE_PLUGIN_ABI_VERSION, NATIVE_PLUGIN_ENTRY_SYMBOL,
+};
+use serde_json::Value;
+use tauri::ipc::{InvokeBody, Request, Response};
+use tauri::{AppHandle, Manager, State};
+use tokio::sync::oneshot;
+
+use crate::plugins::plugin_search_paths;
+use crate::rendering::state::RenderState;
+use crate::rendering::texture_bridge;
+#[cfg(target_os = "android")]
+use gpu::native_codec as native_gpu;
+#[cfg(target_os = "android")]
+use sha2::{Digest, Sha256};
+
+#[cfg(target_os = "android")]
+struct AndroidHostTexture {
+    generation: u64,
+    version: u64,
+    texture: gpu::wgpu::Texture,
+    image: native_gpu::AndroidImportedImage,
+}
+
+struct HostContext {
+    handle: AppHandle,
+    #[cfg(target_os = "windows")]
+    gpu_generations: parking_lot::Mutex<HashMap<String, u64>>,
+    #[cfg(target_os = "android")]
+    android_textures: parking_lot::Mutex<HashMap<String, AndroidHostTexture>>,
+    #[cfg(target_os = "android")]
+    android_export_destination: parking_lot::Mutex<Option<String>>,
+    /// Duplicate of the output descriptor kept by the host. The plugin owns
+    /// the transferred original; this duplicate lets `export_finish` observe
+    /// the finalized byte length before the content URI grant is completed.
+    #[cfg(target_os = "android")]
+    android_export_length_fd: parking_lot::Mutex<Option<OwnedFd>>,
+}
+
+#[cfg(target_os = "android")]
+impl Drop for HostContext {
+    fn drop(&mut self) {
+        let state = self.handle.state::<RenderState>();
+        let mut gpu = state.gpu.lock();
+        let Some(runtime) = gpu.as_mut() else {
+            self.android_textures.lock().clear();
+            return;
+        };
+        for (_, mut texture) in self.android_textures.lock().drain() {
+            drop(texture.texture);
+            let _ = texture.image.release_to_foreign(&runtime.context);
+        }
+    }
+}
+
+struct LoadedNativePlugin {
+    recording: Option<rimecut_plugin_api::recording::RecordingExtensionV1>,
+    descriptor: NativePluginDescriptorV4,
+    telemetry: Option<rimecut_plugin_api::telemetry::TelemetryExtensionV1>,
+    telemetry_brands: Vec<[u8; 4]>,
+    telemetry_signature: String,
+    _library: Library,
+    #[cfg(target_os = "android")]
+    plugin_root: PathBuf,
+    #[cfg(target_os = "android")]
+    _runtime_libraries: Vec<Library>,
+}
+pub(crate) struct TelemetryPlugin {
+    pub id: String,
+    pub signature: String,
+}
+
+fn telemetry_brands(capabilities: &Value, has_symbol: bool) -> Result<Vec<[u8; 4]>, String> {
+    let Some(parser) = capabilities.get("telemetryParser") else {
+        return if has_symbol {
+            Err("native telemetry extension is missing telemetryParser capabilities".into())
+        } else {
+            Ok(Vec::new())
+        };
+    };
+    if !has_symbol {
+        return Err("telemetryParser capabilities require rimecut_telemetry_extension_v1".into());
+    }
+    if parser.get("version").and_then(Value::as_u64) != Some(1) {
+        return Err("unsupported telemetryParser capabilities version".into());
+    }
+    let declarations = parser
+        .get("brands")
+        .and_then(Value::as_array)
+        .filter(|brands| !brands.is_empty())
+        .ok_or("telemetryParser capabilities require nonempty brands")?;
+    let mut brands = Vec::new();
+    for declaration in declarations {
+        let brand: [u8; 4] = declaration
+            .as_str()
+            .ok_or("telemetryParser brand must be a string")?
+            .as_bytes()
+            .try_into()
+            .map_err(|_| "telemetryParser brand must contain four printable ASCII bytes")?;
+        if !brand.iter().all(|byte| (b' '..=b'~').contains(byte)) || brands.contains(&brand) {
+            return Err(
+                "telemetryParser capabilities contain an invalid or duplicate brand".into(),
+            );
+        }
+        brands.push(brand);
+    }
+    Ok(brands)
+}
+
+fn validate_telemetry_claims<'a>(
+    brands: &[[u8; 4]],
+    existing: impl IntoIterator<Item = &'a [[u8; 4]]>,
+) -> Result<(), String> {
+    if existing
+        .into_iter()
+        .any(|claimed| brands.iter().any(|brand| claimed.contains(brand)))
+    {
+        return Err(
+            "native telemetryParser capabilities collide with an already loaded brand".into(),
+        );
+    }
+    Ok(())
+}
+
+pub struct NativePluginRegistry {
+    _host_context: Box<HostContext>,
+    host_api: NativeHostV2,
+    plugins: HashMap<String, LoadedNativePlugin>,
+    load_errors: HashMap<String, String>,
+}
+
+// SAFETY: `host_api.context` points to `host_context`, whose Box allocation is
+// stable for the registry lifetime. AppHandle and Library are Send + Sync, and
+// plugin implementations serialize their own mutable state.
+unsafe impl Send for NativePluginRegistry {}
+// SAFETY: same invariant as the Send implementation; callbacks only access
+// shell state through its existing synchronization primitives.
+unsafe impl Sync for NativePluginRegistry {}
+
+impl NativePluginRegistry {
+    pub fn discover(app: &AppHandle) -> Self {
+        let mut host_context = Box::new(HostContext {
+            handle: app.clone(),
+            #[cfg(target_os = "windows")]
+            gpu_generations: parking_lot::Mutex::new(HashMap::new()),
+            #[cfg(target_os = "android")]
+            android_textures: parking_lot::Mutex::new(HashMap::new()),
+            #[cfg(target_os = "android")]
+            android_export_destination: parking_lot::Mutex::new(None),
+            #[cfg(target_os = "android")]
+            android_export_length_fd: parking_lot::Mutex::new(None),
+        });
+        let host_api = NativeHostV2 {
+            abi_version: NATIVE_PLUGIN_ABI_VERSION,
+            context: std::ptr::from_mut(host_context.as_mut()).cast::<c_void>(),
+            gpu_device: Some(host_gpu_device),
+            upsert_rgba_texture: Some(host_upsert_rgba_texture),
+            upsert_gpu_texture: Some(host_upsert_gpu_texture),
+            render_frame_to_gpu: Some(host_render_frame_to_gpu),
+            #[cfg(target_os = "android")]
+            android_context: Some(host_android_context),
+            #[cfg(not(target_os = "android"))]
+            android_context: None,
+        };
+
+        let mut registry = Self {
+            _host_context: host_context,
+            host_api,
+            plugins: HashMap::new(),
+            load_errors: HashMap::new(),
+        };
+        let e2e_diagnostics = std::env::var_os("RIMECUT_E2E_WEBDRIVER").is_some();
+        for root in plugin_search_paths(app) {
+            let library_paths = native_library_paths(&root);
+            if e2e_diagnostics {
+                eprintln!(
+                    "[native-plugins] scanning {}: {} candidate(s)",
+                    root.display(),
+                    library_paths.len()
+                );
+            }
+            for library_path in library_paths {
+                let plugin_key = native_plugin_manifest_id(&library_path)
+                    .unwrap_or_else(|| library_path.display().to_string());
+                #[cfg(target_os = "android")]
+                let plugin_root = match native_plugin_root(&library_path) {
+                    Some(root) => root,
+                    None => {
+                        let error = "Android native plugin package root is missing".to_owned();
+                        registry
+                            .load_errors
+                            .insert(plugin_key.clone(), error.clone());
+                        eprintln!("[native-plugins] could not resolve plugin root: {error}");
+                        continue;
+                    }
+                };
+                #[cfg(target_os = "android")]
+                let library_path = match prepare_android_native_library(app, &library_path) {
+                    Ok(path) => path,
+                    Err(error) => {
+                        registry
+                            .load_errors
+                            .insert(plugin_key.clone(), error.clone());
+                        eprintln!("[native-plugins] could not prepare Android library: {error}");
+                        continue;
+                    }
+                };
+                if let Err(error) = registry.load(
+                    &library_path,
+                    #[cfg(target_os = "android")]
+                    Some(plugin_root),
+                ) {
+                    registry.load_errors.insert(plugin_key, error.clone());
+                    eprintln!(
+                        "[native-plugins] could not load {}: {error}",
+                        library_path.display()
+                    );
+                }
+            }
+        }
+        registry
+    }
+
+    pub async fn invoke(
+        self: &Arc<Self>,
+        plugin_id: &str,
+        command: &str,
+        payload: Value,
+    ) -> Result<Value, String> {
+        let payload = serde_json::to_vec(&payload).map_err(|error| error.to_string())?;
+        let outcome = self.invoke_raw(plugin_id, command, &payload).await?;
+        if outcome.status != NATIVE_CALL_OK {
+            return Err(format_native_error(outcome));
+        }
+        if outcome.output.is_empty() {
+            return Ok(Value::Null);
+        }
+        serde_json::from_slice(&outcome.output).map_err(|error| {
+            format!("native plugin {plugin_id}.{command} returned invalid JSON: {error}")
+        })
+    }
+
+    pub async fn invoke_binary(
+        self: &Arc<Self>,
+        plugin_id: &str,
+        command: &str,
+        abi_version: u32,
+        payload: &[u8],
+    ) -> Result<Vec<u8>, String> {
+        validate_binary_payload_abi(abi_version)?;
+        let outcome = self.invoke_raw(plugin_id, command, payload).await?;
+        if outcome.status != NATIVE_CALL_OK {
+            return Err(format_native_error(outcome));
+        }
+        Ok(outcome.output)
+    }
+
+    async fn invoke_raw(
+        self: &Arc<Self>,
+        plugin_id: &str,
+        command: &str,
+        payload: &[u8],
+    ) -> Result<PluginCallOutput, String> {
+        let (invoke, invoke_async, free_buffer) = {
+            let plugin = self
+                .plugins
+                .get(plugin_id)
+                .ok_or_else(|| format!("native plugin not loaded: {plugin_id}"))?;
+            (
+                plugin.descriptor.invoke,
+                plugin.descriptor.invoke_async,
+                plugin.descriptor.free_buffer,
+            )
+        };
+        #[cfg(target_os = "windows")]
+        if command == "export_begin" {
+            let state = self._host_context.handle.state::<RenderState>();
+            let mut gpu = state.gpu.lock();
+            if let Some(runtime) = gpu.as_mut() {
+                runtime.export_targets.clear();
+            }
+        }
+        #[cfg(target_os = "android")]
+        let (android_payload, _android_fd, android_destination) =
+            self.prepare_android_payload(plugin_id, command, payload)?;
+        #[cfg(target_os = "android")]
+        let mut payload = android_payload.as_deref().unwrap_or(payload).to_vec();
+        #[cfg(not(target_os = "android"))]
+        let payload = payload.to_vec();
+        #[cfg(target_os = "android")]
+        if plugin_id == "tracking" && matches!(command, "tracker_initialize_v2" | "tracker_init") {
+            let mut value: Value = serde_json::from_slice(&payload).map_err(|error| {
+                format!("invalid Android tracking initialization payload: {error}")
+            })?;
+            let object = value.as_object_mut().ok_or_else(|| {
+                "Android tracking initialization payload must be an object".to_owned()
+            })?;
+            let plugin = self
+                .plugins
+                .get(plugin_id)
+                .ok_or_else(|| format!("native plugin not loaded: {plugin_id}"))?;
+            object.insert(
+                "_rimecutPluginRoot".to_owned(),
+                Value::String(plugin.plugin_root.to_string_lossy().into_owned()),
+            );
+            payload = serde_json::to_vec(&value).map_err(|error| error.to_string())?;
+        }
+        let binary_payload = BinaryPayloadV2::from_slice(&payload);
+        if !binary_payload.is_compatible() {
+            return Err("native binary payload ABI is incompatible".into());
+        }
+        // The entry runs on a blocking thread, so it must own its inputs. The
+        // command name is only needed for post-call bookkeeping, captured here
+        // before the owned copy moves into the blocking call.
+        #[cfg(target_os = "windows")]
+        let clear_export_targets = matches!(command, "export_finish" | "export_cancel");
+        #[cfg(target_os = "android")]
+        let android_command = command.to_owned();
+        let command = command.to_owned();
+        // The blocking task owns the registry: it may outlive a cancelled async
+        // future, and it is what keeps `host_api`, the host context and every
+        // loaded dynamic library alive for the entry and its completion.
+        let owner = NativeEntryOwner {
+            host: std::ptr::from_ref(&self.host_api),
+            keepalive: Arc::clone(self),
+        };
+        let guard = call_native_entry(
+            plugin_id,
+            invoke,
+            invoke_async,
+            owner,
+            free_buffer,
+            command,
+            payload,
+        )
+        .await?;
+        #[cfg(target_os = "windows")]
+        if clear_export_targets {
+            let state = self._host_context.handle.state::<RenderState>();
+            let mut gpu = state.gpu.lock();
+            if let Some(runtime) = gpu.as_mut() {
+                runtime.export_targets.clear();
+            }
+        }
+        let output = copy_plugin_result(plugin_id, guard)?;
+        #[cfg(target_os = "android")]
+        let output =
+            self.finish_android_transaction(&android_command, android_destination, output)?;
+        Ok(output)
+    }
+
+    pub(crate) fn telemetry_plugin_for_brands(
+        &self,
+        brands: &[[u8; 4]],
+    ) -> Result<Option<TelemetryPlugin>, String> {
+        let mut selected = None;
+        for (id, plugin) in &self.plugins {
+            if !brands
+                .iter()
+                .any(|brand| plugin.telemetry_brands.contains(brand))
+            {
+                continue;
+            }
+            if selected.is_some() {
+                return Err("multiple native telemetry parsers claim this media brand".into());
+            }
+            selected = Some(TelemetryPlugin {
+                id: id.clone(),
+                signature: plugin.telemetry_signature.clone(),
+            });
+        }
+        Ok(selected)
+    }
+
+    /// The borrowed adapters cannot outlive the registry's loaded libraries.
+    pub fn telemetry_extensions(
+        &self,
+        required: Option<&str>,
+    ) -> Result<Vec<media_telemetry_parser::NativeTelemetryExtension<'_>>, String> {
+        let mut entries: Vec<_> = self.plugins.iter().collect();
+        entries.sort_by(|(left, _), (right, _)| left.cmp(right));
+        entries
+            .into_iter()
+            .filter(|(id, _)| required.is_none_or(|required| id.as_str() == required))
+            .filter_map(|(id, plugin)| plugin.telemetry.map(|descriptor| (id, descriptor)))
+            .map(|(id, descriptor)| {
+                // SAFETY: registry owns the libraries. Callers must keep their registry
+                // borrow alive until these adapters and all result buffers are dropped.
+                unsafe { media_telemetry_parser::NativeTelemetryExtension::new(descriptor, self) }
+                    .map(|extension| {
+                        if required == Some(id.as_str()) {
+                            extension.required()
+                        } else {
+                            extension
+                        }
+                    })
+                    .map_err(|error| format!("native telemetry extension: {error:?}"))
+            })
+            .collect()
+    }
+
+    pub(crate) fn plan_recordings(
+        &self,
+        sources: &[rimecut_plugin_api::telemetry::TelemetrySourceV1],
+    ) -> Result<Vec<rimecut_plugin_api::recording::RecordingGroupV1>, String> {
+        use rimecut_plugin_api::telemetry::{TELEMETRY_PARSE_OK, TELEMETRY_PARSE_UNSUPPORTED};
+
+        let mut planners = self.plugins.values().filter_map(|plugin| plugin.recording);
+        let Some(extension) = planners.next() else {
+            return Ok(Vec::new());
+        };
+        if planners.next().is_some() {
+            return Err("multiple native plugins supply recording planning".into());
+        }
+        // SAFETY: host owns these live, exclusive readers until this synchronous
+        // invocation returns. The loaded library is retained by the registry.
+        let result = unsafe { (extension.plan)(sources.as_ptr(), sources.len()) };
+        if !result.output.is_valid() {
+            return Err("invalid recording planner buffer".into());
+        }
+        if result.output.len > crate::recording::MAX_INDEX_BYTES as usize {
+            // SAFETY: the validated result still belongs to this extension.
+            unsafe { (extension.free_buffer)(result.output) };
+            return Err("recording planner output exceeds the supported size".into());
+        }
+        // SAFETY: a valid result belongs to this extension and remains live
+        // until returned to free_buffer below.
+        let decoded = unsafe {
+            let bytes = if result.output.len == 0 {
+                &[]
+            } else {
+                std::slice::from_raw_parts(result.output.ptr, result.output.len)
+            };
+            match result.status {
+                TELEMETRY_PARSE_OK => {
+                    serde_json::from_slice(bytes).map_err(|error| error.to_string())
+                }
+                TELEMETRY_PARSE_UNSUPPORTED => Ok(Vec::new()),
+                _ => Err(String::from_utf8_lossy(bytes).into_owned()),
+            }
+        };
+        // SAFETY: return the result buffer once to the producing library.
+        unsafe { (extension.free_buffer)(result.output) };
+        decoded
+    }
+
+    fn load(
+        &mut self,
+        path: &Path,
+        #[cfg(target_os = "android")] plugin_root: Option<PathBuf>,
+    ) -> Result<(), String> {
+        #[cfg(target_os = "android")]
+        let plugin_root = plugin_root.ok_or_else(|| "Android plugin root is missing".to_owned())?;
+        #[cfg(target_os = "android")]
+        let plugin_id_hint = native_plugin_id_from_root(&plugin_root);
+        #[cfg(target_os = "android")]
+        let runtime_libraries = preload_android_runtime_libraries(
+            self._host_context.handle.clone(),
+            &plugin_root,
+            plugin_id_hint.as_deref(),
+        )?;
+        // initializer. RimeCut only scans explicit plugin directories and keeps
+        // the Library alive for every function pointer obtained from it.
+        let library = unsafe { Library::new(path) }.map_err(|error| error.to_string())?;
+        // SAFETY: the symbol name and function signature are the versioned ABI
+        // contract defined by rimecut-plugin-api.
+        let entry = unsafe { library.get::<NativePluginEntryFn>(NATIVE_PLUGIN_ENTRY_SYMBOL) }
+            .map_err(|error| error.to_string())?;
+        // SAFETY: calling the validated entry symbol returns the descriptor by
+        // value. A panic is contained before it can cross the ABI boundary.
+        let descriptor = match catch_unwind(AssertUnwindSafe(|| unsafe { entry() })) {
+            Ok(descriptor) => descriptor,
+            Err(_) => return Err("native plugin entry panicked".into()),
+        };
+        if !supports_native_plugin_abi(descriptor.abi_version) {
+            return Err(format!(
+                "unsupported ABI {}; host requires {}",
+                descriptor.abi_version, NATIVE_PLUGIN_ABI_VERSION
+            ));
+        }
+        if !descriptor.id.is_valid() {
+            return Err("native plugin ID buffer is malformed".into());
+        }
+        // SAFETY: plugin IDs point at static storage owned by the loaded library.
+        let id = std::str::from_utf8(unsafe { descriptor.id.as_slice() })
+            .map_err(|error| error.to_string())?
+            .to_owned();
+        if id.is_empty() {
+            return Err("native plugin ID is empty".into());
+        }
+        if !descriptor.capabilities_json.is_valid() {
+            return Err("native plugin capabilities buffer is malformed".into());
+        }
+        // SAFETY: the validated slice points into static storage owned by the
+        // library, retained here and in LoadedNativePlugin after validation.
+        let capabilities =
+            serde_json::from_slice::<Value>(unsafe { descriptor.capabilities_json.as_slice() })
+                .map_err(|error| format!("native plugin {id} capabilities are invalid: {error}"))?;
+        if !capabilities.is_object() {
+            return Err(format!("native plugin {id} capabilities must be an object"));
+        }
+        if self.plugins.contains_key(&id) {
+            return Ok(());
+        }
+        // SAFETY: the optional symbol is a separate versioned C descriptor; no
+        // existing native/GPU descriptor layout is extended or reinterpreted.
+        let telemetry = match unsafe {
+            library.get::<rimecut_plugin_api::telemetry::TelemetryExtensionEntryFn>(
+                rimecut_plugin_api::telemetry::TELEMETRY_EXTENSION_ENTRY_SYMBOL,
+            )
+        } {
+            Ok(entry) => {
+                // SAFETY: the loaded library owns the versioned entry and remains
+                // loaded alongside its descriptor for the registry lifetime.
+                let extension = unsafe { entry() };
+                if extension.abi_version
+                    != rimecut_plugin_api::telemetry::TELEMETRY_EXTENSION_ABI_VERSION
+                {
+                    return Err(format!(
+                        "native plugin {id} has incompatible telemetry extension ABI"
+                    ));
+                }
+                Some(extension)
+            }
+            Err(_) => None,
+        };
+        use rimecut_plugin_api::recording::{
+            RECORDING_EXTENSION_ABI_VERSION, RECORDING_EXTENSION_ENTRY_SYMBOL,
+            RecordingExtensionEntryFn,
+        };
+        // SAFETY: the optional symbol's signature is versioned and the library
+        // stays loaded with its descriptor in the registry.
+        let recording =
+            unsafe { library.get::<RecordingExtensionEntryFn>(RECORDING_EXTENSION_ENTRY_SYMBOL) }
+                .ok()
+                .map(|entry| unsafe { entry() });
+        let recording_version = capabilities
+            .get("recordingPlanner")
+            .and_then(|value| value.get("version"))
+            .and_then(Value::as_u64);
+        if recording.map(|ext| u64::from(ext.abi_version)) != recording_version
+            || recording_version
+                .is_some_and(|version| version != u64::from(RECORDING_EXTENSION_ABI_VERSION))
+        {
+            return Err(format!(
+                "native plugin {id} has incompatible recording planner ABI"
+            ));
+        }
+        let telemetry_brands = telemetry_brands(&capabilities, telemetry.is_some())?;
+        validate_telemetry_claims(
+            &telemetry_brands,
+            self.plugins
+                .values()
+                .map(|plugin| plugin.telemetry_brands.as_slice()),
+        )?;
+        let telemetry_signature = if telemetry.is_some() {
+            format!(
+                "{}:{}:{}",
+                id,
+                serde_json::to_string(&capabilities).map_err(|error| error.to_string())?,
+                crate::telemetry::file_signature(path)?
+            )
+        } else {
+            String::new()
+        };
+        self.plugins.insert(
+            id.clone(),
+            LoadedNativePlugin {
+                descriptor,
+                recording,
+                telemetry,
+                telemetry_brands,
+                telemetry_signature,
+                _library: library,
+                #[cfg(target_os = "android")]
+                plugin_root,
+                #[cfg(target_os = "android")]
+                _runtime_libraries: runtime_libraries,
+            },
+        );
+        println!("[native-plugins] loaded {id} from {}", path.display());
+        Ok(())
+    }
+
+    #[cfg(target_os = "android")]
+    fn prepare_android_payload(
+        &self,
+        plugin_id: &str,
+        command: &str,
+        payload: &[u8],
+    ) -> Result<(Option<Vec<u8>>, Option<OwnedFd>, Option<String>), String> {
+        if plugin_id != "native-codec" {
+            return Ok((None, None, None));
+        }
+        if !matches!(command, "media_open" | "export_begin") {
+            return Ok((None, None, None));
+        }
+        let mut value: Value = serde_json::from_slice(payload)
+            .map_err(|error| format!("invalid Android native-codec payload: {error}"))?;
+        let object = value
+            .as_object_mut()
+            .ok_or_else(|| "Android native-codec payload must be an object".to_owned())?;
+        let mut owned_fd = None;
+        let mut destination = None;
+        if command == "media_open" {
+            if let Some(path) = object.get("path").and_then(Value::as_str) {
+                if path.starts_with("content://") {
+                    use rimecut_android_activity_plugin::AndroidActivityExt;
+                    let descriptor = self
+                        ._host_context
+                        .handle
+                        .android_activity()
+                        .open_media_descriptor(path)
+                        .map_err(|error| error.to_string())?;
+                    let owned = unsafe { OwnedFd::from_raw_fd(descriptor.raw_fd) };
+                    let raw_fd = owned.as_raw_fd();
+                    let length = if descriptor.length > 0 {
+                        descriptor.length
+                    } else {
+                        let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
+                        let status = unsafe { libc::fstat(raw_fd, stat.as_mut_ptr()) };
+                        if status != 0 {
+                            return Err("Android media descriptor length is unavailable".into());
+                        }
+                        let size = unsafe { stat.assume_init().st_size } as i64;
+                        size.checked_sub(descriptor.offset).ok_or_else(|| {
+                            "Android media descriptor offset exceeds source length".to_owned()
+                        })?
+                    };
+                    if length <= 0 {
+                        return Err("Android media descriptor is empty".into());
+                    }
+                    owned_fd = Some(owned);
+                    object.insert("inputFd".into(), Value::from(raw_fd));
+                    object.insert("inputOffset".into(), Value::from(descriptor.offset));
+                    object.insert("inputLength".into(), Value::from(length));
+                }
+            }
+        }
+        if command == "export_begin" {
+            let _ = self._host_context.android_export_length_fd.lock().take();
+            let _ = self._host_context.android_export_destination.lock().take();
+            if let Some(config) = object.get_mut("config").and_then(Value::as_object_mut) {
+                if let Some(path) = config
+                    .get("outputPath")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                {
+                    if path.starts_with("content://") {
+                        use rimecut_android_activity_plugin::AndroidActivityExt;
+                        let descriptor = self
+                            ._host_context
+                            .handle
+                            .android_activity()
+                            .open_output_descriptor(&path)
+                            .map_err(|error| error.to_string())?;
+                        let raw_fd = descriptor.raw_fd;
+                        owned_fd = Some(unsafe { OwnedFd::from_raw_fd(raw_fd) });
+                        let duplicate = unsafe { libc::dup(raw_fd) };
+                        if duplicate >= 0 {
+                            *self._host_context.android_export_length_fd.lock() =
+                                Some(unsafe { OwnedFd::from_raw_fd(duplicate) });
+                        }
+                        config.insert("outputFd".into(), Value::from(raw_fd));
+                        destination = Some(path.to_owned());
+                    }
+                }
+            }
+        }
+        if owned_fd.is_none() && destination.is_none() {
+            return Ok((None, None, None));
+        }
+        let encoded = serde_json::to_vec(&value).map_err(|error| error.to_string())?;
+        Ok((Some(encoded), owned_fd, destination))
+    }
+
+    #[cfg(target_os = "android")]
+    fn finish_android_transaction(
+        &self,
+        command: &str,
+        begun_destination: Option<String>,
+        mut output: PluginCallOutput,
+    ) -> Result<PluginCallOutput, String> {
+        use rimecut_android_activity_plugin::AndroidActivityExt;
+        if command == "export_begin" {
+            if let Some(uri) = begun_destination {
+                if output.status == NATIVE_CALL_OK {
+                    *self._host_context.android_export_destination.lock() = Some(uri);
+                } else {
+                    let _ = self._host_context.android_export_length_fd.lock().take();
+                    if let Err(error) = self
+                        ._host_context
+                        .handle
+                        .android_activity()
+                        .complete_output_uri(&uri, true)
+                    {
+                        return Err(format!(
+                            "{}; Android export cleanup failed: {error}",
+                            String::from_utf8_lossy(&output.output)
+                        ));
+                    }
+                }
+            }
+            return Ok(output);
+        }
+        if matches!(command, "export_finish" | "export_cancel") {
+            let length_fd = self._host_context.android_export_length_fd.lock().take();
+            let uri = self._host_context.android_export_destination.lock().take();
+            if let Some(uri) = uri {
+                let delete = output.status != NATIVE_CALL_OK || command != "export_finish";
+                if command == "export_finish" && !delete {
+                    if let Some(fd) = length_fd {
+                        let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
+                        // SAFETY: fd is a live duplicate kept by the host and
+                        // the plugin has completed writing before this point.
+                        let status = unsafe { libc::fstat(fd.as_raw_fd(), stat.as_mut_ptr()) };
+                        if status == 0 {
+                            let stat = unsafe { stat.assume_init() };
+                            if stat.st_size > 0 {
+                                output.output = serde_json::to_vec(&serde_json::json!({
+                                    "byteLength": stat.st_size as u64,
+                                }))
+                                .map_err(|error| error.to_string())?;
+                            }
+                        }
+                    }
+                }
+                if let Err(error) = self
+                    ._host_context
+                    .handle
+                    .android_activity()
+                    .complete_output_uri(&uri, delete)
+                {
+                    if output.status == NATIVE_CALL_OK {
+                        output.status = rimecut_plugin_api::NATIVE_CALL_ERROR;
+                        output.error_code = "output-cleanup-failed".to_owned();
+                        output.recoverable = false;
+                        output.output =
+                            format!("Android export transaction cleanup failed: {error}")
+                                .into_bytes();
+                    }
+                }
+            }
+        }
+        Ok(output)
+    }
+
+    pub fn status(&self, plugin_id: &str) -> NativePluginStatus {
+        if self.plugins.contains_key(plugin_id) {
+            NativePluginStatus {
+                loaded: true,
+                error: None,
+            }
+        } else {
+            NativePluginStatus {
+                loaded: false,
+                error: self
+                    .load_errors
+                    .get(plugin_id)
+                    .map(|error| sanitize_status_detail(error)),
+            }
+        }
+    }
+
+    pub fn release_texture(&self, texture_id: &str) -> Result<(), String> {
+        let state = self._host_context.handle.state::<RenderState>();
+        #[cfg(target_os = "windows")]
+        state.windows_publications.discard_texture(texture_id);
+        let mut guard = state.gpu.lock();
+        let runtime = guard.as_mut().ok_or("GPU not initialized")?;
+        runtime.release_texture(texture_id);
+        Ok(())
+    }
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct NativePluginStatus {
+    pub loaded: bool,
+    pub error: Option<String>,
+}
+
+fn sanitize_status_detail(error: &str) -> String {
+    if error.contains("unsupported ABI") || error.contains("capabilities") {
+        return error.to_owned();
+    }
+    if error.contains('/') || error.contains('\\') || error.contains("content://") {
+        return "native plugin load failed (details redacted)".to_owned();
+    }
+    error.to_owned()
+}
+
+#[tauri::command]
+pub fn native_plugin_status(
+    state: State<'_, Arc<NativePluginRegistry>>,
+    plugin_id: String,
+) -> NativePluginStatus {
+    state.status(&plugin_id)
+}
+
+/// Owns one plugin result, the single reclaim responsibility for its output
+/// buffer, and the value that keeps the plugin library loaded.
+///
+/// Dropping the guard frees the output exactly once, including cancellation
+/// and failures while copying or decoding the plugin result.
+struct NativeResultGuard {
+    result: NativeCallResult,
+    free_buffer: NativePluginFreeFn,
+    _keepalive: Box<dyn std::any::Any + Send>,
+}
+
+impl Drop for NativeResultGuard {
+    fn drop(&mut self) {
+        if self.result.output.is_valid() {
+            // SAFETY: the guard holds the only reclaim responsibility for this
+            // plugin-allocated buffer; `free_buffer` belongs to the library
+            // kept loaded by `keepalive`, which drops after this call.
+            unsafe { (self.free_buffer)(self.result.output) };
+        }
+    }
+}
+
+struct AsyncCompletionContext {
+    sender: oneshot::Sender<NativeResultGuard>,
+    free_buffer: NativePluginFreeFn,
+    /// Keeps the registry, its host descriptor and every loaded library alive
+    /// until the completion handler transfers it into the result guard, even if
+    /// the awaiting future was dropped.
+    keepalive: Box<dyn std::any::Any + Send>,
+}
+
+/// Owns everything a native entry needs while it runs on the blocking thread.
+///
+/// A blocking task can outlive the async future that started it (cancellation
+/// drops the future, not the blocking call), so the entry cannot rely on a
+/// caller borrow. `keepalive` owns the host descriptor's storage and every
+/// dynamic library referenced by the entry and free pointers: production passes
+/// the registry `Arc`; tests pass `()` and own their descriptor in the awaited
+/// scope.
+struct NativeEntryOwner<K> {
+    host: *const NativeHostV2,
+    keepalive: K,
+}
+
+// SAFETY: `host` points into storage owned by `keepalive` (production: the
+// registry that owns `host_api`, the host context and the loaded libraries,
+// including the entry and free pointers).
+unsafe impl<K: Send> Send for NativeEntryOwner<K> {}
+
+impl<K> NativeEntryOwner<K> {
+    /// Splits the owner into the descriptor pointer and the value that keeps it
+    /// alive.
+    ///
+    /// Consuming `self` makes a `move` closure capture the whole owner, so the
+    /// `Send` impl above applies; a field-precise capture of the raw pointer
+    /// alone would make the closure `!Send`.
+    fn split(self) -> (*const NativeHostV2, K) {
+        (self.host, self.keepalive)
+    }
+}
+
+/// Runs a native dynamic-library entry on a blocking thread.
+///
+/// Both ABI entry points may block for the entire duration of real GPU/CPU
+/// work, and some providers implement `invoke_async` by solving synchronously
+/// before reporting pending. They never run on a Tokio async worker.
+async fn run_native_entry<R, F>(plugin_id: &str, entry: F) -> Result<R, String>
+where
+    F: FnOnce() -> Result<R, String> + Send + 'static,
+    R: Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(entry)
+        .await
+        .map_err(|error| format!("native plugin {plugin_id} entry thread failed: {error}"))?
+}
+
+/// Dispatches one native call through the async entry point when the plugin
+/// provides one, otherwise through the synchronous entry point. Either entry
+/// runs on a blocking thread with owned inputs and an owned keepalive for the
+/// host descriptor and every loaded library.
+async fn call_native_entry<K>(
+    plugin_id: &str,
+    invoke: NativePluginInvokeFn,
+    invoke_async: Option<NativePluginInvokeAsyncFn>,
+    owner: NativeEntryOwner<K>,
+    free_buffer: NativePluginFreeFn,
+    command: String,
+    payload: Vec<u8>,
+) -> Result<NativeResultGuard, String>
+where
+    K: std::any::Any + Send + Sync + 'static,
+{
+    if let Some(invoke_async) = invoke_async {
+        let receiver = start_plugin_async(
+            invoke_async,
+            owner,
+            command,
+            payload,
+            plugin_id,
+            free_buffer,
+        )
+        .await?;
+        return receiver
+            .await
+            .map_err(|_| format!("native plugin {plugin_id} dropped async completion"));
+    }
+    let call_plugin_id = plugin_id.to_owned();
+    run_native_entry(plugin_id, move || {
+        let (host, keepalive) = owner.split();
+        let command_slice = ByteSlice {
+            ptr: command.as_ptr(),
+            len: command.len(),
+        };
+        let payload_slice = ByteSlice {
+            ptr: payload.as_ptr(),
+            len: payload.len(),
+        };
+        // SAFETY: descriptor pointers were validated while the owning Library
+        // remains loaded; `keepalive` is moved into the result guard, so the
+        // host descriptor and that Library stay alive while the guard owns the
+        // result. The owned command/payload buffers stay alive for the entry.
+        match catch_unwind(AssertUnwindSafe(|| unsafe {
+            invoke(host, command_slice, payload_slice)
+        })) {
+            Ok(result) => Ok(NativeResultGuard {
+                result,
+                free_buffer,
+                _keepalive: Box::new(keepalive),
+            }),
+            Err(_) => Err(format!("native plugin {call_plugin_id} panicked")),
+        }
+    })
+    .await
+}
+
+async fn start_plugin_async<K>(
+    invoke: NativePluginInvokeAsyncFn,
+    owner: NativeEntryOwner<K>,
+    command: String,
+    payload: Vec<u8>,
+    plugin_id: &str,
+    free_buffer: NativePluginFreeFn,
+) -> Result<oneshot::Receiver<NativeResultGuard>, String>
+where
+    K: std::any::Any + Send + Sync + 'static,
+{
+    let (sender, receiver) = oneshot::channel();
+    let call_plugin_id = plugin_id.to_owned();
+    run_native_entry(plugin_id, move || {
+        let (host, keepalive) = owner.split();
+        // A provider may complete inline before its entry returns. Keep a
+        // second owner on this stack so cancellation cannot unload the DLL
+        // while the completion callback is returning into it.
+        let keepalive = Arc::new(keepalive);
+        let completion_context = Box::into_raw(Box::new(AsyncCompletionContext {
+            sender,
+            free_buffer,
+            keepalive: Box::new(Arc::clone(&keepalive)),
+        }))
+        .cast::<c_void>();
+        let command_slice = ByteSlice {
+            ptr: command.as_ptr(),
+            len: command.len(),
+        };
+        let payload_slice = ByteSlice {
+            ptr: payload.as_ptr(),
+            len: payload.len(),
+        };
+        // SAFETY: the owned buffers stay live until the plugin returns pending,
+        // the completion context (which owns the keepalive for the descriptor
+        // and libraries) stays live until the provider completes, and the
+        // plugin must copy inputs if its work outlives this call.
+        let status = match catch_unwind(AssertUnwindSafe(|| unsafe {
+            invoke(
+                host,
+                command_slice,
+                payload_slice,
+                completion_context,
+                host_async_completion,
+            )
+        })) {
+            Ok(status) => status,
+            Err(_) => {
+                // SAFETY: the plugin unwound before accepting completion ownership.
+                drop(unsafe { Box::from_raw(completion_context.cast::<AsyncCompletionContext>()) });
+                return Err(format!("native plugin {call_plugin_id} panicked"));
+            }
+        };
+        if status != NATIVE_CALL_PENDING {
+            // SAFETY: a non-pending result means the plugin did not take ownership.
+            drop(unsafe { Box::from_raw(completion_context.cast::<AsyncCompletionContext>()) });
+            return Err(format!(
+                "native plugin {call_plugin_id} rejected async invocation with status {status}"
+            ));
+        }
+        Ok(())
+    })
+    .await?;
+    Ok(receiver)
+}
+
+unsafe extern "C" fn host_async_completion(context: *mut c_void, result: NativeCallResult) {
+    if context.is_null() {
+        return;
+    }
+    // SAFETY: invoke_plugin_async allocated this context and ownership
+    // transfers to exactly one completion callback after pending is returned.
+    let completion = unsafe { Box::from_raw(context.cast::<AsyncCompletionContext>()) };
+    let AsyncCompletionContext {
+        sender,
+        free_buffer,
+        keepalive,
+    } = *completion;
+    // The guard owns the result and its reclaim responsibility. If the awaiting
+    // future is gone, dropping the guard frees the output exactly once; the
+    // keepalive keeps the library loaded for that call.
+    let guard = NativeResultGuard {
+        result,
+        free_buffer,
+        _keepalive: keepalive,
+    };
+    if let Err(guard) = sender.send(guard) {
+        drop(guard);
+    }
+}
+
+struct PluginCallOutput {
+    status: u32,
+    error_code: String,
+    recoverable: bool,
+    output: Vec<u8>,
+}
+
+fn format_native_error(outcome: PluginCallOutput) -> String {
+    serde_json::json!({
+        "code": outcome.error_code,
+        "recoverable": outcome.recoverable,
+        "platformDetail": String::from_utf8_lossy(&outcome.output),
+    })
+    .to_string()
+}
+
+fn copy_plugin_result(
+    plugin_id: &str,
+    guard: NativeResultGuard,
+) -> Result<PluginCallOutput, String> {
+    let result = guard.result;
+    if !result.output.is_valid() || !result.error_code.is_valid() {
+        return Err(format!(
+            "native plugin {plugin_id} returned malformed ABI data"
+        ));
+    }
+    let output = if result.output.len == 0 {
+        Vec::new()
+    } else {
+        // SAFETY: is_valid checked pointer, length, and capacity; the plugin
+        // owns the bytes until the matching free callback below.
+        unsafe { std::slice::from_raw_parts(result.output.ptr, result.output.len) }.to_vec()
+    };
+    let error_code = std::str::from_utf8(unsafe { result.error_code.as_slice() })
+        .map_err(|error| format!("native plugin {plugin_id} returned invalid error code: {error}"))?
+        .to_owned();
+    Ok(PluginCallOutput {
+        status: result.status,
+        error_code,
+        recoverable: result.recoverable != 0,
+        output,
+    })
+}
+
+#[tauri::command]
+pub async fn native_plugin_invoke(
+    state: State<'_, Arc<NativePluginRegistry>>,
+    plugin_id: String,
+    command: String,
+    payload: Value,
+) -> Result<Value, String> {
+    state.invoke(&plugin_id, &command, payload).await
+}
+
+#[tauri::command]
+pub async fn native_plugin_invoke_binary(
+    request: Request<'_>,
+    state: State<'_, Arc<NativePluginRegistry>>,
+) -> Result<Response, String> {
+    let (plugin_id, command, abi_version) = binary_request_metadata(request.headers())?;
+    let payload = raw_binary_body(request.body())?;
+    let output = state
+        .invoke_binary(&plugin_id, &command, abi_version, payload)
+        .await?;
+    Ok(Response::new(output))
+}
+
+#[tauri::command]
+pub async fn native_plugin_invoke_binary_base64(
+    request: Request<'_>,
+    state: State<'_, Arc<NativePluginRegistry>>,
+) -> Result<String, String> {
+    let (plugin_id, command, abi_version) = binary_request_metadata(request.headers())?;
+    let encoded = base64_binary_body(request.body())?;
+    let payload = BASE64_STANDARD
+        .decode(encoded)
+        .map_err(|error| format!("invalid base64 binary payload: {error}"))?;
+    if BASE64_STANDARD.encode(&payload) != encoded {
+        return Err("invalid base64 binary payload: non-canonical encoding".into());
+    }
+    let output = state
+        .invoke_binary(&plugin_id, &command, abi_version, &payload)
+        .await?;
+    Ok(BASE64_STANDARD.encode(output))
+}
+
+fn binary_request_metadata(
+    headers: &tauri::http::HeaderMap,
+) -> Result<(String, String, u32), String> {
+    let plugin_id = required_header(headers, "x-rimecut-plugin-id")?;
+    let command = required_header(headers, "x-rimecut-plugin-command")?;
+    let abi_version = required_header(headers, "x-rimecut-binary-abi")?
+        .parse::<u32>()
+        .map_err(|error| format!("invalid x-rimecut-binary-abi header: {error}"))?;
+    Ok((plugin_id, command, abi_version))
+}
+
+fn base64_binary_body(body: &InvokeBody) -> Result<&str, String> {
+    let InvokeBody::Json(Value::Object(envelope)) = body else {
+        return Err("expected base64 binary envelope with payloadBase64 string".into());
+    };
+    if envelope.len() != 1 {
+        return Err("expected base64 binary envelope with payloadBase64 string".into());
+    }
+    envelope
+        .get("payloadBase64")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "expected base64 binary envelope with payloadBase64 string".into())
+}
+
+fn required_header(headers: &tauri::http::HeaderMap, name: &str) -> Result<String, String> {
+    headers
+        .get(name)
+        .ok_or_else(|| format!("missing {name} header"))?
+        .to_str()
+        .map(str::to_owned)
+        .map_err(|error| format!("invalid {name} header: {error}"))
+}
+
+fn raw_binary_body(body: &InvokeBody) -> Result<&[u8], String> {
+    match body {
+        InvokeBody::Raw(bytes) => Ok(bytes),
+        _ => Err("expected raw binary body".into()),
+    }
+}
+
+fn validate_binary_payload_abi(abi_version: u32) -> Result<(), String> {
+    if supports_native_binary_payload_abi(abi_version) {
+        return Ok(());
+    }
+    Err(format!(
+        "unsupported binary payload ABI {abi_version}; host requires {NATIVE_BINARY_PAYLOAD_ABI_VERSION}"
+    ))
+}
+
+fn native_library_paths(root: &Path) -> Vec<PathBuf> {
+    let Ok(plugin_directories) = std::fs::read_dir(root) else {
+        return Vec::new();
+    };
+    let mut paths = plugin_directories
+        .flatten()
+        .filter_map(|plugin_directory| native_library_path(&plugin_directory.path()))
+        .collect::<Vec<_>>();
+    paths.sort();
+    paths
+}
+
+fn native_library_path(plugin_directory: &Path) -> Option<PathBuf> {
+    let package = std::fs::read(plugin_directory.join("package.json")).ok()?;
+    let package: Value = serde_json::from_slice(&package).ok()?;
+    let artifact = package
+        .get("rimecut-native")?
+        .get("artifact")?
+        .as_str()
+        .map(expand_native_artifact)?;
+    if artifact.components().any(|component| {
+        matches!(
+            component,
+            Component::ParentDir | Component::RootDir | Component::Prefix(_)
+        )
+    }) {
+        return None;
+    }
+    let path = plugin_directory.join(artifact);
+    (path.is_file() && is_native_library(&path)).then_some(path)
+}
+
+#[cfg(target_os = "android")]
+fn prepare_android_native_library(app: &AppHandle, source: &Path) -> Result<PathBuf, String> {
+    use std::fs::OpenOptions;
+    use std::io::Write;
+
+    let bytes = std::fs::read(source)
+        .map_err(|error| format!("read Android native plugin artifact: {error}"))?;
+    if bytes.len() < 4 || &bytes[..4] != b"\x7fELF" {
+        return Err("Android native plugin artifact is not an ELF shared library".into());
+    }
+    let digest = Sha256::digest(&bytes);
+    let digest_hex = format!("{digest:x}");
+    let cache = app
+        .path()
+        .app_cache_dir()
+        .map_err(|error| format!("resolve Android native plugin cache: {error}"))?;
+    std::fs::create_dir_all(&cache)
+        .map_err(|error| format!("create Android native plugin cache: {error}"))?;
+    let destination = cache.join(format!("native-codec-{digest_hex}.so"));
+    if let Ok(existing) = std::fs::read(&destination) {
+        if Sha256::digest(&existing).as_slice() == digest.as_slice() {
+            return Ok(destination);
+        }
+        let _ = std::fs::remove_file(&destination);
+    }
+    let temporary = cache.join(format!(
+        ".native-codec-{digest_hex}-{}.tmp",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_file(&temporary);
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)
+        .map_err(|error| format!("create Android native plugin staging file: {error}"))?;
+    file.write_all(&bytes)
+        .and_then(|_| file.sync_all())
+        .map_err(|error| format!("sync Android native plugin staging file: {error}"))?;
+    drop(file);
+    std::fs::rename(&temporary, &destination)
+        .map_err(|error| format!("publish Android native plugin artifact: {error}"))?;
+    Ok(destination)
+}
+#[cfg(target_os = "android")]
+fn preload_android_runtime_libraries(
+    app: AppHandle,
+    plugin_root: &Path,
+    _plugin_id: Option<&str>,
+) -> Result<Vec<Library>, String> {
+    use std::os::unix::ffi::OsStrExt;
+
+    let package: Value = serde_json::from_slice(
+        &std::fs::read(plugin_root.join("package.json"))
+            .map_err(|error| format!("read Android plugin package manifest: {error}"))?,
+    )
+    .map_err(|error| format!("parse Android plugin package manifest: {error}"))?;
+    let Some(definition) = package
+        .get("rimecut-native")
+        .and_then(|value| value.get("androidLiteRtV2"))
+    else {
+        return Ok(Vec::new());
+    };
+    let expected_abi = if cfg!(target_arch = "x86_64") {
+        "x86_64"
+    } else if cfg!(target_arch = "aarch64") {
+        "arm64-v8a"
+    } else {
+        return Err("Android tracking LiteRT supports only aarch64 or x86_64".to_owned());
+    };
+    let contract = definition
+        .get("targets")
+        .and_then(Value::as_object)
+        .map(|targets| {
+            targets
+                .get(expected_abi)
+                .or_else(|| {
+                    (expected_abi == "arm64-v8a")
+                        .then(|| targets.get("arm64"))
+                        .flatten()
+                })
+                .ok_or_else(|| {
+                    format!("Android tracking LiteRT contract has no target for {expected_abi}")
+                })
+        })
+        .transpose()?
+        .unwrap_or(definition);
+    if contract.get("abi").and_then(Value::as_str) != Some(expected_abi) {
+        return Err(format!(
+            "Android tracking LiteRT contract ABI does not match {expected_abi}"
+        ));
+    }
+    let libraries = contract
+        .get("runtimeLibraries")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "Android tracking LiteRT runtimeLibraries contract is missing".to_owned())?;
+    let cache = app
+        .path()
+        .app_cache_dir()
+        .map_err(|error| format!("resolve Android LiteRT runtime cache: {error}"))?
+        .join("rimecut-litert-runtime");
+    std::fs::create_dir_all(&cache)
+        .map_err(|error| format!("create Android LiteRT runtime cache: {error}"))?;
+    let mut loaded = Vec::with_capacity(libraries.len());
+    for (index, declaration) in libraries.iter().enumerate() {
+        let destination = declaration
+            .get("destination")
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("Android runtimeLibraries[{index}] destination is missing"))?;
+        let relative = Path::new(destination);
+        if destination.is_empty()
+            || relative.is_absolute()
+            || relative.components().any(|component| {
+                matches!(
+                    component,
+                    Component::ParentDir | Component::RootDir | Component::Prefix(_)
+                )
+            })
+        {
+            return Err(format!(
+                "Android runtimeLibraries[{index}] destination is unsafe"
+            ));
+        }
+        let source = plugin_root.join(relative);
+        let bytes = std::fs::read(&source).map_err(|error| {
+            format!(
+                "read staged Android LiteRT runtime {}: {error}",
+                source.display()
+            )
+        })?;
+        let expected_bytes = declaration
+            .get("bytes")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| format!("Android runtimeLibraries[{index}] bytes is missing"))?;
+        if bytes.len() as u64 != expected_bytes {
+            return Err(format!(
+                "Android LiteRT runtime {} has {} bytes, expected {}",
+                source.display(),
+                bytes.len(),
+                expected_bytes
+            ));
+        }
+        let expected_sha = declaration
+            .get("sha256")
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("Android runtimeLibraries[{index}] sha256 is missing"))?;
+        let actual_sha = format!("{:x}", Sha256::digest(&bytes));
+        if actual_sha != expected_sha {
+            return Err(format!(
+                "Android LiteRT runtime {} has digest {}, expected {}",
+                source.display(),
+                actual_sha,
+                expected_sha
+            ));
+        }
+        let filename = source
+            .file_name()
+            .filter(|name| !name.as_bytes().is_empty())
+            .ok_or_else(|| format!("Android runtimeLibraries[{index}] filename is missing"))?;
+        let destination = cache.join(format!("{}-{}", actual_sha, filename.to_string_lossy()));
+        if !destination.is_file() {
+            std::fs::write(&destination, &bytes).map_err(|error| {
+                format!(
+                    "stage Android LiteRT runtime {}: {error}",
+                    destination.display()
+                )
+            })?;
+        }
+        // SAFETY: the staged runtime was digest-verified and is loaded with
+        // global visibility so the tracking plugin's LiteRT symbols resolve.
+        let runtime = unsafe {
+            libloading::os::unix::Library::open(
+                Some(&destination),
+                libc::RTLD_NOW | libc::RTLD_GLOBAL,
+            )
+        }
+        .map_err(|error| format!("load Android LiteRT runtime: {error}"))?;
+        println!(
+            "[native-plugins] loaded Android LiteRT runtime abi={expected_abi} sha256={actual_sha} from {}",
+            destination.display()
+        );
+        loaded.push(runtime.into());
+    }
+    Ok(loaded)
+}
+#[cfg(target_os = "android")]
+fn native_plugin_root(library_path: &Path) -> Option<PathBuf> {
+    library_path
+        .parent()?
+        .ancestors()
+        .find(|directory| directory.join("package.json").is_file())
+        .map(Path::to_path_buf)
+}
+
+#[cfg(target_os = "android")]
+fn native_plugin_id_from_root(plugin_root: &Path) -> Option<String> {
+    let package: Value =
+        serde_json::from_slice(&std::fs::read(plugin_root.join("package.json")).ok()?).ok()?;
+    package
+        .get("rimecut-plugin")?
+        .get("id")?
+        .as_str()
+        .map(str::to_owned)
+}
+fn native_plugin_manifest_id(library_path: &Path) -> Option<String> {
+    let package_path = library_path
+        .parent()?
+        .ancestors()
+        .find(|directory| directory.join("package.json").is_file())?
+        .join("package.json");
+    let package: Value = serde_json::from_slice(&std::fs::read(package_path).ok()?).ok()?;
+    package
+        .get("rimecut-plugin")?
+        .get("id")?
+        .as_str()
+        .map(str::to_owned)
+}
+
+fn expand_native_artifact(artifact: &str) -> PathBuf {
+    let prefix = if cfg!(target_os = "windows") {
+        ""
+    } else {
+        "lib"
+    };
+    let extension = if cfg!(target_os = "windows") {
+        "dll"
+    } else if cfg!(target_os = "macos") || cfg!(target_os = "ios") {
+        "dylib"
+    } else {
+        "so"
+    };
+    PathBuf::from(
+        artifact
+            .replace("{prefix}", prefix)
+            .replace("{ext}", extension),
+    )
+}
+
+fn is_native_library(path: &Path) -> bool {
+    let extension = path.extension().and_then(|value| value.to_str());
+    if cfg!(target_os = "windows") {
+        extension == Some("dll")
+    } else if cfg!(target_os = "macos") || cfg!(target_os = "ios") {
+        extension == Some("dylib")
+    } else {
+        extension == Some("so")
+    }
+}
+
+unsafe extern "C" fn host_gpu_device(context: *mut c_void) -> GpuResourceHandle {
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: context is created from a live HostContext in discover().
+        let context = unsafe { &*(context.cast::<HostContext>()) };
+        let state = context.handle.state::<RenderState>();
+        let guard = state.gpu.lock();
+        #[cfg(target_vendor = "apple")]
+        {
+            guard
+                .as_ref()
+                .map(|runtime| {
+                    GpuResourceHandle::from_ptr(
+                        GPU_RESOURCE_METAL_DEVICE,
+                        runtime.context.metal_device_ptr(),
+                        0,
+                    )
+                })
+                .unwrap_or_else(GpuResourceHandle::none)
+        }
+        #[cfg(target_os = "windows")]
+        {
+            use windows::core::Interface;
+            return guard
+                .as_ref()
+                .and_then(|runtime| runtime.video_device.as_ref())
+                .map(|device| GpuResourceHandle {
+                    kind: GPU_RESOURCE_D3D11_ON12_DEVICE,
+                    reserved: 0,
+                    generation: state.runtime_epoch_unchecked(),
+                    primary: device.device().as_raw() as usize as u64,
+                    secondary: device.queue().as_raw() as usize as u64,
+                })
+                .unwrap_or_else(GpuResourceHandle::none);
+        }
+        #[cfg(target_os = "android")]
+        {
+            let _ = guard;
+            GpuResourceHandle::none()
+        }
+        #[cfg(not(any(target_vendor = "apple", target_os = "windows", target_os = "android")))]
+        {
+            let _ = guard;
+            GpuResourceHandle::none()
+        }
+    }))
+    .unwrap_or_else(|_| GpuResourceHandle::none())
+}
+
+#[cfg(target_os = "android")]
+unsafe extern "C" fn host_android_context(_context: *mut c_void) -> AndroidContext {
+    std::panic::catch_unwind(|| {
+        let context = ndk_context::android_context();
+        AndroidContext {
+            vm: context.vm(),
+            context: context.context(),
+        }
+    })
+    .unwrap_or(AndroidContext {
+        vm: std::ptr::null_mut(),
+        context: std::ptr::null_mut(),
+    })
+}
+
+unsafe extern "C" fn host_upsert_rgba_texture(
+    context: *mut c_void,
+    texture_id: ByteSlice,
+    rgba: ByteSlice,
+    width: u32,
+    height: u32,
+) -> u32 {
+    host_call(|| {
+        // SAFETY: context and byte slices are valid for this callback invocation.
+        let context = unsafe { &*(context.cast::<HostContext>()) };
+        let texture_id = std::str::from_utf8(unsafe { texture_id.as_slice() })
+            .map_err(|error| error.to_string())?;
+        let rgba = unsafe { rgba.as_slice() };
+        let state = context.handle.state::<RenderState>();
+        let mut guard = state.gpu.lock();
+        let runtime = guard
+            .as_mut()
+            .ok_or_else(|| state.missing_runtime("host_upsert_rgba_texture"))?;
+        #[cfg(target_os = "android")]
+        if let Some(mut old) = context.android_textures.lock().remove(texture_id) {
+            drop(old.texture);
+            let _ = old.image.release_to_foreign(&runtime.context);
+        }
+        let texture = texture_bridge::upload_rgba(&runtime.context, rgba, width, height);
+        runtime
+            .compositor
+            .upsert_texture(texture_id.to_owned(), texture, width, height);
+        Ok(())
+    })
+}
+
+unsafe extern "C" fn host_upsert_gpu_texture(
+    context: *mut c_void,
+    texture_id: ByteSlice,
+    resource: GpuResourceHandle,
+    width: u32,
+    height: u32,
+) -> u32 {
+    host_call(|| match resource.kind {
+        GPU_RESOURCE_METAL_TEXTURE => {
+            #[cfg(target_vendor = "apple")]
+            {
+                // SAFETY: context, ID, and resource are valid for this callback.
+                let context = unsafe { &*(context.cast::<HostContext>()) };
+                let texture_id = std::str::from_utf8(unsafe { texture_id.as_slice() })
+                    .map_err(|error| error.to_string())?;
+                let state = context.handle.state::<RenderState>();
+                let mut guard = state.gpu.lock();
+                let runtime = guard
+                    .as_mut()
+                    .ok_or_else(|| "GPU not initialized".to_owned())?;
+                // SAFETY: the plugin created this texture on host_gpu_device
+                // and retains it for the imported texture lifetime.
+                let texture = unsafe {
+                    runtime
+                        .context
+                        .import_metal_texture(resource.as_ptr(), width, height)
+                };
+                runtime
+                    .compositor
+                    .upsert_texture(texture_id.to_owned(), texture, width, height);
+                Ok(())
+            }
+            #[cfg(not(target_vendor = "apple"))]
+            {
+                Err("Metal texture import is unavailable".to_owned())
+            }
+        }
+        GPU_RESOURCE_D3D12_PLANAR_TEXTURE_LEASE => {
+            #[cfg(target_os = "windows")]
+            {
+                if resource.primary == 0 { return Err("planar lease payload missing".into()); }
+                // SAFETY: plugin borrows its repr(C) descriptor for this call;
+                // enqueue_planar clones COM ownership and the event before return.
+                let lease = unsafe { *(resource.primary as usize as *const D3d12PlanarTextureLease) };
+                // SAFETY: this callback borrows the live plugin HostContext.
+                let context = unsafe { &*(context.cast::<HostContext>()) };
+                // SAFETY: texture_id is borrowed for this synchronous ABI call.
+                let texture_id = std::str::from_utf8(unsafe { texture_id.as_slice() }).map_err(|e| e.to_string())?;
+                context.handle.state::<RenderState>().windows_publications
+                    .enqueue_planar(texture_id.to_owned(), lease, width, height)
+            }
+            #[cfg(not(target_os = "windows"))]
+            { Err("planar D3D12 leases are unavailable on this platform".into()) }
+        }
+        GPU_RESOURCE_D3D12_TEXTURE_LEASE => {
+            #[cfg(target_os = "windows")]
+            {
+                // `primary` is a borrowed ABI pointer that expires when this callback
+                // returns.  Copy the lease and duplicate its kernel handles into the
+                // independent publication queue; never acquire the GPU mutex here.
+                if resource.primary == 0 {
+                    return Err("D3D12 texture lease is missing its payload".into());
+                }
+                let context = unsafe { &*(context.cast::<HostContext>()) };
+                let texture_id = std::str::from_utf8(unsafe { texture_id.as_slice() })
+                    .map_err(|error| error.to_string())?;
+                let lease = unsafe { *(resource.primary as usize as *const D3d12TextureLease) };
+                let state = context.handle.state::<RenderState>();
+                state
+                    .windows_publications
+                    .enqueue(texture_id.to_owned(), lease, width, height)
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                Err("D3D12 texture lease import is unavailable".to_owned())
+            }
+        }
+        GPU_RESOURCE_D3D12_TEXTURE => {
+            #[cfg(target_os = "windows")]
+            {
+                // The DXVA D3D11 producer publishes two NT handles that the
+                // D3D12 host opens as Y/UV textures. reserved bit 0 is P010.
+                if resource.primary == 0 || resource.secondary == 0 {
+                    return Err("D3D12 texture resource is missing a shared plane handle".into());
+                }
+                if resource.generation == 0 {
+                    return Err("D3D12 texture resource is missing its ABI generation".into());
+                }
+
+                let context = unsafe { &*(context.cast::<HostContext>()) };
+                let texture_id = std::str::from_utf8(unsafe { texture_id.as_slice() })
+                    .map_err(|error| error.to_string())?;
+                let mut generations = context.gpu_generations.lock();
+                if generations
+                    .get(texture_id)
+                    .is_some_and(|current| resource.generation <= *current)
+                {
+                    return Err(format!(
+                        "stale D3D12 texture generation {}",
+                        resource.generation
+                    ));
+                }
+                let state = context.handle.state::<RenderState>();
+                let mut guard = state.gpu.lock();
+                let runtime = guard
+                    .as_mut()
+                    .ok_or_else(|| "GPU not initialized".to_owned())?;
+                if runtime.context.backend() != gpu::wgpu::Backend::Dx12 {
+                    return Err("D3D12 shared textures require the D3D12 renderer".into());
+                }
+                let (y_format, uv_format) = if resource.reserved & 1 != 0 {
+                    (
+                        gpu::wgpu::TextureFormat::R16Unorm,
+                        gpu::wgpu::TextureFormat::Rg16Unorm,
+                    )
+                } else {
+                    (
+                        gpu::wgpu::TextureFormat::R8Unorm,
+                        gpu::wgpu::TextureFormat::Rg8Unorm,
+                    )
+                };
+                let y_texture = unsafe {
+                    runtime.context.import_d3d12_shared_texture_with_format(
+                        resource.primary as usize as *mut c_void,
+                        width,
+                        height,
+                        y_format,
+                    )
+                }?;
+                let uv_texture = unsafe {
+                    runtime.context.import_d3d12_shared_texture_with_format(
+                        resource.secondary as usize as *mut c_void,
+                        width / 2,
+                        height / 2,
+                        uv_format,
+                    )
+                }?;
+                if let Some(output) = runtime
+                    .compositor
+                    .reusable_texture(texture_id, width, height)
+                {
+                    runtime.yuv_converter.convert_into(
+                        &runtime.context,
+                        &y_texture,
+                        &uv_texture,
+                        &output,
+                    );
+                } else {
+                    let output = runtime.yuv_converter.convert(
+                        &runtime.context,
+                        &y_texture,
+                        &uv_texture,
+                        width,
+                        height,
+                    );
+                    runtime
+                        .compositor
+                        .upsert_texture(texture_id.to_owned(), output, width, height);
+                }
+                generations.insert(texture_id.to_owned(), resource.generation);
+                Ok(())
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                Err("D3D12 texture import is unavailable".to_owned())
+            }
+        }
+        GPU_RESOURCE_AHARDWARE_BUFFER => {
+            #[cfg(target_os = "android")]
+            {
+                if resource.primary == 0 || resource.generation == 0 {
+                    return Err(
+                        "Android AHardwareBuffer resource is missing handle generation".into(),
+                    );
+                }
+                let context = unsafe { &*(context.cast::<HostContext>()) };
+                let texture_id = std::str::from_utf8(unsafe { texture_id.as_slice() })
+                    .map_err(|error| error.to_string())?;
+                let mut generations = context.android_textures.lock();
+                if generations.get(texture_id).is_some_and(|current| {
+                    (resource.generation, resource.secondary)
+                        <= (current.generation, current.version)
+                }) {
+                    return Err("stale Android AHardwareBuffer generation".into());
+                }
+                let state = context.handle.state::<RenderState>();
+                let mut guard = state.gpu.lock();
+                let runtime = guard
+                    .as_mut()
+                    .ok_or_else(|| "GPU not initialized".to_owned())?;
+                let descriptor =
+                    native_gpu::AndroidAhbDescriptor::rgba_sampled_color_output(width, height);
+                let buffer = unsafe {
+                    native_gpu::AndroidHardwareBuffer::acquire_from_raw(
+                        resource.as_ptr(),
+                        descriptor,
+                    )
+                }
+                .map_err(|error| error.to_string())?;
+                let mut image = native_gpu::AndroidImportedImage::import(&runtime.context, buffer)
+                    .map_err(|error| error.to_string())?;
+                image
+                    .acquire_for_vulkan(&runtime.context)
+                    .map_err(|error| error.to_string())?;
+                let texture = image
+                    .create_wgpu_texture(&runtime.context)
+                    .map_err(|error| error.to_string())?;
+                runtime.compositor.upsert_texture(
+                    texture_id.to_owned(),
+                    texture.clone(),
+                    width,
+                    height,
+                );
+                if let Some(mut previous) = generations.insert(
+                    texture_id.to_owned(),
+                    AndroidHostTexture {
+                        generation: resource.generation,
+                        version: resource.secondary,
+                        texture,
+                        image,
+                    },
+                ) {
+                    drop(previous.texture);
+                    let _ = previous.image.release_to_foreign(&runtime.context);
+                }
+                Ok(())
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                Err("Android AHardwareBuffer import is unavailable".to_owned())
+            }
+        }
+        GPU_RESOURCE_VULKAN_IMAGE | GPU_RESOURCE_GL_TEXTURE => Err(format!(
+            "GPU resource kind {} is not supported by this host build",
+            resource.kind
+        )),
+        GPU_RESOURCE_NONE
+        | GPU_RESOURCE_METAL_DEVICE
+        | GPU_RESOURCE_D3D11_DEVICE
+        | GPU_RESOURCE_D3D12_DEVICE
+        | GPU_RESOURCE_D3D11_TEXTURE => {
+            Err(format!("invalid texture resource kind {}", resource.kind))
+        }
+        unknown => Err(format!("unknown GPU resource kind {unknown}")),
+    })
+}
+
+unsafe extern "C" fn host_render_frame_to_gpu(
+    _context: *mut c_void,
+    _frame_json: ByteSlice,
+    target_resource: GpuResourceHandle,
+    _width: u32,
+    _height: u32,
+) -> u32 {
+    host_call(|| match target_resource.kind {
+        GPU_RESOURCE_METAL_TEXTURE => {
+            #[cfg(target_vendor = "apple")]
+            {
+                // SAFETY: context, JSON bytes, and target are valid for this call.
+                let context = unsafe { &*(_context.cast::<HostContext>()) };
+                let frame: compositor::FrameDescriptor =
+                    serde_json::from_slice(unsafe { _frame_json.as_slice() })
+                        .map_err(|error| error.to_string())?;
+                let state = context.handle.state::<RenderState>();
+                let mut guard = state.gpu.lock();
+                let runtime = guard
+                    .as_mut()
+                    .ok_or_else(|| "GPU not initialized".to_owned())?;
+                let source = runtime
+                    .compositor
+                    .render_frame_to_texture(&runtime.context, &frame)
+                    .map_err(|error| error.to_string())?;
+                // SAFETY: target belongs to the shared Metal device and is
+                // retained by the encoder until this synchronous blit ends.
+                let target = unsafe {
+                    runtime
+                        .context
+                        .import_metal_texture(target_resource.as_ptr(), _width, _height)
+                };
+                texture_bridge::blit_to_texture(
+                    &runtime.context,
+                    &source,
+                    &target,
+                    _width,
+                    _height,
+                );
+                Ok(())
+            }
+            #[cfg(not(target_vendor = "apple"))]
+            {
+                Err("Metal render target is unavailable".to_owned())
+            }
+        }
+        GPU_RESOURCE_AHARDWARE_BUFFER => {
+            #[cfg(target_os = "android")]
+            {
+                if target_resource.primary == 0 || target_resource.generation == 0 {
+                    return Err("Android render target is missing its handle generation".into());
+                }
+                let context = unsafe { &*(_context.cast::<HostContext>()) };
+                let frame: compositor::FrameDescriptor =
+                    serde_json::from_slice(unsafe { _frame_json.as_slice() })
+                        .map_err(|error| error.to_string())?;
+                let state = context.handle.state::<RenderState>();
+                let mut guard = state.gpu.lock();
+                let runtime = guard
+                    .as_mut()
+                    .ok_or_else(|| "GPU not initialized".to_owned())?;
+                let descriptor =
+                    native_gpu::AndroidAhbDescriptor::rgba_sampled_color_output(_width, _height);
+                let buffer = unsafe {
+                    native_gpu::AndroidHardwareBuffer::acquire_from_raw(
+                        target_resource.as_ptr(),
+                        descriptor,
+                    )
+                }
+                .map_err(|error| error.to_string())?;
+                let mut image = native_gpu::AndroidImportedImage::import_render_target(
+                    &runtime.context,
+                    buffer,
+                )
+                .map_err(|error| error.to_string())?;
+                image
+                    .acquire_for_vulkan(&runtime.context)
+                    .map_err(|error| error.to_string())?;
+                let target = image
+                    .create_wgpu_render_target(&runtime.context)
+                    .map_err(|error| error.to_string())?;
+                let source = runtime
+                    .compositor
+                    .render_frame_to_texture(&runtime.context, &frame)
+                    .map_err(|error| error.to_string())?;
+                texture_bridge::blit_to_texture(
+                    &runtime.context,
+                    &source,
+                    &target,
+                    _width,
+                    _height,
+                );
+                drop(target);
+                image
+                    .release_to_foreign(&runtime.context)
+                    .map_err(|error| error.to_string())?;
+                Ok(())
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                Err("Android AHardwareBuffer render target is unavailable".to_owned())
+            }
+        }
+        GPU_RESOURCE_D3D11_TEXTURE => {
+            #[cfg(target_os = "windows")]
+            {
+                if target_resource.primary == 0 {
+                    return Err("D3D11 render target is missing its shared handle".into());
+                }
+                // SAFETY: _context is created from a live HostContext in discover().
+                let context = unsafe { &*(_context.cast::<HostContext>()) };
+                let frame: compositor::FrameDescriptor =
+                    serde_json::from_slice(unsafe { _frame_json.as_slice() })
+                        .map_err(|error: serde_json::Error| error.to_string())?;
+                let state = context.handle.state::<RenderState>();
+                let mut guard = state.gpu.lock();
+                let runtime = guard
+                    .as_mut()
+                    .ok_or_else(|| "GPU not initialized".to_owned())?;
+                let timing = native_timing_enabled();
+                let t0 = std::time::Instant::now();
+                crate::rendering::commands::drain_windows_publications(&state, runtime)?;
+                let t_drain = t0.elapsed();
+                // Retain every target in the rotating ring. The cache is cleared
+                // at export boundaries so recycled NT handles cannot alias a
+                // texture imported by an earlier session.
+                let handle = target_resource.primary;
+                let target = match runtime
+                    .export_targets
+                    .iter()
+                    .find(|(cached_handle, texture)| {
+                        *cached_handle == handle
+                            && texture.width() == _width
+                            && texture.height() == _height
+                    }) {
+                    Some((_, texture)) => texture.clone(),
+                    None => {
+                        // SAFETY: primary is an NT shared handle owned by the
+                        // plugin session and remains open until export ends.
+                        let texture = unsafe {
+                            runtime.context.import_d3d12_shared_texture_with_format(
+                                handle as *mut std::ffi::c_void,
+                                _width,
+                                _height,
+                                gpu::wgpu::TextureFormat::Bgra8Unorm,
+                            )
+                        }?;
+                        runtime
+                            .export_targets
+                            .retain(|(cached_handle, _)| *cached_handle != handle);
+                        // The native export ring has three targets; keep the
+                        // host cache bounded even for a different caller.
+                        if runtime.export_targets.len() == 3 {
+                            runtime.export_targets.clear();
+                        }
+                        runtime.export_targets.push((handle, texture.clone()));
+                        texture
+                    }
+                };
+                let t_import = t0.elapsed();
+                let source = runtime
+                    .compositor
+                    .render_frame_to_texture(&runtime.context, &frame)
+                    .map_err(|error| error.to_string())?;
+                let t_render = t0.elapsed();
+                let submission = texture_bridge::blit_to_texture_submit(
+                    &runtime.context,
+                    &source,
+                    &target,
+                    _width,
+                    _height,
+                )?;
+                // Completion belongs to this callback. No detached waiter may
+                // outlive the plugin target or signal a recycled event handle.
+                runtime
+                    .context
+                    .device()
+                    .poll(gpu::wgpu::PollType::Wait {
+                        submission_index: Some(submission),
+                        timeout: Some(std::time::Duration::from_secs(5)),
+                    })
+                    .map_err(|error| format!("wait for export blit: {error}"))?;
+                if target_resource.secondary != 0 {
+                    // SAFETY: the synchronous callback borrows the plugin-owned
+                    // event until return; successful poll completed the GPU copy.
+                    let signaled = unsafe {
+                        windows_sys::Win32::System::Threading::SetEvent(
+                            target_resource.secondary as usize as *mut std::ffi::c_void,
+                        )
+                    };
+                    if signaled == 0 {
+                        return Err(format!(
+                            "signal export completion: {}",
+                            std::io::Error::last_os_error()
+                        ));
+                    }
+                }
+                if timing {
+                    eprintln!(
+                        "[win-timing] drain={:.1}ms import={:.1}ms render={:.1}ms blit={:.1}ms",
+                        t_drain.as_secs_f64() * 1000.0,
+                        (t_import - t_drain).as_secs_f64() * 1000.0,
+                        (t_render - t_import).as_secs_f64() * 1000.0,
+                        (t0.elapsed() - t_render).as_secs_f64() * 1000.0,
+                    );
+                }
+                Ok(())
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                Err("D3D11 render target is unavailable".to_owned())
+            }
+        }
+        GPU_RESOURCE_D3D12_TEXTURE | GPU_RESOURCE_VULKAN_IMAGE | GPU_RESOURCE_GL_TEXTURE => {
+            Err(format!(
+                "render target kind {} is not supported by this host build",
+                target_resource.kind
+            ))
+        }
+        GPU_RESOURCE_NONE
+        | GPU_RESOURCE_METAL_DEVICE
+        | GPU_RESOURCE_D3D11_DEVICE
+        | GPU_RESOURCE_D3D12_DEVICE => Err(format!(
+            "invalid render target kind {}",
+            target_resource.kind
+        )),
+        unknown => Err(format!("unknown GPU resource kind {unknown}")),
+    })
+}
+
+/// Per-frame timing is opt-in: `RIMECUT_NATIVE_TIMING=1`.
+fn native_timing_enabled() -> bool {
+    static ENABLED: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var_os("RIMECUT_NATIVE_TIMING").is_some());
+    *ENABLED
+}
+
+fn host_call(operation: impl FnOnce() -> Result<(), String>) -> u32 {
+    match catch_unwind(AssertUnwindSafe(operation)) {
+        Ok(Ok(())) => HOST_CALL_OK,
+        Ok(Err(_)) | Err(_) => 1,
+    }
+}
+
+#[tauri::command]
+pub fn persist_codec_diagnostics(app: AppHandle, mut report: Value) -> Result<String, String> {
+    sanitize_diagnostics(&mut report, None);
+    let directory = app
+        .path()
+        .app_log_dir()
+        .map_err(|error| error.to_string())?;
+    std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| error.to_string())?
+        .as_secs();
+    let path = directory.join(format!("codec-diagnostics-{timestamp}.json"));
+    let bytes = serde_json::to_vec_pretty(&report).map_err(|error| error.to_string())?;
+    std::fs::write(&path, bytes).map_err(|error| error.to_string())?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+fn sanitize_diagnostics(value: &mut Value, key: Option<&str>) {
+    match value {
+        Value::Object(object) => {
+            for (child_key, child) in object {
+                sanitize_diagnostics(child, Some(child_key));
+            }
+        }
+        Value::Array(values) => {
+            for child in values {
+                sanitize_diagnostics(child, key);
+            }
+        }
+        Value::String(text) => {
+            let key = key.unwrap_or_default().to_ascii_lowercase();
+            let secret_key = key.contains("token")
+                || key.contains("secret")
+                || key.contains("apikey")
+                || key.contains("api_key");
+            let path_like = text.starts_with('/')
+                || text.starts_with("content://")
+                || text.starts_with("file://")
+                || text.as_bytes().get(1) == Some(&b':')
+                || text.contains("\\Users\\")
+                || text.contains("/Users/")
+                || text.contains("/home/");
+            if secret_key || path_like {
+                *text = "[redacted]".to_owned();
+            }
+        }
+        Value::Null | Value::Bool(_) | Value::Number(_) => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn diagnostics_redact_paths_uris_and_secrets_but_keep_path_labels() {
+        let mut report = serde_json::json!({
+            "pathLabels": { "decode": ["mediacodec-oes-ahb-gles-vulkan"] },
+            "sourcePath": "/Users/example/clip.mp4",
+            "contentUri": "content://provider/item",
+            "token": "secret-token",
+            "codec": "h264"
+        });
+        sanitize_diagnostics(&mut report, None);
+        assert_eq!(
+            report["pathLabels"]["decode"][0],
+            "mediacodec-oes-ahb-gles-vulkan"
+        );
+        assert_eq!(report["sourcePath"], "[redacted]");
+        assert_eq!(report["contentUri"], "[redacted]");
+        assert_eq!(report["token"], "[redacted]");
+        assert_eq!(report["codec"], "h264");
+    }
+    use super::*;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn binary_ipc_rejects_json_and_preserves_opaque_bytes() {
+        let bytes = vec![0, 255, 128, 1];
+        assert_eq!(
+            raw_binary_body(&InvokeBody::Raw(bytes.clone())).unwrap(),
+            bytes
+        );
+        assert_eq!(
+            raw_binary_body(&InvokeBody::Json(serde_json::json!({"bytes": [0, 255]}))).unwrap_err(),
+            "expected raw binary body"
+        );
+        assert!(validate_binary_payload_abi(NATIVE_BINARY_PAYLOAD_ABI_VERSION).is_ok());
+        assert!(validate_binary_payload_abi(NATIVE_BINARY_PAYLOAD_ABI_VERSION + 1).is_err());
+    }
+
+    fn accepted_library_name() -> &'static str {
+        if cfg!(target_os = "windows") {
+            "plugin.dll"
+        } else if cfg!(target_os = "macos") || cfg!(target_os = "ios") {
+            "libplugin.dylib"
+        } else {
+            "libplugin.so"
+        }
+    }
+
+    fn dependency_library_name() -> &'static str {
+        if cfg!(target_os = "windows") {
+            "dependency.dll"
+        } else if cfg!(target_os = "macos") || cfg!(target_os = "ios") {
+            "libdependency.dylib"
+        } else {
+            "libdependency.so"
+        }
+    }
+
+    fn test_directory() -> PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock")
+            .as_nanos();
+        std::env::temp_dir().join(format!("rimecut-native-layout-{nonce}"))
+    }
+
+    #[test]
+    fn native_library_filter_matches_current_platform() {
+        let accepted = accepted_library_name();
+        assert!(is_native_library(Path::new(accepted)));
+        assert!(!is_native_library(Path::new("plugin.txt")));
+    }
+
+    #[test]
+    fn discovers_only_the_manifest_declared_native_library() {
+        let root = test_directory();
+        let plugin = root.join("example");
+        let canonical = plugin.join("dist").join("native");
+        let obsolete = plugin.join("native");
+        fs::create_dir_all(&canonical).expect("create canonical native directory");
+        fs::create_dir_all(&obsolete).expect("create obsolete native directory");
+        fs::write(
+            plugin.join("package.json"),
+            format!(
+                r#"{{"rimecut-native":{{"artifact":"./dist/native/{}"}}}}"#,
+                accepted_library_name()
+            ),
+        )
+        .expect("write package manifest");
+        fs::write(canonical.join(accepted_library_name()), b"canonical")
+            .expect("write canonical library");
+        fs::write(canonical.join(dependency_library_name()), b"dependency")
+            .expect("write dependency library");
+        fs::write(obsolete.join(accepted_library_name()), b"duplicate")
+            .expect("write duplicate library");
+
+        let discovered = native_library_paths(&root);
+        assert_eq!(discovered, vec![canonical.join(accepted_library_name())]);
+        fs::remove_dir_all(root).expect("remove test directory");
+    }
+
+    #[test]
+    fn expands_platform_placeholders_in_manifest_artifact() {
+        let root = test_directory();
+        let plugin = root.join("example");
+        let native = plugin.join("dist").join("native");
+        fs::create_dir_all(&native).expect("create native directory");
+        fs::write(
+            plugin.join("package.json"),
+            r#"{"rimecut-native":{"artifact":"./dist/native/{prefix}plugin.{ext}"}}"#,
+        )
+        .expect("write package manifest");
+        fs::write(native.join(accepted_library_name()), b"plugin").expect("write native library");
+
+        let discovered = native_library_paths(&root);
+        assert_eq!(discovered, vec![native.join(accepted_library_name())]);
+        fs::remove_dir_all(root).expect("remove test directory");
+    }
+
+    #[test]
+    fn rejects_native_artifacts_outside_the_plugin_directory() {
+        let root = test_directory();
+        let plugin = root.join("example");
+        fs::create_dir_all(&plugin).expect("create plugin directory");
+        fs::write(
+            plugin.join("package.json"),
+            format!(
+                r#"{{"rimecut-native":{{"artifact":"../{}"}}}}"#,
+                accepted_library_name()
+            ),
+        )
+        .expect("write package manifest");
+        fs::write(root.join(accepted_library_name()), b"outside").expect("write outside library");
+
+        assert!(native_library_paths(&root).is_empty());
+        fs::remove_dir_all(root).expect("remove test directory");
+    }
+
+    use std::sync::mpsc;
+    use std::sync::Mutex;
+    use std::time::Duration;
+
+    /// Deterministic two-phase handshake with a deliberately blocking native
+    /// entry.
+    ///
+    /// The entry records its calling thread and inputs, reports that it has
+    /// entered, then waits for the release message. The async task first waits
+    /// for the entry report and only then releases it. A stalled runtime cannot
+    /// run that task, so the entry times out with an explicit failure instead
+    /// of a timing-based assertion.
+    struct EntryProbe {
+        entered: Option<tokio::sync::oneshot::Sender<()>>,
+        release: Mutex<Option<mpsc::Receiver<()>>>,
+        recorded: Option<RecordedEntry>,
+    }
+
+    struct RecordedEntry {
+        thread: std::thread::ThreadId,
+        command: Vec<u8>,
+        payload: Vec<u8>,
+    }
+
+    static SYNC_ENTRY_PROBE: Mutex<Option<EntryProbe>> = Mutex::new(None);
+    static ASYNC_ENTRY_PROBE: Mutex<Option<EntryProbe>> = Mutex::new(None);
+    static CANCEL_ENTRY_PROBE: Mutex<Option<EntryProbe>> = Mutex::new(None);
+    static PENDING_COMPLETION: Mutex<
+        Option<(usize, rimecut_plugin_api::NativePluginCompletionFn)>,
+    > = Mutex::new(None);
+
+    /// Keepalive that reports when the blocking side releases it.
+    struct DropProbe {
+        dropped: mpsc::Sender<()>,
+    }
+
+    impl Drop for DropProbe {
+        fn drop(&mut self) {
+            let _ = self.dropped.send(());
+        }
+    }
+
+    fn install_entry_probe(
+        slot: &'static Mutex<Option<EntryProbe>>,
+    ) -> (tokio::sync::oneshot::Receiver<()>, mpsc::Sender<()>) {
+        let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        *slot.lock().expect("probe slot") = Some(EntryProbe {
+            entered: Some(entered_tx),
+            release: Mutex::new(Some(release_rx)),
+            recorded: None,
+        });
+        (entered_rx, release_tx)
+    }
+
+    fn take_entry_probe(slot: &'static Mutex<Option<EntryProbe>>) -> EntryProbe {
+        slot.lock()
+            .expect("probe slot")
+            .take()
+            .expect("probe installed")
+    }
+
+    fn copy_slice(slice: ByteSlice) -> Vec<u8> {
+        if slice.len == 0 {
+            return Vec::new();
+        }
+        // SAFETY: the entry receives live host-owned input buffers.
+        unsafe { std::slice::from_raw_parts(slice.ptr, slice.len) }.to_vec()
+    }
+
+    fn record_entry(
+        slot: &'static Mutex<Option<EntryProbe>>,
+        command: ByteSlice,
+        payload: ByteSlice,
+    ) {
+        let mut guard = slot.lock().expect("probe slot");
+        let probe = guard.as_mut().expect("probe installed");
+        let entered = probe.entered.take().expect("entered sender installed");
+        let release = probe
+            .release
+            .lock()
+            .expect("release slot")
+            .take()
+            .expect("release receiver installed");
+        probe.recorded = Some(RecordedEntry {
+            thread: std::thread::current().id(),
+            command: copy_slice(command),
+            payload: copy_slice(payload),
+        });
+        drop(guard);
+        entered.send(()).expect("test observes entry start");
+        release
+            .recv_timeout(Duration::from_secs(10))
+            .expect("async runtime thread stayed responsive while the native entry blocked");
+    }
+
+    fn test_host() -> NativeHostV2 {
+        NativeHostV2 {
+            abi_version: NATIVE_PLUGIN_ABI_VERSION,
+            context: std::ptr::null_mut(),
+            gpu_device: None,
+            upsert_rgba_texture: None,
+            upsert_gpu_texture: None,
+            render_frame_to_gpu: None,
+            android_context: None,
+        }
+    }
+
+    unsafe extern "C" fn sync_test_entry(
+        host: *const NativeHostV2,
+        command: ByteSlice,
+        payload: ByteSlice,
+    ) -> NativeCallResult {
+        assert!(!host.is_null(), "host descriptor must stay live");
+        record_entry(&SYNC_ENTRY_PROBE, command, payload);
+        NativeCallResult::ok(b"sync-ok".to_vec())
+    }
+
+    unsafe extern "C" fn unexpected_sync_entry(
+        _host: *const NativeHostV2,
+        _command: ByteSlice,
+        _payload: ByteSlice,
+    ) -> NativeCallResult {
+        panic!("synchronous entry used although invoke_async is provided");
+    }
+
+    unsafe extern "C" fn async_test_entry(
+        host: *const NativeHostV2,
+        command: ByteSlice,
+        payload: ByteSlice,
+        completion_context: *mut c_void,
+        completion: rimecut_plugin_api::NativePluginCompletionFn,
+    ) -> u32 {
+        assert!(!host.is_null(), "host descriptor must stay live");
+        record_entry(&ASYNC_ENTRY_PROBE, command, payload);
+        // Providers may solve synchronously inside the entry and complete
+        // before returning pending; that completion must be accepted from the
+        // entry thread.
+        // SAFETY: the host passes the completion callback and its context for
+        // exactly one completion.
+        unsafe {
+            completion(
+                completion_context,
+                NativeCallResult::ok(b"async-ok".to_vec()),
+            )
+        };
+        NATIVE_CALL_PENDING
+    }
+
+    unsafe extern "C" fn test_free_buffer(buffer: rimecut_plugin_api::OwnedBytes) {
+        // SAFETY: the plugin allocated this buffer in the same process.
+        unsafe { buffer.reclaim() };
+    }
+
+    unsafe extern "C" fn cancel_async_entry(
+        host: *const NativeHostV2,
+        command: ByteSlice,
+        payload: ByteSlice,
+        completion_context: *mut c_void,
+        completion: rimecut_plugin_api::NativePluginCompletionFn,
+    ) -> u32 {
+        assert!(!host.is_null(), "host descriptor must stay live");
+        record_entry(&CANCEL_ENTRY_PROBE, command, payload);
+        *PENDING_COMPLETION.lock().expect("pending completion slot") =
+            Some((completion_context as usize, completion));
+        NATIVE_CALL_PENDING
+    }
+
+    fn read_output(result: &NativeCallResult) -> Vec<u8> {
+        if result.output.len == 0 {
+            return Vec::new();
+        }
+        // SAFETY: the returned result owns a valid output buffer.
+        unsafe { std::slice::from_raw_parts(result.output.ptr, result.output.len) }.to_vec()
+    }
+
+    #[test]
+    fn sync_native_entry_does_not_block_the_async_runtime_thread() {
+        let (entered_rx, release_tx) = install_entry_probe(&SYNC_ENTRY_PROBE);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("build current-thread runtime");
+        let runtime_thread = std::thread::current().id();
+        let guard = runtime
+            .block_on(async move {
+                tokio::spawn(async move {
+                    entered_rx.await.expect("native entry started");
+                    release_tx.send(()).expect("release native entry");
+                });
+                let host = Box::new(test_host());
+                call_native_entry(
+                    "test-plugin",
+                    sync_test_entry,
+                    None,
+                    NativeEntryOwner {
+                        host: std::ptr::from_ref(host.as_ref()),
+                        keepalive: (),
+                    },
+                    test_free_buffer,
+                    "probe_command".to_owned(),
+                    vec![7, 8, 9],
+                )
+                .await
+            })
+            .expect("synchronous native entry");
+        assert_eq!(guard.result.status, NATIVE_CALL_OK);
+        assert_eq!(read_output(&guard.result), b"sync-ok".to_vec());
+        // Dropping the guard reclaims the plugin output through its free callback.
+        drop(guard);
+
+        let recorded = take_entry_probe(&SYNC_ENTRY_PROBE)
+            .recorded
+            .expect("entry recorded its inputs");
+        assert_ne!(
+            recorded.thread, runtime_thread,
+            "native entry ran on the async runtime thread"
+        );
+        assert_eq!(recorded.command, b"probe_command".to_vec());
+        assert_eq!(recorded.payload, vec![7, 8, 9]);
+    }
+
+    #[test]
+    fn async_native_entry_completion_does_not_block_the_async_runtime_thread() {
+        let (entered_rx, release_tx) = install_entry_probe(&ASYNC_ENTRY_PROBE);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("build current-thread runtime");
+        let runtime_thread = std::thread::current().id();
+        let guard = runtime
+            .block_on(async move {
+                tokio::spawn(async move {
+                    entered_rx.await.expect("native entry started");
+                    release_tx.send(()).expect("release native entry");
+                });
+                let host = Box::new(test_host());
+                call_native_entry(
+                    "test-plugin",
+                    unexpected_sync_entry,
+                    Some(async_test_entry),
+                    NativeEntryOwner {
+                        host: std::ptr::from_ref(host.as_ref()),
+                        keepalive: (),
+                    },
+                    test_free_buffer,
+                    "probe_command".to_owned(),
+                    vec![1, 2, 3],
+                )
+                .await
+            })
+            .expect("asynchronous native entry");
+        assert_eq!(guard.result.status, NATIVE_CALL_OK);
+        assert_eq!(read_output(&guard.result), b"async-ok".to_vec());
+        // Dropping the guard reclaims the plugin output through its free callback.
+        drop(guard);
+
+        let recorded = take_entry_probe(&ASYNC_ENTRY_PROBE)
+            .recorded
+            .expect("entry recorded its inputs");
+        assert_ne!(
+            recorded.thread, runtime_thread,
+            "native entry ran on the async runtime thread"
+        );
+        assert_eq!(recorded.command, b"probe_command".to_vec());
+        assert_eq!(recorded.payload, vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn cancelled_invocation_keeps_the_native_owner_until_completion() {
+        let (entered_rx, release_tx) = install_entry_probe(&CANCEL_ENTRY_PROBE);
+        *PENDING_COMPLETION.lock().expect("pending completion slot") = None;
+
+        let host = Box::new(test_host());
+        let (dropped_tx, dropped_rx) = mpsc::channel();
+        let owner = NativeEntryOwner {
+            host: std::ptr::from_ref(host.as_ref()),
+            keepalive: DropProbe {
+                dropped: dropped_tx,
+            },
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("build current-thread runtime");
+        let receiver = runtime
+            .block_on(async move {
+                tokio::spawn(async move {
+                    entered_rx.await.expect("native entry started");
+                    release_tx.send(()).expect("release native entry");
+                });
+                start_plugin_async(
+                    cancel_async_entry,
+                    owner,
+                    "probe_command".to_owned(),
+                    vec![1, 2, 3],
+                    "test-plugin",
+                    test_free_buffer,
+                )
+                .await
+            })
+            .expect("async entry reported pending");
+
+        // `start_plugin_async` resolves only after the blocking closure returned,
+        // so the closure's stack keepalive is gone: from here on only the
+        // completion context can keep the registry/library alive.
+        assert!(
+            dropped_rx.try_recv().is_err(),
+            "native owner released before the provider completed"
+        );
+
+        // Dropping the receiver models a cancelled waiter before completion.
+        drop(receiver);
+        assert!(
+            dropped_rx.try_recv().is_err(),
+            "native owner released with the dropped receiver"
+        );
+
+        let (completion_context, completion) = PENDING_COMPLETION
+            .lock()
+            .expect("pending completion slot")
+            .take()
+            .expect("entry stored its completion");
+        // SAFETY: the entry reported pending with this exact context and
+        // transferred ownership of its result buffers.
+        unsafe {
+            completion(
+                completion_context as *mut c_void,
+                NativeCallResult::ok(b"cancel-ok".to_vec()),
+            )
+        };
+        dropped_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("native owner released after completion");
+    }
+}
+
+#[cfg(test)]
+mod telemetry_capability_tests {
+    use super::*;
+
+    #[test]
+    fn telemetry_claim_requires_version_brands_and_matching_symbol() {
+        let claim = serde_json::json!({"telemetryParser":{"version":1,"brands":["rimv"]}});
+        assert_eq!(telemetry_brands(&claim, true).unwrap(), vec![*b"rimv"]);
+        assert!(telemetry_brands(&claim, false).is_err());
+        assert!(telemetry_brands(&serde_json::json!({}), true).is_err());
+        assert!(telemetry_brands(&serde_json::json!({}), false)
+            .unwrap()
+            .is_empty());
+        for declaration in [
+            serde_json::json!({"version":2,"brands":["rimv"]}),
+            serde_json::json!({"version":1,"brands":[]}),
+            serde_json::json!({"version":1,"brands":["rimv","rimv"]}),
+            serde_json::json!({"version":1,"brands":["abc"]}),
+            serde_json::json!({"version":1,"brands":["éé"]}),
+        ] {
+            assert!(
+                telemetry_brands(&serde_json::json!({"telemetryParser":declaration}), true)
+                    .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn telemetry_brand_claims_cannot_collide() {
+        assert!(validate_telemetry_claims(&[*b"rimv"], [&[*b"rimv"][..]]).is_err());
+        assert!(validate_telemetry_claims(&[*b"rimv"], [&[*b"isom"][..]]).is_ok());
+    }
+}

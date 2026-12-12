@@ -1,0 +1,421 @@
+{
+	"version": 1,
+	"baselineCommit": "a789700c3f4e52a636fb0d3009ee35e5bfe851de",
+	"scope": "Migration inventory, not passing product evidence. Settled UI operations remain legacy until their command, derivation, atomicity, history and production-route cases are delivered together.",
+	"invariants": [
+		"One user action commits atomically, including created tracks and affected media references.",
+		"History groups do not substitute for transactions.",
+		"UI selection follows authoritative returned identities.",
+		"Applied result, UI scene, Session snapshot and durable reopen must agree.",
+		"A migrated action cannot fall back to local mutation or submit a coarse snapshot afterward."
+	],
+	"actions": [
+		{
+			"family": "track-structure",
+			"entrypoints": [
+				"TimelineManager.addTrack",
+				"TimelineManager.removeTrack"
+			],
+			"kinds": ["timeline.add-track", "timeline.remove-track"],
+			"atomicScope": "created/removed track, contained elements and linked template scene snapshots in one Session revision/history",
+			"gaps": [
+				"mobile and non-Windows production host acceptance",
+				"independent browser Web executable acceptance"
+			],
+			"route": "settled-track-lifecycle-session-authoritative; canonical-Rust-default-placement; selection-history",
+			"reproduction": "tests/ui_automation/windows-specs/native-track.test.ts"
+		},
+		{
+			"family": "track-state",
+			"entrypoints": [
+				"TimelineManager.toggleTrackMute",
+				"TimelineManager.toggleTrackVisibility"
+			],
+			"kinds": ["timeline.set-track-state"],
+			"atomicScope": "explicit supported muted/hidden values and linked template snapshots",
+			"gaps": [
+				"rename and reorder callers",
+				"mobile and non-Windows production host acceptance",
+				"independent browser Web executable acceptance"
+			],
+			"route": "settled-track-flags-session-authoritative; capability-checked-Rust-native-and-Web-WASM",
+			"reproduction": "tests/ui_automation/windows-specs/native-track.test.ts"
+		},
+		{
+			"family": "insert",
+			"entrypoints": [
+				"TimelineManager.insertElement",
+				"TimelineManager.insertElementsOnNewTrack",
+				"DragDropController.insertAtTarget"
+			],
+			"kinds": ["timeline.insert", "timeline.batch"],
+			"atomicScope": "complete element, placement, optional new track and first-media canvas/FPS in one Session revision/history",
+			"gaps": [
+				"mobile and non-Windows production host acceptance",
+				"independent browser Web executable acceptance",
+				"CLI typed scene consumer coverage for all non-video insertion variants"
+			],
+			"route": "settled-insert-session-authoritative; shared-Rust-native-and-Web-WASM; atomic-first-media-settings",
+			"reproduction": "tests/ui_automation/windows-specs/native-insert.test.ts"
+		},
+		{
+			"family": "trim-resize",
+			"entrypoints": [
+				"TimelineManager.updateElementTrim",
+				"TimelineManager.resizeElements",
+				"TimelineManager.updateElements",
+				"useTimelineResize"
+			],
+			"kinds": ["timeline.trim", "timeline.resize", "timeline.batch"],
+			"atomicScope": "selected raw element fields plus same-track ripple targets; opaque and unknown scene fields preserved, one Session revision/history",
+			"gaps": [
+				"canonical resize native/Web executable verification pending",
+				"mobile gesture smoke"
+			],
+			"route": "lossless-source-qualified-trim; canonical-Rust-resize-intent; local-preview-overlay; runtime-acceptance-pending"
+		},
+		{
+			"family": "retime",
+			"entrypoints": [
+				"TimelineManager.editAnimationIntents",
+				"useKeyframedRetimeProperty",
+				"KeyframeDragController",
+				"ClipboardManager.paste",
+				"set_speed",
+				"update_keyframe_curve"
+			],
+			"kinds": [
+				"timeline.edit-retime",
+				"timeline.edit-animation",
+				"timeline.batch"
+			],
+			"atomicScope": "frozen source-anchored point plan, final retime/duration/animation/movement dependencies, gap-only ripple, linked scenes and project duration in one Session revision/history",
+			"gaps": [
+				"independent browser Web executable and non-Windows runtime acceptance"
+			],
+			"route": "settled-semantic-session; canonical-Rust-and-WASM; qualified-pending-preview; exact-native-WASM-document-parity; Windows-DOM-history-and-reopen-verified",
+			"reproduction": "tests/ui_automation/windows-specs/native-animation.test.ts"
+		},
+		{
+			"family": "move",
+			"entrypoints": ["TimelineManager.moveElements"],
+			"kinds": [
+				"timeline.move",
+				"timeline.batch",
+				"timeline.remove-track",
+				"timeline.add-track"
+			],
+			"atomicScope": "all moves and optional created tracks",
+			"gaps": [
+				"real pointer/touch group-drag acceptance on each target platform"
+			],
+			"route": "all-settled-moves-session-authoritative; atomic-create-move-ripple-prune"
+		},
+		{
+			"family": "split",
+			"entrypoints": ["TimelineManager.splitElements"],
+			"kinds": ["timeline.split", "timeline.batch"],
+			"atomicScope": "all selected clips and their right-side identities",
+			"gaps": ["mobile gesture and non-Windows production host acceptance"],
+			"route": "settled-split-session-authoritative; Rust-native-and-Web-WASM",
+			"reproduction": "tests/ui_automation/windows-specs/native-split.test.ts"
+		},
+		{
+			"family": "delete-ripple",
+			"entrypoints": ["TimelineManager.deleteElements"],
+			"kinds": ["timeline.delete", "timeline.ripple-delete", "timeline.batch"],
+			"atomicScope": "all deleted clips, transitions and affected ripple tracks",
+			"gaps": [
+				"mobile and non-Windows production host acceptance",
+				"independent browser Web executable acceptance"
+			],
+			"route": "settled-delete-session-authoritative; atomic-ripple-transition-cleanup-prune",
+			"reproduction": "tests/ui_automation/specs/settled-edit-route.test.ts"
+		},
+		{
+			"family": "element-duplicate",
+			"entrypoints": [
+				"TimelineManager.duplicateElements",
+				"duplicate-selected keyboard/toolbar/context action",
+				"duplicate_elements Agent tool"
+			],
+			"kinds": ["timeline.duplicate"],
+			"atomicScope": "complete canonical raw elements, deterministic animation/movement identities, one new default highest track per source track, related template snapshots, canonical duration and one revision/history unit",
+			"gaps": [
+				"independent browser executable and non-Windows authoring",
+				"independent Agent/plugin executable authoring route"
+			],
+			"route": "canonical-Rust-and-Web-WASM; strict-native-only-wire-1.17; fixed-11-case-full-document-oracles; manager-legacy-command-removed; exact-native-WASM-and-CLI-process-evidence; Windows-CtrlD-toolbar-multitrack-selection-history-atomic-rejection-and-reopen; same-binary-16-spec-42-case-regression-verified",
+			"reproduction": "tests/ui_automation/windows-specs/native-duplicate.test.ts"
+		},
+		{
+			"family": "element-clipboard-paste",
+			"entrypoints": [
+				"ClipboardManager copy/paste",
+				"TimelineManager.pasteElements",
+				"paste-copied keyboard/context action"
+			],
+			"kinds": ["timeline.paste"],
+			"atomicScope": "immutable full snapshots, global timing offset, ordered native placement/main adjustment, deterministic identities, recursive target media validation, related template snapshots and one history unit",
+			"gaps": ["independent browser executable and non-Windows authoring"],
+			"route": "canonical-Rust-and-Web-WASM; strict-wire-1.18; fixed-15-full-document-oracles; actual-CLI-process-and-Worker-factory; legacy-PasteCommand-removed; Windows-CtrlC-CtrlV-multitrack-and-atomic-media-rejection-verified; same-binary-17-spec-45-case-regression-verified",
+			"reproduction": "tests/ui_automation/windows-specs/native-paste.test.ts"
+		},
+		{
+			"family": "freeze-duplicate-paste",
+			"entrypoints": ["TimelineManager.freezeFrame"],
+			"kinds": ["project.transaction", "timeline.add-track", "timeline.insert"],
+			"atomicScope": "captured image media identity, source binding, new track and image element in one document revision and selection-aware Session history unit",
+			"gaps": [
+				"mobile and non-Windows production host acceptance",
+				"independent browser Web executable acceptance"
+			],
+			"route": "settled-freeze-session-authoritative; native-Rust-and-Web-WASM; atomic-media-timeline; storage-source-rollback; undo-redo-durable-reopen",
+			"reproduction": "tests/ui_automation/windows-specs/native-freeze-history.test.ts"
+		},
+		{
+			"family": "element-state",
+			"entrypoints": [
+				"TimelineManager.toggleElementsVisibility",
+				"TimelineManager.toggleElementsMuted",
+				"TimelineManager.toggleSourceAudioSeparation"
+			],
+			"kinds": [
+				"timeline.set-element-state",
+				"timeline.toggle-source-audio",
+				"timeline.set-params",
+				"timeline.batch"
+			],
+			"atomicScope": "selected element flags, full detached-audio projection/placement, source enabled state and linked template scenes",
+			"gaps": [
+				"mobile and non-Windows production host acceptance",
+				"independent browser Web executable acceptance"
+			],
+			"route": "settled-element-state-session-authoritative; complete-source-audio-canonical-Rust; queued-group-state",
+			"reproduction": "tests/ui_automation/windows-specs/native-element-state.test.ts"
+		},
+		{
+			"family": "clip-effects",
+			"entrypoints": [
+				"TimelineManager.addClipEffect",
+				"TimelineManager.removeClipEffect",
+				"TimelineManager.updateClipEffectParams",
+				"TimelineManager.toggleClipEffect",
+				"TimelineManager.reorderClipEffects",
+				"TimelineManager.updateElements (pure effects)",
+				"TimelineManager.commitPreview (pure effects)"
+			],
+			"kinds": ["timeline.edit-effect", "timeline.batch"],
+			"atomicScope": "complete source-track-qualified effect contributions and linked template scenes with one revision/history; preserve existing animation channels",
+			"gaps": [
+				"mobile and non-Windows production host acceptance",
+				"independent browser Web executable acceptance",
+				"effect keyframe channel governance remains in animation family"
+			],
+			"route": "settled-clip-effects-session-authoritative; complete-canonical-Rust; source-qualified-live-and-pending-preview",
+			"reproduction": "tests/ui_automation/windows-specs/native-effects.test.ts"
+		},
+		{
+			"family": "masks",
+			"entrypoints": [
+				"TimelineManager.removeMask",
+				"TimelineManager.deleteFreeformMaskPoints",
+				"TimelineManager.insertFreeformMaskPoint",
+				"TimelineManager.toggleMaskInverted",
+				"TimelineManager.appendFreeformMaskPoint",
+				"TimelineManager.updateMaskParams",
+				"TimelineManager.previewMaskParams and commitPreview",
+				"TimelineManager.updateElements (pure masks)",
+				"masks-tab direct update callers",
+				"mask handle create/close/drag preview settlement"
+			],
+			"kinds": ["timeline.edit-mask", "timeline.batch"],
+			"atomicScope": "complete source-track-qualified mask lists, portable params, captured-time animated keys, stable point geometry and linked scenes in one revision/history",
+			"gaps": [
+				"mobile and non-Windows production host acceptance",
+				"independent browser Web executable acceptance",
+				"native segment pointer-capture hit acceptance",
+				"actual pixelmask model generation"
+			],
+			"route": "settled-masks-session-authoritative; shared-Rust-geometry-and-animation; qualified-pending-preview; stable-segment-endpoints",
+			"reproduction": "tests/ui_automation/windows-specs/native-masks.test.ts"
+		},
+		{
+			"family": "animation",
+			"entrypoints": [
+				"TimelineManager.upsertKeyframes",
+				"TimelineManager.removeKeyframes",
+				"TimelineManager.retimeKeyframe",
+				"TimelineManager.updateKeyframeCurves",
+				"TimelineManager.upsertEffectParamKeyframe",
+				"TimelineManager.removeEffectParamKeyframe",
+				"useKeyframedParamProperty",
+				"KeyframeDragController",
+				"ClipboardManager.paste",
+				"TransformHandleController",
+				"PluginEditorAPI.setTimelinePropertyValues"
+			],
+			"kinds": [
+				"timeline.edit-animation",
+				"timeline.edit-retime",
+				"timeline.batch"
+			],
+			"atomicScope": "ordinary scalar/discrete/color keys, captured-time base routing and removals, curve patches, mixed frozen-source paste and qualified preview residual params in one revision/history",
+			"gaps": [
+				"independent browser Web executable and non-Windows runtime acceptance"
+			],
+			"route": "settled-semantic-session; registry-portable-descriptors; no-local-keyframe-command-authority; native-selection-history; Windows-DOM-history-and-reopen-verified",
+			"reproduction": "tests/ui_automation/windows-specs/native-animation.test.ts"
+		},
+		{
+			"family": "movement-authoring",
+			"entrypoints": [
+				"applyMovementPreset",
+				"updateMovementRange",
+				"updateMovementRanges",
+				"removeMovementRange",
+				"MovementLane",
+				"MovementSettings",
+				"GraphEditorController"
+			],
+			"kinds": ["timeline.edit-movement", "timeline.batch"],
+			"atomicScope": "complete native preset/range/FOV/channel/outgoing-easing/removal actions, inherited camera pose, actual bound media eligibility, exact and gesture placement policies, duplicate identities, raw metadata and qualified selection history",
+			"gaps": [
+				"independent browser Web executable and non-Windows runtime acceptance",
+				"asset drag/drop and independent AI/plugin executable authoring routes"
+			],
+			"route": "settled-semantic-session; native-Rust-and-Web-WASM; all-production-authoring-callers-cut-over; exact-46-case-native-WASM-document-parity; Windows-asset-settings-lane-graph-history-and-reopen-verified",
+			"reproduction": "tests/ui_automation/windows-specs/native-movement.test.ts"
+		},
+		{
+			"family": "scalar-params",
+			"entrypoints": [
+				"TimelineManager.updateElements (params-only)",
+				"TimelineManager.commitPreview (params-only)"
+			],
+			"kinds": ["timeline.set-params", "timeline.batch"],
+			"atomicScope": "complete params replacement for all selected targets and linked template scenes, with one revision/history",
+			"gaps": [
+				"mobile and non-Windows production host acceptance",
+				"independent browser Web executable acceptance"
+			],
+			"route": "settled-scalar-params-session-authoritative; shared-Rust-native-and-Web-WASM; atomic-related-scenes",
+			"reproduction": "tests/ui_automation/windows-specs/native-params.test.ts"
+		},
+		{
+			"family": "params-preview-commit",
+			"entrypoints": [
+				"TimelineManager.updateElements",
+				"TimelineManager.commitPreview"
+			],
+			"kinds": [
+				"timeline.set-params",
+				"timeline.edit-effect",
+				"timeline.edit-mask",
+				"timeline.set-element-state",
+				"timeline.batch"
+			],
+			"atomicScope": "supported parameter/effect/mask/state preview fields settle together in one source-qualified native batch, revision and history; same-target pending fields merge chronologically",
+			"gaps": [
+				"remaining generic top-level updateElements domain/timing patches and local Command callers",
+				"group resize derived rules, legacy coarse authority retirement and non-Windows executable acceptance"
+			],
+			"route": "supported-mixed-preview-session-authoritative; no-scene-snapshot-fallback; remaining-generic-updateElements-is-legacy-coarse",
+			"reproduction": "tests/ui_automation/windows-specs/native-effects.test.ts"
+		},
+		{
+			"family": "transition",
+			"entrypoints": [
+				"transition assets view",
+				"transition properties panel",
+				"timeline transition duration drag",
+				"keyboard selected transition delete",
+				"AI add/remove/set-transition-duration tools"
+			],
+			"kinds": ["timeline.edit-transition", "timeline.batch"],
+			"atomicScope": "raw transition contributions and related scenes with canonical auto/query targeting, three duration policies, stable IDs and one Session history unit",
+			"gaps": [
+				"mobile and non-Windows production host acceptance",
+				"independent browser Web executable acceptance",
+				"transition early-B timing and frame descriptor parity remain in P3",
+				"native mouse handler dispatch does not prove pointer hit precision"
+			],
+			"route": "settled-transitions-session-authoritative; shared-Rust-targeting-and-duration; production-Web-worker-and-native-host",
+			"reproduction": "tests/ui_automation/windows-specs/native-transitions.test.ts"
+		},
+		{
+			"family": "project-scene-settings",
+			"entrypoints": [
+				"ScenesManager create/insert/replace/deleteScenes/rename/reorder/switch/repair",
+				"ProjectManager updateSettings/renameProject",
+				"Projects-page and ProjectManager stored rename/canonical duplicate",
+				"project.apply"
+			],
+			"kinds": ["project.transaction"],
+			"atomicScope": "nine typed native operations, linked template cleanup, canonical duration, ordered scene references, complete settings/metadata, one draft/revision/patch/history, scoped tokens and versioned durable checkpoint",
+			"gaps": [
+				"independent browser executable and non-Windows authoring",
+				"template clip insertion across scene and timeline remains a separate action family"
+			],
+			"route": "canonical-Rust-and-Web-WASM; exact-24-case-full-result-document-delta-history-parity; actual-Worker-factory-and-CLI-process; Windows-legacy-open-Projects-rename-duplicate-create-FPS-title-reorder-bulk-delete-rollback-history-and-checkpoint-reopen; same-binary-15-spec-40-case-regression-verified",
+			"reproduction": "tests/ui_automation/windows-specs/native-project-transactions.test.ts"
+		},
+		{
+			"family": "project-media-transaction-contract",
+			"entrypoints": [
+				"public Session.apply project.transaction v2",
+				"CLI project.apply",
+				"real WASM project transaction executor"
+			],
+			"kinds": ["project.transaction"],
+			"atomicScope": "versioned media.import/media.remove and scene.edit-timeline draft, full raw dependent cleanup, media/scenes delta and one document history unit",
+			"gaps": [
+				"remaining multi-media paste and imported replacement caller cutover",
+				"mobile and non-Windows production host acceptance"
+			],
+			"route": "native-Rust-and-Web-WASM-public-contract; v1-journal-compatible; fixed-11-full-document-oracles; exact-result-revision-delta-history-parity; actual-CLI-process",
+			"reproduction": "rust/crates/rimecut-headless/tests/media_transaction_matrix.rs"
+		},
+		{
+			"family": "project-media",
+			"entrypoints": ["MediaManager import/remove/restore"],
+			"kinds": ["project.transaction"],
+			"atomicScope": "canonical media import/remove with dependent raw scene cleanup, prepared runtime resources, one Session history unit and recoverable archived source bytes",
+			"gaps": [
+				"remaining multi-media paste and imported replacement caller cutover",
+				"mobile and non-Windows production host acceptance",
+				"independent browser Web executable acceptance"
+			],
+			"route": "settled-media-session-authoritative; native-Rust-and-Web-WASM; prepare-apply-publish; undo-redo-durable-reopen",
+			"reproduction": "tests/ui_automation/windows-specs/native-media-history.test.ts"
+		},
+		{
+			"family": "cli-raw-project-reader",
+			"entrypoints": [
+				"CLI session.open inline/file and serve --project preload",
+				"CLI project.info, timeline.get and inspect",
+				"CLI canonical edit acknowledgement, undo/redo and checkpoint restore",
+				"CLI project.save and fresh-process reopen"
+			],
+			"kinds": ["timeline.insert", "timeline.edit-mask"],
+			"atomicScope": "borrow the canonical raw scene payload and wrapper without a mandatory typed mirror before or after edits; preserve opaque gauge/track/mask/channel fields",
+			"gaps": [
+				"native typed evaluator support for gauge and future element kinds remains in P3"
+			],
+			"route": "raw-document-authoritative; public-borrowed-Rust-readers; typed-native-render-preflight-isolated",
+			"reproduction": "rust/crates/rimecut-cli/tests/serve_process.rs:serve_process_opens_raw_gauge_projects_and_preserves_canonical_edits"
+		},
+		{
+			"family": "bookmark",
+			"entrypoints": ["ScenesManager bookmark toggle/remove/update/move"],
+			"kinds": ["timeline.add-bookmark", "timeline.edit-bookmark"],
+			"atomicScope": "snapped bookmark intent and linked template scene snapshots in one Session history unit",
+			"gaps": [
+				"mobile and non-Windows production host acceptance",
+				"independent browser Web executable acceptance"
+			],
+			"route": "settled-bookmark-session-authoritative; shared-Rust-rational-frame-snap",
+			"reproduction": "tests/ui_automation/windows-specs/native-bookmark.test.ts"
+		}
+	]
+}

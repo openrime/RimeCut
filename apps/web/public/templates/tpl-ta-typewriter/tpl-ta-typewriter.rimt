@@ -1,0 +1,184 @@
+{
+  "manifest": {
+    "id": "tpl-ta-typewriter",
+    "version": 1,
+    "name": "Typewriter Effect",
+    "description": "Character-by-character typewriter text animation",
+    "category": "text-animation",
+    "level": "template",
+    "duration": 600000,
+    "aspectRatio": "16:9",
+    "tags": [
+      "text-animation",
+      "typewriter",
+      "typing"
+    ],
+    "author": "RimeCut",
+    "thumbnail": "/effects/template_thumb.webp"
+  },
+  "params": [
+    {
+      "key": "text",
+      "label": "Text Content",
+      "type": "text",
+      "default": "Hello, World!\nWelcome to RimeCut.",
+      "group": "Text",
+      "bindings": [
+        {
+          "target": {
+            "type": "element-prop",
+            "elementId": "ta-text",
+            "path": "params.content"
+          }
+        }
+      ]
+    },
+    {
+      "key": "textColor",
+      "label": "Text Color",
+      "type": "color",
+      "default": "#FFFFFF",
+      "group": "Color",
+      "bindings": [
+        {
+          "target": {
+            "type": "element-prop",
+            "elementId": "ta-text",
+            "path": "params.color"
+          }
+        }
+      ]
+    },
+    {
+      "key": "duration",
+      "label": "Duration",
+      "type": "duration",
+      "default": 5,
+      "min": 3,
+      "max": 15,
+      "group": "Duration",
+      "bindings": []
+    }
+  ],
+  "scene": {
+    "id": "scene-ta-typewriter",
+    "name": "Typewriter Effect",
+    "isMain": true,
+    "tracks": {
+      "overlay": [
+        {
+          "id": "track-text",
+          "name": "Text",
+          "type": "text",
+          "elements": [
+            {
+              "id": "ta-text",
+              "type": "text",
+              "name": "Text",
+              "startTime": 36000,
+              "duration": 528000,
+              "trimStart": 0,
+              "trimEnd": 0,
+              "params": {
+                "content": "Hello, World!\nWelcome to RimeCut.",
+                "fontSize": 48,
+                "fontFamily": "Inter",
+                "fontWeight": "bold",
+                "fontStyle": "normal",
+                "color": "#FFFFFF",
+                "textAlign": "center"
+              },
+              "animations": {
+                "opacity": {
+                  "keys": [
+                    {
+                      "id": "ta-fio-1",
+                      "time": 0,
+                      "value": 0,
+                      "segmentToNext": "bezier",
+                      "tangentMode": "auto"
+                    },
+                    {
+                      "id": "ta-fio-2",
+                      "time": 36000,
+                      "value": 1,
+                      "segmentToNext": "linear",
+                      "tangentMode": "auto"
+                    },
+                    {
+                      "id": "ta-fio-3",
+                      "time": 492000,
+                      "value": 1,
+                      "segmentToNext": "bezier",
+                      "tangentMode": "auto"
+                    },
+                    {
+                      "id": "ta-fio-4",
+                      "time": 528000,
+                      "value": 0,
+                      "segmentToNext": "linear",
+                      "tangentMode": "auto"
+                    }
+                  ]
+                }
+              },
+              "effects": [],
+              "textAnimation": {
+                "entrance": {
+                  "type": "typewriter",
+                  "duration": 1200,
+                  "stagger": 2400,
+                  "unit": "character",
+                  "easing": [
+                    0,
+                    0,
+                    1,
+                    1
+                  ]
+                }
+              }
+            }
+          ],
+          "hidden": false
+        }
+      ],
+      "main": {
+        "id": "track-main",
+        "name": "Main",
+        "type": "video",
+        "elements": [
+          {
+            "id": "bg-video",
+            "type": "video",
+            "name": "Background Video",
+            "mediaId": "asset-bg-placeholder",
+            "startTime": 0,
+            "duration": 600000,
+            "trimStart": 0,
+            "trimEnd": 0,
+            "params": {},
+            "effects": [],
+            "masks": [],
+            "replaceable": true
+          }
+        ],
+        "transitions": [],
+        "muted": false,
+        "hidden": false
+      },
+      "audio": []
+    },
+    "bookmarks": [],
+    "createdAt": "2025-01-01T00:00:00.000Z",
+    "updatedAt": "2025-01-01T00:00:00.000Z"
+  },
+  "assets": [
+    {
+      "id": "asset-bg-placeholder",
+      "type": "image",
+      "name": "Background Media",
+      "url": "/effects/template_thumb.webp",
+      "placeholder": true
+    }
+  ]
+}

@@ -1,0 +1,110 @@
+---
+id: web-headless-adapter
+type: submodule-design
+status: draft
+title: Browser Headless and Worker Execution Wiring
+parent: web-app
+depends-on: [package-api, core-wasm]
+---
+
+# Browser Headless and Worker Execution Wiring
+
+## Ownership and Public Boundaries
+
+This layer connects the [public Headless contract](../../../../../packages/api/src/headless/session.ts), owning browser Worker transport, resource adaptation, and export IO.
+React/DOM is not part of the public session contract; this directory does not reimplement native relay or the Rust core.
+[worker-host-engine.ts](worker-host-engine.ts) assembles `ProviderCatalog` and the reference engine through the explicit `@rimecut/api/headless/host` entry, alongside public fallback and edit/transaction/history WASM executors.
+If any of the three canonical bindings is absent, startup is rejected rather than silently falling back to TypeScript editing algorithms.
+The engine is a session factory; authority over documents, revisions, and Provider leases comes from the public engine contract.
+Lifecycle states are created, initializing, ready, rendering, exporting, disposing, disposed: seven states, not the “five states” in old comments.
+
+## Worker Transport and Host Relay
+
+[runtime-engine.ts](runtime-engine.ts) creates a module Worker and returns an engine and a lease responsible for termination.
+[headless.worker.ts](headless.worker.ts) coalesces initial initialization, installs handlers, starts the bridge-dependent panorama runtime, then processes the original request.
+[worker-adapter.ts](worker-adapter.ts) provides handler options, Worker surface sessions, and engine-proxy interfaces. The structural surface-session guard lives in `worker-surface-session.ts` with type-only dependencies so playback and UI capability checks do not initialize Worker render/plugin runtimes. Pool/thumbnail recovery loads the storage service at the awaited recovery boundary, not during control-plane handshake. Worker export media/runtime snapshots live in the type-only-dependency `worker-export-context.ts` so registering frame runtimes does not import encoder/output/audio implementations. The page export audio factory loads its mixer only when requested. Export controller construction and revision/provider binding remain synchronous; required provider and bridge readiness are not deferred.
+Request IDs correlate pending Promises; session events, export progress, tracking/pose, and FPS are routed separately, not treated as command return values.
+Worker error/messageerror and any rejected bootstrap handshake reject all pending and future calls, dispose the Worker export-audio host, and terminate the failed Worker. Structured errors remain recognizable rather than flattened into causeless strings.
+Successful delivery of a thumbnail response transfers bitmap-close responsibility to its waiter. Receivers directly close late thumbnail bitmaps with no waiter. See the [thumbnail spec](../../services/thumbnail-cache/SPEC.md) for per-cell backpressure, cancellation, and resumption.
+After a WASM compositor trap notifies the host through Worker error, the host terminates that Worker and rejects all in-flight/future requests; reinitializing the same instance must not bypass invalidation. This handling does not imply full resource cleanup for every ordinary startup/transport error.
+Native JSON/binary invoke runs through an injected main-thread executor; Web explicitly rejects when no bridge is installed.
+Tauri [runtime-engine.ts](../../../../tauri/src/headless/runtime-engine.ts) and [relay-host.ts](../../../../tauri/src/headless/relay-host.ts) own MessagePort, native sessions, and output commits.
+This layer consumes the engine exposed by relay; the same contract does not mean browsers own native GPU/file lifecycles.
+
+## Session, Media, and Frame Resources
+
+[runtime-session-acquisition.ts](runtime-session-acquisition.ts) acquires lease, session, then media, publishing only after completion.
+On cancellation/failure it disposes the unpublished session first and releases the lease in finally; publication transfers ownership to the caller.
+The actual caller [editor-provider.tsx](../../components/providers/editor-provider.tsx) unbinds and cleans up in the same order.
+The handler tracks media references, surface/compositor, preview/tracking resources, and export jobs by session.
+Surface attach/detach uses a serial lifecycle, and rendering queues per session, avoiding interleaving late attach with replacement/release.
+Closing a session cancels its jobs, waits for in-flight renders, drains scene resources, then releases compositor, media references, and session.
+[media-source-adapter.ts](media-source-adapter.ts) maps files to project/media pool locators; native paths/content URIs pass through descriptors.
+updateMediaMetadata updates portable metadata on open sources without reopening decoders; native relay forwards to the host Session, and the worker synchronizes its asset and releases old gyro sessions when gyro/telemetry readiness identity changes. telemetryStatus, telemetryFingerprint, telemetryError are portable metadata; source updates/deletions invalidate corresponding gauge snapshots and in-flight reads.
+Document envelopes differ from source resources; storage rename/fork in [project-document-bundle.ts](project-document-bundle.ts) still calls canonical WASM.
+
+## Worker Scope Execution
+
+`worker-scope-controller.ts` schedules scope capture from real preview submissions in the existing Render Worker. Configure carries enabled/generation/kindsMask; controller-local epochs invalidate pending results when configuration changes. Revision/time deduplication, one in-flight capture and one unacknowledged bitmap bound work without retaining or queuing borrowed frames. The initial ceiling is 20 Hz, reduced to 15 then 10 Hz after capture latency exceeds 50 ms; this measures asynchronous end-to-end latency, not GPU execution time.
+`worker-compositor.ts` arms one preview render before submission, then captures the independent scope atlas surface after that render. Rust shares the compositor device, prefers the declared ERP tap or otherwise the logical output, and skips unavailable declared taps. GPU statistics/rendering have no explicit pixel readback or CPU analysis; immediate `createImageBitmap` completes the serialized capture before another job. No browser-internal zero-copy guarantee is made.
+If GPU arming is unavailable, legacy readback and `analyzeScope` execute only in this Worker, using 160×160 input at no more than 5 Hz. Analysis/drawing exceeding 12 ms suspends subsequent CPU fallback for the compositor instance. Main has no analysis path.
+`scope-frame` events transfer one 960×320 ImageBitmap atlas (Parade/Overlay/Vectorscope), tagged with session/surface, resourceEpoch, generation, sequence and source identity. Successful delivery transfers close responsibility; absent/disposed presentation owners close and acknowledge, and Main closes/acknowledges after drawing or rejecting stale delivery. Only matching generation/sequence acknowledgements clear controller backpressure. Resource epochs distinguish controller instances; configuration epochs suppress late asynchronous capture, closing its bitmap rather than publishing it.
+Disable starts drain/release, while surface replacement/session disposal await controller disposal before releasing the compositor. Capture and immediate bitmap jobs drain before scope GPU/readback resources are released; the shared device is not destroyed. Background capture/reporting errors are isolated from preview, and publish failure closes the untransferred bitmap. These contracts describe Web Worker execution, not migration of the native legacy branch.
+Scope service/controller, adapter and scope-arming tests are inspection entries, not evidence of browser UI correctness or measured performance; kernel GPU tests and WASM compilation alone cannot establish either.
+
+## Explicit Project Files
+
+`project-file` performs Rust/WASM `.rimp` serialization on a Session snapshot matching the current project, without embedding source media bytes. UI export options pass unchanged through managers: when location information is included, actual sources are obtained from current assets by canonical mediaId, enriching only the export snapshot with source and identity hints rather than silently guessing paths through storage. Offline references retain saved locators; absence of both online asset and locator fails explicitly. Disabling the option lets Rust strip sources without changing Session or timeline. `project-file-import` uses Rust fork for new project identity, preserves the canonical bundle, and creates existing-editor scene/settings projections without adding an old IndexedDB migration chain. The editor projects only supported scene payloads while unknown-owner data remains in the bundle.
+
+Storage and Tauri aliases own file IO; media relinking only saves project-scoped local resources and opens Session sources, without changing scene times or mediaId. Native locators from project files are not permission grants: Tauri must collect confirmation once from the user per import and verify readability through the existing host source adapter; Web does not authorize native locators. Pool references are reused only when locator exactly matches project/media ID, stored metadata agrees, and export SHA-256 matches resource bytes; other cases remain offline. Recovery failures are independent per item, and media bytes are not written into `.rimp`.
+
+## Portable and Explicit Pixel Boundaries
+
+Synchronous conversion in [portable-frame.ts](portable-frame.ts) permits only data such as native handles, asset paths, drawing recipes, and LUTs. Unrepresentable host bitmaps fail explicitly; Canvas/pixel arrays are not inserted into JSON render payloads.
+Asynchronous materialize uses an injected uploader for readback/binary upload at an explicit CPU→native boundary, then rewrites frame references to texture IDs. The Worker uploader caches by content hash/source identity; failure releases newly created textures and finalization evicts old ones.
+Worker-owned portable texture uploads are released by the host relay at Session disposal. The Web host has no native texture scope disposer.
+
+## Export Responsibilities and Error Terminal States
+
+[worker-exporter.ts](worker-exporter.ts) synchronously constructs Rust ExportJobController, binding revision/actual Providers before host IO.
+Runtime fallback enters only the execution snapshot, not authored Provider pins.
+The Rust controller determines initialize/drain/complete, progress, and terminal state; TypeScript handles frame preparation, audio, encoder, streaming output, and OPFS.
+Web Worker accepts only `pool` destinations with directory/key locator; native file output belongs to the host, not purported arbitrary-destination support.
+The handler rejects duplicate active jobIds, preventing replacement of the original job's cancellation/result ownership.
+Export AbortSignal remains on the main thread and becomes cancellation messages; cancel waits for the same result, without structured-cloning the signal.
+Failure/cancellation cleans partial resources and attempts deletion of uncommitted output; cleanup exceptions do not overwrite Rust terminal state. Audio is adapted through the export-audio/worker-export-audio bridge.
+
+## Evidence and Open Scope
+
+All items below are reading evidence; tests were not run in this review and do not represent cross-platform real-media verification.
+- [runtime-session-acquisition.test.ts](runtime-session-acquisition.test.ts): late sessions are not published; lease release is awaited despite release failure.
+- [worker-adapter.test.ts](worker-adapter.test.ts): startup errors, surface replacement, dispose, relay error codes, and export cancellation entry points.
+- [worker-host-engine.test.ts](worker-host-engine.test.ts): canonical edit, atomic transaction, and history replay wiring entry points.
+- [portable-frame-materialize.test.ts](__tests__/portable-frame-materialize.test.ts): binary upload, caching, failure release, and scope cleanup.
+- [worker-exporter.test.ts](worker-exporter.test.ts): pool restrictions, initialization failure, early cancellation, revision binding, and terminal-state consistency.
+
+The handler's synchronous cleanup function only starts some asynchronous release, without guaranteeing all sessions/jobs have drained; dispose sessions before releasing the lease.
+Web leases terminate directly, including on startup-handshake failure; full resource teardown after a crash is not promised.
+
+## Preview Telemetry and Presentation Feedback
+
+Preview attachment creates a `previewSessionId` used only for telemetry. The
+shared host snapshots it at prepare start and forwards it with the actual
+surface scope, occurrence, submission index and decoded PTS to provider frame
+contexts and presented source observations. The overlay requires an exact match
+on all five fields; the UI's logical `preview` name is not the provider's
+`__scene:...` resource scope. Retiring an attachment clears only its samples.
+Overlay visibility never gates capture, solving, temporal commit or telemetry.
+Presented frame identities stay current in a ref while the overlay is hidden;
+only the visible overlay publishes them to React state. Enabling it snapshots
+the current frame before paint, including when preview playback is paused.
+
+Both main-thread and Worker preview paths report failed/dropped presentations
+as `presented: false` before releasing the prepared frame. This settles provider
+history barriers without promoting an unpresented candidate. Errors still
+propagate; stale callbacks never cancel another pending frame.
+
+The [preview render gate](../../services/renderer/preview-render-gate.ts) keeps
+one render in flight per renderer. Surface reattachment invalidates presentation
+but lets the old task release its own slot after draining. Renderer replacement
+resets the gate; a late or repeated completion cannot release a newer task.

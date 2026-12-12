@@ -1,0 +1,46 @@
+{
+	"_meta": {
+		"namespace": "editor.dialogs",
+		"description": "編輯器對話方塊（重新命名、刪除、專案資訊、開源致謝、儲存空間、升級）。"
+	},
+	"rename": {
+		"title": "重新命名專案",
+		"new_name_label": "新名稱",
+		"placeholder": "輸入新名稱",
+		"confirm": "重新命名"
+	},
+	"delete": {
+		"title_single": "刪除「{name}」？",
+		"title_many": "刪除 {count} 個專案？",
+		"warning_heading": "警告",
+		"warning_body_single": "此操作將永久刪除「{name}」及其所有相關檔案。",
+		"warning_body_many": "此操作將永久刪除 {count} 個專案及其所有相關檔案。",
+		"confirm_label": "輸入「DELETE」以確認",
+		"confirm_placeholder": "DELETE",
+		"confirm": "刪除專案"
+	},
+	"project_info": {
+		"duration": "時長",
+		"created": "建立時間",
+		"modified": "修改時間",
+		"project_id": "專案 ID",
+		"done": "完成"
+	},
+	"open_source": {
+		"title": "開源致謝",
+		"intro": "RimeCut 建立在以下開源專案之上。我們向它們的作者與維護者致以謝意。"
+	},
+	"storage": {
+		"title": "別弄丟你的專案",
+		"body1": "儲存空間不足時，瀏覽器可能會自動刪除你的專案。",
+		"body2": "允許 RimeCut 保護它們嗎？",
+		"not_now": "暫不",
+		"allow": "允許"
+	},
+	"migration": {
+		"title_single": "正在升級專案",
+		"title_many": "正在升級專案",
+		"description_single": "將「{name}」從 v{from} 升級至 v{to}",
+		"description_many": "將專案從 v{from} 升級至 v{to}"
+	}
+}

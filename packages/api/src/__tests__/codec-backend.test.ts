@@ -1,0 +1,210 @@
+import { describe, expect, test } from "bun:test";
+import {
+	CODEC_BACKEND_API_VERSION,
+	CodecBackendFailure,
+	CodecBackendRouter,
+	type CodecBackendExtension,
+	type CodecCapabilities,
+} from "../codec-backend";
+
+function capabilities(decode = true, encode = true): CodecCapabilities {
+	return {
+		protocolVersion: 4,
+		platform: "macos",
+		decode: {
+			available: decode,
+			codecs: ["h264", "hevc"],
+			sourceKinds: ["file", "native-path"],
+			gpuInterop: "metal",
+			dualTrack: true,
+		},
+		encode: {
+			available: encode,
+			codecs: ["h264", "hevc"],
+			containers: ["mp4"],
+			audioMux: true,
+			gpuInput: true,
+		},
+	};
+}
+
+function backend(
+	id: "native" | "web",
+	events: string[],
+	options: {
+		decode?: boolean;
+		encode?: boolean;
+		fail?: boolean;
+	} = {},
+): CodecBackendExtension {
+	return {
+		id,
+		apiVersion: CODEC_BACKEND_API_VERSION,
+		capabilities: () => capabilities(options.decode, options.encode),
+		activate({ operation, epoch }) {
+			events.push(`${id}:activate:${operation}:${epoch}`);
+			if (options.fail) {
+				throw new CodecBackendFailure({
+					code: "decoder-open-failed",
+					recoverable: true,
+					platformDetail: "injected failure",
+				});
+			}
+		},
+		deactivate({ operation, epoch }) {
+			events.push(`${id}:deactivate:${operation}:${epoch}`);
+		},
+	};
+}
+
+describe("CodecBackendRouter", () => {
+	test("selects only the explicitly configured backend", async () => {
+		const events: string[] = [];
+		const router = new CodecBackendRouter({ decode: "web", encode: "web" });
+		expect(router.register(backend("web", events))).toBe(true);
+		expect(router.register(backend("native", events))).toBe(true);
+
+		expect(await router.initialize()).toBe(true);
+		expect(router.getSnapshot().decode.selected).toBe("web");
+		expect(router.getSnapshot().encode.selected).toBe("web");
+		expect(events.some((event) => event.startsWith("native:"))).toBe(false);
+	});
+
+	test("keeps WebCodecs as the available encode backend when native encode is unavailable", async () => {
+		const events: string[] = [];
+		const router = new CodecBackendRouter({ decode: "web", encode: "web" });
+		router.register(backend("web", events, { encode: true }));
+		router.register(backend("native", events, { encode: false }));
+		expect(await router.initialize()).toBe(true);
+		expect(router.getSnapshot().encode.selected).toBe("web");
+		expect(router.getSnapshot().encode.capabilities?.encode.available).toBe(
+			true,
+		);
+	});
+
+	test("keeps a decoder-only native backend out of encode selection", async () => {
+		const router = new CodecBackendRouter({ decode: "native", encode: "web" });
+		router.register(backend("web", [], { encode: true }));
+		router.register(
+			backend("native", [], {
+				decode: true,
+				encode: false,
+			}),
+		);
+
+		expect(await router.initialize()).toBe(true);
+		expect(router.getSnapshot().decode.selected).toBe("native");
+		expect(router.getSnapshot().encode.selected).toBe("web");
+	});
+
+	test("surfaces native failure without activating Web", async () => {
+		const events: string[] = [];
+		const router = new CodecBackendRouter({ decode: "native", encode: "web" });
+		router.register(backend("web", events));
+		router.register(backend("native", events, { fail: true }));
+
+		expect(await router.selectDecode("native")).toBe(false);
+		const snapshot = router.getSnapshot();
+		expect(snapshot.decode.selected).toBeNull();
+		expect(snapshot.decode.terminalError?.code).toBe("decoder-open-failed");
+		expect(snapshot.autoFallbackCount).toBe(0);
+		expect(events.some((event) => event.startsWith("web:"))).toBe(false);
+	});
+
+	test("switches at a new epoch and tears down the prior backend", async () => {
+		const events: string[] = [];
+		const router = new CodecBackendRouter({ decode: "native", encode: "web" });
+		router.register(backend("web", events));
+		router.register(backend("native", events));
+
+		expect(await router.selectDecode("native")).toBe(true);
+		const nativeEpoch = router.getSnapshot().decode.epoch;
+		expect(await router.selectDecode("web")).toBe(true);
+		const webState = router.getSnapshot().decode;
+		expect(webState.selected).toBe("web");
+		expect(webState.epoch).toBeGreaterThan(nativeEpoch);
+		expect(
+			events.some((event) => event.startsWith("native:deactivate:decode:")),
+		).toBe(true);
+	});
+
+	test("re-selecting the active backend does not tear its session down", async () => {
+		const events: string[] = [];
+		const router = new CodecBackendRouter({ decode: "native", encode: "web" });
+		router.register(backend("web", events));
+		router.register(backend("native", events));
+		expect(await router.selectDecode("native")).toBe(true);
+		const active = router.getSnapshot().decode;
+		events.length = 0;
+
+		expect(await router.selectDecode("native")).toBe(true);
+		const after = router.getSnapshot().decode;
+		expect(after.selected).toBe("native");
+		expect(after.epoch).toBe(active.epoch);
+		expect(events).toEqual([]);
+	});
+
+	test("keeps repeated mobile-style switches generation ordered", async () => {
+		const events: string[] = [];
+		const router = new CodecBackendRouter({ decode: "native", encode: "web" });
+		router.register(backend("web", events));
+		router.register(backend("native", events));
+		let previousEpoch = 0;
+
+		for (let index = 0; index < 8; index++) {
+			const preference = index % 2 === 0 ? "native" : "web";
+			expect(await router.selectDecode(preference)).toBe(true);
+			const state = router.getSnapshot().decode;
+			expect(state.selected).toBe(preference);
+			expect(state.epoch).toBeGreaterThan(previousEpoch);
+			previousEpoch = state.epoch;
+		}
+
+		expect(
+			events.filter((event) => event.includes(":deactivate:decode:")).length,
+		).toBe(7);
+	});
+
+	test("terminates a failed active backend without selecting its peer", async () => {
+		const events: string[] = [];
+		const router = new CodecBackendRouter({ decode: "native", encode: "web" });
+		router.register(backend("web", events));
+		router.register(backend("native", events));
+		expect(await router.selectDecode("native")).toBe(true);
+		events.length = 0;
+
+		expect(
+			await router.terminate("decode", {
+				code: "fence-timeout",
+				recoverable: false,
+				platformDetail: "GPU fence did not signal",
+			}),
+		).toBe(true);
+		const state = router.getSnapshot().decode;
+		expect(state.selected).toBeNull();
+		expect(state.terminalError?.code).toBe("fence-timeout");
+		expect(events.some((event) => event.startsWith("web:"))).toBe(false);
+	});
+
+	test("does not replace an explicit selection with a stale transition", async () => {
+		const events: string[] = [];
+		let releaseNative: (() => void) | undefined;
+		const nativeReady = new Promise<void>((resolve) => {
+			releaseNative = resolve;
+		});
+		const native = backend("native", events);
+		native.capabilities = async () => {
+			await nativeReady;
+			return capabilities();
+		};
+		const router = new CodecBackendRouter({ decode: "native", encode: "web" });
+		router.register(backend("web", events));
+		router.register(native);
+
+		const stale = router.selectDecode("native");
+		expect(await router.selectDecode("web")).toBe(true);
+		releaseNative?.();
+		expect(await stale).toBe(false);
+		expect(router.getSnapshot().decode.selected).toBe("web");
+	});
+});

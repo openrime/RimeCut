@@ -1,0 +1,64 @@
+{
+	"_meta": {
+		"namespace": "projects",
+		"description": "Projectenpagina: kop, werkbalk, sortering, lege staat, dialoogvensters."
+	},
+	"meta": {
+		"title": "Projecten — RimeCut",
+		"description": "Blader door en beheer je RimeCut-videoprojecten."
+	},
+	"breadcrumb": {
+		"home": "Home",
+		"all_projects": "Alle projecten"
+	},
+	"view_mode": {
+		"grid": "Rasterweergave",
+		"list": "Lijstweergave"
+	},
+	"toolbar": {
+		"select_all": "Alles selecteren",
+		"sort_ascending": "Oplopend sorteren",
+		"sort_descending": "Aflopend sorteren",
+		"project_menu": "Projectmenu",
+		"search_placeholder": "Zoeken…"
+	},
+	"sort": {
+		"created": "Aangemaakt",
+		"modified": "Gewijzigd",
+		"name": "Naam",
+		"duration": "Duur"
+	},
+	"actions": {
+		"duplicate": "Dupliceren",
+		"delete": "Verwijderen",
+		"rename": "Naam wijzigen",
+		"info": "Info",
+		"new_project": "Nieuw project",
+		"new_project_short": "Nieuw",
+		"clear_search": "Zoekopdracht wissen",
+		"create_first_project": "Je eerste project aanmaken"
+	},
+	"defaults": {
+		"new_project_name": "Nieuw project"
+	},
+	"card": {
+		"created_at": "Aangemaakt op {date}",
+		"no_duration": "—"
+	},
+	"migration": {
+		"title_single": "Project wordt bijgewerkt",
+		"title_many": "Projecten worden bijgewerkt",
+		"description_single": "„{name}” wordt bijgewerkt van v{from} naar v{to}",
+		"description_many": "Projecten worden bijgewerkt van v{from} naar v{to}"
+	},
+	"empty": {
+		"no_results_heading": "Geen resultaten",
+		"no_results_body": "Je zoekopdracht „{query}” heeft geen resultaten opgeleverd.",
+		"no_projects_heading": "Nog geen projecten",
+		"no_projects_body": "Begin met het aanmaken van je eerste project. Importeer media, bewerk en exporteer je video’s. Volledig privé."
+	},
+	"errors": {
+		"create_failed_title": "Project kon niet worden aangemaakt",
+		"generic_retry": "Probeer het opnieuw."
+	}
+}

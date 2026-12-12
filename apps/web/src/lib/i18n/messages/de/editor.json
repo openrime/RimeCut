@@ -1,0 +1,80 @@
+{
+	"_meta": {
+		"namespace": "editor",
+		"description": "Editor-Hauptshell: Kopfmenü, Exportknopf, Szenenansicht."
+	},
+	"toasts": {
+		"rename_failed_title": "Projekt konnte nicht umbenannt werden",
+		"delete_failed_title": "Projekt konnte nicht gelöscht werden",
+		"generic_retry": "Bitte erneut versuchen"
+	},
+	"export": {
+		"button": "Exportieren",
+		"popover_title_idle": "Projekt exportieren",
+		"popover_title_active": "Projekt wird exportiert",
+		"cancel": "Abbrechen",
+		"failed_heading": "Export fehlgeschlagen",
+		"unknown_error": "Ein unbekannter Fehler ist aufgetreten",
+		"copy": "Kopieren",
+		"retry": "Wiederholen",
+		"progress_max": "100 %",
+		"progress_current": "{percent, number, ::percent .}",
+		"section": {
+			"quality": "Qualität",
+			"resolution": "Auflösung",
+			"audio": "Audio",
+			"encoder": "Encoder",
+			"save_location": "Speicherort"
+		},
+		"quality_option": {
+			"efficient": "Effizient ({bitrate} Mbps)",
+			"balanced": "Ausgewogen ({bitrate} Mbps)",
+			"high": "Hohe Qualität ({bitrate} Mbps)"
+		},
+		"include_audio": "Audio in den Export aufnehmen",
+		"encoder": {
+			"h264": "H.264 — MP4",
+			"hevc": "HEVC — MP4",
+			"checking": "Hardwarekodierung wird geprüft…",
+			"hardware": "Hardwarekodierung",
+			"unsupported": "Hardwarekodierung nicht verfügbar",
+			"probe_failed": "Die Hardwareunterstützung des Encoders konnte nicht überprüft werden.",
+			"current_config_unsupported": "Die aktuelle {encoder}-Konfiguration unterstützt keine Hardwarekodierung. Verringern Sie Auflösung, Bildrate oder Qualität."
+		},
+		"save_location": {
+			"default": "Downloadordner (Browser-Standard)",
+			"browse": "Ort wählen…",
+			"clear": "Zurücksetzen"
+		}
+	},
+	"scenes": {
+		"sheet_title": "Szenen",
+		"sheet_title_select_mode": "Szenen auswählen ({count})",
+		"sheet_description": "Ziehen, um Szenen umzusortieren",
+		"sheet_description_select_mode": "Szenen zum Löschen auswählen",
+		"new_scene": "Neue Szene",
+		"new_scene_dialog_title": "Neue Szene",
+		"new_scene_dialog_description": "Eine neue leere Szene zum Bearbeiten anlegen.",
+		"new_scene_placeholder": "Szenenname",
+		"create": "Anlegen",
+		"default_scene_name": "Unbenannte Szene",
+		"select": "Auswählen",
+		"cancel_select": "Abbrechen",
+		"delete_selected": "Löschen ({count})",
+		"empty": "Keine Szenen vorhanden",
+		"main_badge": "Hauptszene",
+		"add_to_main_track": "Zur Hauptspur hinzufügen",
+		"save_as_template": "Als Vorlage speichern",
+		"delete_dialog_title": "Szenen löschen",
+		"delete_dialog_body_singular": "Diese Szene wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
+		"delete_dialog_body_plural": "{count} Szenen wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
+		"delete_confirm": "Löschen",
+		"toast_scene_created": "Szene „{name}“ angelegt",
+		"toast_scene_created_failed": "Szene konnte nicht angelegt werden",
+		"toast_delete_failed": "Szene konnte nicht gelöscht werden",
+		"toast_no_main_scene": "Keine Hauptszene gefunden",
+		"toast_scene_empty": "Szene ist leer, nichts zum Hinzufügen",
+		"toast_added_to_main": "„{name}“ zur Hauptspur hinzugefügt",
+		"toast_add_failed": "Hinzufügen zur Hauptspur fehlgeschlagen"
+	}
+}

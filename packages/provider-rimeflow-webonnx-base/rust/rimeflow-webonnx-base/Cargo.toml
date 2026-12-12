@@ -1,0 +1,22 @@
+[package]
+name = "rimeflow-webonnx-base"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "WebGPU preprocessing and onnxruntime-web bridge provider for rimeflow operators."
+publish = false
+
+[features]
+default = []
+build-helper = []
+
+[dependencies]
+rimeflow-nn-base = { path = "../../../rimeflow-nn-base" }
+wgpu = { version = "29", default-features = false, features = ["wgsl"] }
+bytemuck = { version = "1", features = ["derive"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["Gpu", "GpuAdapter", "GpuBuffer", "GpuDevice", "GpuQueue", "HtmlCanvasElement", "OffscreenCanvas"] }

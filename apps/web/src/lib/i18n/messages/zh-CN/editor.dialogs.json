@@ -1,0 +1,69 @@
+{
+	"_meta": {
+		"namespace": "editor.dialogs",
+		"description": "编辑器对话框（重命名、删除、项目信息、开源致谢、存储、迁移）。"
+	},
+	"rename": {
+		"title": "重命名项目",
+		"new_name_label": "新名称",
+		"placeholder": "输入新名称",
+		"confirm": "重命名"
+	},
+	"delete": {
+		"title_single": "删除「{name}」？",
+		"title_many": "删除 {count} 个项目？",
+		"warning_heading": "警告",
+		"warning_body_single": "此操作将永久删除「{name}」及其所有关联文件。",
+		"warning_body_many": "此操作将永久删除 {count} 个项目及其所有关联文件。",
+		"confirm_label": "输入「DELETE」以确认",
+		"confirm_placeholder": "DELETE",
+		"confirm": "删除项目"
+	},
+	"project_info": {
+		"duration": "时长",
+		"created": "创建时间",
+		"modified": "修改时间",
+		"project_id": "项目 ID",
+		"done": "完成"
+	},
+	"open_source": {
+		"title": "开源致谢",
+		"intro": "RimeCut 建立在以下开源项目之上。我们向它们的作者与维护者致以谢意。"
+	},
+	"storage": {
+		"title": "别弄丢你的项目",
+		"body1": "存储空间不足时，浏览器可能会自动删除你的项目。",
+		"body2": "允许 RimeCut 保护它们吗？",
+		"not_now": "暂不",
+		"allow": "允许"
+	},
+	"migration": {
+		"title_single": "正在升级项目",
+		"title_many": "正在升级项目",
+		"description_single": "将「{name}」从 v{from} 升级到 v{to}",
+		"description_many": "将项目从 v{from} 升级到 v{to}"
+	},
+	"media_admission": {
+		"title": "媒体导入需要格式转换",
+		"description": "以下文件无法直接导入。RimeCut 运行时仅支持兼容格式。",
+		"status_transfer_required": "需要版本转换",
+		"status_invalid": "格式无效或损坏",
+		"detected_version_label": "检测版本：",
+		"supported_version_label": "支持版本：",
+		"unknown_version": "未知",
+		"transfer_command_label": "转换命令：",
+		"copy_command": "复制命令",
+		"copied": "已复制",
+		"copy_failed": "复制到剪贴板失败",
+		"web_notice": "受浏览器安全限制，无法获取完整本地路径。请在终端中进入文件所在目录（或将文件名替换为完整路径）运行此命令进行转换（无需重编码）。",
+		"native_notice": "请在终端中运行此命令将文件转换为支持的格式（无需重编码）。",
+		"content_uri_notice": "该文件位于 Android 内容存储区。请先将文件导出或复制到电脑本地目录，再执行转换命令。",
+		"docs_help_button": "查看转换说明",
+		"conversion_help": "在终端运行上方命令，再导入新生成的文件。转换不会重编码媒体或修改输入；默认拒绝覆盖已有输出，只有显式传入 --force 才覆盖。未知或未来版本可能没有可用的转换规则；损坏文件需要从来源恢复。",
+		"close": "关闭",
+		"convert_and_import": "转换并导入",
+		"converting": "正在转换...",
+		"retry": "重试",
+		"diagnostics": "诊断信息"
+	}
+}

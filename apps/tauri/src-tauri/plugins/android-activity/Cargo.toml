@@ -1,0 +1,19 @@
+[package]
+name = "rimecut-android-activity-plugin"
+version = "0.1.0"
+edition = "2021"
+links = "rimecut-android-activity-plugin"
+build = "build.rs"
+
+[dependencies]
+serde = { workspace = true }
+tauri = { workspace = true }
+thiserror = { workspace = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+jni-sys = "0.3"
+ndk-context = "0.1"
+
+[build-dependencies]
+tauri-plugin = { version = "2.5", features = ["build"] }

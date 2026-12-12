@@ -1,0 +1,29 @@
+{
+	"_meta": {
+		"namespace": "common",
+		"description": "Azioni, etichette ed errori condivisi in tutta l’applicazione."
+	},
+	"actions": {
+		"save": "Salva",
+		"cancel": "Annulla",
+		"confirm": "Conferma",
+		"retry": "Riprova",
+		"close": "Chiudi",
+		"delete": "Elimina",
+		"rename": "Rinomina"
+	},
+	"language": {
+		"label": "Lingua",
+		"switch_hint": "Scegli la lingua per menu, pannelli e finestre di dialogo."
+	},
+	"editor_header": {
+		"exit_project": "Esci dal progetto",
+		"shortcuts": "Scorciatoie",
+		"capability": "Capacità",
+		"acknowledgement": "Ringraziamenti"
+	},
+	"errors": {
+		"runtime_error_title": "Errore di runtime",
+		"no_stack": "(nessuno stack)"
+	}
+}

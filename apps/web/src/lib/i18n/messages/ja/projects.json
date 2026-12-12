@@ -1,0 +1,64 @@
+{
+	"_meta": {
+		"namespace": "projects",
+		"description": "プロジェクト一覧ページ：ヘッダー、ツールバー、並べ替え、空状態、ダイアログ。"
+	},
+	"meta": {
+		"title": "プロジェクト — RimeCut",
+		"description": "RimeCut の動画プロジェクトを閲覧・管理します。"
+	},
+	"breadcrumb": {
+		"home": "ホーム",
+		"all_projects": "すべてのプロジェクト"
+	},
+	"view_mode": {
+		"grid": "グリッド表示",
+		"list": "リスト表示"
+	},
+	"toolbar": {
+		"select_all": "すべて選択",
+		"sort_ascending": "昇順で並べ替え",
+		"sort_descending": "降順で並べ替え",
+		"project_menu": "プロジェクトメニュー",
+		"search_placeholder": "検索…"
+	},
+	"sort": {
+		"created": "作成日",
+		"modified": "更新日",
+		"name": "名前",
+		"duration": "長さ"
+	},
+	"actions": {
+		"duplicate": "複製",
+		"delete": "削除",
+		"rename": "名前を変更",
+		"info": "情報",
+		"new_project": "新しいプロジェクト",
+		"new_project_short": "新規",
+		"clear_search": "検索をクリア",
+		"create_first_project": "最初のプロジェクトを作成"
+	},
+	"defaults": {
+		"new_project_name": "新しいプロジェクト"
+	},
+	"card": {
+		"created_at": "{date} に作成",
+		"no_duration": "—"
+	},
+	"migration": {
+		"title_single": "プロジェクトを更新中",
+		"title_many": "プロジェクトを更新中",
+		"description_single": "「{name}」を v{from} から v{to} にアップグレード中",
+		"description_many": "プロジェクトを v{from} から v{to} にアップグレード中"
+	},
+	"empty": {
+		"no_results_heading": "該当する結果がありません",
+		"no_results_body": "「{query}」に一致する結果はありませんでした。",
+		"no_projects_heading": "プロジェクトはまだありません",
+		"no_projects_body": "最初のプロジェクトを作成しましょう。素材の読み込み、編集、書き出しがすべてローカルで完結します。"
+	},
+	"errors": {
+		"create_failed_title": "プロジェクトの作成に失敗しました",
+		"generic_retry": "もう一度お試しください。"
+	}
+}

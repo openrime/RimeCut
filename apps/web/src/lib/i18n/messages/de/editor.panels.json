@@ -1,0 +1,611 @@
+{
+	"_meta": {
+		"namespace": "editor.panels",
+		"description": "Editor-Panels: Assets-Tableiste + gemeinsame Panel-Rahmen + Eigenschafts-Panel-Tabs + Assets/Sounds/GenAI/Text-Tab-Inhalte."
+	},
+	"mediaInspector": {
+		"sphere": "Panoramakugel",
+		"label": "Medieninspektor",
+		"canvas": "Panoramakugel. Durch Ziehen die Vorschau ausrichten, durch Scrollen oder eine Zwei-Finger-Geste das Sichtfeld ändern.",
+		"hint": "Ziehen zum Drehen · Scrollen oder Zwei-Finger-Geste zum Zoomen",
+		"reset": "Ansicht zurücksetzen",
+		"resize": "Größe der Panoramakugel ändern",
+		"direct": "Direkt",
+		"missing": "Der ausgewählte Clip ist nicht verfügbar.",
+		"outOfRange": "Bewege den Abspielkopf in diesen Clip, um das Panorama zu betrachten.",
+		"busy": "Die Vorschau ist vorübergehend beschäftigt.",
+		"sourceUnavailable": "Die Panoramaquelle ist nicht verfügbar."
+	},
+	"assets": {
+		"tab": {
+			"templates": "Vorlagen",
+			"media": "Medien",
+			"sounds": "Sounds",
+			"genai": "GenAI",
+			"text": "Text",
+			"stickers": "Sticker",
+			"effects": "Effekte",
+			"lut": "LUT",
+			"transitions": "Übergänge",
+			"captions": "Untertitel",
+			"settings": "Einstellungen"
+		},
+		"header": {
+			"title": "Assets",
+			"aria": "Assets"
+		},
+		"actions": {
+			"import": "Importieren",
+			"delete_selected_tooltip": "{count, plural, one {# Element löschen} other {# Elemente löschen}}",
+			"switch_to_list": "Zur Listenansicht wechseln",
+			"switch_to_grid": "Zur Rasteransicht wechseln",
+			"sort_by": "Sortieren nach {key} ({order})"
+		},
+		"sort_key": {
+			"name": "Name",
+			"type": "Typ",
+			"duration": "Dauer",
+			"size": "Dateigröße"
+		},
+		"sort_order": {
+			"asc": "aufsteigend",
+			"desc": "absteigend"
+		},
+		"context_menu": {
+			"export_clips": "Clips exportieren",
+			"delete_one": "Löschen",
+			"delete_many": "{count} Elemente löschen"
+		},
+		"media": {
+			"type": {
+				"video": "Video",
+				"audio": "Audio",
+				"unknown": "Unbekannt"
+			},
+			"freesound_label": "Freesound",
+			"toast_no_active_project": "Kein aktives Projekt",
+			"drag": {
+				"processing": "Processing your files ({progress}%)",
+				"hint": "Drag and drop videos, photos, and audio files here"
+			}
+		},
+		"sounds": {
+			"tabs": {
+				"effects": "Soundeffekte",
+				"saved": "Gespeichert"
+			},
+			"effects": {
+				"search_placeholder": "Soundeffekte suchen",
+				"filter_commercial_only": "Nur kommerziell lizenzierte anzeigen",
+				"filter_commercial_desc": "Es werden nur Sounds mit Lizenz für kommerzielle Nutzung angezeigt",
+				"filter_all_desc": "Alle Sounds werden unabhängig von der Lizenz angezeigt",
+				"empty_no_search": "Keine Sounds verfügbar",
+				"empty_search": "Keine Sounds gefunden",
+				"loading": "Sounds werden geladen …",
+				"searching": "Suche läuft …",
+				"loading_more": "Weitere Sounds werden geladen …"
+			},
+			"api_key": {
+				"required_title": "Freesound-API-Schlüssel erforderlich",
+				"required_body_prefix": "RimeCut kommuniziert direkt aus deinem Browser mit Freesound (BYOK). Öffne rechts das Einstellungszahnrad, um deinen Schlüssel einzufügen. ",
+				"required_body_link": "Hier bekommst du einen",
+				"required_body_suffix": ".",
+				"popover_title": "Freesound-API-Schlüssel",
+				"popover_description": "RimeCut ruft Freesound direkt von diesem Gerät aus auf. Dein Schlüssel wird lokal gespeichert und niemals an einen RimeCut-Server gesendet.",
+				"popover_label": "API-Schlüssel",
+				"popover_placeholder": "Freesound-API-Schlüssel einfügen",
+				"popover_get_prefix": "Kostenlosen Schlüssel erhalten auf ",
+				"popover_get_link": "freesound.org/apiv2/apply",
+				"popover_clear": "Löschen",
+				"popover_cancel": "Abbrechen",
+				"popover_save": "Speichern",
+				"tooltip": "Freesound-API-Schlüssel"
+			},
+			"saved": {
+				"loading": "Gespeicherte Sounds werden geladen …",
+				"error_prefix": "Fehler: {message}",
+				"empty_title": "Keine gespeicherten Sounds",
+				"empty_hint": "Klicke bei einem Sound auf das Herzsymbol, um ihn hier zu speichern",
+				"count": "{count, plural, one {# gespeicherter Sound} other {# gespeicherte Sounds}}",
+				"clear_all_button": "Alle löschen",
+				"clear_all_title": "Alle gespeicherten Sounds löschen?",
+				"clear_all_description": "Damit werden alle {count, plural, one {# gespeicherter Sound} other {# gespeicherte Sounds}} dauerhaft aus deiner Sammlung entfernt. Diese Aktion kann nicht rückgängig gemacht werden.",
+				"clear_all_cancel": "Abbrechen",
+				"clear_all_confirm": "Alle Sounds löschen"
+			},
+			"item": {
+				"downloading_tooltip": "Wird heruntergeladen …",
+				"add_tooltip": "Zur Timeline hinzufügen",
+				"save_tooltip": "Sound speichern",
+				"unsave_tooltip": "Aus Gespeichertem entfernen"
+			}
+		},
+		"genai": {
+			"header_title": "GenAI · Seedance 2.0",
+			"header_subtitle": "Prompt → Referenzen → Video, alles landet in diesem Projekt.",
+			"empty": {
+				"title": "Provider konfigurieren, um zu starten",
+				"byok": "BYOK — außer den API-Aufrufen selbst verlässt nichts dieses Gerät.",
+				"ark_line": "Ark (für Video erforderlich): ",
+				"openai_line": "OpenAI (optional für Bildgenerierung): "
+			},
+			"refs": {
+				"label": "Referenzen",
+				"count": "{count} / {max}",
+				"role_reference": "Referenz",
+				"role_first_frame": "Erstes Bild",
+				"role_last_frame": "Letztes Bild",
+				"remove_tooltip": "Entfernen",
+				"upload": "Hochladen",
+				"generate_image_button": "Bild generieren"
+			},
+			"image_gen": {
+				"title": "Bild mit gpt-image-1 generieren",
+				"placeholder": "z. B. sonnenverbrannte Wüstenruinen, cineastisches Standbild",
+				"enhance": "Verbessern",
+				"cancel": "Abbrechen",
+				"generate": "Generieren",
+				"no_key_hint": "Kein OpenAI-Schlüssel. Füge ihn im GenAI-Einstellungszahnrad hinzu."
+			},
+			"prompt": {
+				"label": "Prompt",
+				"char_count": "{count} Zeichen",
+				"placeholder": "Füge einen Seedance-Prompt ein oder tippe ihn. Nutze @1 / @2, um auf die oben liegenden Slots zu verweisen.\n\nOder schreibe einen Einzeiler und klicke auf „Verbessern“.",
+				"enhance": "Mit LLM verbessern"
+			},
+			"cta": {
+				"generate": "Video generieren ({duration}s · {ratio})",
+				"no_key_hint": "Füge deinen Ark-API-Schlüssel in den Einstellungen hinzu, um die Generierung zu aktivieren.",
+				"busy_hint": "Warte, bis eine laufende Aufgabe abgeschlossen ist (max. {max} gleichzeitig)."
+			},
+			"tasks": {
+				"label": "Aufgaben",
+				"reinsert_tooltip": "In Timeline einfügen",
+				"open_tooltip": "In Assets öffnen",
+				"remove_tooltip": "Entfernen"
+			},
+			"settings": {
+				"tooltip": "GenAI-Einstellungen",
+				"title": "GenAI-Provider",
+				"subtitle": "BYOK — Schlüssel bleiben auf diesem Gerät und werden nur zum Aufrufen der Provider-APIs verwendet.",
+				"ark_label": "Volcengine Ark (Seedance 2.0 · erforderlich)",
+				"ark_key_placeholder": "Ark-API-Schlüssel",
+				"ark_base_placeholder": "Basis-URL",
+				"ark_model_placeholder": "Videomodell",
+				"ark_get_prefix": "Schlüssel erhalten auf ",
+				"openai_label": "OpenAI (gpt-image-1 · optional)",
+				"openai_key_placeholder": "OpenAI API token",
+				"openai_base_placeholder": "OpenAI base URL",
+				"openai_model_placeholder": "Image model",
+				"openai_get_prefix": "Schlüssel erhalten auf ",
+				"close": "Schließen",
+				"minimax_label": "MiniMax H3",
+				"minimax_key_placeholder": "MiniMax API token",
+				"minimax_base_placeholder": "https://api.minimax.io",
+				"minimax_model_placeholder": "MiniMax-H3",
+				"openai_image_label": "OpenAI image generation"
+			},
+			"toast": {
+				"enhance_failed": "Verbessern fehlgeschlagen",
+				"image_only_or_video": "{name}: Es werden nur Bild- oder Videodateien akzeptiert",
+				"add_failed": "{name} konnte nicht hinzugefügt werden",
+				"openai_key_missing": "Füge deinen OpenAI-API-Schlüssel in den GenAI-Einstellungen (Zahnradsymbol) hinzu.",
+				"images_generated": "{count, plural, one {# Bild generiert} other {# Bilder generiert}} → Assets + Referenzen.",
+				"image_gen_failed": "Bildgenerierung fehlgeschlagen",
+				"ark_key_missing": "Füge zuerst deinen Ark-API-Schlüssel in den GenAI-Einstellungen hinzu.",
+				"seedance_prefix": "Seedance: {message}",
+				"seedance_missing_url": "In der Seedance-Antwort fehlt video_url",
+				"reinsert_failed": "Erneutes Einfügen fehlgeschlagen",
+				"video_added": "„{name}“ zur Timeline bei {seconds}s hinzugefügt.",
+				"seedance_failed": "Seedance-Generierung fehlgeschlagen"
+			}
+		},
+		"text": {
+			"header_title": "Text",
+			"default_label": "Standardtext"
+		},
+		"stickers": {
+			"search_placeholder": "Search stickers...",
+			"categories_label": "Sticker categories",
+			"categories": {
+				"all": "All",
+				"flags": "Flags",
+				"shapes": "Shapes",
+				"gauges": "Gauges"
+			},
+			"empty_title": "No stickers found",
+			"empty_search": "No stickers found for \"{query}\"",
+			"empty_available": "No stickers available yet.",
+			"empty_category": "No stickers available in {category} yet.",
+			"results_count": "{count} results"
+		},
+		"effects": {
+			"title": "Effects",
+			"search_placeholder": "Search...",
+			"category_all": "All",
+			"categories": {
+				"color": "Color",
+				"filter": "Filter",
+				"stylize": "Stylize",
+				"distort": "Distort",
+				"halftone": "Halftone",
+				"glitch": "Glitch",
+				"film": "Film",
+				"generate": "Generate"
+			},
+			"empty": "No effects found"
+		},
+		"luts": {
+			"title": "LUT",
+			"search_placeholder": "Search...",
+			"import": "Import",
+			"category_all": "All",
+			"categories": {
+				"apple": "Apple",
+				"uncategorized": "Uncategorized",
+				"custom": "Custom"
+			},
+			"empty": "No LUTs found",
+			"add_title": "Add {name} LUT",
+			"delete_custom": "Delete custom LUT"
+		},
+		"transitions": {
+			"title": "Transitions",
+			"search_placeholder": "Search...",
+			"category_all": "All",
+			"categories": {
+				"fade": "Fade",
+				"wipe": "Wipe",
+				"slide": "Slide",
+				"zoom": "Zoom",
+				"distort": "Distort",
+				"blur": "Blur",
+				"stylize": "Stylize",
+				"3d": "3D",
+				"gl-transitions": "GL Transitions"
+			},
+			"empty": "No transitions found",
+			"no_target": "No adjacent clips found. Place the playhead near a clip cut or select a clip to add a transition.",
+			"add_title": "Add {name} transition"
+		},
+		"captions": {
+			"title": "Captions",
+			"import": "Import",
+			"language": "Language",
+			"language_placeholder": "Select a language",
+			"auto_detect": "Auto detect",
+			"generate": "Generate transcript",
+			"loading_model": "Loading model {progress}%",
+			"transcribing": "Transcribing...",
+			"extracting_audio": "Extracting audio...",
+			"preparing_audio": "Preparing audio...",
+			"generating_captions": "Generating captions...",
+			"reading_file": "Reading subtitle file...",
+			"importing": "Importing subtitles...",
+			"no_captions": "No captions were generated",
+			"no_valid_cues": "No valid subtitle cues were found in the subtitle file",
+			"unexpected_error": "An unexpected error occurred",
+			"import_warning": "Imported {count} subtitle cue(s) and skipped {skipped} malformed cue(s)."
+		},
+		"templates": {
+			"title": "Templates",
+			"search_placeholder": "Search...",
+			"import_title": "Import .rimt",
+			"source_all": "All",
+			"source_builtin": "Built-in",
+			"source_user": "My Templates",
+			"category_all": "All",
+			"categories": {
+				"intro": "Intro",
+				"outro": "Outro",
+				"lower-third": "Lower Third",
+				"title-card": "Title Card",
+				"text-animation": "Text Animation",
+				"logo-reveal": "Logo Reveal",
+				"photo-slideshow": "Slideshow",
+				"social-story": "Social Story",
+				"social-post": "Social Post",
+				"background": "Background",
+				"overlay": "Overlay"
+			},
+			"empty_user": "No user templates yet. Save a scene as a template or import one.",
+			"empty": "No templates found",
+			"media_missing": "Template media not found: {media}. Re-link these clips manually."
+		},
+		"settings": {
+			"tabs": {
+				"project_info": "Project info",
+				"background": "Background",
+				"codecs": "Codecs",
+				"providers": "Providers"
+			},
+			"name": "Name",
+			"frame_rate": "Frame rate",
+			"frame_rate_placeholder": "Select a frame rate",
+			"aspect_ratio": "Aspect ratio",
+			"custom": "Custom",
+			"canvas_width": "Canvas width",
+			"canvas_height": "Canvas height",
+			"background": {
+				"blur": "Blur",
+				"sections": {
+					"colors": "Colors",
+					"pattern-craft": "Pattern craft",
+					"syntax-ui": "Syntax UI"
+				},
+				"blur_select": "Select {label} blur",
+				"select": "Select background {background}",
+				"custom_color": "Pick a custom background color"
+			},
+			"codecs": {
+				"description": "Backend selection is explicit. If the requested backend is unavailable, the operation stops and reports the terminal error below; it never starts the other backend automatically.",
+				"saved": "Saved to {path}",
+				"active": "Active: {value}",
+				"native": "Native",
+				"web": "WebCodecs",
+				"path": "Path",
+				"unspecified": "Unspecified",
+				"codecs": "Codecs",
+				"none_reported": "None reported",
+				"gpu_interop": "GPU interop",
+				"sources": "Sources",
+				"dual_track": "Dual track",
+				"audio_mux": "Audio mux",
+				"gpu_input": "GPU input",
+				"yes": "yes",
+				"no": "no",
+				"retry": "Retry",
+				"fallback_count": "Automatic fallback count: {count}",
+				"save_diagnostics": "Save sanitized diagnostics"
+			},
+			"providers": {
+				"none": "No capability providers are registered.",
+				"description": "Project locks override profile choices. Auto uses the first official provider registered for the capability.",
+				"reset_profile": "Reset profile",
+				"active": "Active: {value}",
+				"unavailable": "unavailable",
+				"profile": "Profile",
+				"auto": "Auto",
+				"project": "Project",
+				"use_profile": "Use profile"
+			}
+		}
+	},
+	"properties": {
+		"masks": {
+			"title": "Masken",
+			"single_mask_hint": "Derzeit wird nur eine Maske unterstützt. Wenn du mehr benötigst, dupliziere den Clip und wende auf jede Kopie eine andere Maske an.",
+			"toggle_inversion": "Umkehrung der Maske „{name}“ umschalten",
+			"remove": "Maske „{name}“ entfernen",
+			"types": {
+				"split": "Teilung",
+				"cinematic-bars": "Kinobalken",
+				"rectangle": "Rechteck",
+				"ellipse": "Ellipse",
+				"heart": "Herz",
+				"diamond": "Raute",
+				"star": "Stern",
+				"text": "Text",
+				"freeform": "Freiform"
+			}
+		},
+		"speed": {
+			"maintain_pitch": "Tonhöhe beibehalten"
+		},
+		"tab": {
+			"transform": "Transformieren",
+			"blending": "Mischen",
+			"audio": "Audio",
+			"speed": "Geschwindigkeit",
+			"masks": "Masken",
+			"effects": "Effekte",
+			"lut": "LUT",
+			"text": "Text",
+			"text_animation": "Animation",
+			"media": "Medien",
+			"graphic": "Grafik",
+			"template": "Vorlage",
+			"motion": "Bewegungshaltung"
+		}
+	},
+	"gauge": {
+		"slot": {
+			"value": "Wert",
+			"fix": "Fix-Status"
+		},
+		"channel": {
+			"speed": "Geschwindigkeit",
+			"altitude": "Höhe",
+			"gradient": "Steigung",
+			"temperature": "Temperatur",
+			"heading": "Kurs",
+			"datetime": "Datum/Uhrzeit",
+			"gps-fix": "GPS-Status",
+			"view-pan": "Blickrichtung Schwenk",
+			"view-tilt": "Blickrichtung Neigung",
+			"view-roll": "Blickrichtung Rollen",
+			"view-fov": "Blickwinkel"
+		},
+		"widget": {
+			"speed": "Tachometer",
+			"compass": "Kompass",
+			"grade": "Steigungsanzeige",
+			"metric-big": "Großer Wert",
+			"datetime": "Datum/Uhrzeit",
+			"motion-attitude": "Bewegungshaltung",
+			"motion-relative": "Bewegung relativ zur Stabilisierung",
+			"globe": "Panorama-Globus"
+		},
+		"motion": {
+			"title": "Bewegungshaltung",
+			"relativeTitle": "Bewegung relativ zum Stabilisierungsziel",
+			"source": "Quellvideoclip",
+			"noSource": "Quellvideoclip auswählen",
+			"missingSource": "Gebundenes Quellvideo oder Medium fehlt",
+			"outOfRange": "Quellclip ist am Abspielkopf nicht aktiv",
+			"noData": "Keine Bewegungsdaten im Quellclip; GPS ist nicht erforderlich",
+			"unavailable": "Bewegungshaltungsdienst nicht verfügbar; keine Pose wird angezeigt",
+			"unknownFrame": "Quell-Quaternion-Bezugssystem unbekannt; keine FRD-Haltung. Falls verfügbar, Roh-IMU-Fusion wählen.",
+			"stabilizationDisabled": "Aktiviere die Stabilisierung des Quellclips, um die relative Bewegung anzuzeigen",
+			"missingCorrection": "Keine gültige Stabilisierungskorrektur für dieses Bild",
+			"loading": "Quellbewegungshaltung wird vorbereitet…",
+			"ready": "Quellbewegungshaltung wird angezeigt",
+			"relativeReady": "Bewegung relativ zum Stabilisierungsziel wird angezeigt",
+			"referenceFrame": "Körper-FRD: X vorwärts / Roll, Y rechts / Pitch, Z abwärts / Yaw. Schwerkraftausgerichtet; relative Richtung, nicht geografischer Norden. Unabhängig von Panoramablick und Stabilisierungsziel.",
+			"relativeReferenceFrame": "Zeigt Ziel⁻¹ × aktuelle Pose im Quellkörper-FRD (X Roll, Y Nick, Z Gier). Das ist die Stabilisierungskorrektur, nicht ausschließlich Kopf- oder Fahrzeugbewegung.",
+			"observer": "Beobachteransicht",
+			"reset": "Ansicht zurücksetzen",
+			"dragHint": "Ziehen zum Drehen · Scrollen/Kneifen zum Zoomen · Pfeiltasten zum Drehen · + / − zum Zoomen. Ergebnis in der Editorvorschau ansehen.",
+			"observerYaw": "Gieren",
+			"observerPitch": "Neigen",
+			"observerZoom": "Zoom",
+			"appearance": "Darstellung",
+			"showX": "X · Vorwärts / Roll",
+			"showY": "Y · Rechts / Pitch",
+			"showZ": "Z · Abwärts / Yaw",
+			"axisXColor": "Farbe der X-Achse",
+			"axisYColor": "Farbe der Y-Achse",
+			"axisZColor": "Farbe der Z-Achse",
+			"showLabels": "Achsenbeschriftungen",
+			"centerShape": "Mittige Form",
+			"sphere": "Kugel",
+			"cube": "Würfel",
+			"helmet": "Helm",
+			"showOutputDirection": "Ausgaberichtung anzeigen",
+			"legacyNotice": "Dieser Panoramaglobus bleibt erhalten, wird aber nicht mehr gerendert. Ersetze ihn durch Bewegungshaltung, um Timing, 2D-Position und Quellclip zu behalten, oder lösche ihn. Beide Aktionen sind rückgängig zu machen. Die Ersatzansicht benötigt Bewegungsdaten und ist kein Panoramaglobus.",
+			"replace": "Durch Bewegungshaltung ersetzen",
+			"delete": "Erhaltenen Globus löschen"
+		},
+		"unitSystem": "Einheitensystem",
+		"unavailable": "nicht verfügbar",
+		"requirementsHint": "Geschwindigkeit und Steigung benötigen GPS. Der Kompass nutzt GPS oder Kursdaten. Die Bewegungsorientierung nutzt Lagedaten des Videos. Relative Bewegung benötigt zusätzlich Stabilisierung.",
+		"noSensorData": "Der gewählte Sensorkanal enthält keine Messwerte",
+		"group": {
+			"sensor": "A · Sensor",
+			"view": "B · Ansicht"
+		},
+		"addToTimelineFailed": "Instrument konnte nicht zur Timeline hinzugefügt werden"
+	},
+	"timeline": {
+		"split_element": "Clip teilen",
+		"split_left": "Links teilen",
+		"split_right": "Rechts teilen",
+		"extract_audio": "Audio extrahieren",
+		"recover_audio": "Audio wiederherstellen",
+		"duplicate_element": "Clip duplizieren",
+		"freeze_frame_coming_soon": "Standbild (demnächst)",
+		"delete_element": "Clip löschen",
+		"add_bookmark": "Lesezeichen hinzufügen",
+		"remove_bookmark": "Lesezeichen entfernen",
+		"open_graph_editor": "Kurveneditor öffnen",
+		"auto_snapping": "Automatisches Einrasten",
+		"ripple_editing": "Ripple-Bearbeitung",
+		"open_scenes": "Szenen öffnen",
+		"mute_track": "Spur stummschalten",
+		"unmute_track": "Spurton einschalten",
+		"hide_track": "Spur ausblenden",
+		"show_track": "Spur einblenden",
+		"select_keyframe": "Keyframe auswählen",
+		"open_effects": "Effekte öffnen",
+		"open_lut": "LUT öffnen",
+		"reset_bookmark_color": "Standardfarbe wiederherstellen",
+		"zoom_out": "Timeline verkleinern",
+		"zoom_in": "Timeline vergrößern",
+		"shortcut_or": "oder",
+		"graph_unavailable": {
+			"no-keyframe-selected": "Wähle einen Keyframe aus, um seine Kurve zu bearbeiten.",
+			"multiple-keyframes-selected": "Wähle pro Eigenschaft höchstens zwei benachbarte Keyframes aus.",
+			"selected-keyframes-span-multiple-elements": "Die ausgewählten Keyframes müssen zum selben Clip gehören.",
+			"selected-keyframes-are-not-adjacent": "Die ausgewählten Keyframes müssen in jeder Eigenschaft benachbart sein.",
+			"selected-properties-have-no-shared-component": "Die ausgewählten Eigenschaften haben keinen gemeinsamen bearbeitbaren Kurvenkanal.",
+			"selected-element-missing": "Der ausgewählte Keyframe konnte nicht aufgelöst werden.",
+			"selected-element-has-no-animations": "Der ausgewählte Keyframe hat keine bearbeitbare Kurve.",
+			"selected-keyframe-has-no-scalar-channel": "Der ausgewählte Keyframe hat keinen bearbeitbaren Kurvenkanal.",
+			"selected-keyframe-missing-on-channel": "Der ausgewählte Keyframe kann nicht als Kurvensegment bearbeitet werden.",
+			"selected-keyframe-has-no-next-segment": "Wähle einen Keyframe mit einem ausgehenden Segment aus.",
+			"selected-segment-is-hold": "Halten-Segmente haben einen festen Wert; Easing hat hier keine Wirkung.",
+			"selected-segment-is-flat": "Ein Segment mit zwei Keyframes zum selben Zeitpunkt kann nicht bearbeitet werden."
+		}
+	},
+	"agent": {
+		"empty_state": "Stellen Sie dem KI-Assistenten jede Frage zu Ihrem Videoprojekt.",
+		"chat": {
+			"undo": "Rückgängig",
+			"undo_turn": "Alle Vorgänge ab diesem Durchlauf rückgängig machen",
+			"thinking": "Denkt nach",
+			"show_thinking": "Gedanken anzeigen",
+			"hide_thinking": "Gedanken ausblenden"
+		},
+		"input": {
+			"api_key_hint": "Konfigurieren Sie Ihren API-Schlüssel in den Einstellungen, um zu chatten.",
+			"api_key_required": "API-Schlüssel erforderlich…",
+			"placeholder": "Fragen Sie alles…",
+			"cancel": "Abbrechen",
+			"send": "Senden"
+		},
+		"header": {
+			"clear": "Chat leeren",
+			"settings": "KI-Einstellungen"
+		},
+		"settings": {
+			"default_configuration": "Standardkonfiguration",
+			"director_auto": "Director (Auto)",
+			"per_role_configuration": "Konfiguration pro Rolle",
+			"per_role_hint": "Aktivieren, um für bestimmte Rollen ein anderes LLM zu verwenden",
+			"reset_defaults": "Alle auf Standard zurücksetzen",
+			"provider": "Anbieter",
+			"base_url": "Basis-URL",
+			"api_key": "API-Schlüssel",
+			"model": "Modell",
+			"using_default": "Standardkonfiguration wird verwendet",
+			"provider_placeholder": "https://api.openai.com/v1",
+			"model_placeholder": "gpt-4.1",
+			"show_api_key": "API-Schlüssel anzeigen",
+			"hide_api_key": "API-Schlüssel ausblenden"
+		},
+		"roles": {
+			"general": {
+				"name": "Allgemeiner Assistent",
+				"description": "Hilfe für alle Bereiche der Videobearbeitung"
+			},
+			"design": {
+				"name": "Designberater",
+				"description": "Visuelle Komposition, Farbtheorie, Typografie"
+			},
+			"audio": {
+				"name": "Audioeditor",
+				"description": "Audiomischung, Untertitel, Voice-over, Sounddesign"
+			},
+			"editing": {
+				"name": "Schnittberater",
+				"description": "Tempo, Übergänge, Timeline-Struktur"
+			},
+			"story": {
+				"name": "Story-Regisseur",
+				"description": "Erzählfluss, emotionaler Bogen, kreative Leitung"
+			},
+			"director": {
+				"name": "Director (Auto)",
+				"description": "Koordiniert den Workflow und wechselt zwischen Experten"
+			},
+			"packaging": {
+				"name": "Packaging-Designer",
+				"description": "Intros, Outros, Bauchbinden, Titelkarten, Motion Graphics"
+			}
+		},
+		"approval": {
+			"pending": "Freigabe erforderlich",
+			"tool": "Werkzeug",
+			"parameters": "Parameter",
+			"approve": "Genehmigen",
+			"deny": "Ablehnen",
+			"waiting": "Warte auf deine Entscheidung — der Lauf ist pausiert.",
+			"digest": "Proposal-Digest"
+		},
+		"continue_run": {
+			"hint": "Der letzte Lauf wurde unterbrochen. Fortsetzen, um ihn abzuschließen.",
+			"resume": "Lauf fortsetzen",
+			"discard": "Verwerfen & neu starten"
+		}
+	}
+}

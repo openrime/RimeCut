@@ -1,0 +1,29 @@
+{
+	"_meta": {
+		"namespace": "common",
+		"description": "Aktionen, Beschriftungen und Fehler für die gesamte App."
+	},
+	"actions": {
+		"save": "Speichern",
+		"cancel": "Abbrechen",
+		"confirm": "Bestätigen",
+		"retry": "Erneut versuchen",
+		"close": "Schließen",
+		"delete": "Löschen",
+		"rename": "Umbenennen"
+	},
+	"language": {
+		"label": "Sprache",
+		"switch_hint": "Sprache für Menüs, Panels und Dialoge auswählen."
+	},
+	"editor_header": {
+		"exit_project": "Projekt verlassen",
+		"shortcuts": "Tastenkürzel",
+		"capability": "Fähigkeiten",
+		"acknowledgement": "Danksagung"
+	},
+	"errors": {
+		"runtime_error_title": "Laufzeitfehler",
+		"no_stack": "(kein Stack)"
+	}
+}

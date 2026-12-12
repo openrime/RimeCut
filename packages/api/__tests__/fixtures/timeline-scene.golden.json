@@ -1,0 +1,306 @@
+{
+	"$schema": "./timeline-scene.schema.json",
+	"description": "Golden TScene payload shared by the Rust schema round-trip test (rust/crates/rimecut-timeline/tests/round_trip.rs) and the TypeScript parity suite. Authored in the exact JSON shape apps/web serialises through the headless project adapter (apps/web/src/core/managers/headless-project-adapter.ts, portableScenePayload): every element variant, transitions, bookmarks, effects, masks, animations, movements, audio sources, and additive unknown fields the SDK must preserve verbatim. Key order is canonical (sorted) so canonical-JSON comparison is byte-stable.",
+	"scene": {
+		"id": "scene-golden",
+		"name": "Golden Scene",
+		"isMain": true,
+		"order": 0,
+		"tracks": {
+			"overlay": [
+				{
+					"type": "text",
+					"id": "track-text-1",
+					"name": "字幕",
+					"hidden": false,
+					"elements": [
+						{
+							"type": "text",
+							"id": "text-1",
+							"name": "开场字幕",
+							"duration": 1200000,
+							"startTime": 0,
+							"trimStart": 0,
+							"trimEnd": 1200000,
+							"sourceDuration": 1200000,
+							"params": {
+								"content": "RimeCut golden",
+								"fontSize": 72,
+								"opacity": 1,
+								"blendMode": "normal",
+								"transform.positionX": 0,
+								"transform.positionY": -400,
+								"transform.scaleX": 1,
+								"transform.scaleY": 1,
+								"transform.rotate": 0
+							},
+							"hidden": false,
+							"textAnimation": {
+								"preset": "fade-in",
+								"duration": 300000
+							},
+							"effects": [
+								{
+									"id": "fx-text-shadow",
+									"type": "shadow",
+									"params": { "blur": 8, "offsetX": 2, "offsetY": 2 },
+									"enabled": true
+								}
+							]
+						}
+					]
+				},
+				{
+					"type": "graphic",
+					"id": "track-graphic-1",
+					"name": "Graphics",
+					"hidden": false,
+					"elements": [
+						{
+							"type": "graphic",
+							"id": "graphic-1",
+							"name": "边框",
+							"duration": 2400000,
+							"startTime": 0,
+							"trimStart": 0,
+							"trimEnd": 2400000,
+							"params": {
+								"opacity": 0.5,
+								"blendMode": "normal"
+							},
+							"definitionId": "graphic.frame.v1",
+							"hidden": false,
+							"masks": [
+								{
+									"id": "mask-rect-1",
+									"type": "rectangle",
+									"params": {
+										"x": 100,
+										"y": 100,
+										"width": 1720,
+										"height": 880,
+										"feather": 0,
+										"inverted": false
+									}
+								}
+							]
+						}
+					]
+				},
+				{
+					"type": "effect",
+					"id": "track-effect-1",
+					"name": "Scene FX",
+					"hidden": false,
+					"elements": [
+						{
+							"type": "effect",
+							"id": "effect-1",
+							"name": "全局调色",
+							"duration": 2400000,
+							"startTime": 0,
+							"trimStart": 0,
+							"trimEnd": 2400000,
+							"params": {},
+							"effectType": "color_correction",
+							"masks": [
+								{
+									"id": "mask-ellipse-1",
+									"type": "ellipse",
+									"params": {
+										"centerX": 960,
+										"centerY": 540,
+										"radiusX": 400,
+										"radiusY": 300,
+										"feather": 12,
+										"inverted": true
+									}
+								}
+							]
+						}
+					]
+				}
+			],
+			"main": {
+				"type": "video",
+				"id": "track-main",
+				"name": "Main",
+				"muted": false,
+				"hidden": false,
+				"transitions": [
+					{
+						"id": "trans-1",
+						"type": "cross_dissolve",
+						"duration": 240000,
+						"params": { "softness": 0.5 },
+						"enabled": true,
+						"elementAId": "video-1",
+						"elementBId": "video-2"
+					}
+				],
+				"elements": [
+					{
+						"type": "video",
+						"id": "video-1",
+						"name": "航拍镜头",
+						"duration": 2400000,
+						"startTime": 0,
+						"trimStart": 600000,
+						"trimEnd": 3000000,
+						"sourceDuration": 6000000,
+						"params": {
+							"opacity": 1,
+							"blendMode": "normal",
+							"transform.scaleX": 1.25,
+							"transform.scaleY": 1.25,
+							"transform.positionX": 0,
+							"transform.positionY": 0,
+							"transform.rotate": 0
+						},
+						"mediaId": "media-1080p-drone",
+						"isSourceAudioEnabled": true,
+						"hidden": false,
+						"retime": { "rate": 2, "maintainPitch": false },
+						"effects": [
+							{
+								"id": "fx-glow",
+								"type": "bloom",
+								"params": { "intensity": 0.35 },
+								"enabled": true
+							}
+						],
+						"movements": [
+							{
+								"id": "move-1",
+								"presetId": "ken-burns-in",
+								"label": "Ken Burns 推近",
+								"startTime": 0,
+								"duration": 2400000,
+								"curveStart": 0,
+								"curveEnd": 1,
+								"channels": {
+									"scaleX": [
+										{ "time": 0, "value": 1 },
+										{ "time": 2400000, "value": 1.2 }
+									]
+								},
+								"params": { "easing": "ease-in-out" }
+							}
+						]
+					},
+					{
+						"type": "video",
+						"id": "video-2",
+						"name": "主体镜头",
+						"duration": 2400000,
+						"startTime": 2160000,
+						"trimStart": 0,
+						"trimEnd": 2400000,
+						"sourceDuration": 2400000,
+						"params": {
+							"opacity": 0.9,
+							"blendMode": "normal"
+						},
+						"mediaId": "media-1080p-subject",
+						"isSourceAudioEnabled": false,
+						"hidden": false
+					},
+					{
+						"type": "image",
+						"id": "image-1",
+						"name": "落版图",
+						"duration": 1200000,
+						"startTime": 4560000,
+						"trimStart": 0,
+						"trimEnd": 1200000,
+						"params": {
+							"opacity": 1,
+							"blendMode": "normal"
+						},
+						"mediaId": "media-endcard-png",
+						"hidden": false,
+						"replaceable": true,
+						"futureFieldV2": { "note": "additive unknown field rides in extra" }
+					},
+					{
+						"type": "template-clip",
+						"id": "tclip-1",
+						"name": "模板片段",
+						"duration": 960000,
+						"startTime": 5760000,
+						"trimStart": 0,
+						"trimEnd": 960000,
+						"params": {},
+						"templateId": "template.intro.v3",
+						"templateScene": {
+							"id": "scene-tclip-inner",
+							"name": "Inner",
+							"isMain": false,
+							"tracks": {
+								"overlay": [],
+								"main": {
+									"type": "video",
+									"id": "track-inner-main",
+									"name": "Inner Main",
+									"muted": false,
+									"hidden": false,
+									"elements": []
+								},
+								"audio": []
+							},
+							"bookmarks": [],
+							"createdAt": "2026-08-01T00:00:00.000Z",
+							"updatedAt": "2026-08-01T00:00:00.000Z"
+						},
+						"textOverrides": { "title": "RimeCut" },
+						"mediaOverrides": { "background": "media-bg-loop" },
+						"mediaTrimStartOverrides": { "background": 120000 },
+						"hidden": false
+					}
+				]
+			},
+			"audio": [
+				{
+					"type": "audio",
+					"id": "track-audio-1",
+					"name": "Music",
+					"muted": false,
+					"elements": [
+						{
+							"type": "audio",
+							"id": "audio-1",
+							"name": "BGM",
+							"duration": 6960000,
+							"startTime": 0,
+							"trimStart": 0,
+							"trimEnd": 6960000,
+							"params": {},
+							"sourceType": "upload",
+							"mediaId": "media-bgm-upload"
+						},
+						{
+							"type": "audio",
+							"id": "audio-2",
+							"name": "VO",
+							"duration": 2400000,
+							"startTime": 2400000,
+							"trimStart": 0,
+							"trimEnd": 2400000,
+							"params": {},
+							"sourceType": "library",
+							"sourceUrl": "rimecut-library://sfx/voice-over-zh",
+							"retime": { "rate": 1 }
+						}
+					]
+				}
+			]
+		},
+		"bookmarks": [
+			{ "time": 600000, "note": "切入航拍", "color": "#ff5500" },
+			{ "time": 4560000, "note": "落版", "duration": 120000 }
+		],
+		"createdAt": "2026-08-17T08:00:00.000Z",
+		"updatedAt": "2026-08-17T09:30:00.000Z",
+		"templateMeta": { "templateId": "parent-template", "version": 3 }
+	}
+}

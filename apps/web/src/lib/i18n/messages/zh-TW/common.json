@@ -1,0 +1,29 @@
+{
+	"_meta": {
+		"namespace": "common",
+		"description": "跨全站復用的動作、標籤、錯誤字串。"
+	},
+	"actions": {
+		"save": "儲存",
+		"cancel": "取消",
+		"confirm": "確認",
+		"retry": "重試",
+		"close": "關閉",
+		"delete": "刪除",
+		"rename": "重新命名"
+	},
+	"language": {
+		"label": "語言",
+		"switch_hint": "選擇選單、面板與對話方塊使用的語言。"
+	},
+	"editor_header": {
+		"exit_project": "退出專案",
+		"shortcuts": "快捷鍵",
+		"capability": "效能檢測",
+		"acknowledgement": "開源致謝"
+	},
+	"errors": {
+		"runtime_error_title": "執行階段錯誤",
+		"no_stack": "（無堆疊資訊）"
+	}
+}

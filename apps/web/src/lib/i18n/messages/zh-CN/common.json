@@ -1,0 +1,51 @@
+{
+	"_meta": {
+		"namespace": "common",
+		"description": "跨全站复用的动作、标签、错误串。"
+	},
+	"actions": {
+		"save": "保存",
+		"cancel": "取消",
+		"confirm": "确认",
+		"retry": "重试",
+		"close": "关闭",
+		"delete": "删除",
+		"rename": "重命名"
+	},
+	"language": {
+		"label": "语言",
+		"switch_hint": "选择菜单、面板与对话框使用的语言。"
+	},
+	"project_file": {
+		"relink": "重新关联媒体…",
+		"offline": "媒体缺失不阻止工程打开。请逐项明确选择替代文件，剪辑时间、效果与媒体 ID 保持不变。",
+		"choose": "选择替代文件…",
+		"choose_files": "选择多个文件…",
+		"batch_hint": "选择文件后，请在下方为每个缺失项明确指定替代文件。系统不会自动匹配。重新选择文件会清空已有选择。",
+		"files_selected": "已选择 {count} 个文件",
+		"not_selected": "未选择替代文件",
+		"apply_selected": "重新关联所选项（{count}）",
+		"relinking": "正在重新关联…",
+		"no_missing": "所有工程媒体均已关联。",
+		"batch_success": "已重新关联 {count} 个所选项。",
+		"batch_failed": "已关联 {succeeded} 项，{failed} 项关联失败。请查看错误并重试失败项。",
+		"project_changed": "当前工程已切换，请重新打开媒体关联对话框。",
+		"import": "导入项目...",
+		"export": "导出工程 .rimp…",
+		"export_button": "导出项目",
+		"description": "保存时间线、媒体信息和 Provider 选择，不包含源媒体文件本体。",
+		"locators": "包含本机媒体定位信息（本机 / CLI 用途）",
+		"privacy": "分享时默认关闭。定位信息可能暴露私有目录或用户名。浏览器媒体池引用不能直接用于 CLI。",
+		"save": "选择位置并导出"
+	},
+	"editor_header": {
+		"exit_project": "退出项目",
+		"shortcuts": "快捷键",
+		"capability": "能力检测",
+		"acknowledgement": "开源致谢"
+	},
+	"errors": {
+		"runtime_error_title": "运行时错误",
+		"no_stack": "（无堆栈信息）"
+	}
+}

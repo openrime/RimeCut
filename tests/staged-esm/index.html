@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<title>RimeCut staged split ESM fixture</title>
+		<style>
+			body {
+				background: #101014;
+				color: #e8e8ef;
+				font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+				padding: 24px;
+			}
+			#status[data-status="passed"] { color: #75e08b; }
+			#status[data-status="failed"] { color: #ff7a7a; white-space: pre-wrap; }
+		</style>
+	</head>
+	<body>
+		<h1>Staged split ESM graph</h1>
+		<pre id="status" data-status="running">running</pre>
+		<script type="module" src="/harness.ts"></script>
+	</body>
+</html>

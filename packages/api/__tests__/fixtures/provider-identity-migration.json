@@ -1,0 +1,119 @@
+{
+	"identities": [
+		{
+			"input": "com.rimecut.tracking-yolov8n",
+			"expected": "org.rimecut.tracking-yolov8n"
+		},
+		{
+			"input": "com.rimecut.rimeflow-gyro",
+			"expected": "org.rimecut.rimeflow-gyro"
+		},
+		{
+			"input": "com.rimecut.rimeflow-tracking",
+			"expected": "org.rimecut.rimeflow-tracking"
+		},
+		{
+			"input": "com.rimecut.rimeflow-onnx-base",
+			"expected": "org.rimecut.rimeflow-onnx-base"
+		},
+		{
+			"input": "com.rimecut.rimeflow-coreml-base",
+			"expected": "org.rimecut.rimeflow-coreml-base"
+		},
+		{
+			"input": "com.rimecut.rimeflow-litert-base",
+			"expected": "org.rimecut.rimeflow-litert-base"
+		},
+		{
+			"input": "org.rimecut.tracking-yolov8n",
+			"expected": "org.rimecut.tracking-yolov8n"
+		},
+		{ "input": "com.example.tracker", "expected": "com.example.tracker" },
+		{
+			"input": "com.rimecut.media-telemetry-rimv",
+			"expected": "com.rimecut.media-telemetry-rimv"
+		},
+		{
+			"input": "com.rimecut.panorama-adaptive",
+			"expected": "com.rimecut.panorama-adaptive"
+		}
+	],
+	"document": {
+		"input": {
+			"projectId": "identity-fixture",
+			"schemaVersion": 2,
+			"revision": { "counter": 7, "hash": "last-command-hash" },
+			"metadata": {
+				"title": "Fixture",
+				"createdAtMs": 1,
+				"updatedAtMs": 2,
+				"host": { "platform": "web", "appVersion": "0.5.0" }
+			},
+			"timeline": {
+				"durationMicroseconds": 0,
+				"frameRateNumerator": 30,
+				"frameRateDenominator": 1,
+				"sampleRate": 48000,
+				"channels": 2
+			},
+			"providers": {
+				"compute.tracking.track/v1": {
+					"providerId": "com.rimecut.tracking-yolov8n",
+					"capabilityVersion": "v1",
+					"config": {
+						"schemaVersion": 3,
+						"data": {
+							"label": "com.rimecut.tracking-yolov8n",
+							"threshold": 0.6
+						}
+					},
+					"opaqueExtension": { "preserve": true }
+				},
+				"runtime.example/v1": {
+					"providerId": "com.example.provider",
+					"capabilityVersion": "v1"
+				}
+			},
+			"scenes": [],
+			"unknownEnvelope": { "providerId": "com.rimecut.rimeflow-gyro" }
+		},
+		"expected": {
+			"projectId": "identity-fixture",
+			"schemaVersion": 2,
+			"revision": { "counter": 7, "hash": "last-command-hash" },
+			"metadata": {
+				"title": "Fixture",
+				"createdAtMs": 1,
+				"updatedAtMs": 2,
+				"host": { "platform": "web", "appVersion": "0.5.0" }
+			},
+			"timeline": {
+				"durationMicroseconds": 0,
+				"frameRateNumerator": 30,
+				"frameRateDenominator": 1,
+				"sampleRate": 48000,
+				"channels": 2
+			},
+			"providers": {
+				"compute.tracking.track/v1": {
+					"providerId": "org.rimecut.tracking-yolov8n",
+					"capabilityVersion": "v1",
+					"config": {
+						"schemaVersion": 3,
+						"data": {
+							"label": "com.rimecut.tracking-yolov8n",
+							"threshold": 0.6
+						}
+					},
+					"opaqueExtension": { "preserve": true }
+				},
+				"runtime.example/v1": {
+					"providerId": "com.example.provider",
+					"capabilityVersion": "v1"
+				}
+			},
+			"scenes": [],
+			"unknownEnvelope": { "providerId": "com.rimecut.rimeflow-gyro" }
+		}
+	}
+}

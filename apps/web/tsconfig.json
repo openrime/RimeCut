@@ -1,0 +1,50 @@
+{
+	"compilerOptions": {
+		"target": "ES2017",
+		"lib": ["dom", "dom.iterable", "esnext"],
+		"allowJs": true,
+		"skipLibCheck": true,
+		"strict": true,
+		"noEmit": true,
+		"esModuleInterop": true,
+		"module": "esnext",
+		"moduleResolution": "bundler",
+		"resolveJsonModule": true,
+		"isolatedModules": true,
+		"jsx": "react-jsx",
+		"types": ["bun"],
+		"plugins": [
+			{
+				"name": "next"
+			}
+		],
+		"paths": {
+			"@/*": ["./src/*"],
+			"@rimecut/gyro-contract": ["../../packages/gyro-contract/src/index.ts"],
+			"rimecut-plugin-candidates": ["./src/lib/plugins/plugin-candidates.ts"],
+			"@rimecut/api/headless/host": [
+				"../../packages/api/src/headless/host/index.ts"
+			],
+			"@rimecut/api/headless": ["../../packages/api/src/headless/index.ts"],
+			"@rimecut/native-host": ["./src/shims/native-host.ts"],
+			"content-collections": ["./.content-collections/generated"],
+			"@rimecut/inference-contract": [
+				"../../packages/inference-contract/src/index.ts"
+			]
+		},
+		"forceConsistentCasingInFileNames": true,
+		"incremental": true
+	},
+	"include": [
+		"**/*.ts",
+		"**/*.tsx",
+		"apps/web/.next/types/**/*.ts",
+		"next-env.d.ts",
+		".next/types/**/*.ts",
+		"src/types/**/*.d.ts",
+		"../../use-frame-cache.ts",
+		"src/stores/timeline-store.ts",
+		".next/dev/types/**/*.ts"
+	],
+	"exclude": ["node_modules"]
+}

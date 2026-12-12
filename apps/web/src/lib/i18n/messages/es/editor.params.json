@@ -1,0 +1,91 @@
+{
+	"_meta": {
+		"namespace": "editor.params",
+		"description": "Etiquetas de parámetros (transformación, opacidad, mezcla, audio, texto)."
+	},
+	"element": {
+		"transform": {
+			"position_x": "Posición X",
+			"position_y": "Posición Y",
+			"scale_x": "Escala X",
+			"scale_y": "Escala Y",
+			"rotate": "Rotar"
+		},
+		"opacity": "Opacidad",
+		"blend_mode": "Modo de fusión",
+		"volume": "Volumen",
+		"muted": "Silenciado"
+	},
+	"text": {
+		"content": "Contenido",
+		"content_default": "Texto predeterminado",
+		"font_family": "Fuente",
+		"font_size": "Tamaño",
+		"color": "Color",
+		"text_align": "Alineación",
+		"align_left": "Izquierda",
+		"align_center": "Centro",
+		"align_right": "Derecha",
+		"font_weight": "Grosor",
+		"weight_normal": "Normal",
+		"weight_bold": "Negrita",
+		"font_style": "Estilo",
+		"style_normal": "Normal",
+		"style_italic": "Cursiva",
+		"text_decoration": "Decoración",
+		"decoration_none": "Ninguna",
+		"decoration_underline": "Subrayado",
+		"decoration_line_through": "Tachado",
+		"letter_spacing": "Espacio entre letras",
+		"line_height": "Interlineado",
+		"background_enabled": "Fondo activado",
+		"background_color": "Color del fondo",
+		"background_radius": "Radio del fondo",
+		"background_padding_x": "Relleno del fondo X",
+		"background_padding_y": "Relleno del fondo Y",
+		"background_offset_x": "Desplazamiento X",
+		"background_offset_y": "Desplazamiento Y"
+	},
+	"mask": {
+		"position_x": "X",
+		"position_y": "Y",
+		"width": "Ancho",
+		"height": "Alto",
+		"rotation": "Rotación",
+		"scale": "Escala",
+		"feather": "Desvanecimiento",
+		"stroke_width": "Grosor del trazo",
+		"stroke_color": "Color del trazo",
+		"stroke_alignment": "Alineación del trazo",
+		"stroke_inside": "Interior",
+		"stroke_center": "Centro",
+		"stroke_outside": "Exterior",
+		"font_size": "Tamaño",
+		"letter_spacing": "Espacio entre letras",
+		"line_height": "Interlineado",
+		"content": "Contenido",
+		"font": "Fuente"
+	},
+	"blend_mode_option": {
+		"normal": "Normal",
+		"darken": "Oscurecer",
+		"multiply": "Multiplicar",
+		"color_burn": "Subexposición de color",
+		"lighten": "Aclarar",
+		"screen": "Trama",
+		"plus_lighter": "Suma clara",
+		"color_dodge": "Sobreexposición de color",
+		"overlay": "Superponer",
+		"soft_light": "Luz suave",
+		"hard_light": "Luz fuerte",
+		"difference": "Diferencia",
+		"exclusion": "Exclusión",
+		"hue": "Tono",
+		"saturation": "Saturación",
+		"color": "Color",
+		"luminosity": "Luminosidad"
+	},
+	"keyframe": {
+		"toggle_hint": "Alternar el fotograma clave de «{label}»"
+	}
+}

@@ -1,0 +1,75 @@
+{
+	"name": "@rimecut/api",
+	"version": "0.5.0",
+	"private": false,
+	"description": "Unified plugin, runtime, React, and headless contracts for RimeCut",
+	"type": "module",
+	"main": "./dist/index.js",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
+		},
+		"./shared": {
+			"types": "./dist/shared.d.ts",
+			"import": "./dist/shared.js",
+			"default": "./dist/shared.js"
+		},
+		"./plugin": {
+			"types": "./dist/plugin.d.ts",
+			"import": "./dist/plugin.js",
+			"default": "./dist/plugin.js"
+		},
+		"./web": {
+			"types": "./dist/web.d.ts",
+			"import": "./dist/web.js",
+			"default": "./dist/web.js"
+		},
+		"./react": {
+			"types": "./dist/react.d.ts",
+			"import": "./dist/react.js",
+			"default": "./dist/react.js"
+		},
+		"./headless": {
+			"types": "./dist/headless/index.d.ts",
+			"import": "./dist/headless/index.js",
+			"default": "./dist/headless/index.js"
+		},
+		"./headless/host": {
+			"types": "./dist/headless/host/index.d.ts",
+			"import": "./dist/headless/host/index.js",
+			"default": "./dist/headless/host/index.js"
+		},
+		"./headless/project.schema.json": "./src/headless/project.schema.json",
+		"./headless/provider-config.schema.json": "./src/headless/provider-config.schema.json",
+		"./schemas/plugin-manifest.schema.json": "./schemas/plugin-manifest.schema.json",
+		"./schemas/provider-identity-migrations.json": "./schemas/provider-identity-migrations.json",
+		"./schemas/native-codec-protocol.json": "./schemas/native-codec-protocol.json"
+	},
+	"files": [
+		"dist",
+		"schemas",
+		"src/headless/project.schema.json",
+		"src/headless/provider-config.schema.json"
+	],
+	"sideEffects": false,
+	"scripts": {
+		"build": "tsup src/index.ts src/shared.ts src/plugin.ts src/web.ts src/react.ts src/headless/index.ts src/headless/host/index.ts --format esm --dts --clean --external react",
+		"typecheck": "tsc --noEmit",
+		"prepack": "bun run build"
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"peerDependencies": {
+		"react": ">=18"
+	},
+	"devDependencies": {
+		"@types/react": "^19.0.0",
+		"tsup": "^8.5.0",
+		"typescript": "6.0.2"
+	}
+}

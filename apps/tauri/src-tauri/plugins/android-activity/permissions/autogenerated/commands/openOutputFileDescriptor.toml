@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-openOutputFileDescriptor"
+description = "Enables the openOutputFileDescriptor command without any pre-configured scope."
+commands.allow = ["openOutputFileDescriptor"]
+
+[[permission]]
+identifier = "deny-openOutputFileDescriptor"
+description = "Denies the openOutputFileDescriptor command without any pre-configured scope."
+commands.deny = ["openOutputFileDescriptor"]

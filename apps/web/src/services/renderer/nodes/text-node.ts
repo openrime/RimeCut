@@ -1,0 +1,88 @@
+import { BaseNode } from "./base-node";
+import type { TextElement } from "@/lib/timeline";
+import type { TextAnimationConfig } from "@/lib/animation/text-animation";
+import type { EffectPass } from "@/lib/effects/types";
+import type { BlendMode, Transform } from "@/lib/rendering";
+import {
+	drawMeasuredTextLayout,
+	drawAnimatedText,
+} from "@/lib/text/primitives";
+import type { MeasuredTextElement } from "@/lib/text/measure-element";
+
+export type TextNodeParams = TextElement & {
+	canvasCenter: { x: number; y: number };
+	canvasHeight: number;
+	textBaseline?: CanvasTextBaseline;
+	blendMode?: BlendMode;
+};
+
+export interface ResolvedTextNodeState {
+	transform: Transform;
+	opacity: number;
+	textColor: string;
+	backgroundColor: string;
+	effectPasses: EffectPass[][];
+	measuredText: MeasuredTextElement;
+	localTime?: number;
+	elementDuration?: number;
+	textAnimation?: TextAnimationConfig;
+}
+
+export class TextNode extends BaseNode<TextNodeParams, ResolvedTextNodeState> {}
+
+export function renderTextToContext({
+	node,
+	ctx,
+	positionScale = 1,
+}: {
+	node: TextNode;
+	ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+	positionScale?: number;
+}): void {
+	const resolved = node.resolved;
+	if (!resolved) {
+		return;
+	}
+
+	const x =
+		resolved.transform.position.x * positionScale + node.params.canvasCenter.x;
+	const y =
+		resolved.transform.position.y * positionScale + node.params.canvasCenter.y;
+	const baseline = node.params.textBaseline ?? "middle";
+
+	ctx.save();
+	ctx.translate(x, y);
+	ctx.scale(resolved.transform.scaleX, resolved.transform.scaleY);
+	if (resolved.transform.rotate) {
+		ctx.rotate((resolved.transform.rotate * Math.PI) / 180);
+	}
+
+	if (
+		resolved.textAnimation &&
+		resolved.localTime != null &&
+		resolved.elementDuration != null
+	) {
+		drawAnimatedText({
+			ctx,
+			layout: resolved.measuredText,
+			textColor: resolved.textColor,
+			background: resolved.measuredText.resolvedBackground,
+			backgroundColor: resolved.backgroundColor,
+			textBaseline: baseline,
+			config: resolved.textAnimation,
+			localTime: resolved.localTime,
+			elementDuration: resolved.elementDuration,
+		});
+	} else {
+		drawMeasuredTextLayout({
+			ctx,
+			layout: resolved.measuredText,
+			textColor: resolved.textColor,
+			background: resolved.measuredText.resolvedBackground,
+			backgroundColor: resolved.backgroundColor,
+			textBaseline: baseline,
+		});
+	}
+
+	ctx.restore();
+}

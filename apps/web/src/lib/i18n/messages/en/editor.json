@@ -1,0 +1,89 @@
+{
+	"_meta": {
+		"namespace": "editor",
+		"description": "Editor main shell: header menu, export button, scenes view."
+	},
+	"toasts": {
+		"rename_failed_title": "Failed to rename project",
+		"delete_failed_title": "Failed to delete project",
+		"generic_retry": "Please try again"
+	},
+	"export": {
+		"button": "Export",
+		"scene_title": "Export scene: {name}",
+		"scene_title_active": "Exporting scene: {name}",
+		"errors": {
+			"main-scene-empty": "Main Scene is empty. Add content to Main Scene, or export an individual scene from the Scenes panel.",
+			"scene-empty": "This scene is empty. Add content before exporting.",
+			"main-scene-not-found": "Main Scene is missing. Create a Main Scene before exporting the project.",
+			"scene-not-found": "This scene no longer exists. Close this dialog and choose another scene."
+		},
+		"popover_title_idle": "Export project",
+		"popover_title_active": "Exporting project",
+		"cancel": "Cancel",
+		"failed_heading": "Export failed",
+		"unknown_error": "Unknown error occurred",
+		"copy": "Copy",
+		"retry": "Retry",
+		"progress_max": "100%",
+		"progress_current": "{percent, number, ::percent .}",
+		"section": {
+			"quality": "Quality",
+			"resolution": "Resolution",
+			"audio": "Audio",
+			"encoder": "Encoder",
+			"save_location": "Save location"
+		},
+		"quality_option": {
+			"efficient": "Efficient ({bitrate} Mbps)",
+			"balanced": "Balanced ({bitrate} Mbps)",
+			"high": "High quality ({bitrate} Mbps)"
+		},
+		"include_audio": "Include audio in export",
+		"encoder": {
+			"h264": "H.264 — MP4",
+			"hevc": "HEVC — MP4",
+			"checking": "Checking hardware encoding…",
+			"hardware": "Hardware encoding",
+			"unsupported": "Hardware encoding unavailable",
+			"probe_failed": "Unable to verify hardware encoder support.",
+			"current_config_unsupported": "The current {encoder} configuration does not support hardware encoding. Lower the resolution, frame rate, or quality."
+		},
+		"save_location": {
+			"default": "Download folder (browser default)",
+			"browse": "Choose location…",
+			"clear": "Reset"
+		}
+	},
+	"scenes": {
+		"export_scene": "Export scene: {name}",
+		"sheet_title": "Scenes",
+		"sheet_title_select_mode": "Select scenes ({count})",
+		"sheet_description": "Drag to organize scene list",
+		"sheet_description_select_mode": "Select scenes to delete",
+		"new_scene": "New scene",
+		"new_scene_dialog_title": "New scene",
+		"new_scene_dialog_description": "Create a new empty scene for editing.",
+		"new_scene_placeholder": "Scene name",
+		"create": "Create",
+		"default_scene_name": "Untitled scene",
+		"select": "Select",
+		"cancel_select": "Cancel",
+		"delete_selected": "Delete ({count})",
+		"empty": "No scenes available",
+		"main_badge": "Main",
+		"add_to_main_track": "Add to main track",
+		"save_as_template": "Save as template",
+		"delete_dialog_title": "Delete scenes",
+		"delete_dialog_body_singular": "Are you sure you want to delete this scene? This action cannot be undone.",
+		"delete_dialog_body_plural": "Are you sure you want to delete {count} scenes? This action cannot be undone.",
+		"delete_confirm": "Delete",
+		"toast_scene_created": "Scene \"{name}\" created",
+		"toast_scene_created_failed": "Failed to create scene",
+		"toast_delete_failed": "Failed to delete scene",
+		"toast_no_main_scene": "No main scene found",
+		"toast_scene_empty": "Scene is empty, nothing to add",
+		"toast_added_to_main": "\"{name}\" added to main track",
+		"toast_add_failed": "Failed to add to main track"
+	}
+}

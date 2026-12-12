@@ -1,0 +1,79 @@
+{
+	"$schema": "https://turborepo.com/schema.json",
+	"globalPassThroughEnv": [
+		"CARGO_HOME",
+		"RUSTUP_HOME",
+		"RUSTC_WRAPPER",
+		"CARGO_BUILD_RUSTC_WRAPPER",
+		"SCCACHE_*",
+		"RIMECUT_CI_TOOL_CACHE",
+		"RIMECUT_MODEL_CACHE",
+		"BUN_INSTALL_CACHE_DIR"
+	],
+	"tasks": {
+		"build": {
+			"dependsOn": ["^build"],
+			"outputs": [".next/**", "!.next/cache/**"],
+			"env": [
+				"NODE_ENV",
+				"NEXT_PUBLIC_SITE_URL",
+				"RIMECUT_PLUGIN_CANDIDATES",
+				"DATABASE_URL",
+				"UPSTASH_REDIS_REST_URL",
+				"UPSTASH_REDIS_REST_TOKEN"
+			]
+		},
+		"@rimecut/provider-tracking-yolov8n#build": {
+			"dependsOn": ["^build", "@rimecut/plugin-tracking#build"],
+			"outputs": ["dist/**"]
+		},
+		"@rimecut/plugin-tracking#build": {
+			"dependsOn": ["^build"],
+			"outputs": ["dist/**", "wasm/pkg/**"]
+		},
+		"@rimecut/plugin-api#build": {
+			"outputs": ["dist/**"]
+		},
+		"check-types": {
+			"dependsOn": ["^check-types"]
+		},
+		"dev": {
+			"persistent": true,
+			"cache": false,
+			"env": [
+				"NEXT_PUBLIC_SITE_URL",
+				"RIMECUT_PLUGIN_CANDIDATES",
+				"DATABASE_URL",
+				"UPSTASH_REDIS_REST_URL",
+				"UPSTASH_REDIS_REST_TOKEN"
+			]
+		},
+		"preview": {
+			"persistent": true,
+			"cache": false
+		},
+		"deploy": {
+			"cache": false
+		},
+		"lint": {
+			"dependsOn": ["^lint"],
+			"cache": false
+		},
+		"lint:fix": {
+			"dependsOn": ["^lint:fix"],
+			"cache": false
+		},
+		"format": {
+			"dependsOn": ["^format"]
+		},
+		"tauri:dev": {
+			"persistent": true,
+			"cache": false
+		},
+		"tauri:build": {
+			"dependsOn": ["^build"],
+			"outputs": ["src-tauri/target/**"],
+			"cache": false
+		}
+	}
+}

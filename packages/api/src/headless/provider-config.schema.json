@@ -1,0 +1,32 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://rimecut.dev/schemas/provider-config.schema.json",
+	"title": "RimeCut Provider Config Envelope",
+	"description": "Skeleton the loader wraps around every provider-specific config blob persisted inside `ProviderSelection.config` (docs/rimecut-refactor.md §14.3.1). Individual providers publish a `configSchema` path (relative to their plugin package) that describes the `settings` object; the envelope guarantees identity + capability version stay in lockstep with the ProviderSet lockfile.",
+	"type": "object",
+	"required": ["providerId", "capabilityId", "settings"],
+	"additionalProperties": false,
+	"properties": {
+		"providerId": {
+			"type": "string",
+			"pattern": "^[a-z0-9]+(?:\\.[a-z0-9-]+)+$",
+			"description": "Reverse-DNS provider id; MUST equal the enclosing `ProviderSelection.providerId`."
+		},
+		"capabilityId": {
+			"type": "string",
+			"pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)+/v\\d+$",
+			"description": "Capability id including the `/vN` suffix; MUST equal the ProviderSet key that persists this envelope."
+		},
+		"configVersion": {
+			"type": "integer",
+			"minimum": 1,
+			"default": 1,
+			"description": "Provider-owned monotonic version. Consumers reject settings authored by a newer configVersion than they can migrate."
+		},
+		"settings": {
+			"type": "object",
+			"description": "Free-form provider-owned config validated against the provider's configSchema path.",
+			"additionalProperties": true
+		}
+	}
+}

@@ -1,0 +1,64 @@
+import type { ExportFormat, ExportQuality } from "./index";
+import { buildExportVideoEncoderConfig, getExportVideoCodec } from "./encoder";
+import type { FrameRate } from "rimecut-wasm";
+import { featureRegistry } from "@/lib/plugins/registry";
+
+export type ExportEncoderAvailability =
+	| { status: "checking" }
+	| { status: "available" }
+	| { status: "unsupported"; reason: "unavailable" | "probe-failed" };
+
+interface ProbeExportEncoderParams {
+	format: ExportFormat;
+	quality: ExportQuality;
+	width: number;
+	height: number;
+	fps: FrameRate;
+}
+
+export async function probeExportEncoder({
+	format,
+	quality,
+	width,
+	height,
+	fps,
+}: ProbeExportEncoderParams): Promise<ExportEncoderAvailability> {
+	const encodeState = featureRegistry
+		.getCodecBackendRouter()
+		.getSnapshot().encode;
+	if (encodeState.configured === "native") {
+		const capabilities = encodeState.capabilities?.encode;
+		if (encodeState.selected !== "native" || !capabilities?.available) {
+			return { status: "unsupported", reason: "unavailable" };
+		}
+		// Native capabilities use codec plugin names (`h264`/`hevc`); the
+		// container→codec mapping itself is resolved by the shared encoder
+		// policy.
+		const codec = getExportVideoCodec(format) === "hevc" ? "hevc" : "h264";
+		return capabilities.containers.includes("mp4") &&
+			capabilities.codecs.includes(codec)
+			? { status: "available" }
+			: { status: "unsupported", reason: "unavailable" };
+	}
+
+	if (typeof VideoEncoder === "undefined") {
+		return { status: "unsupported", reason: "unavailable" };
+	}
+
+	try {
+		const result = await VideoEncoder.isConfigSupported(
+			buildExportVideoEncoderConfig({
+				format,
+				quality,
+				width,
+				height,
+				fps,
+			}),
+		);
+		return result.supported
+			? { status: "available" }
+			: { status: "unsupported", reason: "unavailable" };
+	} catch {
+		return { status: "unsupported", reason: "probe-failed" };
+	}
+}

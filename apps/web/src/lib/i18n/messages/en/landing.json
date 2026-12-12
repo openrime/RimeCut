@@ -1,0 +1,29 @@
+{
+	"_meta": {
+		"namespace": "landing",
+		"description": "Public landing page: hero, nav, footer."
+	},
+	"meta": {
+		"title": "RimeCut — Open source video editor",
+		"description": "A simple but powerful video editor that gets the job done. In your browser."
+	},
+	"nav": {
+		"privacy": "Privacy",
+		"terms": "Terms",
+		"terms_of_use": "Terms of use",
+		"projects_cta": "Projects",
+		"open_menu": "Open menu",
+		"close_menu": "Close menu"
+	},
+	"hero": {
+		"tagline_open_source": "The open source",
+		"tagline_video_editor": "Video editor",
+		"subtitle": "A simple but powerful video editor that gets the job done. Works on any platform.",
+		"cta": "Try early beta"
+	},
+	"footer": {
+		"tagline": "A simple but powerful video editor.",
+		"links_heading": "Links",
+		"copyright": "© {year} RimeCut. All rights reserved."
+	}
+}

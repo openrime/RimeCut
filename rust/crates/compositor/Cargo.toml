@@ -1,0 +1,22 @@
+[package]
+name = "compositor"
+version = "0.1.15"
+edition = "2024"
+
+[dependencies]
+bytemuck = { workspace = true }
+effects = { workspace = true }
+gpu = { workspace = true }
+pollster = { workspace = true }
+masks = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+transitions = { workspace = true }
+fontdue = "0.9"
+rustybuzz = "0.20"
+woff2-patched = "0.4.0"
+
+[dev-dependencies]
+naga = { workspace = true }
+serde_json = { workspace = true }

@@ -1,0 +1,25 @@
+[package]
+name = "panorama-audio"
+version = "0.1.15"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "First-Order Ambisonics decoder for plugin-panorama (cardioid virtual-mic stereo + embedded measured-HRTF binaural filters)."
+
+[lib]
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+thiserror = "2.0.18"
+wasm-bindgen = { version = "0.2.116", optional = true }
+
+[dev-dependencies]
+# Integration tests encode known-direction sources through the oximedia
+# encoder; the decoder itself no longer depends on it.
+oximedia-spatial = "0.2"
+
+[features]
+default = []
+# `wasm` is enabled by the owning plugin's standalone WASM build.
+wasm = ["dep:wasm-bindgen"]

@@ -1,0 +1,34 @@
+[package]
+name = "rimeflow-tracking"
+version = "0.1.15"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+wasm-yolo = ["dep:rimeflow-yolov8n", "dep:rimeflow-webonnx-base", "dep:wgpu"]
+
+[dependencies]
+rimeflow-types = { path = "../rimeflow-types" }
+rimeflow-yolov8n = { path = "../../../rimeflow-yolov8n/rust/rimeflow-yolov8n", optional = true }
+image = "0.25"
+optical-flow-lk = { git = "https://github.com/caozisheng/rimeflow-lk", rev = "f34658f98bee75e9535062513d4603ec2b7f1b14" }
+pathfinding = "4"
+rimeflow-webonnx-base = { path = "../../../provider-rimeflow-webonnx-base/rust/rimeflow-webonnx-base", optional = true }
+wgpu = { version = "29", default-features = false, features = ["wgsl"], optional = true }
+
+[build-dependencies]
+rimeflow-yolov8n = { path = "../../../rimeflow-yolov8n/rust/rimeflow-yolov8n" }
+rimeflow-webonnx-base = { path = "../../../provider-rimeflow-webonnx-base/rust/rimeflow-webonnx-base", features = ["build-helper"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
+serde = { version = "1", features = ["derive"] }
+serde-wasm-bindgen = "0.6"

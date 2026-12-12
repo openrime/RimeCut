@@ -1,0 +1,719 @@
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
+import { nanoid } from "nanoid";
+import type { AgentStatus, AgentRuntimeEvent, AgentRuntime } from "rimeagent";
+import type {
+	HostAgentMessage,
+	HostToolResultSummary,
+} from "@/lib/ai/host-message-types";
+type AgentMessage = HostAgentMessage;
+import type { ExpertRole } from "@/lib/ai/roles/expert-roles";
+import { SWITCH_ROLE_TOOL_NAME } from "rimeagent";
+import { EditorCore } from "@/core";
+import type {
+	TAgentHistory,
+	TSerializedAgentMessage,
+} from "@/lib/project/types";
+import {
+	createProjectAgentRuntime,
+	agentSessionIdForProject,
+	getAgentStores,
+	isHostToolUndoable,
+} from "@/lib/ai/agent-runtime";
+import type { ToolCall } from "rimeagent";
+import type { AgentSessionEntry } from "rimeagent";
+
+const MAX_SERIALIZED_TURNS = 50;
+
+/**
+ * Durable pending approval. Persisted in the agent IndexedDB session history
+ * (run_awaiting_approval + assistant toolCalls entries) and mirrored into
+ * Zustand for the UI — never held only in memory.
+ */
+interface PendingApproval {
+	runId: string;
+	toolCallId: string;
+}
+
+function groupMessagesIntoTurns(messages: AgentMessage[]): AgentMessage[][] {
+	const turns: AgentMessage[][] = [];
+	let current: AgentMessage[] = [];
+	for (const msg of messages) {
+		if (msg.role === "user" && current.length > 0) {
+			turns.push(current);
+			current = [];
+		}
+		current.push(msg);
+	}
+	if (current.length > 0) turns.push(current);
+	return turns;
+}
+
+interface AgentState {
+	messages: AgentMessage[];
+	status: AgentStatus;
+	streamingContent: string;
+	autoMode: boolean;
+	expertRole: ExpertRole;
+	isOpen: boolean;
+	abortController: AbortController | null;
+	/** Mirrored from the durable session store; source of truth is IndexedDB. */
+	pendingApproval: PendingApproval | null;
+	/** Interrupted run awaiting explicit user resume; durable in IndexedDB. */
+	unfinishedRunId: string | null;
+	/** Session epoch; incremented to abandon an unresumable interrupted run. */
+	sessionEpoch: number;
+	activeRunId: string | null;
+
+	sendMessage: (content: string) => Promise<void>;
+	cancel: () => void;
+	clearMessages: () => void;
+	setExpertRole: (role: ExpertRole) => void;
+	setIsOpen: (open: boolean) => void;
+	toggleOpen: () => void;
+	undoTurn: (checkpointMessageId: string, turnStartMessageId: string) => void;
+	getSerializableHistory: () => TAgentHistory;
+	restoreHistory: (history: TAgentHistory) => void;
+	/** User-driven approve/deny; resumes the suspended run. */
+	decideApproval: (decision: "allow" | "deny") => Promise<void>;
+	/** User-driven resume of an interrupted run (continue button). */
+	resumeUnfinishedRun: () => Promise<void>;
+	/** Abandon an interrupted run: start a fresh session epoch. */
+	discardUnfinishedRun: () => void;
+	/** Rehydrate pendingApproval/unfinishedRunId from the durable session store. */
+	recoverRunState: () => Promise<void>;
+}
+
+/**
+ * Session ID is stable per project, plus an epoch for explicit discard of an
+ * unresumable interrupted run (the epoch persists via the store slice).
+ */
+function currentSessionId(epoch: number): string {
+	const headless = EditorCore.getInstance().getHeadlessSession();
+	const projectId = headless?.describe().projectId ?? "no-project";
+	const base = agentSessionIdForProject(projectId);
+	return epoch > 0 ? `${base}#e${epoch}` : base;
+}
+
+function appendMessage(
+	set: (partial: Partial<AgentState>) => void,
+	get: () => AgentState,
+	message: AgentMessage,
+) {
+	set({ messages: [...get().messages, message] });
+}
+
+function toolCallSummary(
+	name: string,
+	result: { success: boolean; message: string; undoable?: boolean },
+): HostToolResultSummary {
+	return {
+		name,
+		success: result.success,
+		message: result.message,
+		undoable: result.success && (result.undoable ?? false),
+	};
+}
+
+interface UnfinishedRun {
+	runId: string;
+	awaitingApproval?: Extract<
+		AgentSessionEntry,
+		{ kind: "run_awaiting_approval" }
+	>;
+}
+
+/**
+ * Analyzes durable session entries for the last run lacking a terminal
+ * record (run_completed / run_failed). run_interrupted is NOT terminal —
+ * rimeagent requires resume(runId) before any new run is accepted. Returns
+ * the awaiting-approval entry when the run suspended at the approval gate
+ * (approval UI), otherwise the bare runId (continue button).
+ */
+function analyzeUnfinishedRun(
+	entries: AgentSessionEntry[],
+): UnfinishedRun | null {
+	for (let i = entries.length - 1; i >= 0; i--) {
+		const entry = entries[i];
+		if (entry.kind !== "run_started") continue;
+		const terminal = entries.some(
+			(e) =>
+				(e.kind === "run_completed" || e.kind === "run_failed") &&
+				e.runId === entry.runId,
+		);
+		if (terminal) return null;
+		const awaiting = [...entries]
+			.reverse()
+			.find(
+				(
+					e,
+				): e is Extract<AgentSessionEntry, { kind: "run_awaiting_approval" }> =>
+					e.kind === "run_awaiting_approval" && e.runId === entry.runId,
+			);
+		return awaiting
+			? { runId: entry.runId, awaitingApproval: awaiting }
+			: { runId: entry.runId };
+	}
+	return null;
+}
+
+export const useAgentStore = create<AgentState>()(
+	persist(
+		(set, get) => ({
+			messages: [],
+			status: "idle",
+			streamingContent: "",
+			autoMode: false,
+			expertRole: "director",
+			isOpen: true,
+			abortController: null,
+			pendingApproval: null,
+			unfinishedRunId: null,
+			sessionEpoch: 0,
+			activeRunId: null,
+
+			sendMessage: async (content: string) => {
+				const state = get();
+				if (state.status !== "idle" || state.pendingApproval) return;
+
+				// rimeagent rejects a new run while the last one lacks a terminal
+				// record (abort/crash leaves run_interrupted, which is NOT terminal).
+				// Heal by resuming the interrupted run to completion first.
+				if (state.unfinishedRunId) {
+					await get().resumeUnfinishedRun();
+					if (get().unfinishedRunId) return;
+				}
+
+				const userMessage: AgentMessage = {
+					id: nanoid(),
+					role: "user",
+					content,
+					createdAt: Date.now(),
+				};
+				const abortController = new AbortController();
+				set({
+					messages: [...state.messages, userMessage],
+					status: "thinking",
+					streamingContent: "",
+					abortController,
+				});
+
+				let runtime: AgentRuntime;
+				try {
+					runtime = await createProjectAgentRuntime(
+						currentSessionId(get().sessionEpoch),
+						{
+							expertRole: get().expertRole,
+						},
+					);
+				} catch (err) {
+					appendMessage(
+						set,
+						get,
+						errorMessage(
+							(err as Error).message ?? "Failed to start agent runtime",
+						),
+					);
+					set({ status: "idle", abortController: null });
+					return;
+				}
+
+				await consumeRunEvents(
+					set,
+					get,
+					runtime.run(content, abortController.signal),
+				);
+			},
+
+			decideApproval: async (decision: "allow" | "deny") => {
+				const { pendingApproval, abortController } = get();
+				if (!pendingApproval) return;
+				// Escape action: independent of `status`; a wedged stream is
+				// aborted before resuming from the durable approval state.
+				abortController?.abort();
+				const priorApproval = pendingApproval;
+				set({ status: "thinking", pendingApproval: null });
+				try {
+					const runtime = await createProjectAgentRuntime(
+						currentSessionId(get().sessionEpoch),
+						{
+							expertRole: get().expertRole,
+						},
+					);
+					await runtime.resolveApproval(priorApproval.toolCallId, decision);
+					const freshController = new AbortController();
+					set({ abortController: freshController });
+					await consumeRunEvents(
+						set,
+						get,
+						runtime.resume(priorApproval.runId, freshController.signal),
+					);
+				} catch (err) {
+					appendMessage(
+						set,
+						get,
+						errorMessage((err as Error).message ?? "Approval failed"),
+					);
+					// Restore the card so the decision can be retried.
+					set({
+						status: "idle",
+						abortController: null,
+						pendingApproval: priorApproval,
+					});
+				}
+			},
+
+			recoverRunState: async () => {
+				if (
+					get().pendingApproval ||
+					get().unfinishedRunId ||
+					get().status !== "idle"
+				) {
+					return;
+				}
+				try {
+					const stores = await getAgentStores();
+					const snapshot = await stores.sessionStore.load(
+						currentSessionId(get().sessionEpoch),
+					);
+					if (!snapshot) return;
+					const unfinished = analyzeUnfinishedRun(snapshot.entries);
+					if (!unfinished) return;
+					if (unfinished.awaitingApproval) {
+						set({
+							pendingApproval: {
+								runId: unfinished.runId,
+								toolCallId: unfinished.awaitingApproval.toolCallId,
+							},
+						});
+					} else {
+						set({ unfinishedRunId: unfinished.runId });
+					}
+				} catch {
+					// Recovery is best-effort; a missing store is not an error surface.
+				}
+			},
+
+			resumeUnfinishedRun: async () => {
+				const { unfinishedRunId, abortController } = get();
+				if (!unfinishedRunId) return;
+				// Escape action: independent of `status`. A wedged previous run
+				// (stuck stream) is exactly what this recovers from — abort it,
+				// then resume the durable run.
+				abortController?.abort();
+				set({ status: "thinking", unfinishedRunId: null });
+				try {
+					const runtime = await createProjectAgentRuntime(
+						currentSessionId(get().sessionEpoch),
+						{
+							expertRole: get().expertRole,
+						},
+					);
+					const freshController = new AbortController();
+					set({ abortController: freshController });
+					await consumeRunEvents(
+						set,
+						get,
+						runtime.resume(unfinishedRunId, freshController.signal),
+					);
+				} catch (err) {
+					appendMessage(
+						set,
+						get,
+						errorMessage((err as Error).message ?? "Failed to resume run"),
+					);
+					// Restore the card (Discard stays reachable) and free input.
+					set({
+						status: "idle",
+						abortController: null,
+						unfinishedRunId,
+					});
+				}
+			},
+
+			discardUnfinishedRun: () => {
+				const { unfinishedRunId, abortController } = get();
+				if (!unfinishedRunId) return;
+				// Escape action: independent of `status`. rimeagent exposes no
+				// "cancel run" — an unresumable interrupted run blocks the session
+				// forever. Abort any wedged stream, bump the epoch, and the next
+				// runtime opens a fresh session ID; UI history is preserved.
+				abortController?.abort();
+				set({
+					sessionEpoch: get().sessionEpoch + 1,
+					unfinishedRunId: null,
+					activeRunId: null,
+					status: "idle",
+					streamingContent: "",
+					abortController: null,
+				});
+			},
+
+			cancel: () => {
+				const { abortController, activeRunId } = get();
+				abortController?.abort();
+				set({
+					status: "idle",
+					streamingContent: "",
+					abortController: null,
+					// The aborted run stays resumable; surface the continue button.
+					unfinishedRunId: activeRunId ?? get().unfinishedRunId,
+				});
+			},
+
+			clearMessages: () => set({ messages: [], streamingContent: "" }),
+
+			setExpertRole: (role) => set({ expertRole: role }),
+
+			setIsOpen: (open) => set({ isOpen: open }),
+
+			toggleOpen: () => set((s) => ({ isOpen: !s.isOpen })),
+
+			undoTurn: async (
+				checkpointMessageId: string,
+				turnStartMessageId: string,
+			) => {
+				const { messages } = get();
+				const msg = messages.find((m) => m.id === checkpointMessageId);
+				if (msg?.commandCheckpoint === undefined) return;
+
+				const editor = EditorCore.getInstance();
+				const target = msg.commandCheckpoint;
+				console.warn("[undo-turn] start", {
+					target,
+					current: editor.command.historyLength,
+					canUndo: editor.command.canUndo(),
+				});
+				let steps = 0;
+				try {
+					while (editor.command.historyLength > target) {
+						const depth = editor.command.historyLength;
+						await editor.command.undo();
+						if (editor.command.historyLength >= depth) return;
+						steps++;
+					}
+				} catch (err) {
+					console.warn("[undo-turn] undo step failed", {
+						steps,
+						error: err instanceof Error ? err.message : String(err),
+					});
+					return;
+				}
+				console.warn("[undo-turn] done", {
+					steps,
+					historyLength: editor.command.historyLength,
+				});
+				// Redoable entries would replay agent operations the user just
+				// rolled back; drop them so Ctrl+Z/Ctrl+Y stays coherent.
+				editor.command.clearRedo();
+
+				const cutIndex = messages.findIndex((m) => m.id === turnStartMessageId);
+				if (cutIndex >= 0) {
+					set({ messages: messages.slice(0, cutIndex) });
+				}
+			},
+
+			getSerializableHistory: (): TAgentHistory => {
+				const { messages, expertRole } = get();
+				const turns = groupMessagesIntoTurns(messages);
+				const recentTurns =
+					turns.length > MAX_SERIALIZED_TURNS
+						? turns.slice(turns.length - MAX_SERIALIZED_TURNS)
+						: turns;
+				const serialized: TSerializedAgentMessage[] = recentTurns
+					.flat()
+					.map((m) => ({
+						id: m.id,
+						role: m.role,
+						content: m.content,
+						...(m.toolCalls ? { toolCalls: m.toolCalls } : {}),
+						...(m.toolCallId ? { toolCallId: m.toolCallId } : {}),
+						...(m.toolResults ? { toolResults: m.toolResults } : {}),
+						...(m.commandCheckpoint !== undefined
+							? { commandCheckpoint: m.commandCheckpoint }
+							: {}),
+						createdAt: m.createdAt,
+					}));
+				return { messages: serialized, expertRole };
+			},
+
+			restoreHistory: (history: TAgentHistory) => {
+				const messages: AgentMessage[] = history.messages.map((m) => ({
+					id: m.id,
+					role: m.role,
+					content: m.content,
+					toolCalls: m.toolCalls,
+					toolCallId: m.toolCallId,
+					toolResults: m.toolResults,
+					// A checkpoint is an address in the previous Session's undo stack.
+					// Preserve the conversation without making that address executable.
+					commandCheckpoint: undefined,
+					createdAt: m.createdAt,
+				}));
+				set({ messages, expertRole: history.expertRole });
+				// Seed the runtime session store when the durable agent DB has no
+				// history for this project (first open after the runtime migration).
+				void seedRuntimeSession(messages);
+			},
+		}),
+		{
+			name: "agent-store",
+			partialize: (state) => ({
+				autoMode: state.autoMode,
+				expertRole: state.expertRole,
+				isOpen: state.isOpen,
+				sessionEpoch: state.sessionEpoch,
+			}),
+		},
+	),
+);
+
+/**
+ * One-time seeding of the runtime session store from legacy project-saved
+ * agent history. Runs only when the durable agent DB has no snapshot for the
+ * current session; after this the runtime owns persistence and the project
+ * document mirror is write-only (best-effort UI restore).
+ */
+async function seedRuntimeSession(messages: AgentMessage[]): Promise<void> {
+	if (messages.length === 0) return;
+	try {
+		const stores = await getAgentStores();
+		const existing = await stores.sessionStore.load(
+			currentSessionId(useAgentStore.getState().sessionEpoch),
+		);
+		if (existing && existing.entries.length > 0) return;
+		await createProjectAgentRuntime(
+			currentSessionId(useAgentStore.getState().sessionEpoch),
+			{
+				expertRole: useAgentStore.getState().expertRole,
+				initialMessages: messages,
+			},
+		);
+	} catch {
+		// Seeding is best-effort; a fresh session starts empty on failure.
+	}
+}
+
+function errorMessage(message: string): AgentMessage {
+	return {
+		id: nanoid(),
+		role: "assistant",
+		content: `Error: ${message}`,
+		createdAt: Date.now(),
+	};
+}
+
+/**
+ * Test seam: run the event mirror against a detached state snapshot.
+ */
+export async function consumeRunEventsForTest(
+	events: AsyncGenerator<AgentRuntimeEvent>,
+): Promise<{ messages: AgentMessage[] }> {
+	const state: { messages: AgentMessage[] } = { messages: [] };
+	const set = (partial: Partial<AgentState>) => {
+		Object.assign(state, partial);
+	};
+	const get = () => ({ ...state }) as AgentState;
+	await consumeRunEvents(set, get, events);
+	return state;
+}
+
+async function consumeRunEvents(
+	set: (partial: Partial<AgentState>) => void,
+	get: () => AgentState,
+	events: AsyncGenerator<AgentRuntimeEvent>,
+): Promise<void> {
+	let accumulated = "";
+	let pendingToolCalls: ToolCall[] = [];
+	let rafId: number | null = null;
+	const flushStreaming = () => {
+		rafId = null;
+		set({ status: "streaming", streamingContent: accumulated });
+	};
+	const cancelPendingFlush = () => {
+		if (rafId !== null) {
+			cancelAnimationFrame(rafId);
+			rafId = null;
+		}
+	};
+
+	const finish = () => {
+		cancelPendingFlush();
+		set({
+			status: "idle",
+			streamingContent: "",
+			abortController: null,
+		});
+	};
+
+	try {
+		for await (const event of events) {
+			switch (event.type) {
+				case "run_started":
+				case "run_resumed":
+					set({ activeRunId: event.runId });
+					break;
+
+				case "text_delta":
+					accumulated += event.payload.content;
+					if (rafId === null) rafId = requestAnimationFrame(flushStreaming);
+					break;
+
+				case "tool_calls_complete":
+					pendingToolCalls = event.payload.toolCalls;
+					break;
+
+				case "message_end": {
+					cancelPendingFlush();
+					const hasToolCalls = pendingToolCalls.length > 0;
+					const assistantMsg: AgentMessage = {
+						id: nanoid(),
+						role: "assistant",
+						content: accumulated || "",
+						// Undo button + approval lookup key off toolCalls; the
+						// checkpoint pins editor command history for undoTurn.
+						toolCalls: hasToolCalls ? pendingToolCalls : undefined,
+						commandCheckpoint: hasToolCalls
+							? EditorCore.getInstance().command.historyLength
+							: undefined,
+						createdAt: Date.now(),
+					};
+					appendMessage(set, get, assistantMsg);
+					accumulated = "";
+					pendingToolCalls = [];
+					set({ status: "thinking", streamingContent: "" });
+					break;
+				}
+
+				case "tool_result": {
+					const { toolCall, result } = event.payload;
+					const summaryResult = {
+						...result,
+						undoable:
+							result.success && isHostToolUndoable(toolCall.function.name),
+					};
+					const toolMsg: AgentMessage = {
+						id: nanoid(),
+						role: "tool",
+						content: JSON.stringify(result),
+						toolCallId: toolCall.id,
+						createdAt: Date.now(),
+					};
+					appendMessage(set, get, toolMsg);
+					// Attach the summary to the assistant message carrying the call.
+					const { messages } = get();
+					const owner = [...messages]
+						.reverse()
+						.find(
+							(m) =>
+								m.role === "assistant" &&
+								m.toolCalls?.some((tc) => tc.id === toolCall.id),
+						);
+					if (owner) {
+						set({
+							messages: messages.map((m) =>
+								m.id === owner.id
+									? {
+											...m,
+											toolCalls: m.toolCalls,
+											toolResults: [
+												...(m.toolResults ?? []),
+												toolCallSummary(toolCall.function.name, summaryResult),
+											],
+										}
+									: m,
+							),
+						});
+					}
+					if (summaryResult.undoable) {
+						const editor = EditorCore.getInstance();
+						queueMicrotask(() => {
+							editor.scenes.forceNotify();
+							editor.timeline.forceNotify();
+						});
+					}
+					break;
+				}
+
+				case "role_switch":
+					// Runtime resolved the role switch; mirror the active role badge.
+					break;
+
+				case "run_awaiting_approval":
+					set({
+						pendingApproval: {
+							runId: event.runId,
+							toolCallId: event.payload.toolCallId,
+						},
+					});
+					finish();
+					return;
+
+				case "proposal":
+					// Proposal artifacts render from artifactStore on demand; no-op here.
+					break;
+
+				case "run_completed":
+				case "run_failed":
+					set({
+						activeRunId: null,
+						pendingApproval: null,
+						unfinishedRunId: null,
+					});
+					finish();
+					return;
+
+				case "run_interrupted":
+					// Interrupted runs stay resumable (durable run_interrupted is not
+					// terminal in rimeagent); surface the continue button.
+					set({ activeRunId: null, unfinishedRunId: event.runId });
+					finish();
+					return;
+
+				case "error":
+					// Provider/stream errors surface as a chat message but are NOT
+					// terminal here: rimeagent follows with run_interrupted (or
+					// run_failed) which owns the recovery semantics. Returning now
+					// would swallow that event and hide the resume button.
+					appendMessage(set, get, errorMessage(event.payload.message));
+					break;
+			}
+		}
+		// Stream exhausted without a terminal run event (unexpected close):
+		// treat the active run as interrupted so the resume button surfaces.
+		const { activeRunId } = get();
+		if (activeRunId) {
+			set({ activeRunId: null, unfinishedRunId: activeRunId });
+		}
+		finish();
+	} catch (err) {
+		if ((err as Error).name !== "AbortError") {
+			appendMessage(
+				set,
+				get,
+				errorMessage((err as Error).message ?? "Unknown error"),
+			);
+			// Generator threw before a terminal event; keep the run resumable.
+			const { activeRunId } = get();
+			if (activeRunId) {
+				set({ activeRunId: null, unfinishedRunId: activeRunId });
+			}
+		}
+		finish();
+	}
+}
+
+/** Locate the tool name/args for a pending approval from persisted messages. */
+export function findPendingToolCall(
+	messages: AgentMessage[],
+	toolCallId: string,
+): ToolCall | undefined {
+	for (const m of [...messages].reverse()) {
+		if (m.role !== "assistant") continue;
+		const call = m.toolCalls?.find((tc) => tc.id === toolCallId);
+		if (call) return call;
+	}
+	return undefined;
+}
+
+export { SWITCH_ROLE_TOOL_NAME };

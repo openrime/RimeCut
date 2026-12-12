@@ -1,0 +1,64 @@
+{
+	"_meta": {
+		"namespace": "projects",
+		"description": "專案列表頁：頂部、工具列、排序、空狀態、對話方塊。"
+	},
+	"meta": {
+		"title": "專案 —— RimeCut",
+		"description": "瀏覽並管理你的 RimeCut 影片專案。"
+	},
+	"breadcrumb": {
+		"home": "首頁",
+		"all_projects": "所有專案"
+	},
+	"view_mode": {
+		"grid": "格線檢視",
+		"list": "清單檢視"
+	},
+	"toolbar": {
+		"select_all": "全選",
+		"sort_ascending": "遞增排序",
+		"sort_descending": "遞減排序",
+		"project_menu": "專案選單",
+		"search_placeholder": "搜尋…"
+	},
+	"sort": {
+		"created": "建立時間",
+		"modified": "修改時間",
+		"name": "名稱",
+		"duration": "時長"
+	},
+	"actions": {
+		"duplicate": "複製",
+		"delete": "刪除",
+		"rename": "重新命名",
+		"info": "資訊",
+		"new_project": "新增專案",
+		"new_project_short": "新增",
+		"clear_search": "清除搜尋",
+		"create_first_project": "建立第一個專案"
+	},
+	"defaults": {
+		"new_project_name": "新增專案"
+	},
+	"card": {
+		"created_at": "建立於 {date}",
+		"no_duration": "—"
+	},
+	"migration": {
+		"title_single": "正在升級專案",
+		"title_many": "正在升級專案",
+		"description_single": "將「{name}」從 v{from} 升級至 v{to}",
+		"description_many": "將專案從 v{from} 升級至 v{to}"
+	},
+	"empty": {
+		"no_results_heading": "找不到結果",
+		"no_results_body": "「{query}」沒有相符的結果。",
+		"no_projects_heading": "尚未有專案",
+		"no_projects_body": "從建立第一個專案開始。匯入素材、剪輯、匯出，全程在本機完成。"
+	},
+	"errors": {
+		"create_failed_title": "建立專案失敗",
+		"generic_retry": "請再試一次。"
+	}
+}

@@ -1,0 +1,49 @@
+---
+id: web-thumbnail-cache
+type: submodule-design
+status: draft
+title: Thumbnail Sampling and Cache Lifecycle
+parent: web-app
+---
+
+# Thumbnail Sampling and Cache Lifecycle
+
+## Entry Points and Scheduling
+
+[ThumbnailStripCache](service.ts) holds a progressive main-thread filmstrip atlas by media ID. Clips sharing media use the same source-time grid; [Filmstrip](../../components/editor/panels/timeline/timeline-filmstrip.tsx) draws sampled cells according to trim, retime, and zoom. Ordinary videos may show the asset cover under the first clip cell at the source start until an atlas sample covers it. A stitched panorama uses the matching library cover as atlas sample zero, displayed in every cell mapped to the first source interval. Other visible unsampled cells show a loading ring over the muted clip background. The viewport-sized canvas animates only while visible cells await sampling; completed cells immediately replace their rings, and completed failures stop animation. Reduced-motion preference retains a static ring. The timeline displays each sampled atlas cell at its mapped source-time position. Static image clips can still tile their image, and the media library displays asset covers.
+The [visibility hook](../../hooks/use-thumbnail-strip.ts) manages retain and subscriptions. When the last visible consumer leaves, unfinished tasks are canceled and completed cells retained. Media deletion, source or sampling-metadata changes, and Worker session or provider changes invalidate the old atlas and results. Rebinding a preview surface cancels its in-flight stream and retains the copied pixels. The next stream verifies the plan and resumes with missing cells.
+The [Worker controller](../../lib/headless/worker-thumbnail-controller.ts) admits only one cold sampling task across covers and filmstrips. Preview first frame, Seek, and edits take priority; playback and export can pause cold sampling. The main thread pulls cell by cell, requesting the next frame only after receiving and consuming the current one.
+If another request is waiting, a filmstrip gives up its turn after its first cell and at most every four cells on later turns. It closes its decoder and releases its temporary GPU resources before another request runs. The next turn resumes on the original grid with only the remaining cells.
+
+## Sampling Plans and Resumption
+
+The [Worker sampling entry](../../lib/headless/worker-thumbnail-sampler.ts) first uses a matching optional sampler, then falls back to the [ordinary video sampler](default-video-sampler.ts). Default frame height is 96px, targeting one frame per second with initial demand of 4–96 frames. The Worker limits cell dimensions and count within a 4096px atlas. For example, dual-track panorama allows at most 21 cells at 192×96 per cell.
+The cache retains the initial Worker plan and drawn mask. On resumption with the same source and generation, it sends the complete original plan and missing global indices. Missing indices are reused only if recomputed frame count, width, height, and duration all match the old plan; otherwise the whole grid is resampled.
+
+A dual-lens cover waits for its registered telemetry stage to finish and persists the telemetry fingerprint used to render it. The library and filmstrip share one in-flight source-start cover. A saved matching cover can paint the first source interval while the Worker waits for preview or prepares its plan. This display uses the same sampling bounds and maps the interval through trim and retime. The filmstrip then seeds its atlas from the matching 2:1 cover and asks the Worker for the remaining indices without decoding or stitching index zero again. Project restoration reuses a decodable 2:1 cover when its telemetry fingerprint matches, including sources with no telemetry fingerprint. Missing, invalid or stale covers fall back to sampling. The independent pose session resolves the active provider's source defaults.
+Optional sampleIndices in the [public sampling contract](../../../../../packages/api/src/types.ts) are global indices. Built-in ordinary and panorama samplers skip existing cells before reading pixels, retaining time positions from the original grid. Older extensions may return a full stream; the Worker releases duplicate results and delivers only missing cells. Normal completion requires every requested cell; on failure, cells already drawn in this round are retained.
+
+Every built-in filmstrip source selects the keyframe at or before its sample time, or the first keyframe when the track starts later. There is no 300 ms/cell tolerance and no fallback to exact GOP decoding. Web ordinary and panorama sampling share the independent KeyframeDecoder in provider-web-codec; both native panorama lenses request keyframesOnly from their cold source. The native decoder must reject unsupported keyframe-only requests instead of silently returning an exact frame. Every returned frame carries its actual decoded PTS for stabilization. Explicit scene snapshot/exact readers omit the keyframe-only flag and retain their existing precision.
+
+## Orientation Ownership
+
+Windows MF ordinary native cold thumbnails contain coded/unrotated pixels. Gated by `getCurrentPlatform() === "windows"` and native `openVideoSource`, the default sampler applies the asset's clockwise 90/180/270 rotation during paint, with 90/270 swapping paint extents. Cell aspect follows persisted dimension space independently of the selected decoder: only coded-axis metadata swaps its dimensions, while absent/display metadata retains display axes, including after backend switches. It restores the canvas transform after paint, including on errors. `openVideoSource` alone does not establish raw orientation. Apple preferred-transform dimensions and Android SurfaceTexture orientation are not covered by this verified contract; all non-Windows samples keep existing geometry/paint. Web samples already own display orientation and are not transformed here. Assets with panorama metadata bypass this ordinary orientation adaptation; custom panorama samplers and their paired input frames remain unchanged. The shared native video cache's exact-frame path also remains unrotated because scene-frame composition consumes asset rotation through the existing media map / Rust resolver.
+
+Restoring a legacy ordinary video on Windows probes missing rotation from the container. A recovered nonzero rotation replaces the dimensions with display axes and invalidates the old cover. These small geometry fields accompany registered Worker requests so a replacement cover can use them before they are persisted.
+
+## Resource Ownership and Budgets
+
+[Worker transport](../../lib/headless/worker-adapter.ts) closes bitmaps when delivery fails or late thumbnail results arrive unclaimed. After successful delivery, the main-thread recipient closes the bitmap after drawing or discarding invalid/stale frames. Cancellation first revokes consumer demand; the Worker drains in-flight sampling and releases local resources before relinquishing the cold-sampling slot.
+New streams wait for queued preview surface operations to settle. Surface detach drains streams using the old compositor, and host file staging can continue because it owns only the temporary source. Closing media, changing providers and disposing a session still drain the corresponding staging work.
+The [pixel budget](pixel-budget.ts) limits main-thread atlases and plan reservations to 8 MiB. The single cold task can reserve 24 MiB for its working surfaces and transfer buffers, which include the two 512² panorama inputs, independent rendering textures and outputs, and bounded native responses.
+
+The cold task can also hold one full-size Web decoded sample of up to 128 MiB. The ordinary video and panorama samplers use the sample's allocation size when its pixel format is available. An opaque frame is estimated at four bytes per coded pixel, which admits 7680×4320 UHD and 8192×4096 equirectangular frames. The sampler releases the sample and its reservation after downsampling, including on cancellation or failure. The logical limit across the atlas, cold working surfaces, and decoded sample is 160 MiB. If admission fails, sampling stops and keeps the cells already drawn.
+The [sampling context](sampler-context.ts) prepares the GPU through the current compositor provider. Panorama streams decode and downscale serially, releasing each source sample separately. Independent rendering uses its own texture namespace and stabilization session, avoiding changes to preview dimensions, textures, parameters, and decoder state. The namespace is released after task draining.
+Browser-internal decoding pools, driver allocations, and full-resolution decode/copy inside native providers require target-platform measurements. The application logical ledger provides executable admission constraints; actual peak and steady-state usage are still recorded per platform.
+
+## Regression Entry Points
+
+[Cache regressions](__tests__/service.test.ts) cover cell-by-cell delivery, resume after cancellation, generation/source switches, and atlas admission.
+[Worker regressions](../../lib/headless/worker-thumbnail-sampler.test.ts) cover missing-cell requests and budget rejection; [transport regressions](../../lib/headless/worker-adapter.test.ts) cover late-frame release after Worker failure.
+[Scheduling regressions](../../lib/headless/worker-thumbnail-controller.test.ts) cover preview priority, cancellation, and fair turns for posters and visible filmstrips. [Transport regressions](../../lib/headless/worker-adapter.test.ts) also cover new requests during preview surface replacement.
+See the [template spec](../../lib/templates/SPEC.md) for template cover sources and display priorities. Issue #51 tracks real-media, cross-platform, and dedicated performance acceptance.

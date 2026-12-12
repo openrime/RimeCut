@@ -1,0 +1,333 @@
+{
+	"workflows": [
+		{
+			"id": "workflow-cross-fade",
+			"keywords": [
+				"转场",
+				"过渡",
+				"cross-fade",
+				"dissolve",
+				"淡入淡出",
+				"fade"
+			],
+			"title": "Cross-Fade Between Two Clips",
+			"steps": "1. get_timeline → confirm adjacent clips on the same video track\n2. If gap exists → trim_element or move_element to close\n3. list_transitions → confirm available types\n4. add_transition({ transitionType: \"Cross Dissolve\", duration: 1.0 })\n5. get_timeline → verify transition applied",
+			"category": "transition"
+		},
+		{
+			"id": "workflow-fade-to-black",
+			"keywords": ["黑场", "fade black", "场景切换", "scene change"],
+			"title": "Fade to Black Between Scenes",
+			"steps": "1. get_timeline → find the cut point between scenes\n2. Ensure clips are adjacent on same track\n3. add_transition({ transitionType: \"Fade Black\", duration: 1.5 })\n4. get_timeline → verify",
+			"category": "transition"
+		},
+		{
+			"id": "workflow-picture-in-picture",
+			"keywords": [
+				"画中画",
+				"PIP",
+				"picture-in-picture",
+				"overlay",
+				"叠加",
+				"小窗"
+			],
+			"title": "Picture-in-Picture",
+			"steps": "1. add_track({ type: \"overlay\" }) → create overlay track if needed\n2. add_video({ mediaId: \"...\", startTime: 0 }) → add PIP video on overlay\n3. update_element({ elementId: \"<new>\", transform: { scaleX: 0.3, scaleY: 0.3, positionX: 0.8, positionY: 0.2 } })\n4. trim_element to match main clip duration if needed",
+			"category": "composition"
+		},
+		{
+			"id": "workflow-split-screen",
+			"keywords": ["分屏", "split screen", "双屏", "side by side"],
+			"title": "Split Screen (Side by Side)",
+			"steps": "1. get_timeline → read canvas width W (positions use center0 pixels)\n2. add_track({ type: \"overlay\" }) and add_video on overlay track\n3. update_element clip A → transform: { positionX: -W/4, scaleX: 0.5, scaleY: 0.5 }\n4. update_element clip B → transform: { positionX: W/4, scaleX: 0.5, scaleY: 0.5 }\n5. Sync durations with trim_element",
+			"category": "composition"
+		},
+		{
+			"id": "workflow-title-sequence",
+			"keywords": ["片头", "标题", "title", "intro", "开场", "title sequence"],
+			"title": "Title Card / Intro Sequence",
+			"steps": "1. add_text({ content: \"Title\", startTime: 0, duration: 5, fontSize: 24, color: \"#ffffff\" })\n2. get_timeline → get text element ID\n3. Fade in: upsert_keyframe({ elementId: \"<text>\", propertyPath: \"opacity\", time: 0, value: 0 })\n4. upsert_keyframe({ elementId: \"<text>\", propertyPath: \"opacity\", time: 1, value: 1 })\n5. Fade out: upsert_keyframe at time=4 value=1, time=5 value=0",
+			"category": "text"
+		},
+		{
+			"id": "workflow-lower-third",
+			"keywords": ["字幕", "下方标注", "lower third", "name tag", "caption"],
+			"title": "Lower-Third Caption / Name Tag",
+			"steps": "1. add_text({ content: \"Speaker Name\", startTime: 2.5, duration: 4, fontSize: 12 })\n2. get_timeline → get text element ID and canvas height H\n3. update_element({ elementId: \"<text>\", transform: { positionX: 0, positionY: 0.35*H } }) → center0 pixel offsets",
+			"category": "text"
+		},
+		{
+			"id": "workflow-bgm-fade",
+			"keywords": [
+				"背景音乐",
+				"BGM",
+				"配乐",
+				"音乐淡入",
+				"淡出",
+				"background music"
+			],
+			"title": "Add BGM with Fade In/Out",
+			"steps": "1. add_audio({ mediaId: \"...\", startTime: 0 })\n2. get_timeline → get audio element ID\n3. set_element_volume({ elementId: \"<audio>\", volume: 0.3 }) → base level\n4. Fade in: upsert_keyframe(elementId, \"volume\", 0, 0) then upsert_keyframe(elementId, \"volume\", 2, 0.3)\n5. Fade out: upsert_keyframe near end → 0.3, then at end → 0",
+			"category": "audio"
+		},
+		{
+			"id": "workflow-split-remove-section",
+			"keywords": [
+				"剪切",
+				"删除",
+				"去掉",
+				"剪掉",
+				"remove section",
+				"cut out",
+				"delete part"
+			],
+			"title": "Split and Remove Middle Section",
+			"steps": "1. get_timeline → confirm element and time range\n2. split_element({ elementId: \"clip1\", time: 5.0 }) → creates new element at 5s\n3. get_timeline → find the new element IDs (IMPORTANT: IDs change after split)\n4. split_element({ elementId: \"<second-half>\", time: 10.0 })\n5. get_timeline → get the middle section ID\n6. delete_elements({ elementIds: [\"<middle-section>\"] })",
+			"category": "editing"
+		},
+		{
+			"id": "workflow-speed-ramp",
+			"keywords": [
+				"变速",
+				"慢动作",
+				"快进",
+				"speed ramp",
+				"slow motion",
+				"fast forward",
+				"速度"
+			],
+			"title": "Speed Ramp / Slow Motion",
+			"steps": "1. get_timeline → find target element\n2. split_element at the section boundary\n3. get_timeline → get new element IDs\n4. set_speed({ elementId: \"<section>\", speed: 0.5 }) for slow-mo or speed: 2.0 for fast\n5. Note: changing speed changes visible duration proportionally",
+			"category": "editing"
+		},
+		{
+			"id": "workflow-color-grade",
+			"keywords": ["调色", "色彩", "LUT", "color grade", "滤镜", "风格化"],
+			"title": "Apply Color Grading / LUT",
+			"steps": "1. list_luts() → see available LUT presets by category\n2. add_lut({ lutId: \"<chosen-lut>\", elementId: \"<target>\" })\n3. get_timeline → verify LUT applied",
+			"category": "color"
+		},
+		{
+			"id": "workflow-add-effect-overlay",
+			"keywords": ["特效", "叠加特效", "glitch", "blur", "effect", "粒子"],
+			"title": "Add Standalone Effect Overlay",
+			"steps": "1. list_effects() → see available effects\n2. add_effect({ effectType: \"<type>\", startTime: 2.0, duration: 3.0 })\n3. get_timeline → verify placement",
+			"category": "color"
+		},
+		{
+			"id": "workflow-ken-burns",
+			"keywords": ["Ken Burns", "缓慢缩放", "pan and zoom", "zoom", "相片动画"],
+			"title": "Ken Burns Effect (Slow Zoom + Pan)",
+			"steps": "1. get_timeline and list_animatable_properties → find image/video element and units\n2. Start state: upsert_keyframe scaleX=1.0, scaleY=1.0, positionX=0 at time=0\n3. End state: upsert_keyframe scaleX=1.3, scaleY=1.3, positionX=120 pixels at end time\n4. Use interpolation: \"linear\" for smooth motion; get_keyframes returns persisted IDs for editing",
+			"category": "animation"
+		},
+		{
+			"id": "workflow-rearrange-clips",
+			"keywords": ["重排", "调整顺序", "rearrange", "reorder", "swap", "交换"],
+			"title": "Rearrange Clip Order",
+			"steps": "1. get_timeline → note current positions of all clips\n2. move_element({ elementId: \"<clipB>\", startTime: <clipA's startTime> })\n3. move_element({ elementId: \"<clipA>\", startTime: <clipB's original startTime> })\n4. get_timeline → verify no overlaps",
+			"category": "editing"
+		},
+		{
+			"id": "workflow-batch-subtitles",
+			"keywords": [
+				"批量字幕",
+				"逐条字幕",
+				"subtitles",
+				"batch text",
+				"多行字幕"
+			],
+			"title": "Add Multiple Subtitles in Sequence",
+			"steps": "1. get_timeline → determine total duration, segment points and canvas height H\n2. For each segment: add_text({ content: \"...\", startTime: <segment start>, duration: <segment length>, fontSize: 12 })\n3. get_timeline → get text IDs\n4. For each: update_element({ elementId: \"<text>\", transform: { positionX: 0, positionY: 0.35*H } }) → center0 pixels",
+			"category": "text"
+		},
+		{
+			"id": "workflow-watermark",
+			"keywords": ["水印", "logo", "watermark", "品牌", "角标"],
+			"title": "Add Watermark / Logo Overlay",
+			"steps": "1. add_track({ type: \"overlay\" }) → ensure overlay track exists\n2. add_video({ mediaId: \"<logo>\", startTime: 0 })\n3. get_timeline → get element ID and canvas W x H\n4. update_element({ elementId: \"<logo>\", transform: { scaleX: 0.15, scaleY: 0.15, positionX: 0.4*W, positionY: -0.4*H }, opacity: 0.7 }) → center0 pixel offsets\n5. trim_element to match total duration",
+			"category": "composition"
+		},
+		{
+			"id": "workflow-audio-ducking",
+			"keywords": ["音频躲避", "ducking", "压低背景音乐", "voice over", "旁白"],
+			"title": "Audio Ducking (Lower BGM During Voice)",
+			"steps": "1. get_timeline → identify voice and BGM elements\n2. For voice segments, add BGM volume keyframes:\n   upsert_keyframe(bgmId, \"volume\", voiceStart - 0.5, 0.3) → normal level\n   upsert_keyframe(bgmId, \"volume\", voiceStart, 0.1) → ducked level\n   upsert_keyframe(bgmId, \"volume\", voiceEnd, 0.1) → still ducked\n   upsert_keyframe(bgmId, \"volume\", voiceEnd + 0.5, 0.3) → back to normal",
+			"category": "audio"
+		},
+		{
+			"id": "workflow-montage",
+			"keywords": ["蒙太奇", "montage", "快速剪辑", "集锦", "highlight"],
+			"title": "Quick Cut Montage / Highlight Reel",
+			"steps": "1. get_timeline → see all clips\n2. For each clip, trim_element to keep best 2-3 seconds\n3. Ensure clips are tightly sequenced with no gaps\n4. Add fast transitions: add_transition({ transitionType: \"Cross Dissolve\", duration: 0.3 }) between each pair\n5. Add upbeat BGM: add_audio + set_element_volume",
+			"category": "editing"
+		},
+		{
+			"id": "workflow-outro-card",
+			"keywords": ["片尾", "结尾", "outro", "end card", "end screen", "结束"],
+			"title": "End Card / Outro Screen",
+			"steps": "1. get_timeline → find total duration and canvas height H\n2. add_text({ content: \"Thanks for watching!\", startTime: <end - 5>, duration: 5, fontSize: 22, color: \"#ffffff\" })\n3. get_timeline → get text element ID\n4. Add fade-in: upsert_keyframe opacity 0→1 over 1s\n5. Optionally create CTA text and update_element to positionY: 0.15*H (center0 pixels)",
+			"category": "text"
+		},
+		{
+			"id": "workflow-freeze-frame",
+			"keywords": ["定格", "freeze frame", "静帧", "暂停画面"],
+			"title": "Freeze Frame Effect",
+			"steps": "1. get_timeline → find the video clip and timeline moment to freeze\n2. freeze_frame({ elementId: \"<video-clip>\", time: 5.0 }) → adds a 5-second still image on a new adjacent track above the source at the requested time\n3. The original video remains whole; no existing clip is split or shifted\n4. Optionally add text overlay on the freeze frame",
+			"category": "editing"
+		},
+		{
+			"id": "workflow-multi-transition",
+			"keywords": [
+				"批量转场",
+				"所有转场",
+				"统一转场",
+				"add transitions to all",
+				"全部"
+			],
+			"title": "Add Transitions to All Cut Points",
+			"steps": "1. get_timeline → find all adjacent clip pairs on the main track\n2. For each adjacent pair (clipA, clipB):\n   add_transition({ transitionType: \"Cross Dissolve\", duration: 0.8, elementAId: clipA, elementBId: clipB })\n3. get_timeline → verify all transitions applied",
+			"category": "transition"
+		},
+		{
+			"id": "workflow-j-cut",
+			"keywords": [
+				"J-cut",
+				"J剪",
+				"音频先入",
+				"audio lead",
+				"split edit",
+				"声音先行"
+			],
+			"title": "J-Cut (Audio Leads Video)",
+			"steps": "1. get_timeline → identify clip A (current scene) and clip B (next scene)\n2. Ensure clips are on the same video track and adjacent\n3. If clip B has audio, split its audio to a separate Audio track or use overlay\n4. Extend clip B's audio earlier (move_element or trim_element) so it starts 1-2s before clip B's video\n5. Use volume keyframes to fade in the leading audio:\n   upsert_keyframe(audioB, \"volume\", 0, 0) → upsert_keyframe(audioB, \"volume\", 1.0, targetVolume)\n6. get_timeline → verify audio leads the video transition",
+			"category": "editing"
+		},
+		{
+			"id": "workflow-l-cut",
+			"keywords": [
+				"L-cut",
+				"L剪",
+				"音频延续",
+				"audio trail",
+				"split edit",
+				"声音延续"
+			],
+			"title": "L-Cut (Audio Trails Video)",
+			"steps": "1. get_timeline → identify clip A (current scene) and clip B (next scene)\n2. Clip A's audio should continue playing over clip B's video\n3. Split clip A's audio to a separate Audio track if needed\n4. Extend clip A's audio duration beyond clip A's video end by 1-2s using trim_element\n5. Add fade-out keyframes on the trailing audio:\n   upsert_keyframe(audioA, \"volume\", trailStart, currentVolume) → upsert_keyframe(audioA, \"volume\", trailEnd, 0)\n6. get_timeline → verify audio trails into the next scene",
+			"category": "editing"
+		},
+		{
+			"id": "workflow-match-cut",
+			"keywords": [
+				"匹配剪辑",
+				"match cut",
+				"graphic match",
+				"视觉匹配",
+				"相似剪辑"
+			],
+			"title": "Match Cut (Visual Similarity Transition)",
+			"steps": "1. get_timeline → find the two clips to match-cut between\n2. Trim clip A to end on the frame with the matching visual element\n3. Trim clip B to start on the frame with the corresponding visual element\n4. Ensure clips are adjacent (no gap) on the same track\n5. Use a very short Cross Dissolve (0.2-0.3s) or hard cut for the match:\n   add_transition({ transitionType: \"Cross Dissolve\", duration: 0.2, elementAId: \"<A>\", elementBId: \"<B>\" })\n6. Review the cut — the visual similarity should create a seamless transition",
+			"category": "editing"
+		},
+		{
+			"id": "workflow-color-correction-cst",
+			"keywords": [
+				"色彩校正",
+				"CST",
+				"color correction",
+				"色彩空间转换",
+				"white balance",
+				"白平衡",
+				"exposure",
+				"曝光"
+			],
+			"title": "Color Correction with CST Approach",
+			"steps": "1. get_timeline → find all clips that need color correction\n2. list_luts() → check for CST-related or correction LUTs\n3. Apply appropriate LUT to each clip for LOG-to-Rec.709 conversion:\n   add_lut({ lutId: \"<correction-lut>\", elementId: \"<clip>\" })\n4. For consistency across scenes, apply the same LUT category to all clips\n5. get_timeline → verify all clips have consistent color treatment\n\nNote: For best results, color grade AFTER picture lock (all video editing finalized)",
+			"category": "color"
+		},
+		{
+			"id": "workflow-export-social",
+			"keywords": [
+				"导出",
+				"输出",
+				"社交媒体",
+				"export",
+				"YouTube",
+				"TikTok",
+				"Instagram",
+				"Reels",
+				"平台"
+			],
+			"title": "Export for Social Media Platforms",
+			"steps": "Platform-specific export recommendations:\n\n1. **YouTube 4K**: MP4, H.264/H.265, 3840x2160, 45-60 Mbps, 24/30 fps\n2. **YouTube HD**: MP4, H.264, 1920x1080, 8-12 Mbps, 24/30 fps\n3. **Instagram Reels/TikTok**: MP4, 1080x1920 (9:16), 10-15 Mbps, 30/60 fps\n4. **General Archive**: ProRes 422 HQ or ProRes 4444 for maximum quality\n\nTips:\n- Always export at higher bitrate than platform minimum (platform will re-compress)\n- Audio: AAC, 48kHz, stereo, -14 LUFS for YouTube\n- Check aspect ratio matches target platform before exporting",
+			"category": "export"
+		},
+		{
+			"id": "workflow-rough-to-fine",
+			"keywords": [
+				"粗剪",
+				"精剪",
+				"rough cut",
+				"fine cut",
+				"精修",
+				"节奏调整",
+				"refine"
+			],
+			"title": "Rough Cut to Fine Cut Refinement",
+			"steps": "1. get_timeline → review the rough cut structure\n2. **Trim**: For each clip, use trim_element to tighten in/out points — remove dead air and hesitations\n3. **Pacing**: Adjust cut rhythm:\n   - Action/music: 1-3s per cut\n   - Vlog/tutorial: 5-15s per cut\n   - Documentary: 8-20s per cut\n4. **J/L Cuts**: Add split edits at key transitions for smoother flow\n5. **Remove gaps**: Use move_element to close any gaps between clips\n6. **Add B-Roll**: Place supporting footage on overlay tracks to cover speaker pauses\n7. get_timeline → verify timing and flow before moving to Picture Lock",
+			"category": "editing"
+		},
+		{
+			"id": "workflow-voiceover",
+			"keywords": [
+				"旁白",
+				"配音",
+				"voiceover",
+				"narration",
+				"解说",
+				"voice over",
+				"VO"
+			],
+			"title": "Add Voiceover / Narration",
+			"steps": "1. add_audio({ mediaId: \"<voiceover>\", startTime: 0 }) → add voiceover on Audio track\n2. get_timeline → get voiceover element ID\n3. set_element_volume({ elementId: \"<vo>\", volume: 0.9 }) → set voice level high\n4. If BGM exists, duck it during voiceover:\n   upsert_keyframe(bgmId, \"volume\", voStart - 0.5, 0.3)\n   upsert_keyframe(bgmId, \"volume\", voStart, 0.1)\n   upsert_keyframe(bgmId, \"volume\", voEnd, 0.1)\n   upsert_keyframe(bgmId, \"volume\", voEnd + 0.5, 0.3)\n5. Align voiceover timing to match video content using move_element or trim_element",
+			"category": "audio"
+		},
+		{
+			"id": "workflow-cinematic-bars",
+			"keywords": [
+				"电影遮幅",
+				"信箱",
+				"cinematic bars",
+				"letterbox",
+				"2.35",
+				"宽银幕",
+				"cinematic aspect"
+			],
+			"title": "Cinematic Letterbox (Widescreen Bars)",
+			"steps": "1. get_timeline → read canvas height H\n2. add_text({ content: \" \", startTime: 0, duration: <total-video-duration>, fontSize: 8 }) → create top bar\n3. get_timeline → get top bar ID\n4. update_element({ elementId: \"<top-bar>\", transform: { positionX: 0, positionY: -0.44*H, scaleX: 3.0, scaleY: 0.12 }, color: \"#000000\" }) → center0 pixel offsets\n5. Repeat for bottom bar at positionY: 0.44*H",
+			"category": "composition"
+		},
+		{
+			"id": "workflow-countdown-timer",
+			"keywords": ["倒计时", "计时器", "countdown", "timer", "倒数"],
+			"title": "Countdown / Timer Overlay",
+			"steps": "1. For each second of the countdown, create a text overlay:\n   add_text({ content: \"3\", startTime: 0, duration: 1, fontSize: 30, color: \"#ffffff\" })\n   add_text({ content: \"2\", startTime: 1, duration: 1, fontSize: 30, color: \"#ffffff\" })\n   add_text({ content: \"1\", startTime: 2, duration: 1, fontSize: 30, color: \"#ffffff\" })\n2. get_timeline → get all text element IDs\n3. For each, add scale animation:\n   upsert_keyframe(el, \"transform.scaleX\", 0, 1.5) → upsert_keyframe(el, \"transform.scaleX\", 0.8, 1.0)\n   upsert_keyframe(el, \"opacity\", 0.8, 1) → upsert_keyframe(el, \"opacity\", 1.0, 0)",
+			"category": "text"
+		},
+		{
+			"id": "workflow-reaction-cam",
+			"keywords": [
+				"反应镜头",
+				"反应",
+				"reaction",
+				"reaction cam",
+				"facecam",
+				"面部摄像头"
+			],
+			"title": "Reaction Camera (Facecam Over Main Content)",
+			"steps": "1. get_timeline → verify main content and read canvas W x H\n2. add_track({ type: \"overlay\" })\n3. add_video({ mediaId: \"<reaction>\", startTime: 0 })\n4. get_timeline → get reaction element ID\n5. update_element({ elementId: \"<reaction>\", transform: { scaleX: 0.25, scaleY: 0.25, positionX: -0.35*W, positionY: 0.3*H } }) → center0 pixel offsets\n6. Optionally add border\n7. trim_element to match main video duration",
+			"category": "composition"
+		}
+	]
+}

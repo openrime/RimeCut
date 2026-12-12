@@ -1,0 +1,17 @@
+{
+	"name": "@rimecut/rimeflow-yolov8n",
+	"version": "0.2.0",
+	"license": "Apache-2.0",
+	"private": false,
+	"description": "Public canonical YOLOv8n model operator source shared by Web and Premium native adapters",
+	"files": [
+		"rust"
+	],
+	"sideEffects": false,
+	"rimecut-rust": {
+		"workspace": "../../Cargo.toml",
+		"packages": [
+			"rimeflow-yolov8n"
+		]
+	}
+}

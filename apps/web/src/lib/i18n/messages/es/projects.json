@@ -1,0 +1,64 @@
+{
+	"_meta": {
+		"namespace": "projects",
+		"description": "Página de proyectos: cabecera, barra de herramientas, orden, estado vacío, diálogos."
+	},
+	"meta": {
+		"title": "Proyectos — RimeCut",
+		"description": "Explora y gestiona tus proyectos de vídeo de RimeCut."
+	},
+	"breadcrumb": {
+		"home": "Inicio",
+		"all_projects": "Todos los proyectos"
+	},
+	"view_mode": {
+		"grid": "Vista de cuadrícula",
+		"list": "Vista de lista"
+	},
+	"toolbar": {
+		"select_all": "Seleccionar todo",
+		"sort_ascending": "Ordenar ascendente",
+		"sort_descending": "Ordenar descendente",
+		"project_menu": "Menú del proyecto",
+		"search_placeholder": "Buscar…"
+	},
+	"sort": {
+		"created": "Creado",
+		"modified": "Modificado",
+		"name": "Nombre",
+		"duration": "Duración"
+	},
+	"actions": {
+		"duplicate": "Duplicar",
+		"delete": "Eliminar",
+		"rename": "Renombrar",
+		"info": "Información",
+		"new_project": "Nuevo proyecto",
+		"new_project_short": "Nuevo",
+		"clear_search": "Borrar búsqueda",
+		"create_first_project": "Crear tu primer proyecto"
+	},
+	"defaults": {
+		"new_project_name": "Nuevo proyecto"
+	},
+	"card": {
+		"created_at": "Creado el {date}",
+		"no_duration": "—"
+	},
+	"migration": {
+		"title_single": "Actualizando proyecto",
+		"title_many": "Actualizando proyectos",
+		"description_single": "Actualizando «{name}» de v{from} a v{to}",
+		"description_many": "Actualizando proyectos de v{from} a v{to}"
+	},
+	"empty": {
+		"no_results_heading": "Sin resultados",
+		"no_results_body": "Tu búsqueda de «{query}» no ha devuelto resultados.",
+		"no_projects_heading": "Aún no hay proyectos",
+		"no_projects_body": "Empieza creando tu primer proyecto. Importa medios, edita y exporta tus vídeos. Todo en privado."
+	},
+	"errors": {
+		"create_failed_title": "No se pudo crear el proyecto",
+		"generic_retry": "Vuelve a intentarlo."
+	}
+}

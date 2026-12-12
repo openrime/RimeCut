@@ -1,0 +1,29 @@
+{
+	"_meta": {
+		"namespace": "landing",
+		"description": "Öffentliche Startseite: Hero, Navigation, Footer."
+	},
+	"meta": {
+		"title": "RimeCut — Open-Source-Videoeditor",
+		"description": "Ein einfacher, aber leistungsstarker Videoeditor. Direkt im Browser."
+	},
+	"nav": {
+		"privacy": "Datenschutz",
+		"terms": "Bedingungen",
+		"terms_of_use": "Nutzungsbedingungen",
+		"projects_cta": "Projekte",
+		"open_menu": "Menü öffnen",
+		"close_menu": "Menü schließen"
+	},
+	"hero": {
+		"tagline_open_source": "Der Open-Source-",
+		"tagline_video_editor": "Videoeditor",
+		"subtitle": "Ein einfacher, aber leistungsstarker Videoeditor, der die Arbeit erledigt. Läuft auf jeder Plattform.",
+		"cta": "Early Beta ausprobieren"
+	},
+	"footer": {
+		"tagline": "Ein einfacher, aber leistungsstarker Videoeditor.",
+		"links_heading": "Links",
+		"copyright": "© {year} RimeCut. Alle Rechte vorbehalten."
+	}
+}

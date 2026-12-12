@@ -1,0 +1,21 @@
+[Unit]
+Description=RimeCut read-only Git dependency mirror
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/rimecut/git-mirror.env
+ExecStart=/usr/bin/git daemon --reuseaddr --verbose --export-all --base-path=${RIMECUT_GIT_MIRROR_ROOT} --listen=${RIMECUT_GIT_MIRROR_LISTEN} --port=${RIMECUT_GIT_MIRROR_PORT} ${RIMECUT_GIT_MIRROR_ROOT}
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=default.target

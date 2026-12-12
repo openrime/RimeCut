@@ -1,0 +1,29 @@
+{
+	"_meta": {
+		"namespace": "common",
+		"description": "アプリ全体で共有される動作・ラベル・エラー文字列。"
+	},
+	"actions": {
+		"save": "保存",
+		"cancel": "キャンセル",
+		"confirm": "確定",
+		"retry": "再試行",
+		"close": "閉じる",
+		"delete": "削除",
+		"rename": "名前を変更"
+	},
+	"language": {
+		"label": "言語",
+		"switch_hint": "メニュー、パネル、ダイアログで使用する言語を選択します。"
+	},
+	"editor_header": {
+		"exit_project": "プロジェクトを閉じる",
+		"shortcuts": "ショートカット",
+		"capability": "機能診断",
+		"acknowledgement": "謝辞"
+	},
+	"errors": {
+		"runtime_error_title": "ランタイムエラー",
+		"no_stack": "（スタックなし）"
+	}
+}

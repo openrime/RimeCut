@@ -1,0 +1,128 @@
+﻿import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { buildTauriEnvironment, hasTauriFeature } from "./build-tauri.mjs";
+
+const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const workflow = Bun.YAML.parse(
+	readFileSync(resolve(repositoryRoot, ".github/workflows/ci.yml"), "utf8"),
+);
+
+test("GitHub workflow uses read-only repository access", () => {
+	assert.deepEqual(workflow.permissions, { contents: "read" });
+	assert.deepEqual(workflow.on.push.branches, ["main"]);
+	assert.deepEqual(workflow.on.pull_request.branches, ["main"]);
+	assert.ok(Object.hasOwn(workflow.on, "workflow_dispatch"));
+});
+
+test("WASM producer uses the repository Cargo target layout expected by wasm-pack", () => {
+	assert.equal(workflow.env.CARGO_TARGET_DIR, undefined);
+	const build = workflow.jobs["build-wasm"];
+	assert.equal(build["runs-on"], "ubuntu-24.04");
+	assert.ok(
+		build.steps.some((step) => step.run === "node scripts/build-wasm.mjs"),
+	);
+	const artifact = build.steps.find(
+		(step) => step.uses === "actions/upload-artifact@v4",
+	);
+	assert.equal(artifact.with.path, "rust/wasm/pkg/");
+	assert.equal(artifact.with["if-no-files-found"], "error");
+});
+
+test("public plugin build consumes WASM and uploads explicit generated paths", () => {
+	const build = workflow.jobs["build-plugins"];
+	assert.equal(build.needs, "build-wasm");
+	assert.ok(
+		build.steps.some(
+			(step) =>
+				step.run === "node scripts/with-bun.mjs bun run build:plugins:runtime",
+		),
+	);
+	const artifact = build.steps.find(
+		(step) =>
+			step.uses === "actions/upload-artifact@v4" &&
+			step.with.name === "public-plugins",
+	);
+	assert.ok(artifact.with.path.includes("packages/plugin-tracking/dist/"));
+	assert.ok(!artifact.with.path.includes("packages/*/dist/"));
+});
+
+test("portable checks download both build artifacts before installation", () => {
+	const job = workflow.jobs.portable;
+	assert.deepEqual(job.needs, ["build-wasm", "build-plugins"]);
+	const names = job.steps
+		.filter((step) => step.uses === "actions/download-artifact@v4")
+		.map((step) => step.with.name);
+	assert.deepEqual(names, ["core-wasm", "public-plugins"]);
+	assert.ok(
+		job.steps.findIndex((step) =>
+			step.run?.includes("bun install --frozen-lockfile"),
+		) > 1,
+	);
+});
+
+test("portable matrix retains separate lint, type, test and Web build gates", () => {
+	assert.deepEqual(workflow.jobs.portable.strategy.matrix.task, [
+		"lint",
+		"typecheck",
+		"test-ts",
+		"build-web",
+	]);
+	const lint = workflow.jobs.portable.steps.find(
+		(step) => step.if === "matrix.task == 'lint'",
+	);
+	assert.ok(lint.run.includes("scripts/lint-changed.mjs"));
+	assert.ok(lint.run.includes("scripts/verify-api-package.mjs"));
+	assert.ok(!lint.run.includes("bun run lint"));
+	const portableSteps = workflow.jobs.portable.steps;
+	assert.ok(
+		portableSteps.some(
+			(step) =>
+				step.if === "matrix.task == 'build-web'" &&
+				step.run?.includes("rustup target add wasm32-unknown-unknown"),
+		),
+	);
+	assert.ok(
+		portableSteps.some(
+			(step) =>
+				step.if === "matrix.task == 'build-web'" &&
+				step.uses === "jetli/wasm-pack-action@v0.4.0",
+		),
+	);
+	assert.ok(
+		portableSteps.some(
+			(step) =>
+				step.if === "matrix.task == 'test-ts'" &&
+				step.run?.includes("apt-get install --no-install-recommends -y ffmpeg"),
+		),
+	);
+	assert.ok(
+		portableSteps.some(
+			(step) =>
+				step.if === "matrix.task == 'test-ts'" &&
+				step.run === "bun test --parallel=1 --timeout=30000",
+		),
+	);
+	assert.equal(
+		workflow.jobs["test-rust-logic"].steps.at(-1).run,
+		"cargo test --locked -p time -p bridge",
+	);
+});
+
+test("Tauri builds retain the WebDriver feature environment wrapper", () => {
+	assert.equal(
+		hasTauriFeature(["--features", "e2e-webdriver"], "e2e-webdriver"),
+		true,
+	);
+	assert.equal(
+		hasTauriFeature(["--features=e2e-webdriver"], "e2e-webdriver"),
+		true,
+	);
+	assert.equal(
+		buildTauriEnvironment(["--features", "e2e-webdriver"], {})
+			.VITE_RIMECUT_E2E_WEBDRIVER,
+		"1",
+	);
+});

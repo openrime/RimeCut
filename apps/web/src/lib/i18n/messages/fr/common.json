@@ -1,0 +1,29 @@
+{
+	"_meta": {
+		"namespace": "common",
+		"description": "Actions, libellés et erreurs partagés dans toute l’application."
+	},
+	"actions": {
+		"save": "Enregistrer",
+		"cancel": "Annuler",
+		"confirm": "Confirmer",
+		"retry": "Réessayer",
+		"close": "Fermer",
+		"delete": "Supprimer",
+		"rename": "Renommer"
+	},
+	"language": {
+		"label": "Langue",
+		"switch_hint": "Choisissez la langue des menus, panneaux et boîtes de dialogue."
+	},
+	"editor_header": {
+		"exit_project": "Quitter le projet",
+		"shortcuts": "Raccourcis",
+		"capability": "Capacités",
+		"acknowledgement": "Remerciements"
+	},
+	"errors": {
+		"runtime_error_title": "Erreur d’exécution",
+		"no_stack": "(pas de pile)"
+	}
+}

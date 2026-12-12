@@ -1,0 +1,77 @@
+{
+	"name": "@rimecut/plugin-tracking",
+	"version": "0.1.16",
+	"private": false,
+	"description": "Object tracking plugin for RimeCut",
+	"rimecut-plugin": {
+		"id": "tracking",
+		"type": "content",
+		"apiVersion": "^0.5.0",
+		"platforms": [
+			"web",
+			"macos",
+			"windows",
+			"linux",
+			"ios",
+			"android"
+		],
+		"requiresCapabilities": [
+			"compute.tracking.track/v1"
+		],
+		"wasm": [
+			{
+				"id": "tracking",
+				"binary": "dist/rimeflow_tracking_bg.wasm",
+				"simd": true
+			}
+		]
+	},
+	"rimecut-rust": {
+		"workspace": "../../Cargo.toml",
+		"packages": [
+			"rimeflow-types",
+			"rimeflow-tracking"
+		]
+	},
+	"type": "module",
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
+		},
+		"./wasm": {
+			"types": "./wasm/pkg/rimeflow_tracking.d.ts",
+			"import": "./wasm/pkg/rimeflow_tracking.js",
+			"default": "./wasm/pkg/rimeflow_tracking.js"
+		}
+	},
+	"files": [
+		"dist",
+		"wasm/pkg",
+		"rimecut-rust"
+	],
+	"sideEffects": false,
+	"scripts": {
+		"build:wasm": "node ../../scripts/build-plugin-wasm.mjs --crate-dir rust/rimeflow-tracking --out-dir wasm/pkg --out-name rimeflow_tracking --features wasm-yolo",
+		"build": "bun run build:wasm && node scripts/dedupe-wasm-imports.js && tsup && node ../../scripts/stage-plugin-wasm.mjs wasm/pkg rimeflow_tracking .",
+		"typecheck": "tsc --noEmit",
+		"prepack": "bun run build"
+	},
+	"dependencies": {
+		"@rimecut/tracking-contract": "^0.1.16",
+		"lucide-react": "^0.468.0"
+	},
+	"peerDependencies": {
+		"@rimecut/api": "^0.5.0",
+		"react": ">=18"
+	},
+	"devDependencies": {
+		"@rimecut/api": "^0.5.0",
+		"@types/react": "^19.0.0",
+		"tsup": "^8.5.1",
+		"typescript": "6.0.2"
+	}
+}

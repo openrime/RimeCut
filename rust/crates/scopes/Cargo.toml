@@ -1,0 +1,12 @@
+[package]
+name = "scopes"
+version = "0.1.15"
+edition = "2024"
+
+[lib]
+path = "src/scopes.rs"
+crate-type = ["rlib"]
+
+[dependencies]
+oximedia-scopes = "0.2"
+thiserror = { workspace = true }

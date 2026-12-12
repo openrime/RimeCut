@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-openMediaFileDescriptor"
+description = "Enables the openMediaFileDescriptor command without any pre-configured scope."
+commands.allow = ["openMediaFileDescriptor"]
+
+[[permission]]
+identifier = "deny-openMediaFileDescriptor"
+description = "Denies the openMediaFileDescriptor command without any pre-configured scope."
+commands.deny = ["openMediaFileDescriptor"]

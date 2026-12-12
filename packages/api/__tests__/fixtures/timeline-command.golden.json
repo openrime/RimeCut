@@ -1,0 +1,674 @@
+{
+	"$comment": "TimelineEditCommand wire protocol v1.0.0 shared serde fixture (Task 0.2). Each case is a command envelope that must round-trip byte-identically through TS JSON.parse/stringify and Rust serde_json (canonical JSON comparison). Consumed by packages/api/__tests__/timeline-command-serde.test.ts and rust/crates/rimecut-headless/tests/timeline_command_serde.rs.",
+	"protocolVersion": "1.21.0",
+	"cases": [
+		{
+			"name": "gauge-binding-v1-20",
+			"command": {
+				"kind": "timeline.edit-element",
+				"commandId": "cmd-gauge-binding",
+				"expectedRevision": 0,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"sourceTrackId": "overlay",
+					"elementId": "gauge",
+					"action": "set-gauge-binding",
+					"slot": "value",
+					"value": "speed"
+				}
+			}
+		},
+		{
+			"name": "gauge-units-v1-20",
+			"command": {
+				"kind": "timeline.edit-element",
+				"commandId": "cmd-gauge-units",
+				"expectedRevision": 0,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"sourceTrackId": "overlay",
+					"elementId": "gauge",
+					"action": "set-gauge-unit-system",
+					"unitSystem": "imperial"
+				}
+			}
+		},
+		{
+			"name": "resize-canonical-delta-v1-20",
+			"command": {
+				"kind": "timeline.resize",
+				"commandId": "cmd-resize",
+				"expectedRevision": 0,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elements": [{ "trackId": "main", "elementId": "el-1" }],
+					"side": "left",
+					"deltaTime": -60000,
+					"ripplePolicy": "leave"
+				}
+			}
+		},
+		{
+			"name": "edit-mask-replace-list-portable-v1-13",
+			"command": {
+				"kind": "timeline.edit-mask",
+				"commandId": "cmd-mask-replace",
+				"expectedRevision": 0,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "el-1",
+					"sourceTrackId": "main",
+					"action": "replace-list",
+					"masks": [
+						{
+							"id": "mask-freeform",
+							"type": "freeform",
+							"params": {
+								"path": [
+									{
+										"id": "point-1",
+										"x": 0,
+										"y": 1,
+										"inX": -0.1,
+										"inY": 0,
+										"outX": 0.1,
+										"outY": 0,
+										"pointVendor": { "retained": [null, true, 3] }
+									}
+								],
+								"closed": false,
+								"feather": 4,
+								"metadata": {
+									"nested": [null, true, 3, { "future": "retained" }]
+								}
+							},
+							"vendor": { "retained": { "array": [false, null, 7] } }
+						}
+					]
+				}
+			}
+		},
+		{
+			"name": "edit-effect-add-complete",
+			"command": {
+				"kind": "timeline.edit-effect",
+				"commandId": "cmd-effect-add",
+				"expectedRevision": 0,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "el-1",
+					"sourceTrackId": "main",
+					"action": "add",
+					"effect": {
+						"id": "fx-new",
+						"type": "blur",
+						"enabled": true,
+						"params": { "radius": 4 },
+						"vendor": { "retained": true }
+					}
+				}
+			}
+		},
+		{
+			"name": "set-element-state-v1-11",
+			"command": {
+				"kind": "timeline.set-element-state",
+				"commandId": "cmd-element-state-1",
+				"expectedRevision": 12,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "el-1",
+					"sourceTrackId": "main",
+					"hidden": true,
+					"isSourceAudioEnabled": false
+				}
+			}
+		},
+		{
+			"name": "toggle-source-audio-recovery-v1-11",
+			"command": {
+				"kind": "timeline.toggle-source-audio",
+				"commandId": "cmd-source-audio-1",
+				"expectedRevision": 13,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "el-1",
+					"sourceTrackId": "main",
+					"audioElementId": "unused-audio",
+					"newTrackId": "unused-audio-track",
+					"mediaAvailable": false
+				}
+			}
+		},
+		{
+			"name": "edit-bookmark-toggle",
+			"command": {
+				"kind": "timeline.edit-bookmark",
+				"commandId": "cmd-edit-bookmark-toggle",
+				"expectedRevision": 0,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"action": "toggle",
+					"time": 60000
+				}
+			}
+		},
+		{
+			"name": "set-track-state-main-both-v1-9",
+			"command": {
+				"kind": "timeline.set-track-state",
+				"commandId": "cmd-track-state-main",
+				"expectedRevision": 0,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"trackId": "main",
+					"muted": false,
+					"hidden": true
+				}
+			}
+		},
+		{
+			"name": "set-track-state-hidden-only-v1-9",
+			"command": {
+				"kind": "timeline.set-track-state",
+				"commandId": "cmd-track-state-hidden",
+				"expectedRevision": 0,
+				"sceneId": "scene-main",
+				"payload": { "payloadVersion": 1, "trackId": "text", "hidden": false }
+			}
+		},
+		{
+			"name": "add-track-default-placement-v1-9",
+			"command": {
+				"kind": "timeline.add-track",
+				"commandId": "cmd-track-default",
+				"expectedRevision": 0,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"type": "effect",
+					"trackId": "fx",
+					"placement": "default",
+					"displayIndex": 0
+				}
+			}
+		},
+		{
+			"name": "insert-minimal",
+			"command": {
+				"kind": "timeline.insert",
+				"commandId": "cmd-insert-1",
+				"expectedRevision": 3,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"trackId": "track-video-1",
+					"element": {
+						"id": "element-clip-a",
+						"type": "video",
+						"startTime": 0,
+						"duration": 240000,
+						"trimStart": 0,
+						"trimEnd": 0,
+						"params": {},
+						"mediaId": "m-clip-1",
+						"name": "Clip",
+						"sourceDuration": 2400000
+					}
+				}
+			}
+		},
+		{
+			"name": "insert-with-anchor",
+			"command": {
+				"kind": "timeline.insert",
+				"commandId": "cmd-insert-2",
+				"expectedRevision": 4,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"trackId": "track-video-1",
+					"beforeElementId": "element-clip-a",
+					"element": {
+						"id": "element-clip-b",
+						"type": "image",
+						"startTime": 240000,
+						"duration": 120000,
+						"trimStart": 0,
+						"trimEnd": 0,
+						"params": {
+							"opacity": 1
+						},
+						"mediaId": "m-clip-1",
+						"name": "Clip",
+						"sourceDuration": 2400000
+					}
+				}
+			}
+		},
+		{
+			"name": "trim-all-fields",
+			"command": {
+				"kind": "timeline.trim",
+				"commandId": "cmd-trim-1",
+				"expectedRevision": 5,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-a",
+					"startTime": 60000,
+					"duration": 180000,
+					"trimStart": 10000,
+					"trimEnd": 0
+				}
+			}
+		},
+		{
+			"name": "trim-partial-fields",
+			"command": {
+				"kind": "timeline.trim",
+				"commandId": "cmd-trim-2",
+				"expectedRevision": 6,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-a",
+					"duration": 90000
+				}
+			}
+		},
+		{
+			"name": "move-with-time",
+			"command": {
+				"kind": "timeline.move",
+				"commandId": "cmd-move-1",
+				"expectedRevision": 7,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-a",
+					"toTrackId": "track-video-2",
+					"position": 0
+				}
+			}
+		},
+		{
+			"name": "split",
+			"command": {
+				"kind": "timeline.split",
+				"commandId": "cmd-split-1",
+				"expectedRevision": 8,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-a",
+					"splitAtTime": 120000
+				}
+			}
+		},
+		{
+			"name": "delete",
+			"command": {
+				"kind": "timeline.delete",
+				"commandId": "cmd-delete-1",
+				"expectedRevision": 9,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-b"
+				}
+			}
+		},
+		{
+			"name": "ripple-delete",
+			"command": {
+				"kind": "timeline.ripple-delete",
+				"commandId": "cmd-ripple-1",
+				"expectedRevision": 10,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-b",
+					"gapPolicy": "close"
+				}
+			}
+		},
+		{
+			"name": "unknown-fields-rejected-source",
+			"command": {
+				"kind": "timeline.trim",
+				"commandId": "cmd-trim-3",
+				"expectedRevision": 11,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-a",
+					"duration": 50000,
+					"futureField": true
+				}
+			},
+			"expectReject": true
+		},
+		{
+			"name": "add-track-v1-2",
+			"command": {
+				"kind": "timeline.add-track",
+				"commandId": "cmd-at-1",
+				"expectedRevision": 5,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"type": "video",
+					"trackId": "track-v9",
+					"name": "V9"
+				}
+			}
+		},
+		{
+			"name": "add-bookmark-v1-2",
+			"command": {
+				"kind": "timeline.add-bookmark",
+				"commandId": "cmd-bm-1",
+				"expectedRevision": 6,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"time": 60000,
+					"label": "mark"
+				}
+			}
+		},
+		{
+			"name": "set-transition-v1-2",
+			"command": {
+				"kind": "timeline.set-transition",
+				"commandId": "cmd-ts-1",
+				"expectedRevision": 7,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementAId": "el-a",
+					"elementBId": "el-b",
+					"transition": {
+						"id": "tr-1",
+						"type": "dissolve",
+						"duration": 24000,
+						"params": {},
+						"enabled": true
+					}
+				}
+			}
+		},
+		{
+			"name": "remove-transition-v1-2",
+			"command": {
+				"kind": "timeline.remove-transition",
+				"commandId": "cmd-ts-2",
+				"expectedRevision": 8,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementAId": "el-a",
+					"elementBId": "el-b"
+				}
+			}
+		},
+		{
+			"name": "set-effect-v1-2",
+			"command": {
+				"kind": "timeline.set-effect",
+				"commandId": "cmd-se-1",
+				"expectedRevision": 9,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "el-1",
+					"effect": {
+						"id": "fx-1",
+						"type": "blur",
+						"params": {
+							"radius": 4
+						},
+						"enabled": true
+					}
+				}
+			}
+		},
+		{
+			"name": "set-mask-v1-2",
+			"command": {
+				"kind": "timeline.set-mask",
+				"commandId": "cmd-sm-1",
+				"expectedRevision": 10,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "el-1",
+					"mask": {
+						"id": "mk-1",
+						"type": "rectangle",
+						"params": {
+							"x": 0,
+							"y": 0,
+							"w": 100,
+							"h": 100
+						}
+					}
+				}
+			}
+		},
+		{
+			"name": "set-animation-v1-2",
+			"command": {
+				"kind": "timeline.set-animation",
+				"commandId": "cmd-sa-1",
+				"expectedRevision": 11,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "el-1",
+					"propertyPath": "opacity",
+					"keyframes": [
+						{
+							"id": "k1",
+							"time": 0,
+							"value": 1
+						},
+						{
+							"id": "k2",
+							"time": 60000,
+							"value": 0
+						}
+					]
+				}
+			}
+		},
+		{
+			"name": "edit-transition-add-complete-v1-14",
+			"command": {
+				"kind": "timeline.edit-transition",
+				"commandId": "cmd-transition-add",
+				"expectedRevision": 14,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"action": "add",
+					"sourceTrackId": "main",
+					"elementAId": "el-1",
+					"elementBId": "el-2",
+					"transitionId": "tr-domain",
+					"type": "plugin:transition",
+					"params": {
+						"nested": { "metadata": [null, true, 3, { "future": "retained" }] }
+					},
+					"duration": 60000
+				}
+			}
+		},
+		{
+			"name": "edit-animation-upsert-v1-15",
+			"command": {
+				"kind": "timeline.edit-animation",
+				"commandId": "cmd-animation-upsert",
+				"expectedRevision": 15,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"sourceTrackId": "main",
+					"elementId": "el-1",
+					"action": "upsert",
+					"propertyPath": "opacity",
+					"descriptor": {
+						"version": 1,
+						"target": {
+							"kind": "element-param",
+							"elementType": "video",
+							"paramKey": "opacity"
+						},
+						"codec": "scalar-number-v1",
+						"value": {
+							"type": "number",
+							"defaultValue": 1,
+							"min": 0,
+							"max": 1,
+							"step": 0.01
+						}
+					},
+					"time": 60000,
+					"value": 0.5,
+					"keyframeId": "opacity-mid"
+				}
+			}
+		},
+		{
+			"name": "edit-animation-continuous-precision-v1-21",
+			"command": {
+				"kind": "timeline.edit-animation",
+				"commandId": "cmd-animation-continuous",
+				"expectedRevision": 21,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"sourceTrackId": "main",
+					"elementId": "el-1",
+					"action": "property-value",
+					"propertyPath": "opacity",
+					"descriptor": {
+						"version": 1,
+						"target": {
+							"kind": "element-param",
+							"elementType": "video",
+							"paramKey": "opacity"
+						},
+						"codec": "scalar-number-v1",
+						"value": {
+							"type": "number",
+							"defaultValue": 1,
+							"min": 0,
+							"max": 1,
+							"step": 0.01,
+							"precision": "continuous"
+						}
+					},
+					"capturedTime": 60000,
+					"value": 0.5000000000000001,
+					"keyframeId": "opacity-continuous"
+				}
+			}
+		},
+		{
+			"name": "edit-retime-set-constant-v1-15",
+			"command": {
+				"kind": "timeline.edit-retime",
+				"commandId": "cmd-retime-constant",
+				"expectedRevision": 16,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"sourceTrackId": "main",
+					"elementId": "el-1",
+					"action": "set-constant",
+					"rate": 1.5,
+					"maintainPitch": true
+				}
+			}
+		},
+		{
+			"name": "edit-movement-update-range-v1-16",
+			"command": {
+				"kind": "timeline.edit-movement",
+				"commandId": "cmd-movement-range",
+				"expectedRevision": 17,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"sourceTrackId": "main",
+					"elementId": "el-1",
+					"action": "update-range",
+					"movementId": "movement-1",
+					"startTime": 12.5,
+					"duration": 60000
+				}
+			}
+		},
+		{
+			"name": "paste-portable-v1-18",
+			"command": {
+				"kind": "timeline.paste",
+				"commandId": "cmd-paste",
+				"expectedRevision": 0,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"time": -120000,
+					"tracks": [
+						{
+							"sourceTrackId": "main",
+							"newTrackId": "paste-track",
+							"trackType": "video",
+							"elements": [
+								{
+									"newElementId": "paste-clip",
+									"elementData": {
+										"type": "video",
+										"name": "",
+										"startTime": -60000,
+										"duration": 60000,
+										"trimStart": 0,
+										"trimEnd": 0,
+										"params": { "opaque": [null, true] }
+									}
+								}
+							]
+						}
+					]
+				}
+			}
+		},
+		{
+			"name": "edit-element-set-name-v1-20",
+			"command": {
+				"kind": "timeline.edit-element",
+				"commandId": "cmd-set-name",
+				"expectedRevision": 18,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"sourceTrackId": "main",
+					"elementId": "el-1",
+					"action": "set-name",
+					"name": "Renamed clip"
+				}
+			}
+		}
+	]
+}

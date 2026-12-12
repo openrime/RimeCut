@@ -1,0 +1,91 @@
+{
+	"_meta": {
+		"namespace": "editor.params",
+		"description": "エレメントのパラメーターラベル（トランスフォーム、不透明度、ブレンドモード、オーディオ、テキスト）。"
+	},
+	"element": {
+		"transform": {
+			"position_x": "位置 X",
+			"position_y": "位置 Y",
+			"scale_x": "スケール X",
+			"scale_y": "スケール Y",
+			"rotate": "回転"
+		},
+		"opacity": "不透明度",
+		"blend_mode": "ブレンドモード",
+		"volume": "音量",
+		"muted": "ミュート"
+	},
+	"text": {
+		"content": "内容",
+		"content_default": "デフォルトテキスト",
+		"font_family": "フォント",
+		"font_size": "フォントサイズ",
+		"color": "色",
+		"text_align": "揃え",
+		"align_left": "左揃え",
+		"align_center": "中央揃え",
+		"align_right": "右揃え",
+		"font_weight": "太さ",
+		"weight_normal": "標準",
+		"weight_bold": "太字",
+		"font_style": "スタイル",
+		"style_normal": "標準",
+		"style_italic": "イタリック",
+		"text_decoration": "文字装飾",
+		"decoration_none": "なし",
+		"decoration_underline": "下線",
+		"decoration_line_through": "取り消し線",
+		"letter_spacing": "字間",
+		"line_height": "行の高さ",
+		"background_enabled": "背景を有効化",
+		"background_color": "背景色",
+		"background_radius": "背景の角丸",
+		"background_padding_x": "背景の内側余白 X",
+		"background_padding_y": "背景の内側余白 Y",
+		"background_offset_x": "背景の位置 X",
+		"background_offset_y": "背景の位置 Y"
+	},
+	"mask": {
+		"position_x": "X",
+		"position_y": "Y",
+		"width": "幅",
+		"height": "高さ",
+		"rotation": "回転",
+		"scale": "スケール",
+		"feather": "ぼかし",
+		"stroke_width": "線幅",
+		"stroke_color": "線の色",
+		"stroke_alignment": "線の位置",
+		"stroke_inside": "内側",
+		"stroke_center": "中央",
+		"stroke_outside": "外側",
+		"font_size": "サイズ",
+		"letter_spacing": "字間",
+		"line_height": "行の高さ",
+		"content": "内容",
+		"font": "フォント"
+	},
+	"blend_mode_option": {
+		"normal": "通常",
+		"darken": "暗く",
+		"multiply": "乗算",
+		"color_burn": "焼き込みカラー",
+		"lighten": "明るく",
+		"screen": "スクリーン",
+		"plus_lighter": "加算（明るく）",
+		"color_dodge": "覆い焼きカラー",
+		"overlay": "オーバーレイ",
+		"soft_light": "ソフトライト",
+		"hard_light": "ハードライト",
+		"difference": "差の絶対値",
+		"exclusion": "除外",
+		"hue": "色相",
+		"saturation": "彩度",
+		"color": "カラー",
+		"luminosity": "輝度"
+	},
+	"keyframe": {
+		"toggle_hint": "「{label}」のキーフレームを切り替え"
+	}
+}

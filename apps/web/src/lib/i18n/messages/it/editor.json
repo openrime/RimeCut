@@ -1,0 +1,80 @@
+{
+	"_meta": {
+		"namespace": "editor",
+		"description": "Shell principale dell’editor: menu superiore, pulsante Esporta, vista scene."
+	},
+	"toasts": {
+		"rename_failed_title": "Impossibile rinominare il progetto",
+		"delete_failed_title": "Impossibile eliminare il progetto",
+		"generic_retry": "Riprova"
+	},
+	"export": {
+		"button": "Esporta",
+		"popover_title_idle": "Esporta progetto",
+		"popover_title_active": "Esportazione in corso",
+		"cancel": "Annulla",
+		"failed_heading": "Esportazione fallita",
+		"unknown_error": "Si è verificato un errore sconosciuto",
+		"copy": "Copia",
+		"retry": "Riprova",
+		"progress_max": "100%",
+		"progress_current": "{percent, number, ::percent .}",
+		"section": {
+			"quality": "Qualità",
+			"resolution": "Risoluzione",
+			"audio": "Audio",
+			"encoder": "Codificatore",
+			"save_location": "Percorso di salvataggio"
+		},
+		"quality_option": {
+			"efficient": "Efficiente ({bitrate} Mbps)",
+			"balanced": "Bilanciata ({bitrate} Mbps)",
+			"high": "Alta qualità ({bitrate} Mbps)"
+		},
+		"include_audio": "Includi l’audio nell’esportazione",
+		"encoder": {
+			"h264": "H.264 — MP4",
+			"hevc": "HEVC — MP4",
+			"checking": "Verifica della codifica hardware…",
+			"hardware": "Codifica hardware",
+			"unsupported": "Codifica hardware non disponibile",
+			"probe_failed": "Impossibile verificare il supporto del codificatore hardware.",
+			"current_config_unsupported": "La configurazione {encoder} corrente non supporta la codifica hardware. Riduci risoluzione, frequenza fotogrammi o qualità."
+		},
+		"save_location": {
+			"default": "Cartella download (predefinita del browser)",
+			"browse": "Scegli percorso…",
+			"clear": "Ripristina"
+		}
+	},
+	"scenes": {
+		"sheet_title": "Scene",
+		"sheet_title_select_mode": "Seleziona scene ({count})",
+		"sheet_description": "Trascina per riordinare le scene",
+		"sheet_description_select_mode": "Seleziona le scene da eliminare",
+		"new_scene": "Nuova scena",
+		"new_scene_dialog_title": "Nuova scena",
+		"new_scene_dialog_description": "Crea una nuova scena vuota.",
+		"new_scene_placeholder": "Nome scena",
+		"create": "Crea",
+		"default_scene_name": "Scena senza titolo",
+		"select": "Seleziona",
+		"cancel_select": "Annulla",
+		"delete_selected": "Elimina ({count})",
+		"empty": "Nessuna scena",
+		"main_badge": "Principale",
+		"add_to_main_track": "Aggiungi alla traccia principale",
+		"save_as_template": "Salva come modello",
+		"delete_dialog_title": "Elimina scene",
+		"delete_dialog_body_singular": "Sei sicuro di voler eliminare questa scena? Operazione irreversibile.",
+		"delete_dialog_body_plural": "Sei sicuro di voler eliminare {count} scene? Operazione irreversibile.",
+		"delete_confirm": "Elimina",
+		"toast_scene_created": "Scena «{name}» creata",
+		"toast_scene_created_failed": "Impossibile creare la scena",
+		"toast_delete_failed": "Impossibile eliminare la scena",
+		"toast_no_main_scene": "Nessuna scena principale trovata",
+		"toast_scene_empty": "La scena è vuota, nulla da aggiungere",
+		"toast_added_to_main": "«{name}» aggiunta alla traccia principale",
+		"toast_add_failed": "Impossibile aggiungere alla traccia principale"
+	}
+}

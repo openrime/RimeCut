@@ -1,0 +1,886 @@
+{
+	"$comment": "timeline.trim behavior conformance golden (Task 1.3). A command script over one seed document; each step's observable outcome (status, revision counter, error code) must be identical on the TS and Rust in-memory sessions with their SDK-backed executors. Full-result comparison (document/patch/hash) is deferred to P5 parity matrix; this pins the behavioral contract. Consumed by packages/api/__tests__/timeline-edit-conformance.test.ts and rust/crates/rimecut-headless/tests/edit_conformance.rs.",
+	"seed": {
+		"projectId": "prj-conformance",
+		"schemaVersion": 2,
+		"revision": {
+			"counter": 3,
+			"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+		},
+		"metadata": {
+			"title": "Conformance",
+			"createdAtMs": 0,
+			"updatedAtMs": 0,
+			"host": {
+				"platform": "test",
+				"appVersion": "0.5.0"
+			}
+		},
+		"providers": {},
+		"timeline": {
+			"durationMicroseconds": 4000000,
+			"frameRateNumerator": 30,
+			"frameRateDenominator": 1,
+			"sampleRate": 48000,
+			"channels": 2
+		},
+		"scenes": [
+			{
+				"sceneId": "scene-main",
+				"ownerFeatureId": "rimecut.timeline",
+				"payloadSchemaVersion": 1,
+				"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+				"payload": {
+					"sceneId": "scene-main",
+					"ownerFeatureId": "rimecut.timeline",
+					"payloadSchemaVersion": 1,
+					"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+					"scenePayload": {
+						"id": "scene-main",
+						"name": "main",
+						"isMain": true,
+						"order": 0,
+						"tracks": {
+							"overlay": [
+								{
+									"type": "video",
+									"id": "track-video-2",
+									"name": "Video 2",
+									"hidden": false,
+									"elements": []
+								}
+							],
+							"main": {
+								"type": "video",
+								"id": "main",
+								"name": "Main",
+								"hidden": false,
+								"elements": [
+									{
+										"type": "video",
+										"id": "element-clip-a",
+										"name": "clip",
+										"startTime": 0,
+										"duration": 240000,
+										"trimStart": 0,
+										"trimEnd": 0,
+										"params": {},
+										"mediaId": "m1",
+										"sourceDuration": 2400000
+									}
+								]
+							},
+							"audio": []
+						},
+						"bookmarks": [],
+						"createdAt": "2026-10-13T00:00:00Z",
+						"updatedAt": "2026-10-13T00:00:00Z"
+					}
+				}
+			}
+		]
+	},
+	"steps": [
+		{
+			"name": "applied-trim-bumps-revision",
+			"command": {
+				"kind": "timeline.trim",
+				"commandId": "cf-1",
+				"expectedRevision": 3,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-a",
+					"duration": 180000
+				}
+			},
+			"expect": {
+				"status": "applied",
+				"nextRevisionCounter": 4
+			}
+		},
+		{
+			"name": "stale-revision-rejects",
+			"command": {
+				"kind": "timeline.trim",
+				"commandId": "cf-2",
+				"expectedRevision": 3,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-a",
+					"duration": 100000
+				}
+			},
+			"expect": {
+				"status": "failed",
+				"errorCode": "project-revision-stale"
+			}
+		},
+		{
+			"name": "missing-element-rejects",
+			"command": {
+				"kind": "timeline.trim",
+				"commandId": "cf-3",
+				"expectedRevision": 4,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-missing",
+					"duration": 100000
+				}
+			},
+			"expect": {
+				"status": "failed",
+				"errorCode": "project-command-rejected"
+			}
+		},
+		{
+			"name": "replay-returns-cached-without-bump",
+			"command": {
+				"kind": "timeline.trim",
+				"commandId": "cf-1",
+				"expectedRevision": 3,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-a",
+					"duration": 180000
+				}
+			},
+			"expect": {
+				"status": "applied",
+				"nextRevisionCounter": 4
+			}
+		},
+		{
+			"name": "same-id-different-payload-rejects",
+			"command": {
+				"kind": "timeline.trim",
+				"commandId": "cf-1",
+				"expectedRevision": 4,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-a",
+					"duration": 90000
+				}
+			},
+			"expect": {
+				"status": "failed",
+				"errorCode": "project-command-rejected"
+			}
+		},
+		{
+			"name": "missing-scene-rejects",
+			"command": {
+				"kind": "timeline.trim",
+				"commandId": "cf-4",
+				"expectedRevision": 4,
+				"sceneId": "scene-none",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-a",
+					"duration": 100000
+				}
+			},
+			"expect": {
+				"status": "failed",
+				"errorCode": "project-command-rejected"
+			}
+		},
+		{
+			"name": "second-edit-on-fresh-id-bumps-again",
+			"command": {
+				"kind": "timeline.trim",
+				"commandId": "cf-5",
+				"expectedRevision": 4,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-a",
+					"duration": 150000,
+					"trimStart": 10000
+				}
+			},
+			"expect": {
+				"status": "applied",
+				"nextRevisionCounter": 5
+			}
+		},
+		{
+			"name": "insert-video-on-main",
+			"command": {
+				"kind": "timeline.insert",
+				"commandId": "cf-ins-1",
+				"expectedRevision": 5,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"trackId": "main",
+					"element": {
+						"id": "element-clip-b",
+						"type": "video",
+						"name": "Clip B",
+						"startTime": 150000,
+						"duration": 90000,
+						"trimStart": 0,
+						"trimEnd": 0,
+						"params": {},
+						"mediaId": "m1",
+						"sourceDuration": 2400000
+					}
+				}
+			},
+			"expect": {
+				"status": "applied",
+				"nextRevisionCounter": 6
+			}
+		},
+		{
+			"name": "insert-missing-track-rejects",
+			"command": {
+				"kind": "timeline.insert",
+				"commandId": "cf-ins-2",
+				"expectedRevision": 6,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"trackId": "track-none",
+					"element": {
+						"id": "element-x",
+						"type": "video",
+						"startTime": 0,
+						"duration": 10,
+						"trimStart": 0,
+						"trimEnd": 0,
+						"params": {},
+						"mediaId": "m1"
+					}
+				}
+			},
+			"expect": {
+				"status": "failed",
+				"errorCode": "project-command-rejected"
+			}
+		},
+		{
+			"name": "insert-duplicate-id-rejects",
+			"command": {
+				"kind": "timeline.insert",
+				"commandId": "cf-ins-3",
+				"expectedRevision": 6,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"trackId": "main",
+					"element": {
+						"id": "element-clip-b",
+						"type": "video",
+						"startTime": 0,
+						"duration": 10,
+						"trimStart": 0,
+						"trimEnd": 0,
+						"params": {},
+						"mediaId": "m1"
+					}
+				}
+			},
+			"expect": {
+				"status": "failed",
+				"errorCode": "project-command-rejected"
+			}
+		},
+		{
+			"name": "insert-video-without-media-id-rejects",
+			"command": {
+				"kind": "timeline.insert",
+				"commandId": "cf-ins-4",
+				"expectedRevision": 6,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"trackId": "main",
+					"element": {
+						"id": "element-y",
+						"type": "video",
+						"startTime": 0,
+						"duration": 10,
+						"trimStart": 0,
+						"trimEnd": 0,
+						"params": {}
+					}
+				}
+			},
+			"expect": {
+				"status": "failed",
+				"errorCode": "project-command-rejected"
+			}
+		},
+		{
+			"name": "insert-with-anchor-positions-element",
+			"command": {
+				"kind": "timeline.insert",
+				"commandId": "cf-ins-5",
+				"expectedRevision": 6,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"trackId": "main",
+					"beforeElementId": "element-clip-a",
+					"element": {
+						"id": "element-clip-c",
+						"type": "image",
+						"name": "Still",
+						"startTime": 0,
+						"duration": 30000,
+						"trimStart": 0,
+						"trimEnd": 0,
+						"params": {},
+						"mediaId": "m-img"
+					}
+				}
+			},
+			"expect": {
+				"status": "applied",
+				"nextRevisionCounter": 7
+			}
+		},
+		{
+			"name": "delete-removes-element",
+			"command": {
+				"kind": "timeline.delete",
+				"commandId": "cf-del-1",
+				"expectedRevision": 7,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-b"
+				}
+			},
+			"expect": {
+				"status": "applied",
+				"nextRevisionCounter": 8
+			}
+		},
+		{
+			"name": "delete-missing-element-rejects",
+			"command": {
+				"kind": "timeline.delete",
+				"commandId": "cf-del-2",
+				"expectedRevision": 8,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-b"
+				}
+			},
+			"expect": {
+				"status": "failed",
+				"errorCode": "project-command-rejected"
+			}
+		},
+		{
+			"name": "move-cross-track-with-start-time",
+			"command": {
+				"kind": "timeline.move",
+				"commandId": "cf-mv-1",
+				"expectedRevision": 8,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-c",
+					"toTrackId": "track-video-2",
+					"position": 0,
+					"startTime": 50000
+				}
+			},
+			"expect": {
+				"status": "applied",
+				"nextRevisionCounter": 9
+			}
+		},
+		{
+			"name": "move-missing-element-rejects",
+			"command": {
+				"kind": "timeline.move",
+				"commandId": "cf-mv-2",
+				"expectedRevision": 9,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-none",
+					"toTrackId": "main",
+					"position": 0
+				}
+			},
+			"expect": {
+				"status": "failed",
+				"errorCode": "project-command-rejected"
+			}
+		},
+		{
+			"name": "split-at-midpoint",
+			"command": {
+				"kind": "timeline.split",
+				"commandId": "cf-sp-1",
+				"expectedRevision": 9,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-a",
+					"splitAtTime": 75000
+				}
+			},
+			"expect": {
+				"status": "applied",
+				"nextRevisionCounter": 10
+			}
+		},
+		{
+			"name": "split-outside-element-rejects",
+			"command": {
+				"kind": "timeline.split",
+				"commandId": "cf-sp-2",
+				"expectedRevision": 10,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-a",
+					"splitAtTime": 999999
+				}
+			},
+			"expect": {
+				"status": "failed",
+				"errorCode": "project-command-rejected"
+			}
+		},
+		{
+			"name": "ripple-delete-close-shifts-later",
+			"command": {
+				"kind": "timeline.ripple-delete",
+				"commandId": "cf-rd-1",
+				"expectedRevision": 10,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-c",
+					"gapPolicy": "close"
+				}
+			},
+			"expect": {
+				"status": "applied",
+				"nextRevisionCounter": 11
+			}
+		},
+		{
+			"name": "ripple-delete-leave-keeps-position",
+			"command": {
+				"kind": "timeline.ripple-delete",
+				"commandId": "cf-rd-2",
+				"expectedRevision": 11,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-a::split-right",
+					"gapPolicy": "leave"
+				}
+			},
+			"expect": {
+				"status": "applied",
+				"nextRevisionCounter": 12
+			}
+		},
+		{
+			"name": "ripple-delete-bad-policy-rejects",
+			"command": {
+				"kind": "timeline.ripple-delete",
+				"commandId": "cf-rd-3",
+				"expectedRevision": 12,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-a",
+					"gapPolicy": "explode"
+				}
+			},
+			"expect": {
+				"status": "failed",
+				"errorCode": "project-command-rejected"
+			}
+		},
+		{
+			"name": "add-track-overlay",
+			"command": {
+				"kind": "timeline.add-track",
+				"commandId": "cf-tr-1",
+				"expectedRevision": 12,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"type": "video",
+					"trackId": "track-new",
+					"name": "New"
+				}
+			},
+			"expect": {
+				"status": "applied",
+				"nextRevisionCounter": 13
+			}
+		},
+		{
+			"name": "add-track-duplicate-rejects",
+			"command": {
+				"kind": "timeline.add-track",
+				"commandId": "cf-tr-2",
+				"expectedRevision": 13,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"type": "video",
+					"trackId": "track-new"
+				}
+			},
+			"expect": {
+				"status": "failed",
+				"errorCode": "project-command-rejected"
+			}
+		},
+		{
+			"name": "remove-track-main-rejects",
+			"command": {
+				"kind": "timeline.remove-track",
+				"commandId": "cf-tr-3",
+				"expectedRevision": 13,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"trackId": "main"
+				}
+			},
+			"expect": {
+				"status": "failed",
+				"errorCode": "project-command-rejected"
+			}
+		},
+		{
+			"name": "add-bookmark-unique-tick",
+			"command": {
+				"kind": "timeline.add-bookmark",
+				"commandId": "cf-bm-1",
+				"expectedRevision": 13,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"time": 90000
+				}
+			},
+			"expect": {
+				"status": "applied",
+				"nextRevisionCounter": 14
+			}
+		},
+		{
+			"name": "add-bookmark-duplicate-tick-rejects",
+			"command": {
+				"kind": "timeline.add-bookmark",
+				"commandId": "cf-bm-2",
+				"expectedRevision": 14,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"time": 90000
+				}
+			},
+			"expect": {
+				"status": "failed",
+				"errorCode": "project-command-rejected"
+			}
+		},
+		{
+			"name": "insert-companion-for-transition",
+			"command": {
+				"kind": "timeline.insert",
+				"commandId": "cf-tr-pre",
+				"expectedRevision": 14,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"trackId": "main",
+					"element": {
+						"id": "element-clip-d",
+						"type": "video",
+						"name": "D",
+						"startTime": 75000,
+						"duration": 60000,
+						"trimStart": 0,
+						"trimEnd": 0,
+						"params": {},
+						"mediaId": "m1",
+						"sourceDuration": 2400000
+					}
+				}
+			},
+			"expect": {
+				"status": "applied",
+				"nextRevisionCounter": 15
+			}
+		},
+		{
+			"name": "set-transition-adjacent-pair",
+			"command": {
+				"kind": "timeline.set-transition",
+				"commandId": "cf-tsn-1",
+				"expectedRevision": 15,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementAId": "element-clip-a",
+					"elementBId": "element-clip-d",
+					"transition": {
+						"id": "tr-cf",
+						"type": "dissolve",
+						"duration": 12000,
+						"params": {},
+						"enabled": true
+					}
+				}
+			},
+			"expect": {
+				"status": "applied",
+				"nextRevisionCounter": 16
+			}
+		},
+		{
+			"name": "remove-transition-pair",
+			"command": {
+				"kind": "timeline.remove-transition",
+				"commandId": "cf-tsn-2",
+				"expectedRevision": 16,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementAId": "element-clip-a",
+					"elementBId": "element-clip-d"
+				}
+			},
+			"expect": {
+				"status": "applied",
+				"nextRevisionCounter": 17
+			}
+		},
+		{
+			"name": "remove-transition-missing-rejects",
+			"command": {
+				"kind": "timeline.remove-transition",
+				"commandId": "cf-tsn-3",
+				"expectedRevision": 17,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementAId": "element-clip-a",
+					"elementBId": "element-clip-d"
+				}
+			},
+			"expect": {
+				"status": "failed",
+				"errorCode": "project-command-rejected"
+			}
+		},
+		{
+			"name": "set-effect-replace-or-append",
+			"command": {
+				"kind": "timeline.set-effect",
+				"commandId": "cf-fx-1",
+				"expectedRevision": 17,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-a",
+					"effect": {
+						"id": "fx-blur",
+						"type": "blur",
+						"params": {
+							"radius": 6
+						},
+						"enabled": true
+					}
+				}
+			},
+			"expect": {
+				"status": "applied",
+				"nextRevisionCounter": 18
+			}
+		},
+		{
+			"name": "set-effect-same-id-replaces",
+			"command": {
+				"kind": "timeline.set-effect",
+				"commandId": "cf-fx-2",
+				"expectedRevision": 18,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-a",
+					"effect": {
+						"id": "fx-blur",
+						"type": "blur",
+						"params": {
+							"radius": 12
+						},
+						"enabled": false
+					}
+				}
+			},
+			"expect": {
+				"status": "applied",
+				"nextRevisionCounter": 19
+			}
+		},
+		{
+			"name": "remove-effect-missing-rejects",
+			"command": {
+				"kind": "timeline.remove-effect",
+				"commandId": "cf-fx-3",
+				"expectedRevision": 19,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-a",
+					"effectId": "fx-none"
+				}
+			},
+			"expect": {
+				"status": "failed",
+				"errorCode": "project-command-rejected"
+			}
+		},
+		{
+			"name": "set-mask-append",
+			"command": {
+				"kind": "timeline.set-mask",
+				"commandId": "cf-mk-1",
+				"expectedRevision": 19,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-a",
+					"mask": {
+						"id": "mk-rect",
+						"type": "rectangle",
+						"params": {
+							"x": 0,
+							"y": 0,
+							"w": 10,
+							"h": 10
+						}
+					}
+				}
+			},
+			"expect": {
+				"status": "applied",
+				"nextRevisionCounter": 20
+			}
+		},
+		{
+			"name": "remove-mask",
+			"command": {
+				"kind": "timeline.remove-mask",
+				"commandId": "cf-mk-2",
+				"expectedRevision": 20,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-a",
+					"maskId": "mk-rect"
+				}
+			},
+			"expect": {
+				"status": "applied",
+				"nextRevisionCounter": 21
+			}
+		},
+		{
+			"name": "set-animation-channel",
+			"command": {
+				"kind": "timeline.set-animation",
+				"commandId": "cf-an-1",
+				"expectedRevision": 21,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-a",
+					"propertyPath": "opacity",
+					"keyframes": [
+						{
+							"id": "kf-1",
+							"time": 0,
+							"value": 1
+						}
+					]
+				}
+			},
+			"expect": {
+				"status": "applied",
+				"nextRevisionCounter": 22
+			}
+		},
+		{
+			"name": "remove-animation-channel",
+			"command": {
+				"kind": "timeline.remove-animation",
+				"commandId": "cf-an-2",
+				"expectedRevision": 22,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-a",
+					"propertyPath": "opacity"
+				}
+			},
+			"expect": {
+				"status": "applied",
+				"nextRevisionCounter": 23
+			}
+		},
+		{
+			"name": "remove-animation-missing-rejects",
+			"command": {
+				"kind": "timeline.remove-animation",
+				"commandId": "cf-an-3",
+				"expectedRevision": 23,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-a",
+					"propertyPath": "opacity"
+				}
+			},
+			"expect": {
+				"status": "failed",
+				"errorCode": "project-command-rejected"
+			}
+		},
+		{
+			"name": "set-params-merge-and-delete",
+			"command": {
+				"kind": "timeline.set-params",
+				"commandId": "cf-sp-p1",
+				"expectedRevision": 23,
+				"sceneId": "scene-main",
+				"payload": {
+					"payloadVersion": 1,
+					"elementId": "element-clip-a",
+					"params": {
+						"opacity": 0.5,
+						"volume": null
+					}
+				}
+			},
+			"expect": {
+				"status": "applied",
+				"nextRevisionCounter": 24
+			}
+		}
+	]
+}

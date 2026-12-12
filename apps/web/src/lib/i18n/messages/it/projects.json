@@ -1,0 +1,64 @@
+{
+	"_meta": {
+		"namespace": "projects",
+		"description": "Pagina progetti: intestazione, toolbar, ordinamento, stato vuoto, dialoghi."
+	},
+	"meta": {
+		"title": "Progetti — RimeCut",
+		"description": "Sfoglia e gestisci i tuoi progetti video RimeCut."
+	},
+	"breadcrumb": {
+		"home": "Home",
+		"all_projects": "Tutti i progetti"
+	},
+	"view_mode": {
+		"grid": "Vista griglia",
+		"list": "Vista elenco"
+	},
+	"toolbar": {
+		"select_all": "Seleziona tutto",
+		"sort_ascending": "Ordina crescente",
+		"sort_descending": "Ordina decrescente",
+		"project_menu": "Menu progetto",
+		"search_placeholder": "Cerca…"
+	},
+	"sort": {
+		"created": "Creato",
+		"modified": "Modificato",
+		"name": "Nome",
+		"duration": "Durata"
+	},
+	"actions": {
+		"duplicate": "Duplica",
+		"delete": "Elimina",
+		"rename": "Rinomina",
+		"info": "Info",
+		"new_project": "Nuovo progetto",
+		"new_project_short": "Nuovo",
+		"clear_search": "Cancella ricerca",
+		"create_first_project": "Crea il tuo primo progetto"
+	},
+	"defaults": {
+		"new_project_name": "Nuovo progetto"
+	},
+	"card": {
+		"created_at": "Creato il {date}",
+		"no_duration": "—"
+	},
+	"migration": {
+		"title_single": "Aggiornamento del progetto",
+		"title_many": "Aggiornamento dei progetti",
+		"description_single": "Aggiornamento di «{name}» da v{from} a v{to}",
+		"description_many": "Aggiornamento dei progetti da v{from} a v{to}"
+	},
+	"empty": {
+		"no_results_heading": "Nessun risultato",
+		"no_results_body": "La ricerca di «{query}» non ha restituito risultati.",
+		"no_projects_heading": "Nessun progetto",
+		"no_projects_body": "Inizia creando il tuo primo progetto. Importa media, modifica ed esporta i tuoi video. Tutto in privato."
+	},
+	"errors": {
+		"create_failed_title": "Impossibile creare il progetto",
+		"generic_retry": "Riprova."
+	}
+}

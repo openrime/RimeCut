@@ -1,0 +1,7 @@
+# Bun test preload: stubs `rimecut-wasm` because wasm-bindgen bundler glue
+# (rimecut_wasm.js importing *.wasm as a module) cannot load outside a
+# bundler — Bun resolves `import * as wasm from "*.wasm"` to an asset string,
+# so `wasm.__wbindgen_start` is undefined. Tests that need richer bindings
+# (e.g. compositor) override with their own mock.module.
+[test]
+preload = ["./src/test-utils/wasm-mock.ts"]

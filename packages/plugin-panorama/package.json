@@ -1,0 +1,96 @@
+{
+	"name": "@rimecut/plugin-panorama",
+	"version": "0.1.16",
+	"private": false,
+	"description": "Panorama / 360° plugin for RimeCut",
+	"rimecut-plugin": {
+		"id": "panorama",
+		"type": "composite",
+		"apiVersion": "^0.5.0",
+		"provides": [
+			{
+				"capability": "render.frame.compositor/v1"
+			}
+		],
+		"platforms": [
+			"web",
+			"macos",
+			"windows",
+			"linux",
+			"ios",
+			"android"
+		],
+		"requiresCapabilities": [
+			"compute.panorama.stitch/v1"
+		],
+		"wasm": [
+			{
+				"id": "audio",
+				"binary": "dist/panorama_audio_bg.wasm",
+				"simd": true
+			}
+		]
+	},
+	"rimecut-rust": {
+		"workspace": "../../Cargo.toml",
+		"packages": [
+			"panorama-audio"
+		]
+	},
+	"type": "module",
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
+		},
+		"./runtime": {
+			"types": "./dist/runtime.d.ts",
+			"import": "./dist/runtime.js",
+			"default": "./dist/runtime.js"
+		}
+	},
+	"files": [
+		"dist"
+	],
+	"sideEffects": false,
+	"scripts": {
+		"build:wasm": "node ../../scripts/build-plugin-wasm.mjs --crate-dir rust/panorama-audio --out-dir wasm/pkg --out-name panorama_audio --features wasm",
+		"build": "bun run build:wasm && tsup && node ../../scripts/stage-plugin-wasm.mjs wasm/pkg panorama_audio .",
+		"build:native": "node scripts/build-native.mjs",
+		"typecheck": "tsc --noEmit",
+		"verify:dist": "bun scripts/verify-dist-bundle.mjs",
+		"prepack": "bun run build && bun run build:native"
+	},
+	"dependencies": {
+		"@rimecut/media-telemetry": "^0.1.3",
+		"@rimecut/panorama-contract": "workspace:*",
+		"mediabunny": "^1.66.0",
+		"@rimecut/provider-web-codec": "workspace:*"
+	},
+	"peerDependencies": {
+		"rimecut-wasm": "^0.1.15",
+		"@rimecut/api": "^0.5.0",
+		"@rimecut/gyro-contract": "^0.2.0",
+		"react": ">=18"
+	},
+	"peerDependenciesMeta": {
+		"rimecut-wasm": {
+			"optional": true
+		},
+		"@rimecut/gyro-contract": {
+			"optional": true
+		}
+	},
+	"devDependencies": {
+		"@rimecut/gyro-contract": "workspace:*",
+		"@rimecut/api": "^0.5.0",
+		"@rimecut/provider-panorama-direct": "workspace:*",
+		"@webgpu/types": "^0.1.71",
+		"@types/react": "^19.0.0",
+		"tsup": "^8.5.1",
+		"typescript": "6.0.2"
+	}
+}

@@ -1,0 +1,97 @@
+{
+	"schemaVersion": 1,
+	"modelId": "mobile-sam",
+	"profile": {
+		"id": "akbartus-1024x684-f32",
+		"runtime": { "onnxruntimeWeb": "1.27", "executionProvider": "wasm" },
+		"input": {
+			"name": "input_image",
+			"type": "float32",
+			"shape": ["image_height", "image_width", 3],
+			"layout": "HWC",
+			"color": "RGB",
+			"range": "0..255",
+			"browserExecutionResize": { "width": 1024, "height": 684 }
+		},
+		"encoder": {
+			"file": "mobile-sam-encoder-akbartus-1024x684-f32.onnx",
+			"size": 28195125,
+			"sha256": "4125037c5e24d6ea58e201b20e8d8fbbbd1135c0b881e34a8074b8c4f07e6918",
+			"source": {
+				"repository": "https://huggingface.co/spaces/Akbartus/projects",
+				"revision": "e1813cbdd878bf0037e0e81a08c5e93fe31d66e7",
+				"path": "mobilesam.encoder.onnx"
+			},
+			"metadata": {
+				"inputs": [
+					{
+						"name": "input_image",
+						"type": "float32",
+						"shape": ["image_height", "image_width", 3]
+					}
+				],
+				"outputs": [
+					{
+						"name": "image_embeddings",
+						"type": "float32",
+						"shape": [1, 256, 64, 64]
+					}
+				]
+			}
+		},
+		"decoder": {
+			"file": "mobile-sam-decoder-akbartus-1024x684-f32.onnx",
+			"size": 16514086,
+			"sha256": "b0735abf07c7affddf20fffc3ce750f44af387ee6a7323880e909389ed15d279",
+			"source": {
+				"repository": "https://github.com/akbartus/MobileSAM-in-the-Browser",
+				"revision": "fa8e7b9215ccdc45e8a5f5b8a42892ad4b440e1f",
+				"path": "models/mobilesam.decoder.onnx"
+			},
+			"metadata": {
+				"inputs": [
+					{
+						"name": "image_embeddings",
+						"type": "float32",
+						"shape": [1, 256, 64, 64]
+					},
+					{
+						"name": "point_coords",
+						"type": "float32",
+						"shape": [1, "num_points", 2]
+					},
+					{
+						"name": "point_labels",
+						"type": "float32",
+						"shape": [1, "num_points"]
+					},
+					{
+						"name": "mask_input",
+						"type": "float32",
+						"shape": [1, 1, 256, 256]
+					},
+					{ "name": "has_mask_input", "type": "float32", "shape": [1] },
+					{ "name": "orig_im_size", "type": "float32", "shape": [2] }
+				],
+				"outputs": ["masks", "iou_predictions", "low_res_masks"]
+			}
+		},
+		"prompt": {
+			"boxPointLabels": [2, 3],
+			"pointLabels": [1, -1],
+			"origImSize": [684, 1024]
+		}
+	},
+	"licenses": [
+		{
+			"spdx": "Apache-2.0",
+			"appliesTo": "MobileSAM upstream checkpoint and architecture",
+			"source": "https://github.com/ChaoningZhang/MobileSAM/blob/master/LICENSE"
+		},
+		{
+			"spdx": "MIT",
+			"appliesTo": "Browser conversion/reference decoder repository",
+			"source": "https://github.com/akbartus/MobileSAM-in-the-Browser/blob/main/LICENSE"
+		}
+	]
+}

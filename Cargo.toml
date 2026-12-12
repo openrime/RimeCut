@@ -1,0 +1,103 @@
+[workspace]
+resolver = "2"
+members = [
+    "apps/tauri/src-tauri",
+    "rust/wasm",
+
+    "rust/crates/time",
+    "rust/crates/bridge",
+    "rust/crates/effects",
+    "rust/crates/transitions",
+    "rust/crates/gpu",
+    "rust/crates/masks",
+    "rust/crates/rimecut-cli",
+    "rust/crates/media-telemetry-types",
+    "rust/crates/media-telemetry-parser",
+    "rust/crates/compositor",
+    "rust/crates/scopes",
+    "rust/crates/rimecut-plugin-api",
+    "rust/crates/rimecut-headless",
+
+    "packages/plugin-panorama/rust/panorama-audio",
+    "packages/gyro-engine-wasm/rust/gyro-stabilizer",
+    "packages/plugin-tracking/rust/rimeflow-types",
+    "packages/plugin-tracking/rust/rimeflow-tracking",
+    "packages/rimeflow-nn-base",
+    "packages/provider-rimeflow-webonnx-base/rust/rimeflow-webonnx-base",
+    "packages/rimeflow-yolov8n/rust/rimeflow-yolov8n",
+
+	# Public workspace contains only public host/runtime crates.
+]
+
+# ── Workspace-inherited dependencies ────────────────────────────────────────
+#
+# Every internal path dep AND every external crate used by ≥ 2 workspace
+# members lives here as a single source of truth. Downstream Cargo.toml
+# files reference each with `{ workspace = true }`; feature choices remain
+# per-consumer (`{ workspace = true, features = [...] }`) because features
+# vary meaningfully (`wgpu/webgl`, `gpu/wasm`, etc.).
+#
+# Only `rust/crates/*` and crates.io / open git deps appear here. Consumers
+# living outside this table keep their explicit `path` deps, which lets
+# them evolve independently of the workspace root without touching it.
+
+[workspace.dependencies]
+
+# --- Workspace crates ---
+bridge                  = { version = "0.1.0", path = "rust/crates/bridge" }
+rimecut-plugin-api     = { version = "0.1.0", path = "rust/crates/rimecut-plugin-api" }
+rimecut-headless       = { version = "0.5.0", path = "rust/crates/rimecut-headless" }
+time                    = { version = "0.1.0", path = "rust/crates/time" }
+gpu                     = { version = "0.1.0", path = "rust/crates/gpu" }
+effects                 = { version = "0.1.0", path = "rust/crates/effects" }
+transitions             = { version = "0.1.0", path = "rust/crates/transitions" }
+masks                   = { version = "0.1.0", path = "rust/crates/masks" }
+compositor              = { version = "0.1.0", path = "rust/crates/compositor" }
+rimecut-timeline       = { version = "0.1.0", path = "rust/crates/rimecut-timeline" }
+media-telemetry-types   = { version = "0.1.0", path = "rust/crates/media-telemetry-types" }
+media-telemetry-parser  = { version = "0.1.0", path = "rust/crates/media-telemetry-parser" }
+scopes                  = { version = "0.1.0", path = "rust/crates/scopes" }
+
+# --- External crates (used ≥ 2 times; features left per-consumer) ---
+bytemuck            = { version = "1.25.0", features = ["derive"] }
+thiserror           = "2.0.18"
+wgpu                = "29.0.1"
+serde               = { version = "1", features = ["derive"] }
+serde_json          = { version = "1", features = ["float_roundtrip"] }
+sha2                = "0.10"
+naga                = { version = "29.0.1", features = ["wgsl-in"] }
+pollster            = "0.4"
+tauri               = { version = "2", features = ["protocol-asset"] }
+parking_lot         = "0.12"
+image               = { version = "0.25", default-features = false }
+log                 = "0.4"
+num-traits          = "0.2.19"
+wasm-bindgen        = "0.2.116"
+wasm-bindgen-futures = "0.4.66"
+web-sys             = "0.3.93"
+js-sys              = "0.3.93"
+serde-wasm-bindgen  = "0.6.5"
+
+
+[profile.dev.package.rimecut]
+opt-level = 2
+# MSVC can fail to resolve reused LLVM symbols when relinking the optimized Tauri DLL.
+incremental = false
+
+[profile.dev.package.compositor]
+opt-level = 2
+
+[profile.dev.package.gpu]
+opt-level = 2
+
+[profile.dev.package.effects]
+opt-level = 2
+
+[profile.dev.package.transitions]
+opt-level = 2
+
+[profile.dev.package.masks]
+opt-level = 2
+
+[profile.dev.package.scopes]
+opt-level = 2

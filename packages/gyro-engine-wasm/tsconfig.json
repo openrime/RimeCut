@@ -1,0 +1,10 @@
+{
+	"extends": "../plugin-gyro-stabilizer/tsconfig.json",
+	"compilerOptions": {
+		"ignoreDeprecations": "6.0",
+		"rootDir": "src",
+		"outDir": "dist"
+	},
+	"include": ["src/**/*.ts"],
+	"exclude": ["dist", "wasm", "rust", "src/**/*.test.ts"]
+}

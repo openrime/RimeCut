@@ -1,0 +1,18 @@
+[package]
+name = "transitions"
+version = "0.1.15"
+edition = "2024"
+
+[lib]
+path = "src/transitions.rs"
+crate-type = ["rlib"]
+
+[dependencies]
+bytemuck = { workspace = true }
+effects = { workspace = true }
+gpu = { workspace = true }
+thiserror = { workspace = true }
+wgpu = { workspace = true }
+
+[dev-dependencies]
+naga = { workspace = true }

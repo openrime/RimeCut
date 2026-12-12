@@ -1,0 +1,79 @@
+[package]
+name = "rimecut"
+version = "0.1.15"
+description = "RimeCut desktop application"
+edition = "2021"
+
+default-run = "rimecut"
+
+[lib]
+name = "app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "rimecut"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# Open-source deps — workspace-inherited.
+tauri = { workspace = true }
+tauri-plugin-fs = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-shell = "2"
+tauri-plugin-http = "=2.7.0"
+tauri-plugin-process = "2"
+serde = { workspace = true }
+serde_json = { workspace = true }
+parking_lot = { workspace = true }
+tokio = { version = "1", features = ["sync", "time"] }
+gpu = { workspace = true }
+compositor = { workspace = true }
+effects = { workspace = true }
+masks = { workspace = true }
+raw-window-handle = "0.6"
+pollster = { workspace = true }
+image = { workspace = true, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff"] }
+
+rimecut-plugin-api = { workspace = true }
+rimecut-headless = { workspace = true }
+rimecut-timeline = { workspace = true }
+time = { workspace = true }
+media-telemetry-parser = { workspace = true }
+media-telemetry-types = { workspace = true }
+sha2 = { workspace = true }
+fontdue = "0.9"
+libloading = "0.8"
+base64 = "0.22"
+tempfile = "3"
+
+tauri-plugin-webdriver = "0.2"
+
+[target.'cfg(target_os = "android")'.dependencies]
+rimecut-android-activity-plugin = { path = "plugins/android-activity" }
+gpu = { workspace = true, features = ["android-interop"] }
+libc = "0.2"
+jni = "0.21"
+ndk = "0.9"
+ndk-context = "0.1"
+ndk-sys = "0.6"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-core = "0.61"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Direct3D11on12", "Win32_Graphics_Dxgi"] }
+windows-sys = { version = "0.59", features = ["Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Threading", "Win32_Security", "Win32_Storage_FileSystem"] }
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+objc = "0.2"
+
+[features]
+default = []
+e2e-webdriver = []
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+font-kit = "0.14"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt"] }

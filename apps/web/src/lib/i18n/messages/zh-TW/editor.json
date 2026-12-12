@@ -1,0 +1,80 @@
+{
+	"_meta": {
+		"namespace": "editor",
+		"description": "編輯器主殼：頂部選單、匯出按鈕、場景檢視。"
+	},
+	"toasts": {
+		"rename_failed_title": "重新命名專案失敗",
+		"delete_failed_title": "刪除專案失敗",
+		"generic_retry": "請再試一次"
+	},
+	"export": {
+		"button": "匯出",
+		"popover_title_idle": "匯出專案",
+		"popover_title_active": "正在匯出專案",
+		"cancel": "取消",
+		"failed_heading": "匯出失敗",
+		"unknown_error": "發生未知錯誤",
+		"copy": "複製",
+		"retry": "重試",
+		"progress_max": "100%",
+		"progress_current": "{percent, number, ::percent .}",
+		"section": {
+			"quality": "品質",
+			"resolution": "解析度",
+			"audio": "音訊",
+			"encoder": "編碼器",
+			"save_location": "儲存位置"
+		},
+		"quality_option": {
+			"efficient": "高效（{bitrate} Mbps）",
+			"balanced": "平衡（{bitrate} Mbps）",
+			"high": "高畫質（{bitrate} Mbps）"
+		},
+		"include_audio": "匯出時包含音訊",
+		"encoder": {
+			"h264": "H.264 — MP4",
+			"hevc": "HEVC — MP4",
+			"checking": "正在檢測硬體編碼…",
+			"hardware": "硬體編碼",
+			"unsupported": "硬體編碼不可用",
+			"probe_failed": "無法驗證目前編碼器的硬體支援。",
+			"current_config_unsupported": "目前 {encoder} 設定不支援硬體編碼，請降低解析度、影格率或畫質。"
+		},
+		"save_location": {
+			"default": "下載資料夾（瀏覽器預設）",
+			"browse": "選擇位置…",
+			"clear": "重設"
+		}
+	},
+	"scenes": {
+		"sheet_title": "場景",
+		"sheet_title_select_mode": "選擇場景（{count}）",
+		"sheet_description": "拖曳以重新排列場景",
+		"sheet_description_select_mode": "選擇要刪除的場景",
+		"new_scene": "新增場景",
+		"new_scene_dialog_title": "新增場景",
+		"new_scene_dialog_description": "建立一個新的空白場景。",
+		"new_scene_placeholder": "場景名稱",
+		"create": "建立",
+		"default_scene_name": "未命名場景",
+		"select": "選擇",
+		"cancel_select": "取消",
+		"delete_selected": "刪除（{count}）",
+		"empty": "尚無場景",
+		"main_badge": "主場景",
+		"add_to_main_track": "加入主軌道",
+		"save_as_template": "另存為範本",
+		"delete_dialog_title": "刪除場景",
+		"delete_dialog_body_singular": "確定要刪除此場景嗎？此操作無法復原。",
+		"delete_dialog_body_plural": "確定要刪除 {count} 個場景嗎？此操作無法復原。",
+		"delete_confirm": "刪除",
+		"toast_scene_created": "場景「{name}」已建立",
+		"toast_scene_created_failed": "建立場景失敗",
+		"toast_delete_failed": "刪除場景失敗",
+		"toast_no_main_scene": "找不到主場景",
+		"toast_scene_empty": "場景為空，沒有內容可加入",
+		"toast_added_to_main": "「{name}」已加入主軌道",
+		"toast_add_failed": "加入主軌道失敗"
+	}
+}

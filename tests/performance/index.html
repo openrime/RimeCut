@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en" class="dark">
+	<head>
+		<meta charset="UTF-8" />
+		<meta
+			name="viewport"
+			content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+		/>
+		<title>RimeCut performance</title>
+		<style>
+			html, body { margin: 0; padding: 0; background: hsl(0, 0%, 5%); }
+			#splash {
+				position: fixed; inset: 0; z-index: 9999;
+				display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+				background: hsl(0, 0%, 5%);
+			}
+			#splash .text { color: hsl(0, 0%, 50%); font-family: -apple-system, "Segoe UI", sans-serif; font-size: 13px; }
+			#splash .spinner { width: 28px; height: 28px; border: 2.5px solid hsl(0, 0%, 20%); border-top-color: hsl(0, 0%, 60%); border-radius: 50%; animation: spin 0.7s linear infinite; }
+			@keyframes spin { to { transform: rotate(360deg); } }
+		</style>
+	</head>
+	<body>
+		<div id="splash"><div class="text">RimeCut is initializing</div><div class="spinner"></div></div>
+		<div id="root"></div>
+		<script type="module" src="/perf-entry.tsx"></script>
+	</body>
+</html>

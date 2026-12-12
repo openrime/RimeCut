@@ -1,0 +1,206 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
+import * as videoInstances from "@/services/renderer/scene-video-instances";
+import type { MediaAsset } from "@/lib/media/types";
+import type { EditorCore } from "@/core";
+import { PlaybackManager } from "../playback-manager";
+import { mt, sceneWithTracks, videoElement } from "@/test-utils/factories";
+import { videoCache } from "@/services/video-cache/service";
+import { WorkerPreviewSurfaceController } from "@/services/renderer/preview-surface-lifecycle";
+
+let now = 0;
+let nextTick: FrameRequestCallback | null = null;
+const originalRaf = globalThis.requestAnimationFrame;
+const originalCancelRaf = globalThis.cancelAnimationFrame;
+let manager: InstanceType<typeof PlaybackManager> | null = null;
+
+beforeEach(() => {
+	now = 0;
+	nextTick = null;
+	vi.spyOn(performance, "now").mockImplementation(() => now);
+	globalThis.requestAnimationFrame = (callback) => {
+		nextTick = callback;
+		return 1;
+	};
+	globalThis.cancelAnimationFrame = () => {
+		nextTick = null;
+	};
+	// This suite tests host scheduling; Rust occurrence traversal has its own
+	// conformance tests and does not require a generated WASM binary here.
+	vi.spyOn(videoInstances, "collectSceneVideoInstances").mockReturnValue([
+		{
+			mediaId: "media",
+			instanceKey: "main/clip",
+			trackId: "track-main",
+			elementId: "clip",
+			parentOccurrenceId: "",
+		},
+	]);
+	vi.spyOn(videoCache, "setPlaybackActive").mockImplementation(() => {});
+});
+
+afterEach(() => {
+	manager?.pause();
+	manager = null;
+	vi.restoreAllMocks();
+	globalThis.requestAnimationFrame = originalRaf;
+	globalThis.cancelAnimationFrame = originalCancelRaf;
+});
+
+function tick(seconds: number) {
+	now += seconds * 1000;
+	const callback = nextTick;
+	expect(callback).not.toBeNull();
+	nextTick = null;
+	callback?.(now);
+}
+
+async function playback(
+	worker: boolean,
+	duration = 10,
+	hasVideo = true,
+	clipDuration = duration,
+) {
+	let held = 1;
+	let eos = false;
+	const scene = sceneWithTracks({
+		mainElements: hasVideo
+			? [
+					videoElement({
+						id: "clip",
+						mediaId: "media",
+						duration: mt(clipDuration),
+					}),
+				]
+			: [],
+	});
+	const session = {
+		surfaceKind: "offscreen-canvas",
+		attachOffscreenSurface: async () => {},
+		detachSurface() {},
+		setDecodeClockMediaId() {},
+		getDecodeHeldSourceSeconds: () => held,
+		getDecodeClockFeedEos: () => eos,
+	};
+	const previewSurface = new WorkerPreviewSurfaceController();
+	if (worker)
+		await previewSurface.attach({
+			session,
+			attach: async () => {},
+			isCurrent: () => true,
+			onReady() {},
+			onFallback() {},
+		});
+	vi.spyOn(videoCache, "getHeldFrameSourceSeconds").mockImplementation(
+		() => held,
+	);
+	vi.spyOn(videoCache, "isPipelineEos").mockImplementation(() => eos);
+	// Only the manager interfaces consumed by this scheduling contract exist.
+	const editor = {
+		timeline: {
+			getTotalDuration: () => mt(duration),
+		} as EditorCore["timeline"],
+		scenes: {
+			getActiveScene: () => scene,
+			getActiveSceneOrNull: () => scene,
+		} as EditorCore["scenes"],
+		project: {
+			getActive: () => ({
+				settings: { fps: { numerator: 30, denominator: 1 } },
+			}),
+		} as EditorCore["project"],
+		media: { getAssets: (): MediaAsset[] => [] },
+		renderer: { previewSurface } as EditorCore["renderer"],
+		getHeadlessSession: () => (worker ? session : null),
+	} as EditorCore;
+	manager = new PlaybackManager(editor);
+	manager.play();
+	manager.syncPlaybackOrigin();
+	return {
+		manager,
+		decode(seconds: number, feedEos = false) {
+			held = seconds;
+			eos = feedEos;
+		},
+	};
+}
+
+for (const worker of [false, true]) {
+	describe(`${worker ? "Worker" : "main-thread"} playback clock`, () => {
+		it("advances core ticks between project frames without losing elapsed time", async () => {
+			const { manager } = await playback(worker);
+			tick(0.01);
+			expect(manager.getCurrentTime()).toBe(mt(0.01));
+			tick(0.01);
+			expect(manager.getCurrentTime()).toBe(mt(0.02));
+		});
+
+		it("preserves a source frontier between project frame boundaries", async () => {
+			const { manager, decode } = await playback(worker);
+			decode(1.01);
+			tick(2);
+			expect(manager.getCurrentTime()).toBe(mt(1.01));
+			decode(1.05);
+			tick(0.001);
+			expect(manager.getCurrentTime()).toBe(mt(1.011));
+			tick(0.5);
+			expect(manager.getCurrentTime()).toBe(mt(1.05));
+		});
+
+		it("does not jump to the end when slow decoding outlasts the timeline duration", async () => {
+			const { manager, decode } = await playback(worker);
+			const seeks: number[] = [];
+			manager.onSeek((time) => seeks.push(time));
+			tick(2);
+			expect(manager.getCurrentTime()).toBe(mt(1));
+			decode(2);
+			tick(9);
+			expect(manager.getCurrentTime()).toBe(mt(2));
+			expect(manager.getIsPlaying()).toBe(true);
+			expect(seeks).toEqual([]);
+			decode(3);
+			tick(0.5);
+			expect(manager.getCurrentTime()).toBe(mt(2.5));
+		});
+
+		it("finishes naturally after the final buffered frame", async () => {
+			const { manager, decode } = await playback(worker);
+			decode(10 - 1 / 30, true);
+			tick(9.8);
+			expect(manager.getIsPlaying()).toBe(true);
+			tick(0.3);
+			expect(manager.getCurrentTime()).toBe(mt(10));
+			expect(manager.getIsPlaying()).toBe(false);
+		});
+
+		it("releases an exhausted source only after reaching its buffered tail", async () => {
+			const { manager, decode } = await playback(worker);
+			decode(2, true);
+			tick(5);
+			expect(manager.getCurrentTime()).toBe(mt(2));
+			expect(manager.getIsPlaying()).toBe(true);
+			tick(0.5);
+			expect(manager.getCurrentTime()).toBe(mt(2.5));
+			tick(8);
+			expect(manager.getCurrentTime()).toBe(mt(10));
+			expect(manager.getIsPlaying()).toBe(false);
+		});
+
+		it("crosses a clip boundary into a timeline gap without stalling", async () => {
+			const { manager, decode } = await playback(worker, 10, true, 3);
+			decode(3 - 1 / 30);
+			tick(3.1);
+			expect(manager.getCurrentTime()).toBe(mt(3.1));
+			tick(1);
+			expect(manager.getCurrentTime()).toBe(mt(4.1));
+			expect(manager.getIsPlaying()).toBe(true);
+		});
+
+		it("uses wall time through a timeline without video", async () => {
+			const { manager } = await playback(worker, 10, false);
+			tick(3);
+			expect(manager.getCurrentTime()).toBe(mt(3));
+			tick(7);
+			expect(manager.getIsPlaying()).toBe(false);
+		});
+	});
+}

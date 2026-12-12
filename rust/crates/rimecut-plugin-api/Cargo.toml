@@ -1,0 +1,13 @@
+[package]
+name = "rimecut-plugin-api"
+version = "0.1.0"
+edition = "2024"
+description = "Stable C ABI shared by RimeCut native plugins and hosts"
+license = "Apache-2.0"
+repository = "https://github.com/caozisheng/rimecut"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }

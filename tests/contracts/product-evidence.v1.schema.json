@@ -1,0 +1,166 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://rimecut.dev/schemas/product-evidence.v1.json",
+	"$ref": "#/$defs/run",
+	"$defs": {
+		"revision": {
+			"type": "object",
+			"required": ["counter", "hash"],
+			"additionalProperties": false,
+			"properties": {
+				"counter": { "type": "integer", "minimum": 0 },
+				"hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+			}
+		},
+		"historyState": {
+			"type": "object",
+			"required": ["undoDepth", "redoDepth"],
+			"additionalProperties": false,
+			"properties": {
+				"undoDepth": { "type": "integer", "minimum": 0 },
+				"redoDepth": { "type": "integer", "minimum": 0 },
+				"undoToken": { "type": "string", "minLength": 1 },
+				"redoToken": { "type": "string", "minLength": 1 }
+			}
+		},
+		"appliedResponse": {
+			"type": "object",
+			"required": [
+				"status",
+				"commandId",
+				"nextRevision",
+				"patch",
+				"undoToken",
+				"document"
+			],
+			"additionalProperties": false,
+			"properties": {
+				"status": { "const": "applied" },
+				"commandId": { "type": "string", "minLength": 1 },
+				"nextRevision": { "$ref": "#/$defs/revision" },
+				"undoToken": { "type": "string", "minLength": 1 },
+				"history": { "$ref": "#/$defs/historyState" },
+				"document": {
+					"type": "object",
+					"required": ["revision"],
+					"properties": { "revision": { "$ref": "#/$defs/revision" } }
+				},
+				"patch": {
+					"type": "object",
+					"required": ["ops"],
+					"additionalProperties": false,
+					"properties": {
+						"ops": {
+							"type": "array",
+							"items": {
+								"type": "object",
+								"required": ["op", "path"],
+								"properties": {
+									"op": {
+										"type": "string",
+										"pattern": "^(add|replace|remove)$"
+									},
+									"path": { "type": "string", "pattern": "^/" }
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"run": {
+			"type": "object",
+			"required": [
+				"evidenceVersion",
+				"caseId",
+				"surface",
+				"provenance",
+				"fixtureDigest",
+				"requirementsDigest",
+				"protocolVersions",
+				"executor",
+				"providers",
+				"runtime",
+				"artifacts",
+				"finalDocumentArtifact"
+			],
+			"additionalProperties": false,
+			"properties": {
+				"evidenceVersion": { "const": 1 },
+				"caseId": { "type": "string", "minLength": 1 },
+				"surface": { "type": "string", "minLength": 1 },
+				"provenance": {
+					"type": "object",
+					"required": ["commit", "pipelineId", "jobId"],
+					"additionalProperties": false,
+					"properties": {
+						"commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+						"pipelineId": {
+							"type": "string",
+							"pattern": "^(local|[1-9][0-9]*)$"
+						},
+						"jobId": { "type": "string", "pattern": "^(local|[1-9][0-9]*)$" }
+					}
+				},
+				"fixtureDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+				"requirementsDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+				"protocolVersions": { "type": "object" },
+				"executor": { "type": "string", "minLength": 1 },
+				"providers": {
+					"type": "array",
+					"items": { "type": "string", "minLength": 1 }
+				},
+				"runtime": {
+					"type": "object",
+					"required": ["platform", "version"],
+					"additionalProperties": false,
+					"properties": {
+						"platform": { "type": "string", "minLength": 1 },
+						"version": { "type": "string", "minLength": 1 }
+					}
+				},
+				"artifacts": {
+					"type": "object",
+					"additionalProperties": {
+						"type": "string",
+						"pattern": "^[0-9a-f]{64}$"
+					}
+				},
+				"finalDocumentArtifact": { "type": "string", "minLength": 1 }
+			}
+		},
+		"step": {
+			"type": "object",
+			"required": [
+				"evidenceVersion",
+				"caseId",
+				"stepId",
+				"surface",
+				"operation",
+				"request",
+				"response",
+				"outcome",
+				"revisionBefore",
+				"revisionAfter"
+			],
+			"additionalProperties": false,
+			"properties": {
+				"evidenceVersion": { "const": 1 },
+				"caseId": { "type": "string", "minLength": 1 },
+				"stepId": { "type": "string", "minLength": 1 },
+				"surface": { "type": "string", "minLength": 1 },
+				"operation": { "const": "edit" },
+				"request": { "type": "object" },
+				"response": { "$ref": "#/$defs/appliedResponse" },
+				"outcome": {
+					"type": "object",
+					"required": ["status"],
+					"additionalProperties": false,
+					"properties": { "status": { "const": "applied" } }
+				},
+				"revisionBefore": { "$ref": "#/$defs/revision" },
+				"revisionAfter": { "$ref": "#/$defs/revision" }
+			}
+		}
+	}
+}

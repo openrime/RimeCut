@@ -1,0 +1,30 @@
+{
+	"name": "@rimecut/inference-contract",
+	"version": "0.1.0",
+	"private": false,
+	"description": "Public worker protocol and descriptor contracts for Web/WASM inference providers",
+	"type": "module",
+	"main": "./dist/index.js",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
+		}
+	},
+	"files": [
+		"dist"
+	],
+	"sideEffects": false,
+	"scripts": {
+		"build": "tsup src/index.ts --format esm --dts --clean",
+		"typecheck": "tsc --noEmit",
+		"prepack": "bun run build"
+	},
+	"devDependencies": {
+		"tsup": "^8.5.0",
+		"typescript": "^6.0.2"
+	}
+}

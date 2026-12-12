@@ -1,0 +1,29 @@
+{
+	"_meta": {
+		"namespace": "landing",
+		"description": "公開ランディングページ：ヒーロー、ナビ、フッター。"
+	},
+	"meta": {
+		"title": "RimeCut — オープンソースの動画エディター",
+		"description": "シンプルで強力な動画エディター。ブラウザで作業が完結します。"
+	},
+	"nav": {
+		"privacy": "プライバシー",
+		"terms": "利用規約",
+		"terms_of_use": "利用規約",
+		"projects_cta": "プロジェクト",
+		"open_menu": "メニューを開く",
+		"close_menu": "メニューを閉じる"
+	},
+	"hero": {
+		"tagline_open_source": "オープンソースの",
+		"tagline_video_editor": "動画エディター",
+		"subtitle": "シンプルで強力な動画エディター。どのプラットフォームでも動きます。",
+		"cta": "早期ベータを試す"
+	},
+	"footer": {
+		"tagline": "シンプルで強力な動画エディター。",
+		"links_heading": "リンク",
+		"copyright": "© {year} RimeCut. All rights reserved."
+	}
+}

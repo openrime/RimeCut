@@ -1,0 +1,215 @@
+import { afterEach, expect, test } from "bun:test";
+import type { EditorCore } from "@/core";
+import { ZERO_MEDIA_TIME } from "@/lib/wasm";
+import { videoCache } from "@/services/video-cache/service";
+import { PlaybackManager } from "./playback-manager";
+
+const warmUps: Array<{
+	mediaId: string;
+	time?: number;
+	instanceKey?: string;
+}> = [];
+const originalRequestAnimationFrame = globalThis.requestAnimationFrame;
+const originalCancelAnimationFrame = globalThis.cancelAnimationFrame;
+const originalWarmUp = videoCache.warmUp.bind(videoCache);
+
+afterEach(() => {
+	warmUps.length = 0;
+	globalThis.requestAnimationFrame = originalRequestAnimationFrame;
+	globalThis.cancelAnimationFrame = originalCancelAnimationFrame;
+	videoCache.warmUp = originalWarmUp;
+});
+
+/**
+ * Let the manager's fire-and-forget prewarm work settle. `play()` calls
+ * `void prewarmCurrentVideoClip()` and `void prewarmAdjacentVideoClip()`,
+ * which await across several microtask turns before `prewarmInFlight` clears.
+ * A single `await Promise.resolve()` only advances one link, so the next
+ * `play()` would see the guard still set, silently drop its adjacent prewarm,
+ * and the assertion would observe a stale warm-up sequence.
+ *
+ * A macrotask boundary is only reached once the entire microtask queue has
+ * drained, so this waits on the real lifecycle without depending on the
+ * chain's internal depth — no sleeps, timers-as-delay or polling.
+ */
+function awaitPrewarmSettled(): Promise<void> {
+	const { promise, resolve } = Promise.withResolvers<void>();
+	setImmediate(resolve);
+	return promise;
+}
+
+test("seeking back and replaying re-warms the same adjacent clip", async () => {
+	videoCache.warmUp = async (request) => {
+		warmUps.push({
+			mediaId: request.mediaId,
+			time: request.time,
+			instanceKey: request.instanceKey,
+		});
+		return true;
+	};
+	globalThis.requestAnimationFrame = (() => 1) as typeof requestAnimationFrame;
+	globalThis.cancelAnimationFrame = (() =>
+		undefined) as typeof cancelAnimationFrame;
+	const normal = {
+		id: "normal-element",
+		mediaId: "normal-media",
+		type: "video",
+		startTime: 0,
+		duration: 240_000,
+		trimStart: 0,
+	};
+	const panorama = {
+		id: "panorama-element",
+		mediaId: "panorama-media",
+		type: "video",
+		startTime: 240_000,
+		duration: 240_000,
+		trimStart: 120_000,
+	};
+	const scene = {
+		tracks: {
+			main: { id: "main", elements: [normal, panorama], transitions: [] },
+			overlay: [],
+		},
+	};
+	const editor = {
+		timeline: {
+			getTotalDuration: () => 480_000,
+			subscribe: () => () => undefined,
+		},
+		scenes: {
+			getActiveScene: () => scene,
+			getActiveSceneOrNull: () => scene,
+			subscribe: () => () => undefined,
+		},
+		project: {
+			getActive: () => ({
+				settings: { fps: { numerator: 30, denominator: 1 } },
+			}),
+		},
+		media: {
+			getAssets: () => [
+				{ id: "normal-media", source: { kind: "file" } },
+				{ id: "panorama-media", source: { kind: "file" } },
+			],
+		},
+		getHeadlessSession: () => null,
+	} as unknown as EditorCore;
+	const manager = new PlaybackManager(editor);
+
+	manager.play();
+	await awaitPrewarmSettled();
+	expect(warmUps).toEqual([
+		{
+			mediaId: "normal-media",
+			time: 0,
+			instanceKey: "main/normal-element",
+		},
+		{
+			mediaId: "panorama-media",
+			time: 1,
+			instanceKey: "main/panorama-element",
+		},
+	]);
+	manager.pause();
+
+	manager.seek({ time: ZERO_MEDIA_TIME });
+	manager.play();
+	await awaitPrewarmSettled();
+
+	expect(warmUps).toEqual([
+		{
+			mediaId: "normal-media",
+			time: 0,
+			instanceKey: "main/normal-element",
+		},
+		{
+			mediaId: "panorama-media",
+			time: 1,
+			instanceKey: "main/panorama-element",
+		},
+		{
+			mediaId: "normal-media",
+			time: 0,
+			instanceKey: "main/normal-element",
+		},
+		{
+			mediaId: "panorama-media",
+			time: 1,
+			instanceKey: "main/panorama-element",
+		},
+	]);
+	manager.pause();
+});
+
+test("prewarms an overlapping split clip from the same media asset", async () => {
+	videoCache.warmUp = async (request) => {
+		warmUps.push({
+			mediaId: request.mediaId,
+			time: request.time,
+			instanceKey: request.instanceKey,
+		});
+		return true;
+	};
+	globalThis.requestAnimationFrame = (() => 1) as typeof requestAnimationFrame;
+	globalThis.cancelAnimationFrame = (() =>
+		undefined) as typeof cancelAnimationFrame;
+	const scene = {
+		tracks: {
+			main: {
+				id: "main",
+				elements: [
+					{
+						id: "clip-left",
+						mediaId: "hero8",
+						type: "video",
+						startTime: 0,
+						duration: 240_000,
+						trimStart: 0,
+					},
+					{
+						id: "clip-right",
+						mediaId: "hero8",
+						type: "video",
+						startTime: 180_000,
+						duration: 240_000,
+						trimStart: 120_000,
+					},
+				],
+				transitions: [],
+			},
+			overlay: [],
+		},
+	};
+	const editor = {
+		timeline: {
+			getTotalDuration: () => 480_000,
+			subscribe: () => () => undefined,
+		},
+		scenes: {
+			getActiveScene: () => scene,
+			getActiveSceneOrNull: () => scene,
+			subscribe: () => () => undefined,
+		},
+		project: {
+			getActive: () => ({
+				settings: { fps: { numerator: 30, denominator: 1 } },
+			}),
+		},
+		media: {
+			getAssets: () => [{ id: "hero8", source: { kind: "file" } }],
+		},
+		getHeadlessSession: () => null,
+	} as unknown as EditorCore;
+
+	const manager = new PlaybackManager(editor);
+
+	manager.seek({ time: 177_000 as never });
+	manager.play();
+	await awaitPrewarmSettled();
+
+	expect(warmUps).toEqual([
+		{ mediaId: "hero8", time: 1, instanceKey: "main/clip-right" },
+	]);
+	manager.pause();
+});

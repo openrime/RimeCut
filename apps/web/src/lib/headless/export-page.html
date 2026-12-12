@@ -1,0 +1,88 @@
+<!doctype html>
+<!--
+  CLI export host page (D4). The rimecut-cli build script vendors this file
+  verbatim next to the export bundle; the CLI data server serves it at `/`
+  and the offscreen WebView loads it with ?baseUrl=&token=&jobId= query
+  parameters. See apps/web/src/lib/headless/export-page.ts.
+-->
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<title>RimeCut Export</title>
+	<script>
+		(() => {
+			// Startup failure reporter — runs BEFORE the module bundle so
+			// module-graph failures (fetch errors, wasm instantiation) reach
+			// the CLI as structured failures instead of hanging silently.
+			var params = new URLSearchParams(window.location.search);
+			var baseUrl = params.get("baseUrl");
+			var token = params.get("token");
+			var jobId = params.get("jobId");
+			if (!baseUrl || !token || !jobId) return;
+
+			const report = (source, message) => {
+				fetch(`${baseUrl}/job/${encodeURIComponent(jobId)}/failure`, {
+					method: "POST",
+					headers: {
+						"x-rimecut-token": token,
+						"content-type": "application/json",
+					},
+					body: JSON.stringify({
+						message: `${source}: ${message}`,
+						stack: null,
+					}),
+				}).catch(() => {});
+			}
+
+			// Resource/module load errors only reach window in the capture phase.
+			window.addEventListener(
+				"error",
+				(event) => {
+					var target = event.target;
+					if (target && (target.src || target.href)) {
+						report("resource-load", String(target.src || target.href));
+					} else if (event.message) {
+						report("script", `${event.message} @ ${event.filename || ""}:${event.lineno || 0}`);
+					}
+				},
+				true,
+			);
+			window.addEventListener("unhandledrejection", (event) => {
+				report("promise", String(event.reason?.stack ?? event.reason));
+			});
+		})();
+		</script>
+	<script type="importmap">
+		{
+			"imports": {
+				"rimecut-wasm": "./vendor/rimecut-wasm/rimecut_wasm.js",
+				"rimecut-wasm/": "./vendor/rimecut-wasm/"
+			}
+		}
+	</script>
+<script type="module">
+		// Dynamic import: resolution/evaluation failures surface as real
+		// Error objects with stacks (static <script src> module failures
+		// only produce opaque resource-load events).
+		import("./export-bundle.js").catch((error) => {
+			fetch(
+				window.location.search.indexOf("token=") === -1
+					? "/job/none/failure"
+					: new URLSearchParams(window.location.search).get("baseUrl") +
+						"/job/" +
+						encodeURIComponent(new URLSearchParams(window.location.search).get("jobId")) +
+						"/failure",
+				{
+					method: "POST",
+					headers: { "x-rimecut-token": new URLSearchParams(window.location.search).get("token") },
+					body: JSON.stringify({
+						message: `module-load: ${error?.message ?? String(error)}`,
+						stack: error?.stack ? String(error.stack) : null,
+					}),
+				},
+			).catch(() => {});
+		});
+		</script>
+</head>
+<body></body>
+</html>

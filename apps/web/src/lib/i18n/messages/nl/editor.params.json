@@ -1,0 +1,91 @@
+{
+	"_meta": {
+		"namespace": "editor.params",
+		"description": "Parameterlabels (transformatie, dekking, mengmodus, audio, tekst)."
+	},
+	"element": {
+		"transform": {
+			"position_x": "Positie X",
+			"position_y": "Positie Y",
+			"scale_x": "Schaal X",
+			"scale_y": "Schaal Y",
+			"rotate": "Draaien"
+		},
+		"opacity": "Dekking",
+		"blend_mode": "Mengmodus",
+		"volume": "Volume",
+		"muted": "Gedempt"
+	},
+	"text": {
+		"content": "Inhoud",
+		"content_default": "Standaardtekst",
+		"font_family": "Lettertype",
+		"font_size": "Grootte",
+		"color": "Kleur",
+		"text_align": "Uitlijning",
+		"align_left": "Links",
+		"align_center": "Midden",
+		"align_right": "Rechts",
+		"font_weight": "Dikte",
+		"weight_normal": "Normaal",
+		"weight_bold": "Vet",
+		"font_style": "Stijl",
+		"style_normal": "Normaal",
+		"style_italic": "Cursief",
+		"text_decoration": "Tekstdecoratie",
+		"decoration_none": "Geen",
+		"decoration_underline": "Onderstrepen",
+		"decoration_line_through": "Doorhalen",
+		"letter_spacing": "Letterspatiëring",
+		"line_height": "Regelhoogte",
+		"background_enabled": "Achtergrond aan",
+		"background_color": "Achtergrondkleur",
+		"background_radius": "Achtergrondradius",
+		"background_padding_x": "Achtergrond-padding X",
+		"background_padding_y": "Achtergrond-padding Y",
+		"background_offset_x": "Achtergrondoffset X",
+		"background_offset_y": "Achtergrondoffset Y"
+	},
+	"mask": {
+		"position_x": "X",
+		"position_y": "Y",
+		"width": "Breedte",
+		"height": "Hoogte",
+		"rotation": "Rotatie",
+		"scale": "Schaal",
+		"feather": "Zachte rand",
+		"stroke_width": "Lijndikte",
+		"stroke_color": "Lijnkleur",
+		"stroke_alignment": "Lijnuitlijning",
+		"stroke_inside": "Binnen",
+		"stroke_center": "Midden",
+		"stroke_outside": "Buiten",
+		"font_size": "Grootte",
+		"letter_spacing": "Letterspatiëring",
+		"line_height": "Regelhoogte",
+		"content": "Inhoud",
+		"font": "Lettertype"
+	},
+	"blend_mode_option": {
+		"normal": "Normaal",
+		"darken": "Donkerder",
+		"multiply": "Vermenigvuldigen",
+		"color_burn": "Kleur doordrukken",
+		"lighten": "Lichter",
+		"screen": "Bleken",
+		"plus_lighter": "Optellen (lichter)",
+		"color_dodge": "Kleur tegenhouden",
+		"overlay": "Bedekken",
+		"soft_light": "Zacht licht",
+		"hard_light": "Hard licht",
+		"difference": "Verschil",
+		"exclusion": "Uitsluiting",
+		"hue": "Kleurtoon",
+		"saturation": "Verzadiging",
+		"color": "Kleur",
+		"luminosity": "Lichtsterkte"
+	},
+	"keyframe": {
+		"toggle_hint": "Keyframe voor „{label}” in-/uitschakelen"
+	}
+}

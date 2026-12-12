@@ -1,0 +1,64 @@
+{
+	"_meta": {
+		"namespace": "projects",
+		"description": "项目列表页：头部、工具栏、排序、空状态、对话框。"
+	},
+	"meta": {
+		"title": "项目 —— RimeCut",
+		"description": "浏览并管理你的 RimeCut 视频项目。"
+	},
+	"breadcrumb": {
+		"home": "首页",
+		"all_projects": "所有项目"
+	},
+	"view_mode": {
+		"grid": "网格视图",
+		"list": "列表视图"
+	},
+	"toolbar": {
+		"select_all": "全选",
+		"sort_ascending": "升序排序",
+		"sort_descending": "降序排序",
+		"project_menu": "项目菜单",
+		"search_placeholder": "搜索…"
+	},
+	"sort": {
+		"created": "创建时间",
+		"modified": "修改时间",
+		"name": "名称",
+		"duration": "时长"
+	},
+	"actions": {
+		"duplicate": "复制",
+		"delete": "删除",
+		"rename": "重命名",
+		"info": "详情",
+		"new_project": "新建项目",
+		"new_project_short": "新建",
+		"clear_search": "清除搜索",
+		"create_first_project": "创建第一个项目"
+	},
+	"defaults": {
+		"new_project_name": "新建项目"
+	},
+	"card": {
+		"created_at": "创建于 {date}",
+		"no_duration": "—"
+	},
+	"migration": {
+		"title_single": "正在升级项目",
+		"title_many": "正在升级项目",
+		"description_single": "将「{name}」从 v{from} 升级到 v{to}",
+		"description_many": "将项目从 v{from} 升级到 v{to}"
+	},
+	"empty": {
+		"no_results_heading": "未找到结果",
+		"no_results_body": "「{query}」没有匹配的结果。",
+		"no_projects_heading": "还没有项目",
+		"no_projects_body": "从创建第一个项目开始。导入素材、剪辑、导出，全程在本机完成。"
+	},
+	"errors": {
+		"create_failed_title": "创建项目失败",
+		"generic_retry": "请重试。"
+	}
+}

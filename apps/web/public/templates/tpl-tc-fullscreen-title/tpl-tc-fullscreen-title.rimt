@@ -1,0 +1,261 @@
+{
+  "manifest": {
+    "id": "tpl-tc-fullscreen-title",
+    "version": 1,
+    "name": "Fullscreen Title Card",
+    "description": "Large fullscreen title card display",
+    "category": "title-card",
+    "level": "template",
+    "duration": 480000,
+    "aspectRatio": "16:9",
+    "tags": [
+      "title-card",
+      "fullscreen",
+      "bold"
+    ],
+    "author": "RimeCut",
+    "thumbnail": "/effects/template_thumb.webp"
+  },
+  "params": [
+    {
+      "key": "title",
+      "label": "Title",
+      "type": "text",
+      "default": "CHAPTER ONE",
+      "group": "Text",
+      "bindings": [
+        {
+          "target": {
+            "type": "element-prop",
+            "elementId": "tc-title",
+            "path": "params.content"
+          }
+        }
+      ]
+    },
+    {
+      "key": "subtitle",
+      "label": "Subtitle",
+      "type": "text",
+      "default": "The Beginning",
+      "group": "Text",
+      "bindings": [
+        {
+          "target": {
+            "type": "element-prop",
+            "elementId": "tc-sub",
+            "path": "params.content"
+          }
+        }
+      ]
+    },
+    {
+      "key": "duration",
+      "label": "Duration",
+      "type": "duration",
+      "default": 4,
+      "min": 3,
+      "max": 15,
+      "group": "Duration",
+      "bindings": []
+    }
+  ],
+  "scene": {
+    "id": "scene-tc-full",
+    "name": "Fullscreen Title Card",
+    "isMain": true,
+    "tracks": {
+      "overlay": [
+        {
+          "id": "track-text",
+          "name": "Text",
+          "type": "text",
+          "elements": [
+            {
+              "id": "tc-title",
+              "type": "text",
+              "name": "Title",
+              "startTime": 36000,
+              "duration": 408000,
+              "trimStart": 0,
+              "trimEnd": 0,
+              "params": {
+                "content": "CHAPTER ONE",
+                "fontSize": 80,
+                "fontFamily": "Inter",
+                "fontWeight": "bold",
+                "fontStyle": "normal",
+                "color": "#FFFFFF",
+                "textAlign": "center",
+                "letterSpacing": 10
+              },
+              "animations": {
+                "opacity": {
+                  "keys": [
+                    {
+                      "id": "tc-fio-1",
+                      "time": 0,
+                      "value": 0,
+                      "segmentToNext": "bezier",
+                      "tangentMode": "auto"
+                    },
+                    {
+                      "id": "tc-fio-2",
+                      "time": 48000,
+                      "value": 1,
+                      "segmentToNext": "linear",
+                      "tangentMode": "auto"
+                    },
+                    {
+                      "id": "tc-fio-3",
+                      "time": 360000,
+                      "value": 1,
+                      "segmentToNext": "bezier",
+                      "tangentMode": "auto"
+                    },
+                    {
+                      "id": "tc-fio-4",
+                      "time": 408000,
+                      "value": 0,
+                      "segmentToNext": "linear",
+                      "tangentMode": "auto"
+                    }
+                  ]
+                },
+                "transform.scaleX": {
+                  "keys": [
+                    {
+                      "id": "tc-si-sx1",
+                      "time": 0,
+                      "value": 0.9,
+                      "segmentToNext": "bezier",
+                      "tangentMode": "auto"
+                    },
+                    {
+                      "id": "tc-si-sx2",
+                      "time": 48000,
+                      "value": 1,
+                      "segmentToNext": "linear",
+                      "tangentMode": "auto"
+                    }
+                  ]
+                },
+                "transform.scaleY": {
+                  "keys": [
+                    {
+                      "id": "tc-si-sy1",
+                      "time": 0,
+                      "value": 0.9,
+                      "segmentToNext": "bezier",
+                      "tangentMode": "auto"
+                    },
+                    {
+                      "id": "tc-si-sy2",
+                      "time": 48000,
+                      "value": 1,
+                      "segmentToNext": "linear",
+                      "tangentMode": "auto"
+                    }
+                  ]
+                }
+              },
+              "effects": []
+            },
+            {
+              "id": "tc-sub",
+              "type": "text",
+              "name": "Subtitle",
+              "startTime": 72000,
+              "duration": 372000,
+              "trimStart": 0,
+              "trimEnd": 0,
+              "params": {
+                "content": "The Beginning",
+                "fontSize": 24,
+                "fontFamily": "Inter",
+                "fontWeight": "normal",
+                "fontStyle": "normal",
+                "color": "#888888",
+                "textAlign": "center",
+                "letterSpacing": 4
+              },
+              "animations": {
+                "opacity": {
+                  "keys": [
+                    {
+                      "id": "tcs-fio-1",
+                      "time": 0,
+                      "value": 0,
+                      "segmentToNext": "bezier",
+                      "tangentMode": "auto"
+                    },
+                    {
+                      "id": "tcs-fio-2",
+                      "time": 60000,
+                      "value": 1,
+                      "segmentToNext": "linear",
+                      "tangentMode": "auto"
+                    },
+                    {
+                      "id": "tcs-fio-3",
+                      "time": 312000,
+                      "value": 1,
+                      "segmentToNext": "bezier",
+                      "tangentMode": "auto"
+                    },
+                    {
+                      "id": "tcs-fio-4",
+                      "time": 372000,
+                      "value": 0,
+                      "segmentToNext": "linear",
+                      "tangentMode": "auto"
+                    }
+                  ]
+                }
+              },
+              "effects": []
+            }
+          ],
+          "hidden": false
+        }
+      ],
+      "main": {
+        "id": "track-main",
+        "name": "Main",
+        "type": "video",
+        "elements": [
+          {
+            "id": "bg-video",
+            "type": "video",
+            "name": "Background Video",
+            "mediaId": "asset-bg-placeholder",
+            "startTime": 0,
+            "duration": 480000,
+            "trimStart": 0,
+            "trimEnd": 0,
+            "params": {},
+            "effects": [],
+            "masks": [],
+            "replaceable": true
+          }
+        ],
+        "transitions": [],
+        "muted": false,
+        "hidden": false
+      },
+      "audio": []
+    },
+    "bookmarks": [],
+    "createdAt": "2025-01-01T00:00:00.000Z",
+    "updatedAt": "2025-01-01T00:00:00.000Z"
+  },
+  "assets": [
+    {
+      "id": "asset-bg-placeholder",
+      "type": "image",
+      "name": "Background Media",
+      "url": "/effects/template_thumb.webp",
+      "placeholder": true
+    }
+  ]
+}

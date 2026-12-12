@@ -1,0 +1,29 @@
+{
+	"_meta": {
+		"namespace": "common",
+		"description": "Acties, labels en foutmeldingen die overal in de app worden gedeeld."
+	},
+	"actions": {
+		"save": "Opslaan",
+		"cancel": "Annuleren",
+		"confirm": "Bevestigen",
+		"retry": "Opnieuw proberen",
+		"close": "Sluiten",
+		"delete": "Verwijderen",
+		"rename": "Naam wijzigen"
+	},
+	"language": {
+		"label": "Taal",
+		"switch_hint": "Kies de taal voor menu’s, panelen en dialoogvensters."
+	},
+	"editor_header": {
+		"exit_project": "Project verlaten",
+		"shortcuts": "Sneltoetsen",
+		"capability": "Mogelijkheden",
+		"acknowledgement": "Dankbetuiging"
+	},
+	"errors": {
+		"runtime_error_title": "Runtimefout",
+		"no_stack": "(geen stack)"
+	}
+}

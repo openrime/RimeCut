@@ -1,0 +1,92 @@
+{
+	"version": 1,
+	"fixtureRootEnv": "RIMECUT_FIXTURE_ROOT",
+	"assets": [
+		{
+			"id": "panorama-insta-x5-dual-hevc",
+			"file": "insta_x5_sample.insv",
+			"sha256": "d28d879d44bae5a4c37835e878b2be3e40ffa68545c36b05ad0ea01217afedc7",
+			"sizeBytes": 607965492,
+			"purposes": ["panorama.direct", "panorama.adaptive", "dual-track-sync"],
+			"expectedProbe": {
+				"formatName": "mov,mp4,m4a,3gp,3g2,mj2",
+				"durationSeconds": 24.44,
+				"streams": [
+					{"index": 0, "codecType": "video", "codecName": "hevc", "width": 3840, "height": 3840, "frameRate": "25/1", "frameCount": 611},
+					{"index": 1, "codecType": "video", "codecName": "hevc", "width": 3840, "height": 3840, "frameRate": "25/1", "frameCount": 611},
+					{"index": 2, "codecType": "audio", "codecName": "aac", "frameRate": "0/0", "frameCount": 1144}
+				]
+			}
+		},
+		{
+			"id": "panorama-insta360-dual-hevc",
+			"file": "insta360.insv",
+			"sha256": "bda77d5509bfb22f643a8291447d34bd956065dea9ce4b771354277dcf660f37",
+			"sizeBytes": 181981524,
+			"purposes": ["panorama.direct", "panorama.adaptive", "dual-track-sync"],
+			"expectedProbe": {
+				"formatName": "mov,mp4,m4a,3gp,3g2,mj2",
+				"durationSeconds": 10.76,
+				"streams": [
+					{"index": 0, "codecType": "video", "codecName": "hevc", "width": 3840, "height": 3840, "frameRate": "25/1", "frameCount": 269},
+					{"index": 1, "codecType": "video", "codecName": "hevc", "width": 3840, "height": 3840, "frameRate": "25/1", "frameCount": 269},
+					{"index": 2, "codecType": "audio", "codecName": "aac", "frameRate": "0/0", "frameCount": 503}
+				]
+			}
+		},
+		{
+			"id": "panorama-gopro-max-equirect-gpmd",
+			"file": "max-360mode.mp4",
+			"sha256": "4aeae9c509ef59befdc79fd3bab782fcd3f027da8e36c35a85860977a9ef5866",
+			"sizeBytes": 4272992,
+			"purposes": ["panorama.equirectangular", "telemetry.gpmd"],
+			"expectedProbe": {
+				"formatName": "mov,mp4,m4a,3gp,3g2,mj2",
+				"durationSeconds": 12.137125,
+				"streams": [
+					{"index": 0, "codecType": "video", "codecName": "h264", "width": 1408, "height": 704, "frameRate": "24000/1001", "frameCount": 291},
+					{"index": 1, "codecType": "audio", "codecName": "aac", "frameRate": "0/0", "frameCount": 546},
+					{"index": 2, "codecType": "data", "frameRate": "24000/1001", "frameCount": 1},
+					{"index": 3, "codecType": "data", "codecName": "bin_data", "frameRate": "0/0", "frameCount": 12},
+					{"index": 4, "codecType": "data", "frameRate": "0/0", "frameCount": 851}
+				]
+			}
+		},
+		{
+			"id": "gyro-dji-action4-djmd-dbgi",
+			"file": "action4.MP4",
+			"sha256": "6c8d71604f17cec7c9fc37fd2d2e0fcdf4b4ed49d70e1ea8c80f309d93e5a55d",
+			"sizeBytes": 363655240,
+			"purposes": ["gyro.dji", "telemetry.djmd", "telemetry.dbgi"],
+			"expectedProbe": {
+				"formatName": "mov,mp4,m4a,3gp,3g2,mj2",
+				"durationSeconds": 35.029333,
+				"streams": [
+					{"index": 0, "codecType": "video", "codecName": "hevc", "width": 3840, "height": 2880, "frameRate": "50/1", "frameCount": 1751},
+					{"index": 1, "codecType": "audio", "codecName": "aac", "frameRate": "0/0", "frameCount": 1642},
+					{"index": 2, "codecType": "data", "frameRate": "0/0", "frameCount": 1751},
+					{"index": 3, "codecType": "data", "frameRate": "0/0", "frameCount": 1751},
+					{"index": 4, "codecType": "data", "frameRate": "25000/1000", "frameCount": 1},
+					{"index": 5, "codecType": "video", "codecName": "mjpeg", "width": 960, "height": 720, "frameRate": "0/0"}
+				]
+			}
+		},
+		{
+			"id": "gyro-gopro-hero11-gpmd",
+			"file": "hero11.mp4",
+			"sha256": "d3e9df3e50f6774a7e4017b4d3d1f7c7232123548ae8709fffdef81981667063",
+			"sizeBytes": 757808776,
+			"purposes": ["gyro.gopro", "telemetry.gpmd"],
+			"expectedProbe": {
+				"formatName": "mov,mp4,m4a,3gp,3g2,mj2",
+				"durationSeconds": 134.68455,
+				"streams": [
+					{"index": 0, "codecType": "video", "codecName": "hevc", "width": 1920, "height": 1080, "frameRate": "60000/1001", "frameCount": 8073},
+					{"index": 1, "codecType": "audio", "codecName": "aac", "frameRate": "0/0", "frameCount": 6313},
+					{"index": 2, "codecType": "data", "frameRate": "60000/1001", "frameCount": 1},
+					{"index": 3, "codecType": "data", "codecName": "bin_data", "frameRate": "0/0", "frameCount": 135}
+				]
+			}
+		}
+	]
+}

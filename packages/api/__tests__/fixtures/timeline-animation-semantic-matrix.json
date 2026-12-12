@@ -1,0 +1,989 @@
+{
+	"$comment": "Public semantic animation/retime acceptance matrix. Each operation is sent through the Rust/WASM semantic executor; setup commands are real edits and expected JSON-pointer values were independently authored.",
+	"cases": [
+		{
+			"name": "animation-upsert",
+			"kind": "timeline.edit-animation",
+			"payload": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "el-1",
+				"action": "upsert",
+				"propertyPath": "gain",
+				"descriptor": {
+					"version": 1,
+					"target": {
+						"kind": "element-param",
+						"elementType": "video",
+						"paramKey": "gain"
+					},
+					"codec": "scalar-number-v1",
+					"value": {
+						"type": "number",
+						"defaultValue": 0.2,
+						"min": 0,
+						"max": 1,
+						"step": 0.01
+					}
+				},
+				"time": 60000,
+				"value": 0.75,
+				"keyframeId": "gain-mid"
+			},
+			"checks": [
+				{
+					"pointer": "/tracks/main/elements/0/animations/gain/keys/0/id",
+					"equals": "gain-mid"
+				},
+				{
+					"pointer": "/tracks/main/elements/0/animations/gain/keys/0/time",
+					"equals": 60000
+				},
+				{
+					"pointer": "/tracks/main/elements/0/animations/gain/keys/0/value",
+					"equals": 0.75
+				},
+				{
+					"pointer": "/tracks/main/elements/0/params/gain",
+					"equals": 0.2
+				}
+			]
+		},
+		{
+			"name": "animation-remove-keys-sample-base",
+			"kind": "timeline.edit-animation",
+			"setup": [
+				{
+					"kind": "timeline.edit-animation",
+					"payload": {
+						"payloadVersion": 1,
+						"sourceTrackId": "main",
+						"elementId": "el-1",
+						"action": "upsert",
+						"propertyPath": "gain",
+						"descriptor": {
+							"version": 1,
+							"target": {
+								"kind": "element-param",
+								"elementType": "video",
+								"paramKey": "gain"
+							},
+							"codec": "scalar-number-v1",
+							"value": {
+								"type": "number",
+								"defaultValue": 0.2,
+								"min": 0,
+								"max": 1,
+								"step": 0.01
+							}
+						},
+						"time": 0,
+						"value": 0.2,
+						"keyframeId": "gain-a"
+					}
+				},
+				{
+					"kind": "timeline.edit-animation",
+					"payload": {
+						"payloadVersion": 1,
+						"sourceTrackId": "main",
+						"elementId": "el-1",
+						"action": "upsert",
+						"propertyPath": "gain",
+						"descriptor": {
+							"version": 1,
+							"target": {
+								"kind": "element-param",
+								"elementType": "video",
+								"paramKey": "gain"
+							},
+							"codec": "scalar-number-v1",
+							"value": {
+								"type": "number",
+								"defaultValue": 0.2,
+								"min": 0,
+								"max": 1,
+								"step": 0.01
+							}
+						},
+						"time": 120000,
+						"value": 0.8,
+						"keyframeId": "gain-b"
+					}
+				}
+			],
+			"payload": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "el-1",
+				"action": "remove-keys",
+				"propertyPath": "gain",
+				"descriptor": {
+					"version": 1,
+					"target": {
+						"kind": "element-param",
+						"elementType": "video",
+						"paramKey": "gain"
+					},
+					"codec": "scalar-number-v1",
+					"value": {
+						"type": "number",
+						"defaultValue": 0.2,
+						"min": 0,
+						"max": 1,
+						"step": 0.01
+					}
+				},
+				"keyframeIds": ["gain-a", "gain-b"],
+				"sampleTime": 60000,
+				"emptyChannelPolicy": "sample-base"
+			},
+			"checks": [
+				{
+					"pointer": "/tracks/main/elements/0/params/gain",
+					"equals": 0.5
+				},
+				{
+					"pointer": "/tracks/main/elements/0/animations/gain",
+					"absent": true
+				}
+			]
+		},
+		{
+			"name": "animation-move-keys-stable-identities",
+			"kind": "timeline.edit-animation",
+			"setup": [
+				{
+					"kind": "timeline.edit-animation",
+					"payload": {
+						"payloadVersion": 1,
+						"sourceTrackId": "main",
+						"elementId": "el-1",
+						"action": "upsert",
+						"propertyPath": "gain",
+						"descriptor": {
+							"version": 1,
+							"target": {
+								"kind": "element-param",
+								"elementType": "video",
+								"paramKey": "gain"
+							},
+							"codec": "scalar-number-v1",
+							"value": {
+								"type": "number",
+								"defaultValue": 0.2,
+								"min": 0,
+								"max": 1,
+								"step": 0.01
+							}
+						},
+						"time": 0,
+						"value": 0.2,
+						"keyframeId": "gain-a"
+					}
+				},
+				{
+					"kind": "timeline.edit-animation",
+					"payload": {
+						"payloadVersion": 1,
+						"sourceTrackId": "main",
+						"elementId": "el-1",
+						"action": "upsert",
+						"propertyPath": "gain",
+						"descriptor": {
+							"version": 1,
+							"target": {
+								"kind": "element-param",
+								"elementType": "video",
+								"paramKey": "gain"
+							},
+							"codec": "scalar-number-v1",
+							"value": {
+								"type": "number",
+								"defaultValue": 0.2,
+								"min": 0,
+								"max": 1,
+								"step": 0.01
+							}
+						},
+						"time": 120000,
+						"value": 0.8,
+						"keyframeId": "gain-b"
+					}
+				}
+			],
+			"payload": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "el-1",
+				"action": "move-keys",
+				"propertyPath": "gain",
+				"descriptor": {
+					"version": 1,
+					"target": {
+						"kind": "element-param",
+						"elementType": "video",
+						"paramKey": "gain"
+					},
+					"codec": "scalar-number-v1",
+					"value": {
+						"type": "number",
+						"defaultValue": 0.2,
+						"min": 0,
+						"max": 1,
+						"step": 0.01
+					}
+				},
+				"moves": [
+					{
+						"keyframeId": "gain-a",
+						"time": 120000
+					},
+					{
+						"keyframeId": "gain-b",
+						"time": 0
+					}
+				]
+			},
+			"checks": [
+				{
+					"pointer": "/tracks/main/elements/0/animations/gain/keys/0/id",
+					"equals": "gain-b"
+				},
+				{
+					"pointer": "/tracks/main/elements/0/animations/gain/keys/0/time",
+					"equals": 0
+				},
+				{
+					"pointer": "/tracks/main/elements/0/animations/gain/keys/1/id",
+					"equals": "gain-a"
+				},
+				{
+					"pointer": "/tracks/main/elements/0/animations/gain/keys/1/time",
+					"equals": 120000
+				}
+			]
+		},
+		{
+			"name": "animation-curve-explicit-null-handle",
+			"kind": "timeline.edit-animation",
+			"setup": [
+				{
+					"kind": "timeline.edit-animation",
+					"payload": {
+						"payloadVersion": 1,
+						"sourceTrackId": "main",
+						"elementId": "el-1",
+						"action": "upsert",
+						"propertyPath": "gain",
+						"descriptor": {
+							"version": 1,
+							"target": {
+								"kind": "element-param",
+								"elementType": "video",
+								"paramKey": "gain"
+							},
+							"codec": "scalar-number-v1",
+							"value": {
+								"type": "number",
+								"defaultValue": 0.2,
+								"min": 0,
+								"max": 1,
+								"step": 0.01
+							}
+						},
+						"time": 0,
+						"value": 0.2,
+						"keyframeId": "gain-before-curve"
+					}
+				},
+				{
+					"kind": "timeline.edit-animation",
+					"payload": {
+						"payloadVersion": 1,
+						"sourceTrackId": "main",
+						"elementId": "el-1",
+						"action": "upsert",
+						"propertyPath": "gain",
+						"descriptor": {
+							"version": 1,
+							"target": {
+								"kind": "element-param",
+								"elementType": "video",
+								"paramKey": "gain"
+							},
+							"codec": "scalar-number-v1",
+							"value": {
+								"type": "number",
+								"defaultValue": 0.2,
+								"min": 0,
+								"max": 1,
+								"step": 0.01
+							}
+						},
+						"time": 60000,
+						"value": 0.8,
+						"keyframeId": "gain-curve"
+					}
+				},
+				{
+					"kind": "timeline.edit-animation",
+					"payload": {
+						"payloadVersion": 1,
+						"sourceTrackId": "main",
+						"elementId": "el-1",
+						"action": "curve",
+						"propertyPath": "gain",
+						"descriptor": {
+							"version": 1,
+							"target": {
+								"kind": "element-param",
+								"elementType": "video",
+								"paramKey": "gain"
+							},
+							"codec": "scalar-number-v1",
+							"value": {
+								"type": "number",
+								"defaultValue": 0.2,
+								"min": 0,
+								"max": 1,
+								"step": 0.01
+							}
+						},
+						"componentKey": "value",
+						"keyframeId": "gain-curve",
+						"patch": { "leftHandle": { "dt": -10000, "dv": 0.1 } }
+					}
+				}
+			],
+			"payload": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "el-1",
+				"action": "curve",
+				"propertyPath": "gain",
+				"descriptor": {
+					"version": 1,
+					"target": {
+						"kind": "element-param",
+						"elementType": "video",
+						"paramKey": "gain"
+					},
+					"codec": "scalar-number-v1",
+					"value": {
+						"type": "number",
+						"defaultValue": 0.2,
+						"min": 0,
+						"max": 1,
+						"step": 0.01
+					}
+				},
+				"componentKey": "value",
+				"keyframeId": "gain-curve",
+				"patch": {
+					"leftHandle": null,
+					"segmentToNext": "bezier"
+				}
+			},
+			"checks": [
+				{
+					"pointer": "/tracks/main/elements/0/animations/gain/keys/1/leftHandle",
+					"absent": true
+				},
+				{
+					"pointer": "/tracks/main/elements/0/animations/gain/keys/1/segmentToNext",
+					"equals": "bezier"
+				}
+			]
+		},
+		{
+			"name": "animation-property-value-captured-time",
+			"kind": "timeline.edit-animation",
+			"payload": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "el-1",
+				"action": "property-value",
+				"propertyPath": "gain",
+				"descriptor": {
+					"version": 1,
+					"target": {
+						"kind": "element-param",
+						"elementType": "video",
+						"paramKey": "gain"
+					},
+					"codec": "scalar-number-v1",
+					"value": {
+						"type": "number",
+						"defaultValue": 0.2,
+						"min": 0,
+						"max": 1,
+						"step": 0.01
+					}
+				},
+				"capturedTime": 60000,
+				"value": 0.65,
+				"keyframeId": "gain-captured"
+			},
+			"checks": [
+				{
+					"pointer": "/tracks/main/elements/0/params/gain",
+					"equals": 0.65
+				}
+			]
+		},
+		{
+			"name": "animation-clear-path-explicit-base",
+			"kind": "timeline.edit-animation",
+			"setup": [
+				{
+					"kind": "timeline.edit-animation",
+					"payload": {
+						"payloadVersion": 1,
+						"sourceTrackId": "main",
+						"elementId": "el-1",
+						"action": "upsert",
+						"propertyPath": "gain",
+						"descriptor": {
+							"version": 1,
+							"target": {
+								"kind": "element-param",
+								"elementType": "video",
+								"paramKey": "gain"
+							},
+							"codec": "scalar-number-v1",
+							"value": {
+								"type": "number",
+								"defaultValue": 0.2,
+								"min": 0,
+								"max": 1,
+								"step": 0.01
+							}
+						},
+						"time": 0,
+						"value": 0.9,
+						"keyframeId": "gain-existing"
+					}
+				}
+			],
+			"payload": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "el-1",
+				"action": "clear-path",
+				"propertyPath": "gain",
+				"descriptor": {
+					"version": 1,
+					"target": {
+						"kind": "element-param",
+						"elementType": "video",
+						"paramKey": "gain"
+					},
+					"codec": "scalar-number-v1",
+					"value": {
+						"type": "number",
+						"defaultValue": 0.2,
+						"min": 0,
+						"max": 1,
+						"step": 0.01
+					}
+				},
+				"baseValue": 0.35
+			},
+			"checks": [
+				{
+					"pointer": "/tracks/main/elements/0/params/gain",
+					"equals": 0.35
+				},
+				{
+					"pointer": "/tracks/main/elements/0/animations/gain",
+					"absent": true
+				}
+			]
+		},
+		{
+			"name": "animation-paste-ordinary-and-frozen-speed",
+			"kind": "timeline.edit-animation",
+			"payload": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "el-1",
+				"action": "paste",
+				"items": [
+					{
+						"propertyPath": "gain",
+						"descriptor": {
+							"version": 1,
+							"target": {
+								"kind": "element-param",
+								"elementType": "video",
+								"paramKey": "gain"
+							},
+							"codec": "scalar-number-v1",
+							"value": {
+								"type": "number",
+								"defaultValue": 0.2,
+								"min": 0,
+								"max": 1,
+								"step": 0.01
+							}
+						},
+						"time": 30000,
+						"value": 0.6,
+						"keyframeId": "pasted-gain",
+						"curvePatches": []
+					},
+					{
+						"propertyPath": "retime.speed",
+						"time": 30000,
+						"value": 2,
+						"keyframeId": "pasted-speed",
+						"sourceTime": 60000,
+						"curvePatches": []
+					}
+				]
+			},
+			"checks": [
+				{
+					"pointer": "/tracks/main/elements/0/animations/gain/keys/0/id",
+					"equals": "pasted-gain"
+				},
+				{
+					"pointer": "/tracks/main/elements/0/retime/points/0/sourceTime",
+					"equals": 60000
+				},
+				{
+					"pointer": "/tracks/main/elements/0/retime/points/0/id",
+					"equals": "pasted-speed"
+				}
+			]
+		},
+		{
+			"name": "retime-set-constant-derived-duration",
+			"kind": "timeline.edit-retime",
+			"payload": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "el-1",
+				"action": "set-constant",
+				"rate": 2,
+				"maintainPitch": true
+			},
+			"checks": [
+				{
+					"pointer": "/tracks/main/elements/0/retime/rate",
+					"equals": 2
+				},
+				{
+					"pointer": "/tracks/main/elements/0/retime/maintainPitch",
+					"equals": true
+				},
+				{
+					"pointer": "/tracks/main/elements/0/duration",
+					"equals": 1200000
+				}
+			]
+		},
+		{
+			"name": "retime-set-pitch",
+			"payload": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "el-1",
+				"action": "set-pitch",
+				"maintainPitch": true
+			},
+			"kind": "timeline.edit-retime",
+			"checks": [
+				{
+					"pointer": "/tracks/main/elements/0/retime/maintainPitch",
+					"equals": true
+				}
+			]
+		},
+		{
+			"name": "retime-clear",
+			"kind": "timeline.edit-retime",
+			"setup": [
+				{
+					"kind": "timeline.edit-retime",
+					"payload": {
+						"payloadVersion": 1,
+						"sourceTrackId": "main",
+						"elementId": "el-1",
+						"action": "set-constant",
+						"rate": 2
+					}
+				}
+			],
+			"payload": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "el-1",
+				"action": "clear"
+			},
+			"checks": [
+				{
+					"pointer": "/tracks/main/elements/0/retime",
+					"absent": true
+				},
+				{
+					"pointer": "/tracks/main/elements/0/duration",
+					"equals": 2400000
+				}
+			]
+		},
+		{
+			"name": "retime-upsert-point-source-anchor",
+			"kind": "timeline.edit-retime",
+			"payload": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "el-1",
+				"action": "upsert-point",
+				"time": 60000,
+				"value": 2,
+				"keyframeId": "speed-middle",
+				"sourceTime": 120000
+			},
+			"checks": [
+				{
+					"pointer": "/tracks/main/elements/0/retime/points/0/id",
+					"equals": "speed-middle"
+				},
+				{
+					"pointer": "/tracks/main/elements/0/retime/points/0/sourceTime",
+					"equals": 120000
+				},
+				{
+					"pointer": "/tracks/main/elements/0/retime/points/0/rate",
+					"equals": 2
+				}
+			]
+		},
+		{
+			"name": "retime-remove-points-samples-survivor",
+			"kind": "timeline.edit-retime",
+			"setup": [
+				{
+					"kind": "timeline.edit-retime",
+					"payload": {
+						"payloadVersion": 1,
+						"sourceTrackId": "main",
+						"elementId": "el-1",
+						"action": "upsert-point",
+						"time": 60000,
+						"value": 2,
+						"keyframeId": "speed-a",
+						"sourceTime": 60000
+					}
+				},
+				{
+					"kind": "timeline.edit-retime",
+					"payload": {
+						"payloadVersion": 1,
+						"sourceTrackId": "main",
+						"elementId": "el-1",
+						"action": "upsert-point",
+						"time": 120000,
+						"value": 3,
+						"keyframeId": "speed-b",
+						"sourceTime": 180000
+					}
+				}
+			],
+			"payload": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "el-1",
+				"action": "remove-points",
+				"keyframeIds": ["speed-a"],
+				"sampleTime": 90000
+			},
+			"checks": [
+				{
+					"pointer": "/tracks/main/elements/0/retime/points/0/id",
+					"equals": "speed-b"
+				}
+			]
+		},
+		{
+			"name": "retime-move-points-stable-identities",
+			"kind": "timeline.edit-retime",
+			"setup": [
+				{
+					"kind": "timeline.edit-retime",
+					"payload": {
+						"payloadVersion": 1,
+						"sourceTrackId": "main",
+						"elementId": "el-1",
+						"action": "upsert-point",
+						"time": 0,
+						"value": 1,
+						"keyframeId": "speed-a",
+						"sourceTime": 0
+					}
+				},
+				{
+					"kind": "timeline.edit-retime",
+					"payload": {
+						"payloadVersion": 1,
+						"sourceTrackId": "main",
+						"elementId": "el-1",
+						"action": "upsert-point",
+						"time": 120000,
+						"value": 2,
+						"keyframeId": "speed-b",
+						"sourceTime": 120000
+					}
+				}
+			],
+			"payload": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "el-1",
+				"action": "move-points",
+				"moves": [
+					{
+						"keyframeId": "speed-a",
+						"time": 120000,
+						"sourceTime": 120000
+					},
+					{
+						"keyframeId": "speed-b",
+						"time": 0,
+						"sourceTime": 0
+					}
+				]
+			},
+			"checks": [
+				{
+					"pointer": "/tracks/main/elements/0/retime/points/0/id",
+					"equals": "speed-b"
+				},
+				{
+					"pointer": "/tracks/main/elements/0/retime/points/0/sourceTime",
+					"equals": 0
+				},
+				{
+					"pointer": "/tracks/main/elements/0/retime/points/1/id",
+					"equals": "speed-a"
+				},
+				{
+					"pointer": "/tracks/main/elements/0/retime/points/1/sourceTime",
+					"equals": 120000
+				}
+			]
+		},
+		{
+			"name": "retime-curve-source-handle-domain",
+			"kind": "timeline.edit-retime",
+			"setup": [
+				{
+					"kind": "timeline.edit-retime",
+					"payload": {
+						"payloadVersion": 1,
+						"sourceTrackId": "main",
+						"elementId": "el-1",
+						"action": "upsert-point",
+						"time": 60000,
+						"value": 2,
+						"keyframeId": "speed-curve",
+						"sourceTime": 60000
+					}
+				}
+			],
+			"payload": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "el-1",
+				"action": "curve",
+				"keyframeId": "speed-curve",
+				"handleTimeDomain": "source",
+				"patch": {
+					"rightHandle": {
+						"dt": 10,
+						"dv": 0.25
+					}
+				}
+			},
+			"checks": [
+				{
+					"pointer": "/tracks/main/elements/0/retime/points/0/rightHandle/dt",
+					"equals": 10
+				},
+				{
+					"pointer": "/tracks/main/elements/0/retime/points/0/rightHandle/dv",
+					"equals": 0.25
+				}
+			]
+		},
+		{
+			"name": "animation-discrete-boolean-plugin-param",
+			"kind": "timeline.edit-animation",
+			"payload": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "el-1",
+				"action": "upsert",
+				"propertyPath": "plugin.enabled",
+				"descriptor": {
+					"version": 1,
+					"target": {
+						"kind": "element-param",
+						"elementType": "video",
+						"paramKey": "plugin.enabled"
+					},
+					"codec": "discrete-boolean-v1",
+					"value": {
+						"type": "boolean",
+						"defaultValue": false
+					}
+				},
+				"time": 30000,
+				"value": true,
+				"keyframeId": "plugin-enabled"
+			},
+			"checks": [
+				{
+					"pointer": "/tracks/main/elements/0/animations/plugin.enabled/keys/0/value",
+					"equals": true
+				},
+				{
+					"pointer": "/tracks/main/elements/0/params/gain",
+					"equals": 0.2
+				}
+			]
+		},
+		{
+			"name": "animation-discrete-select-plugin-param",
+			"kind": "timeline.edit-animation",
+			"payload": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "el-1",
+				"action": "upsert",
+				"propertyPath": "plugin.mode",
+				"descriptor": {
+					"version": 1,
+					"target": {
+						"kind": "element-param",
+						"elementType": "video",
+						"paramKey": "plugin.mode"
+					},
+					"codec": "discrete-string-v1",
+					"value": {
+						"type": "select",
+						"defaultValue": "base",
+						"options": ["base", "manual"]
+					}
+				},
+				"time": 30000,
+				"value": "manual",
+				"keyframeId": "plugin-mode"
+			},
+			"checks": [
+				{
+					"pointer": "/tracks/main/elements/0/animations/plugin.mode/keys/0/value",
+					"equals": "manual"
+				}
+			]
+		},
+		{
+			"name": "animation-color-culori-hex-exact-rgba",
+			"kind": "timeline.edit-animation",
+			"payload": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "el-1",
+				"action": "upsert",
+				"propertyPath": "plugin.tint",
+				"descriptor": {
+					"version": 1,
+					"target": {
+						"kind": "element-param",
+						"elementType": "video",
+						"paramKey": "plugin.tint"
+					},
+					"codec": "linear-rgba-v1",
+					"value": {
+						"type": "color",
+						"defaultValue": "#112233"
+					}
+				},
+				"time": 30000,
+				"value": "#123456",
+				"keyframeId": "plugin-tint"
+			},
+			"checks": [
+				{
+					"pointer": "/tracks/main/elements/0/animations/plugin.tint/r/keys/0/value",
+					"equals": 0.006048833022857054,
+					"absoluteTolerance": 1e-10
+				},
+				{
+					"pointer": "/tracks/main/elements/0/animations/plugin.tint/g/keys/0/value",
+					"equals": 0.03433980680868217,
+					"absoluteTolerance": 1e-10
+				},
+				{
+					"pointer": "/tracks/main/elements/0/animations/plugin.tint/b/keys/0/value",
+					"equals": 0.09305896284668745,
+					"absoluteTolerance": 1e-10
+				},
+				{
+					"pointer": "/tracks/main/elements/0/animations/plugin.tint/a/keys/0/value",
+					"equals": 1
+				}
+			]
+		},
+		{
+			"name": "animation-color-culori-okhsl-custom-exact-rgba",
+			"kind": "timeline.edit-animation",
+			"payload": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "el-1",
+				"action": "upsert",
+				"propertyPath": "plugin.tint",
+				"descriptor": {
+					"version": 1,
+					"target": {
+						"kind": "element-param",
+						"elementType": "video",
+						"paramKey": "plugin.tint"
+					},
+					"codec": "linear-rgba-v1",
+					"value": {
+						"type": "color",
+						"defaultValue": "#112233"
+					}
+				},
+				"time": 30000,
+				"value": "color(--okhsl 120 0.5 0.5)",
+				"keyframeId": "plugin-tint-okhsl"
+			},
+			"checks": [
+				{
+					"pointer": "/tracks/main/elements/0/animations/plugin.tint/r/keys/0/value",
+					"equals": 0.16471082483204838,
+					"absoluteTolerance": 1e-10
+				},
+				{
+					"pointer": "/tracks/main/elements/0/animations/plugin.tint/g/keys/0/value",
+					"equals": 0.20896145529627658,
+					"absoluteTolerance": 1e-10
+				},
+				{
+					"pointer": "/tracks/main/elements/0/animations/plugin.tint/b/keys/0/value",
+					"equals": 0.06262131041831358,
+					"absoluteTolerance": 1e-10
+				},
+				{
+					"pointer": "/tracks/main/elements/0/animations/plugin.tint/a/keys/0/value",
+					"equals": 1
+				}
+			]
+		}
+	]
+}

@@ -1,0 +1,12 @@
+# Relative mirror path                            Upstream URL
+AdrianEddy/mp4parse-rust.git                       https://github.com/AdrianEddy/mp4parse-rust.git
+AdrianEddy/telemetry-parser.git                    https://github.com/AdrianEddy/telemetry-parser.git
+AOMediaCodec/av1-avif.git                          https://github.com/AOMediaCodec/av1-avif.git
+openrime/rimeagent.git                            https://github.com/openrime/rimeagent.git
+caozisheng/rimeflow-lk.git                         https://github.com/caozisheng/rimeflow-lk.git
+caozisheng/rimeflow-onnx-base.git                  https://github.com/caozisheng/rimeflow-onnx-base.git
+caozisheng/rimeflow-yolov8n.git                    https://github.com/caozisheng/rimeflow-yolov8n.git
+ilya-epifanov/fc-blackbox.git                      https://github.com/ilya-epifanov/fc-blackbox.git
+laphael-dong/rimeflow-nn-base.git                  https://github.com/laphael-dong/rimeflow-nn-base.git
+laphael-dong/rimeflow-nn-validation.git            https://github.com/laphael-dong/rimeflow-nn-validation.git
+link-u/avif-sample-images.git                      https://github.com/link-u/avif-sample-images.git

@@ -1,0 +1,30 @@
+[package]
+name = "rimecut-cli"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "L2 transport: the rimecut CLI for agents — one-shot subcommands (probe/render) over the rimecut-timeline SDK and in-process compositor (docs/rimecut-cli-for-agent.md §2, L2)."
+repository = "https://gitlab.com/rimecut/rimecut"
+
+[[bin]]
+name = "rimecut-cli"
+path = "src/main.rs"
+
+[dependencies]
+rimecut-timeline = { workspace = true }
+rimecut-headless = { workspace = true }
+compositor = { workspace = true }
+gpu = { workspace = true }
+time = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+clap = { version = "4.5", features = ["derive"] }
+sha2 = { workspace = true }
+ctrlc = "3"
+pollster = { workspace = true }
+image = { workspace = true, features = ["png"] }
+tao = { version = "0.35", features = ["serde"] }
+wry = { version = "0.55", default-features = false, features = ["protocol", "serde"] }
+
+[dev-dependencies]

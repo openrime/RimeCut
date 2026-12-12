@@ -1,0 +1,83 @@
+---
+id: web-video-cache
+type: submodule-design
+status: draft
+title: Video Occurrences and Decode Cache
+parent: web-app
+---
+
+# Video Occurrences and Decode Caching
+
+## Responsibilities and Non-Goals
+
+VideoCache in `service.ts` owns pipelines, Inputs, initialization coalescing, seek scheduling, and subscription notifications.
+It serves current-scene occurrences, without prebuilding decoders for imported but unused media.
+Rust inventory provides qualified occurrence IDs through `../renderer/scene-video-instances.ts`; the host does not reconstruct traversal from bare elementId.
+This directory does not own timeline editing, thumbnail atlases, cover persistence, or Provider registration policy.
+
+## Occurrence, Source, and Session Identity
+
+The usual key is mediaId::instanceKey; omitting instanceKey gives bare mediaId, sharing the default pipeline.
+Overlapping clips of the same asset get independent sessions after inventory synchronization, avoiding alternating source-time pulls on the same FIFO.
+Compatibility path: if the exact key is unknown but a bare media key already belongs to a pipeline, that bare pipeline is reused; not all calls are occurrence-isolated.
+attach() recomputes membership and source-object identity, clearing the corresponding pipeline when a source is removed/replaced.
+An empty inventory with existing/initializing pipelines is treated as a loading transition and skips reconciliation; immediate empty-set release is not guaranteed.
+sourceToken is allocated by MediaSource object reference; generation and token jointly block stale initialization/sampling/notifications.
+Backend epoch changes clear pipelines; cancelPendingSeeks increments generation and seek token, discarding old scheduled results. The cache does not expose a producer identity descriptor; producer selection may vary within the cache.
+Owner|occurrence-scoped sessions remain alive through their owning occurrence; releaseSourceOwner() clears only that owner.
+Web warmUp() uses reference-counted pins across membership propagation; its pin remains for 2000 ms on a timer. Native warmUp accepts target media seconds (default 0), reads through the owner-scoped frame path even for an already open session, and returns true only for a current cached frame valid at that target. Invalid targets or stale/missing frames return false; native open/transport errors propagate.
+
+## Frame and Time Policy
+
+Requested time, WrappedVideoFrame timestamp/duration, and held source seconds are all seconds.
+PairFIFO timestampUs/durationUs and VideoFrame.timestamp are microseconds; sampleIndex is presentation order.
+The synchronous paused path tries held coverage, FIFO advance, then asynchronous scrubSeek; it may return the old held frame while waiting.
+Playback usually pump/pulls sequential decoding, but needsReanchor still schedules seek on backward jumps or released streams.
+Thus the service comment “playback NEVER seek” is not an absolute current guarantee.
+getFrameAt() uses exact sampleAt while paused and its private synchronous frame path during playback; explicitSeek forces exact even during playback.
+Web sampleAt delivers only the target presentation index, returning null on a miss rather than presenting a wrong frame as exact success.
+Seek is serialized per key and coalesces the latest target; producer internals also serially drain the seek queue.
+getHeldFrameSourceSeconds() prefers the FIFO tail, not necessarily the displayed frame; consumers use it to constrain the playback clock.
+Feed EOS and FIFO exhaustion differ; trailing frames may still be playable after source end. The source-completion report used by playback becomes true only after decoder flush and pending outputs complete, so the buffered tail is final before the clock can release its source-exhaustion clamp.
+
+## Pipelines, Resources, and Errors
+
+Web uniformly uses `paired-demuxer-backend.ts`/`paired-producer.ts`, staging dual tracks by sampleIndex before paired commit.
+`init-pipeline.ts` checks the paired invariant for decodable dual tracks; degraded throws without falling back to two independent producers.
+FIFOs fairly share GPU budgets, with separate caps on pending decode; discard/reset/dispose close held frames.
+The cache returns borrowed producer views, without transferring VideoFrame ownership; consumers retaining pixels across frames must create their own snapshots.
+When paused and not scrubbing/seeking, look-ahead and decoder are released while held remains; advancing next time rebuilds the stream.
+Configuration probing tries prefer-hardware, no-preference, prefer-software, reporting unsupported only if all fail.
+Seek times out after 8000 ms, diagnosing and unblocking awaiters without guaranteeing a target frame at timeout.
+Initialization failure records a failed key and returns missing frames; only clearing the pipeline/replacing the source permits another initialization attempt.
+Fatal decoder errors clear only the current-generation pipeline, preventing old decoders from killing new sessions.
+For native-path, an available bridge and no explicit web selection can create `native-producer.ts`, passing texture IDs and real decode times.
+Native `cancelPendingSeeks()` clears staged decode publications; session generations and pending-promise identity prevent stale completion from publishing. `releaseAll()` drains outstanding work before closing native sessions. This is an implementation detail of the native cache, not an additional public decoder contract.
+
+## Decoder Reconstruction and Error Recovery
+
+Per-track needs-keyframe in [paired-producer.ts](paired-producer.ts) starts true and resets before seek reconstruction/decoder configure. Feed waits for a key chunk before decoding and clearing that track's gate; if either track still requiring a key encounters a delta, the entire chunk pair is skipped, not submitting the other track alone. This is the first-key constraint after reconfiguration, not a promise of recovery for arbitrary corrupt/out-of-sync dual tracks. `new decoder skips leading delta chunks until a key frame` in the [producer tests](__tests__/paired-producer.test.ts) covers the single-track gate.
+
+`runFeed` suppresses exceptions only when disposed, explicitly aborted, or superseded by a work generation. A current-generation `AbortError` or `InvalidStateError` is a failure, following the stale/intentional-close distinction in the historical design (historical design archived separately)/plan (historical design archived separately).
+Current feed errors, seek decoder reconstruction failures, and decoder error callbacks share one fatal path: release both tracks, FIFO/staging/held frames and budget registration, invalidate late output, resolve first-frame and seek waiters, then notify the owner once. A decoder whose configure call throws is closed before propagating the failure; a newly created decoder superseded during an asynchronous seek setup is also closed.
+VideoCache removes the failed current-session pipeline and notifies subscribers; the next frame request initializes a fresh pipeline. A dual-track rebuild cannot remain usable with only its first decoder. Non-DOM failures are reported as OperationError with their original message; DOMException names are retained. Seek callers continue to settle without rejection, and exact sampling returns null on a failure rather than a stale frame.
+The producer and cache behavior tests cover single/dual-track rebuild failures, current feed errors, cancellation suppression, waiter settlement and successful sampling after cache reinitialization. Historical design and plan documents remain incomplete; this section governs the implemented recovery policy.
+
+## Difference from Thumbnail Cache and Verification
+
+`../thumbnail-cache/service.ts` builds strips/atlases per media; its default sampler is `../thumbnail-cache/default-video-sampler.ts`.
+That sampler opens its own Input/VideoSampleSink, samples sequentially, and paints/closes without consuming this cache's playback FIFO.
+This cache's programmatic seeks can prepare capture, but it does not own strips, thumbnail results, or cover files.
+Main consumers: `../../core/index.ts` connects attach, and `../renderer/video-cache-resolver.ts` can select other compatible caches.
+`__tests__/service-instance-keying.test.ts` and `__tests__/service-export-frame.test.ts` check keys and exact routing.
+`__tests__/service-overlap-replay.test.ts` and `__tests__/service-held-seconds-eos.test.ts` check replay backward jumps and EOS clocks.
+`__tests__/paired-producer.test.ts` and `native-producer.test.ts` are inspection entry points for budgets, release, pairing, and native metadata.
+Internal cache cleanup removes the unused producer-identity descriptor and keeps the synchronous playback frame path private; `getFrameAt()` still calls it while playback is active. Native rear-frame access is owned by `getDualFrameAtSync()` and remains scoped to the front-frame decoder session.
+
+Focused implementation and consumer tests passed during Issue #58 work. Performance equivalence remains assigned to the remote Runner CI; no local performance result or real-media/GPU/native hardware claim is made.
+
+## Explicit Native Worker Frame Materialization
+
+NativeProducer uses an instance UUID in its host media alias, captures its bridge executor, and serializes decode plus binary pixel materialization. It publishes real VideoFrame objects rather than duck-typed native texture carriers. Disposal invalidates publication, awaits in-flight work, closes held frames, then closes only that producer's alias. Runtime leases suspend/drain producers before switching the full codec/GPU set; late opens cannot close a replacement generation. Native selection rejects unsupported source/adapter combinations explicitly.
+
+This is an on-demand Worker adaptation, not the realtime native preview route. The shared preview routing policy keeps native source textures on the existing host cache/compositor path and uses its composed-output presenter. Web playback remains on this cache's Worker decoder. RendererManager's actual surface owner selects the playback clock and prewarm target.

@@ -1,0 +1,208 @@
+{
+	"$schema": "./headless-conformance.schema.json",
+	"description": "Cross-runtime conformance fixture for the HeadlessSession reference implementations (docs/rimecut-refactor.md §14.3.6). Both packages/api/src/headless/in-memory.ts and rust/crates/rimecut-headless/src/in_memory.rs load this fixture, apply the commands in order, and assert structural equality against the `expected` block. Revision hashes are intentionally omitted from the expected snapshot because TS `JSON.stringify` uses insertion order while `serde_json` sorts object keys alphabetically — their SHA-256 inputs differ byte-for-byte, but behavioural output does not.",
+	"document": {
+		"projectId": "prj-conformance",
+		"schemaVersion": 2,
+		"revision": {
+			"counter": 0,
+			"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+		},
+		"metadata": {
+			"title": "Conformance Fixture",
+			"createdAtMs": 0,
+			"updatedAtMs": 0,
+			"host": {
+				"platform": "web",
+				"appVersion": "0.4.0"
+			}
+		},
+		"providers": {},
+		"timeline": {
+			"durationMicroseconds": 1000000,
+			"frameRateNumerator": 30,
+			"frameRateDenominator": 1,
+			"sampleRate": 48000,
+			"channels": 2
+		},
+		"media": [],
+		"scenes": []
+	},
+	"commands": [
+		{
+			"kind": "project.set-provider",
+			"commandId": "c1",
+			"expectedRevision": 0,
+			"payload": {
+				"capability": "runtime.media.codec/v1",
+				"providerId": "org.rimecut.web-codec",
+				"capabilityVersion": "v1"
+			}
+		},
+		{
+			"kind": "project.upsert-scene",
+			"commandId": "c2",
+			"expectedRevision": 1,
+			"payload": {
+				"sceneId": "s1",
+				"ownerFeatureId": "org.rimecut.demo",
+				"payloadSchemaVersion": 1,
+				"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+				"scenePayload": { "hello": "world" }
+			}
+		},
+		{
+			"kind": "project.commit-timeline",
+			"commandId": "c3",
+			"expectedRevision": 2,
+			"payload": {
+				"scenes": [
+					{
+						"sceneId": "s1",
+						"ownerFeatureId": "org.rimecut.demo",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "1111111111111111111111111111111111111111111111111111111111111111",
+						"scenePayload": { "hello": "timeline" }
+					}
+				]
+			}
+		},
+		{
+			"kind": "project.import-media",
+			"commandId": "c4",
+			"expectedRevision": 3,
+			"payload": {
+				"mediaId": "media-1",
+				"descriptorVersion": 1,
+				"metadata": { "name": "clip.mp4", "type": "video", "size": 1024 }
+			}
+		},
+		{
+			"kind": "project.update-metadata",
+			"commandId": "c5",
+			"expectedRevision": 4,
+			"payload": {
+				"title": "Updated"
+			}
+		},
+		{
+			"kind": "project.set-provider",
+			"commandId": "c6",
+			"expectedRevision": 5,
+			"payload": {
+				"capability": "runtime.media.codec/v1",
+				"providerId": "org.rimecut.web-codec",
+				"capabilityVersion": "v1"
+			}
+		},
+		{
+			"kind": "project.remove-scene",
+			"commandId": "c7",
+			"expectedRevision": 6,
+			"payload": {
+				"sceneId": "s1"
+			}
+		},
+		{
+			"kind": "project.remove-media",
+			"commandId": "c8",
+			"expectedRevision": 7,
+			"payload": { "mediaId": "media-1" }
+		}
+	],
+	"expected": {
+		"statuses": [
+			"applied",
+			"applied",
+			"applied",
+			"applied",
+			"applied",
+			"applied",
+			"applied",
+			"applied"
+		],
+		"revisionCounters": [1, 2, 3, 4, 5, 6, 7, 8],
+		"patches": [
+			{
+				"ops": [
+					{
+						"op": "add",
+						"path": "/providers/runtime.media.codec~1v1"
+					}
+				]
+			},
+			{
+				"ops": [
+					{
+						"op": "add",
+						"path": "/scenes/0"
+					}
+				]
+			},
+			{
+				"ops": [
+					{
+						"op": "replace",
+						"path": "/scenes/0"
+					}
+				]
+			},
+			{
+				"ops": [{ "op": "add", "path": "/media/0" }]
+			},
+			{
+				"ops": [
+					{
+						"op": "replace",
+						"path": "/metadata"
+					}
+				]
+			},
+			{
+				"ops": [
+					{
+						"op": "replace",
+						"path": "/providers/runtime.media.codec~1v1"
+					}
+				]
+			},
+			{
+				"ops": [
+					{
+						"op": "remove",
+						"path": "/scenes/0"
+					}
+				]
+			},
+			{
+				"ops": [{ "op": "remove", "path": "/media/0" }]
+			}
+		],
+		"finalDocument": {
+			"schemaVersion": 2,
+			"metadata": {
+				"title": "Updated",
+				"createdAtMs": 0,
+				"updatedAtMs": 0,
+				"host": {
+					"platform": "web",
+					"appVersion": "0.4.0"
+				}
+			},
+			"providers": {
+				"runtime.media.codec/v1": {
+					"providerId": "org.rimecut.web-codec",
+					"capabilityVersion": "v1"
+				}
+			},
+			"media": [],
+			"scenes": []
+		},
+		"providerChangedEvents": [
+			{
+				"capability": "runtime.media.codec/v1",
+				"providerId": "org.rimecut.web-codec"
+			}
+		]
+	}
+}

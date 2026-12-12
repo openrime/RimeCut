@@ -1,0 +1,7 @@
+1
+00:00:00,250 --> 00:00:01,500
+First native caption
+
+2
+00:00:02,000 --> 00:00:02,750
+Second native caption

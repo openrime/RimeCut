@@ -1,0 +1,80 @@
+{
+	"_meta": {
+		"namespace": "editor",
+		"description": "Shell principal del editor: menú superior, botón exportar, vista de escenas."
+	},
+	"toasts": {
+		"rename_failed_title": "No se pudo renombrar el proyecto",
+		"delete_failed_title": "No se pudo eliminar el proyecto",
+		"generic_retry": "Vuelve a intentarlo"
+	},
+	"export": {
+		"button": "Exportar",
+		"popover_title_idle": "Exportar proyecto",
+		"popover_title_active": "Exportando proyecto",
+		"cancel": "Cancelar",
+		"failed_heading": "Exportación fallida",
+		"unknown_error": "Se produjo un error desconocido",
+		"copy": "Copiar",
+		"retry": "Reintentar",
+		"progress_max": "100%",
+		"progress_current": "{percent, number, ::percent .}",
+		"section": {
+			"quality": "Calidad",
+			"resolution": "Resolución",
+			"audio": "Audio",
+			"encoder": "Codificador",
+			"save_location": "Ubicación de guardado"
+		},
+		"quality_option": {
+			"efficient": "Eficiente ({bitrate} Mbps)",
+			"balanced": "Equilibrada ({bitrate} Mbps)",
+			"high": "Alta calidad ({bitrate} Mbps)"
+		},
+		"include_audio": "Incluir audio en la exportación",
+		"encoder": {
+			"h264": "H.264 — MP4",
+			"hevc": "HEVC — MP4",
+			"checking": "Comprobando codificación por hardware…",
+			"hardware": "Codificación por hardware",
+			"unsupported": "Codificación por hardware no disponible",
+			"probe_failed": "No se pudo verificar la compatibilidad del codificador por hardware.",
+			"current_config_unsupported": "La configuración actual de {encoder} no admite codificación por hardware. Reduce la resolución, la velocidad de fotogramas o la calidad."
+		},
+		"save_location": {
+			"default": "Carpeta de descargas (predeterminada del navegador)",
+			"browse": "Elegir ubicación…",
+			"clear": "Restablecer"
+		}
+	},
+	"scenes": {
+		"sheet_title": "Escenas",
+		"sheet_title_select_mode": "Seleccionar escenas ({count})",
+		"sheet_description": "Arrastra para reorganizar las escenas",
+		"sheet_description_select_mode": "Selecciona las escenas para eliminar",
+		"new_scene": "Nueva escena",
+		"new_scene_dialog_title": "Nueva escena",
+		"new_scene_dialog_description": "Crea una nueva escena vacía para editar.",
+		"new_scene_placeholder": "Nombre de la escena",
+		"create": "Crear",
+		"default_scene_name": "Escena sin título",
+		"select": "Seleccionar",
+		"cancel_select": "Cancelar",
+		"delete_selected": "Eliminar ({count})",
+		"empty": "No hay escenas",
+		"main_badge": "Principal",
+		"add_to_main_track": "Añadir a la pista principal",
+		"save_as_template": "Guardar como plantilla",
+		"delete_dialog_title": "Eliminar escenas",
+		"delete_dialog_body_singular": "¿Seguro que quieres eliminar esta escena? Esta acción no se puede deshacer.",
+		"delete_dialog_body_plural": "¿Seguro que quieres eliminar {count} escenas? Esta acción no se puede deshacer.",
+		"delete_confirm": "Eliminar",
+		"toast_scene_created": "Escena «{name}» creada",
+		"toast_scene_created_failed": "No se pudo crear la escena",
+		"toast_delete_failed": "No se pudo eliminar la escena",
+		"toast_no_main_scene": "No se encontró la escena principal",
+		"toast_scene_empty": "La escena está vacía, nada que añadir",
+		"toast_added_to_main": "«{name}» añadida a la pista principal",
+		"toast_add_failed": "No se pudo añadir a la pista principal"
+	}
+}

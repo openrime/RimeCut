@@ -1,0 +1,65 @@
+import type { TransitionDefinition } from "../types";
+
+export const circleTransitionDefinition: TransitionDefinition = {
+	type: "transition-circle",
+	name: "Circle",
+	category: "gl-transitions",
+	keywords: ["circle"],
+	params: [
+		{
+			key: "backColorX",
+			label: "backColor X",
+			type: "number",
+			default: 3.0,
+			min: -1,
+			max: 1,
+			step: 0.01,
+		},
+		{
+			key: "backColorY",
+			label: "backColor Y",
+			type: "number",
+			default: 0.1,
+			min: -1,
+			max: 1,
+			step: 0.01,
+		},
+		{
+			key: "backColorZ",
+			label: "backColor Z",
+			type: "number",
+			default: 0.1,
+			min: -1,
+			max: 1,
+			step: 0.01,
+		},
+		{
+			key: "centerX",
+			label: "center X",
+			type: "number",
+			default: 2.0,
+			min: -10,
+			max: 10,
+			step: 0.1,
+		},
+		{
+			key: "centerY",
+			label: "center Y",
+			type: "number",
+			default: 0.5,
+			min: -10,
+			max: 10,
+			step: 0.1,
+		},
+	],
+	renderer: {
+		shader: "transition-circle",
+		buildUniforms: ({ transitionParams }) => ({
+			backColorX: transitionParams.backColorX as number,
+			backColorY: transitionParams.backColorY as number,
+			backColorZ: transitionParams.backColorZ as number,
+			centerX: transitionParams.centerX as number,
+			centerY: transitionParams.centerY as number,
+		}),
+	},
+};

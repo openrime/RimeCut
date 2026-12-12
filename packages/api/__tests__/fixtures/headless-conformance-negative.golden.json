@@ -1,0 +1,107 @@
+{
+	"description": "Negative-path conformance fixture (docs/rimecut-refactor.md §14.3.6). Both TypeScript and Rust reference implementations apply the command sequence, and every failure MUST surface the same EngineErrorCode without advancing the revision counter. Positive commands interleaved so the assertion covers the counter-does-not-move invariant.",
+	"document": {
+		"projectId": "prj-negative",
+		"schemaVersion": 2,
+		"revision": {
+			"counter": 0,
+			"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+		},
+		"metadata": {
+			"title": "Negative Fixture",
+			"createdAtMs": 0,
+			"updatedAtMs": 0,
+			"host": {
+				"platform": "web",
+				"appVersion": "0.4.0"
+			}
+		},
+		"providers": {},
+		"timeline": {
+			"durationMicroseconds": 500000,
+			"frameRateNumerator": 30,
+			"frameRateDenominator": 1,
+			"sampleRate": 48000,
+			"channels": 2
+		},
+		"scenes": []
+	},
+	"commands": [
+		{
+			"kind": "project.upsert-scene",
+			"commandId": "n1",
+			"expectedRevision": 0,
+			"payload": {
+				"sceneId": "s1",
+				"ownerFeatureId": "org.rimecut.demo",
+				"payloadSchemaVersion": 1,
+				"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+				"scenePayload": {}
+			}
+		},
+		{
+			"kind": "project.remove-scene",
+			"commandId": "n2",
+			"expectedRevision": 1,
+			"payload": {
+				"sceneId": "missing"
+			}
+		},
+		{
+			"kind": "project.update-metadata",
+			"commandId": "n3",
+			"expectedRevision": 1,
+			"payload": {
+				"title": "Second Application"
+			}
+		},
+		{
+			"kind": "project.update-metadata",
+			"commandId": "n4",
+			"expectedRevision": 99,
+			"payload": {
+				"title": "Stale Writer"
+			}
+		},
+		{
+			"kind": "project.set-provider",
+			"commandId": "n5",
+			"expectedRevision": 2,
+			"payload": {
+				"capability": "runtime.media.codec/v1",
+				"capabilityVersion": "v1"
+			}
+		},
+		{
+			"kind": "project.clear-provider",
+			"commandId": "n6",
+			"expectedRevision": 2,
+			"payload": {
+				"capability": "runtime.media.codec/v1"
+			}
+		},
+		{
+			"kind": "project.migrate-schema",
+			"commandId": "n7",
+			"expectedRevision": 2,
+			"payload": {
+				"targetSchemaVersion": 1
+			}
+		}
+	],
+	"expected": {
+		"outcomes": [
+			{ "status": "applied", "revisionCounter": 1 },
+			{ "status": "failed", "code": "project-command-rejected" },
+			{ "status": "applied", "revisionCounter": 2 },
+			{ "status": "failed", "code": "project-revision-stale" },
+			{ "status": "failed", "code": "project-command-rejected" },
+			{ "status": "failed", "code": "project-command-rejected" },
+			{ "status": "failed", "code": "project-command-rejected" }
+		],
+		"finalRevisionCounter": 2,
+		"finalSchemaVersion": 2,
+		"finalSceneIds": ["s1"],
+		"finalProviderCapabilities": []
+	}
+}

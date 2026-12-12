@@ -1,0 +1,50 @@
+---
+id: tauri-host
+type: module-design
+status: draft
+title: Tauri Host and Platform Adapters
+parent: rimecut-architecture
+depends-on: [web-app, package-api, rust-rimecut-headless, rust-compositor, rust-rimecut-plugin-api]
+---
+
+# Tauri Host and Platform Adaptation
+
+## Responsibilities
+
+This module is the desktop/mobile host for the shared editor. It owns WebView startup, the routing shell, build aliases, browser API shims, native IPC, plugin dynamic libraries, and host resource wiring. It does not own a second editor UI or platform-specific project/timeline semantics; `rimecut-architecture` owns the global boundaries.
+
+The frontend uses `vite.config.ts` to map `@/` to the Web sources and precisely map API sub-entry points, Next.js substitutes, media input, export destinations, and Headless transport; `App.tsx` provides projects/editor routes and loading/error boundaries. The native side assembles RenderState, HeadlessRuntime, NativePluginRegistry, and command dispatch in `src-tauri/src/lib.rs`.
+
+## Platform and Resource Boundaries
+
+Media input shims adapt native paths and authorized content sources to public media contracts. Codec, GPU, and ML availability is still determined by their respective capability probes and compatible sets; neither the operating system nor the presence of a codec can substitute for selection. Generic Provider identity and native module identity are not the same concept.
+
+When path-based video uses the public WebCodecs import path, video probing must finish and obtain dimensions before constructing telemetry-derived gyro metadata and lens presets. Do not construct stabilization source calibration with unprobed 0×0 dimensions; when dimensions are missing, retain the diagnostic boundary that omits this metadata rather than replacing non-finite values with zero in rendering output.
+
+Windows native video import keeps the MF decoder's coded width/height and probes container video-track ordinal 0 rotation separately through `probeVideoRotation`, without Web decode capability checks, packet statistics, or duration scanning. Rotation is stored on the asset for the existing scene-frame media map / Rust transform resolution, not baked into decoded pixels. Unrecognized private containers retain native import with a debug diagnostic and no rotation metadata. This adaptation is gated by `getCurrentPlatform() === "windows"`; Apple uses preferred-transform dimensions and Android SurfaceTexture orientation is unverified, so other platforms retain their existing metadata and sampling behavior. Windows native thumbnail/exact-frame cache payloads remain coded/unrotated; do not rotate those shared source frames a second time before scene composition.
+
+Windows realtime preview's active per-occurrence cache is both the decode scheduler and bounded output FIFO. It fills sequential front/rear pairs independently of the render loop and browser TextureStream delivery, accounts for queued plus in-flight pairs under a shared GPU byte budget, and keeps the held image available while the compositor consumes ready entries. Presentation callbacks do not schedule decoding. Pause, seek, cancellation and owner release retire queued leases for both lenses before decoder reuse or close. Exact paused reads keep their existing request/response path; non-Windows platforms retain their current scheduling.
+
+Native Headless sessions are bound to webview identity; page reload and window destruction call `dispose_webview_sessions`. The native export pool is an application-owned temporary staging directory, released after transport commits the bytes, not a second persistent media library.
+
+The native host plugin bridge owns dynamic library loading, invocation, asynchronous completion, and output-buffer reclaim; the public Rust ABI crate owns the plugin ABI itself. Portable descriptions crossing JS/IPC must not be confused with native GPU handles. Native decoding does not imply that final preview avoids CPU/IPC readback; rendering adaptation and the compositor determine the actual path.
+
+The Android activity plugin and its Kotlin/Rust bridge belong to the host; Tauri-generated projects and automatically generated permission references are not independent product modules. Distinguish `src-tauri/src/_frozen/rendering` from active `rendering` by actual mod references; do not infer execution paths from file existence.
+
+## Sub-boundaries and Shared Responsibilities
+
+`tauri-headless-transport` owns Worker/main-thread relay, events, IPC, and pool commits, depending on native session, frame, and staging resources in `tauri-native-runtime`; that native sub-spec also covers the Android activity bridge and dynamic library loading. Neither may create separate project semantics or describe runtime fallback as user selection.
+
+This host spec continues to cover routing/bootstrap, Vite aliases, frontend shims, command/update adaptation in `src/tauri`, and discovery/runtime module bridges in `src/plugins`. Media, preview, export, AI, and other shims reference the corresponding Web domain contracts, with platform implementations remaining in the host; `build-tooling` separately explains the artifact boundaries of build-time Vite asset plugins. Do not create duplicate specs for individual shims.
+
+## Failure and Isolation
+
+Frontend editor routes load lazily and provide loading/error feedback. Plugin discovery and asset-scope configuration must not bypass existing file-access boundaries. Optional plugin failures must be diagnosable while the public baseline can still start; the corresponding bridges handle specific provider teardown, cancellation, and asynchronous resource release.
+
+E2E WebDriver is controlled by compile-time features and runtime switches; isolated data directories require absolute paths. Development/packaging behavior must not substitute test-environment exceptions for product semantics.
+
+## Evidence and Verification Entry Points
+
+The [Vite aliases](vite.config.ts), [routing shell](src/App.tsx), [native host assembly](src-tauri/src/lib.rs), and its inline tests have been checked. Other verification entry points include `src/vite-api-alias.test.ts`, `src/plugins/runtime-module-bridge.test.ts`, `src/headless/tauri-engine.test.ts`, `src-tauri/tests/headless_parity.rs`, and `shared_program_passes.rs`.
+
+Executable-surface verification uses root-level `bun run dev:tauri` and `bun run test:e2e:win`; other targets must be verified in their target environments. No build, native plugin, media, or platform tests were executed in this review; this is a package-level draft and does not promise acceptance on all targets.

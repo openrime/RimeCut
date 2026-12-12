@@ -1,0 +1,287 @@
+{
+	"version": "1.0",
+	"guides": [
+		{
+			"id": "guide-transition-selection",
+			"title": "Transition Selection Guide",
+			"keywords": [
+				"transition",
+				"which",
+				"choose",
+				"recommend",
+				"转场",
+				"选择",
+				"推荐",
+				"建议"
+			],
+			"content": "## Transition Selection Guide\n\n### By Scene Relationship\n- Same scene, continuous action → Cross Dissolve (0.5-1.0s)\n- Scene change, different location → Fade Black (1.0-1.5s)\n- Dream/flashback → Fade White or Blur (1.5-2.0s)\n- Energy/action moment → Burn, Glitch, Zoom (0.3-0.5s)\n- Gentle/calm transition → Wipe, Blur (1.0-1.5s)\n\n### By Pacing\n- Fast-paced edit → short transitions 0.3-0.5s or hard cuts\n- Medium pacing → 0.5-1.0s dissolves\n- Slow/emotional → 1.5-2.0s fades\n\n### Common Mistakes\n- Using too many different transition types in one video\n- Making transitions too long for fast-paced content\n- Using flashy transitions (Burn, Glitch) for corporate/professional content"
+		},
+		{
+			"id": "guide-audio-mixing",
+			"title": "Audio Mixing Levels",
+			"keywords": [
+				"audio",
+				"volume",
+				"mix",
+				"level",
+				"音频",
+				"混音",
+				"音量",
+				"比例",
+				"配音"
+			],
+			"content": "## Audio Mixing Levels\n\n### Recommended Volume Ratios\n- Voice/narration: 0.8-1.0 (primary)\n- Background music (under voice): 0.15-0.3\n- Background music (no voice): 0.5-0.7\n- Sound effects: 0.4-0.6\n- Ambient: 0.1-0.2\n\n### Fade Guidelines\n- Music fade-in: 1-2 seconds\n- Music fade-out: 2-3 seconds\n- Cross-fade between music tracks: 3-4 seconds\n\n### Tips\n- Always lower BGM when voice is present\n- Use keyframes for volume automation, not static volume\n- Test with headphones for accurate level perception"
+		},
+		{
+			"id": "guide-pacing-rhythm",
+			"title": "Pacing & Editing Rhythm",
+			"keywords": [
+				"pacing",
+				"rhythm",
+				"tempo",
+				"cut",
+				"节奏",
+				"剪辑",
+				"频率",
+				"快慢"
+			],
+			"content": "## Pacing & Editing Rhythm\n\n### Cut Duration by Content Type\n- Action/music video: 1-3 seconds per cut\n- Vlog/tutorial: 5-15 seconds per cut\n- Documentary: 8-20 seconds per cut\n- Corporate: 5-10 seconds per cut\n- Emotional/cinematic: 10-30 seconds per cut\n\n### Rhythm Tips\n- Match cuts to music beats when applicable\n- Vary cut length to avoid monotony\n- Shorter cuts = higher energy\n- Hold on important moments longer\n- Use J-cuts (audio leads video) and L-cuts (audio trails) for smoother flow"
+		},
+		{
+			"id": "guide-text-typography",
+			"title": "Text & Typography Best Practices",
+			"keywords": [
+				"text",
+				"font",
+				"size",
+				"typography",
+				"文字",
+				"字体",
+				"排版",
+				"字幕",
+				"title"
+			],
+			"content": "## Text & Typography\n\n### Font Size Guidelines\n- Main title: fontSize 22-30\n- Subtitle/chapter title: fontSize 16-20\n- Caption/lower-third: fontSize 10-14\n- Small label/watermark: fontSize 8-10\n\n### Display Duration\n- Title card: 3-5 seconds\n- Lower-third name: 4-6 seconds\n- Subtitle: match speech + 0.5s buffer\n- Call-to-action: 3-4 seconds\n\n### Position Conventions\nUse canvas-center pixel offsets (center0), not normalized coordinates. For canvas W x H:\n- Title: (0, -0.1*H) to (0, 0)\n- Lower-third: (0, 0.3*H) to (0, 0.35*H)\n- Watermark: (0.4*W, -0.4*H)\n\n### Color\n- White (#ffffff) on dark backgrounds\n- Dark (#1a1a1a) on light backgrounds\n- Always ensure contrast for readability"
+		},
+		{
+			"id": "guide-composition",
+			"title": "Video Composition & Layout",
+			"keywords": [
+				"composition",
+				"layout",
+				"画中画",
+				"分屏",
+				"PIP",
+				"overlay",
+				"叠加",
+				"split screen"
+			],
+			"content": "## Video Composition & Layout\n\nPosition uses canvas-center pixel offsets (center0), not normalized coordinates. For canvas W x H:\n\n### Picture-in-Picture\n- Standard PIP: scaleX/Y = 0.25-0.35\n- Corner offsets: (0.3*W, -0.3*H) top-right, (-0.3*W, 0.3*H) bottom-left\n- Leave 5-10% margin from edges\n\n### Split Screen\n- 2-way: each video scaleX=0.5, X offsets -0.25*W and 0.25*W\n- 3-way: each video scaleX=0.33, X offsets -W/3, 0, W/3\n\n### Overlay Tips\n- Use add_track(\"overlay\") for overlay content\n- Set opacity < 1 for watermarks or subtle overlays\n- Always match overlay duration to the underlying clip"
+		},
+		{
+			"id": "guide-workflow-order",
+			"title": "Recommended Editing Workflow Order",
+			"keywords": [
+				"workflow",
+				"order",
+				"步骤",
+				"流程",
+				"顺序",
+				"editing workflow",
+				"best practice"
+			],
+			"content": "## Recommended Editing Workflow Order\n\n1. **Import & Organize**: Add all media to library\n2. **Rough Cut**: Place clips on timeline in sequence (add_video)\n3. **Fine Cut**: Trim, split, rearrange clips (trim_element, split_element, move_element)\n4. **Transitions**: Add transitions between clips (add_transition)\n5. **Text & Titles**: Add title cards, captions, lower-thirds (add_text)\n6. **Color**: Apply LUTs or color grading (add_lut)\n7. **Audio**: Add music, adjust levels, add fades (add_audio, set_element_volume, keyframes)\n8. **Effects & Animation**: Add effects, keyframe animations (add_effect, upsert_keyframe)\n9. **Review**: Play through and make final adjustments\n\n### Tips\n- Call list_media first to discover available assets, then get_timeline before each step (both silently — do not announce this to the user)\n- This order is recommended but not required — users may start at any phase\n- If the timeline is empty, proceed directly with whatever the user asks"
+		},
+		{
+			"id": "guide-keyframe-animation",
+			"title": "Keyframe Animation Patterns",
+			"keywords": [
+				"keyframe",
+				"animate",
+				"animation",
+				"easing",
+				"motion",
+				"关键帧",
+				"动画",
+				"缓动"
+			],
+			"content": "## Keyframe Animation Patterns\n\n### Discovery and Editing\n- Call list_animatable_properties(elementId) to discover valid target IDs, paths, native units, ranges and scalar components\n- upsert_keyframe and batch_keyframes return actual persisted IDs, including shared color component IDs\n- get_keyframes returns local-second times, values, interpolation and scalar curve data\n- move_keyframe and remove_keyframe require an exact existing keyframeId, not a time\n- update_keyframe_curve requires an exact scalar component/ID; handle dt is signed local seconds and dv is a native scalar delta\n- retime.speed is video/audio-only; existing source-domain speed semantics are retained and local handle times are mapped to source ticks. Re-read after speed edits because duration and projected times can change\n\n### Common Animations\n- Fade In: opacity 0→1 over 0.5-1.5s\n- Fade Out: opacity 1→0 over 0.5-1.5s\n- Slide In: transform.positionX from a negative canvas-width pixel offset to 0\n- Scale Up: transform.scaleX/Y 0.5→1.0\n- Ken Burns: transform.scaleX/Y 1.0→1.3 plus a small pixel offset\n\n### Property Reference\n- transform.positionX/Y: canvas-center pixel offsets (center0), 0 = centered, NOT normalized\n- transform.scaleX/Y: 1.0 = original size\n- transform.rotate: degrees\n- opacity: 0-1\n- Colors: CSS strings; scalar curve components use linear RGBA\n- Other values follow discovered native parameter units\n\n### Interpolation\n- linear, hold or bezier (discrete targets require hold)\n- Shape bezier easing with update_keyframe_curve, not an unsupported easing argument\n- Need at least 2 keyframes for animation; local time must be finite and within the current element duration"
+		},
+		{
+			"id": "guide-effect-selection",
+			"title": "Effect & Filter Selection Guide",
+			"keywords": [
+				"effect",
+				"filter",
+				"特效",
+				"滤镜",
+				"选择",
+				"推荐",
+				"which effect"
+			],
+			"content": "## Effect Selection Guide\n\n### By Video Type\n- **Corporate/Professional**: Minimal effects, subtle LUTs, clean transitions\n- **Vlog/Social Media**: Trendy effects (glitch, RGB split), bold LUTs\n- **Music Video**: Dramatic effects (blur, light leaks), heavy color grading\n- **Documentary**: Natural LUTs, no flashy effects\n- **Tutorial**: Clean look, text overlays, zoom effects for emphasis\n\n### LUT Categories\n- **Warm**: Golden tones, sunset feel\n- **Cool**: Blue/teal tones, modern look\n- **Cinematic**: High contrast, muted shadows\n- **Vintage**: Faded colors, film grain feel\n- **B&W**: Black and white conversion\n\n### Common Mistakes\n- Over-applying effects — less is more for most content\n- Using multiple strong LUTs on different clips without consistency\n- Not previewing effects before finalizing"
+		},
+		{
+			"id": "guide-editing-theory",
+			"title": "Editing Theory & Cut Types",
+			"keywords": [
+				"cut",
+				"theory",
+				"J-cut",
+				"L-cut",
+				"match cut",
+				"jump cut",
+				"剪辑理论",
+				"剪辑类型",
+				"J剪",
+				"L剪",
+				"匹配剪辑",
+				"跳切",
+				"Murch",
+				"rule of six"
+			],
+			"content": "## Editing Theory & Cut Types\n\n### Walter Murch's Rule of Six\nPriority for ideal cuts: 1. Emotion (51%) 2. Story (23%) 3. Rhythm (10%) 4. Eye Trace (7%) 5. 2D Plane (5%) 6. 3D Space (4%)\nIf emotion is right, technical rule violations can be forgiven.\n\n### Cut Types\n- **Standard Cut**: Direct clip-to-clip join, most universal\n- **J-Cut**: Next scene's AUDIO enters before its video (audio leads). Prepares viewer's brain for the next scene\n- **L-Cut**: Previous scene's AUDIO continues over the new scene's video. Carries emotion forward\n- **Match Cut**: Visual/audio similarity between two shots (graphic match, sound match, metaphor match)\n- **Jump Cut**: Time skip within same shot. Modern use: energy boost in vlogs/music videos\n- **Cutting on Action**: Cut mid-movement to make the edit invisible\n\n### Kuleshov Effect\nJuxtaposing unrelated shots creates new meaning:\n[Face] + [Food] = Hunger | [Face] + [Baby] = Tenderness\n\n### Montage Theory (Eisenstein)\n1. Metric — fixed shot durations (tempo)\n2. Rhythmic — speed of movement within frame\n3. Tonal — light/shadow and atmosphere\n4. Intellectual — abstract meaning from contrasting images\n\n### The Blink Theory (Murch)\nCut when the viewer completes an idea and is ready for the next — aligned with natural eye blinks."
+		},
+		{
+			"id": "guide-workflow-stages",
+			"title": "Professional Editing Workflow Stages",
+			"keywords": [
+				"workflow",
+				"stage",
+				"assembly",
+				"rough cut",
+				"fine cut",
+				"picture lock",
+				"流程",
+				"粗剪",
+				"精剪",
+				"锁定",
+				"工作流"
+			],
+			"content": "## Professional Editing Workflow Stages\n\n### Stage Progression\n1. **Ingest & Organize**: Import media, create folder hierarchy, verify checksums\n2. **Proxy Workflow**: Create low-res proxies for 4K/6K/8K footage (ProRes Proxy / DNxHR LB)\n3. **Sync**: Match external audio with video (clapperboard, waveform, or timecode)\n4. **Assembly Cut**: Place all shots in script order — no polish, just completeness\n5. **Rough Cut**: Remove bad takes, establish story flow and overall structure\n6. **Fine Cut**: Perfect pacing, rhythm, and transitions. Add J/L cuts for smoother flow\n7. **Picture Lock**: Video editing finalized and approved — NO frame changes after this point\n8. **Sound Design & Mix**: Dialogue cleanup, SFX, ambiance, music, LUFS mastering\n9. **Color Grading**: CST conversion, shot matching, look development\n10. **VFX & Graphics**: Titles, lower-thirds, motion graphics\n11. **Export & Delivery**: Final render for target platform(s)\n12. **Archive**: Consolidate media, archive project files and Gold Master\n\n### Key Rules\n- Work in order: transitions need adjacent clips, color needs final clips\n- After Picture Lock, any added/removed frames break sound and color sync\n- For collaborative projects, use Frame.io or similar for review feedback"
+		},
+		{
+			"id": "guide-advanced-audio",
+			"title": "Advanced Audio Design & Mixing",
+			"keywords": [
+				"audio",
+				"LUFS",
+				"loudness",
+				"EQ",
+				"compression",
+				"dialogue",
+				"stems",
+				"mixing",
+				"音频设计",
+				"响度",
+				"均衡",
+				"压缩",
+				"对话",
+				"混音"
+			],
+			"content": "## Advanced Audio Design & Mixing\n\n### Audio Layers\n- Dialogue (DX): Peak -12 to -6 dB, always center panned\n- SFX: Varies by scene, panned to match on-screen position\n- Ambiance (BG): -30 to -20 dB, wide stereo\n- Music (MX): -24 to -12 dB, serves emotional underscore\n\n### LUFS Loudness Standards\n- YouTube/Spotify: -14 LUFS (louder content auto-limited by platform)\n- Netflix/Disney+: -27 LUFS (±2 dB)\n- TV Broadcast (EBU R128): -23 LUFS\n- True Peak must not exceed -1.0 dB\n\n### Dialogue Processing Chain\nNoise Reduction → Subtractive EQ → Compressor → Additive EQ → De-Esser → Limiter\n- High-pass at 80-100 Hz to remove rumble\n- Cut 300-500 Hz to reduce boxiness\n- Boost 3-5 kHz for clarity, 10-12 kHz shelf for air\n\n### Sidechain Ducking\nRoute dialogue channel as sidechain input to BGM compressor. Fast attack, medium/slow release for smooth transitions.\n\n### Audio STEMS Organization\nDX (Dialogue) | SFX (Effects) | Foley (Physical sounds) | BG (Ambiance) | MX (Music)\n\n### Frequency Reference\n20-60 Hz Sub-Bass | 80-250 Hz Body | 2-5 kHz Presence | 7-12 kHz Sibilance | 15+ kHz Air"
+		},
+		{
+			"id": "guide-color-science",
+			"title": "Color Science & Grading Fundamentals",
+			"keywords": [
+				"color",
+				"grading",
+				"LUT",
+				"CST",
+				"ACES",
+				"scopes",
+				"waveform",
+				"vectorscope",
+				"调色",
+				"色彩科学",
+				"色彩空间",
+				"波形",
+				"矢量示波器",
+				"色彩管理"
+			],
+			"content": "## Color Science & Grading Fundamentals\n\n### Format Differences\n- Rec.709: Low dynamic range, limited flexibility, lightweight\n- LOG: Very high dynamic range, high flexibility, medium processing\n- RAW: Maximum dynamic range, unlimited flexibility (ISO/WB adjustable), heavy processing\n\n### CST vs LUT\n- CST (Color Space Transform): Mathematical, preserves data, maintains dynamic range\n- LUT (Look-Up Table): Fixed mask, can permanently clip highlights/shadows if exposure is off\n\n### ACES Color Management\nUniversal standard for matching different cameras (Sony, RED, Arri). IDT brings camera data into ACES space; ODT outputs to viewer display (Rec.709, HDR).\n\n### DaVinci Resolve Node Strategy\n1. Noise Reduction → 2. Exposure/WB → 3. CST → 4. Shot Match → 5. Look Dev → 6. Film Grain\n\n### Scopes Reference\n- Waveform: 0-100 IRE, above 100 = clipped highlights, below 0 = crushed blacks\n- Vectorscope: Skin tone line — all skin tones fall on this line regardless of ethnicity\n- Parade: RGB channel balance, best tool for white balance\n\n### Bit Depth\n- 8-bit: 16.7M colors, can show banding in gradients\n- 10-bit: 1.07B colors, required for professional grading and HDR\n\n### Chroma Subsampling\n4:2:0 (consumer) vs 4:2:2 (professional) vs 4:4:4 (VFX/Master)"
+		},
+		{
+			"id": "guide-export-delivery",
+			"title": "Export & Delivery Format Guide",
+			"keywords": [
+				"export",
+				"render",
+				"codec",
+				"format",
+				"H.264",
+				"H.265",
+				"ProRes",
+				"bitrate",
+				"导出",
+				"渲染",
+				"编码",
+				"格式",
+				"比特率",
+				"输出"
+			],
+			"content": "## Export & Delivery Format Guide\n\n### Codec vs Container\n- Container (.mp4, .mov, .mxf): Box holding video, audio, and metadata\n- Codec (H.264, ProRes, AV1): Compression/decompression algorithm\n\n### Platform-Specific Specs\n- YouTube 4K: MP4, 3840x2160, H.264/H.265, 45-60 Mbps\n- YouTube HD: MP4, 1920x1080, 8-12 Mbps\n- Instagram Reels: MP4, 1080x1920 (9:16), 15 Mbps\n- TikTok: MP4, 1080x1920 (9:16), 10-15 Mbps\n\n### Mezzanine Formats (Intermediate)\n- ProRes 422 HQ: 10-bit, professional standard\n- ProRes 4444/XQ: 12-bit, HDR and alpha channel support\n- DNxHR: 10-bit, best for Windows/PC ecosystem\n\n### Bitrate Calculation\nFile Size (MB) = [Bitrate (Mbps) × Duration (seconds)] / 8\nVBR (Variable) preferred over CBR (Constant) for most deliveries\n\n### HDR Export\nColor Space: Rec.2020, Transfer: ST.2084 (PQ), include MaxCLL/MaxFALL metadata\n\n### Frame Rates\n24 fps: Cinematic | 30 fps: TV/Vlog | 60 fps: Gaming/Sports\n\n### Archival\n- Gold Master: Clean ProRes 4444 without titles or graphics\n- LTO Tape: 30+ year storage for large productions"
+		},
+		{
+			"id": "guide-ai-editing",
+			"title": "AI-Assisted Video Editing",
+			"keywords": [
+				"AI",
+				"auto",
+				"reframe",
+				"rotoscope",
+				"upscale",
+				"denoise",
+				"generative",
+				"AI剪辑",
+				"自动",
+				"智能",
+				"去噪",
+				"超分辨率",
+				"生成式"
+			],
+			"content": "## AI-Assisted Video Editing\n\n### AI-Powered Capabilities\n1. **Auto-Reframe**: Convert 16:9 horizontal to 9:16 vertical (TikTok/Reels) keeping subject centered\n2. **Smart Rotoscoping**: DaVinci Magic Mask, Premiere Roto Brush 3.0 — isolate subjects in seconds vs hours of manual masking\n3. **Text-Based Editing**: Edit video like a document — delete text to delete video (Descript, Premiere Pro)\n4. **Voice Isolation**: Remove background noise and reverb to studio quality (Adobe Podcast Enhance)\n5. **AI Upscaling**: Enhance low-resolution or noisy footage (Topaz Video AI — upscale, denoise, slow motion)\n6. **Generative Fill**: Remove unwanted objects (cables, microphones) and auto-fill backgrounds\n7. **Depth Mapping**: Extract depth from 2D video for fog, light, or depth-of-field effects\n\n### Generative Video Tools\n- Runway Gen-3 Alpha: Text-to-video with Motion Brush control\n- Luma Dream Machine: Physics-accurate motion\n- Kling AI: Up to 2-minute coherent video generation\n\n### AI Workflow Order\nTranscription → Object Removal → Upscaling → Generative Fills → Final Export\n\n### Best Practice\nUse AI for the heavy lifting (transcription, cleanup, masking) — keep creative decisions (emotion, tempo) under human control."
+		},
+		{
+			"id": "guide-qc-checklist",
+			"title": "Quality Control Checklist",
+			"keywords": [
+				"QC",
+				"quality",
+				"check",
+				"checklist",
+				"flash frame",
+				"sync",
+				"typo",
+				"质量",
+				"检查",
+				"质控",
+				"闪帧",
+				"同步",
+				"错别字"
+			],
+			"content": "## Quality Control Checklist\n\n### Pre-Export QC\n- [ ] No flash frames (1-2 frame black gaps between cuts)\n- [ ] No sync drift (audio/video aligned throughout, especially in long videos)\n- [ ] No typos in subtitles, titles, and captions\n- [ ] No audio pops at cut points (use cross-fade to eliminate)\n- [ ] Transitions render correctly with no artifacts\n- [ ] Color is consistent across scenes (no ungraded shots)\n- [ ] Text is readable with sufficient contrast against backgrounds\n- [ ] Audio levels within target LUFS range for delivery platform\n\n### Post-Export QC\n- [ ] Watch final render on different device/monitor/phone\n- [ ] Check first and last frames (no stray content)\n- [ ] Verify aspect ratio and resolution match target platform\n- [ ] File naming follows convention: ProjectName_V01_FINAL_YYYYMMDD\n\n### Common Pitfalls\n- Forgetting to switch from proxy back to full-res before export\n- Exporting with wrong frame rate (source 24fps, export 30fps causes judder)\n- Missing audio on export (muted track in timeline)\n- Leaving guide tracks or reference clips in the final render"
+		},
+		{
+			"id": "guide-continuity-composition",
+			"title": "Continuity & Visual Composition",
+			"keywords": [
+				"continuity",
+				"180 degree",
+				"eye trace",
+				"A-roll",
+				"B-roll",
+				"composition",
+				"连续性",
+				"180度",
+				"视线",
+				"A素材",
+				"B素材",
+				"构图",
+				"运镜"
+			],
+			"content": "## Continuity & Visual Composition\n\n### Continuity Types\n- **Temporal**: Props remain consistent across shots (candle length, water level)\n- **Spatial**: Character position, hand placement, gaze direction match between cuts\n- **Action**: Cut mid-movement (\"Cutting on Action\") to make edits invisible\n\n### 180-Degree Rule\nKeep the camera on one side of the action axis. Crossing the line disorients the viewer.\n\n### Eye Trace\n- Viewer's eye position should carry smoothly between cuts\n- If action flows right-to-left, the next shot's focal point should be on the left\n- Constant cross-screen eye jumps cause viewer fatigue\n\n### A-Roll vs B-Roll\n- A-Roll: Primary narrative (interviews, dialogue)\n- B-Roll: Supporting visuals that add context and cover edits\n- Use B-Roll cutaways to hide speaker pauses or mistakes\n\n### Pacing Compression & Expansion\n- Compression: Skip boring moments (walking across a room → cut to arrival)\n- Expansion: Show important moments from multiple angles to slow time down\n\n### Music Sync Tips\n- Cutting exactly on beat gets monotonous after a while\n- Off-beat cuts (2-3 frames before/after the beat) feel more organic\n- Vary cut length to avoid rhythmic predictability"
+		}
+	]
+}

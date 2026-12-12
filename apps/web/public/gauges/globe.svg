@@ -1,0 +1,78 @@
+<svg
+   version="1.1"
+   id="svg-panorama-globe"
+   width="512"
+   height="512"
+   viewBox="0 0 512 512"
+   xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="globeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.12" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.02" />
+    </linearGradient>
+  </defs>
+  <!-- Globe background sphere -->
+  <circle
+     cx="256"
+     cy="256"
+     r="180"
+     fill="url(#globeGrad)"
+     stroke="#ffffff"
+     stroke-width="18" />
+  <!-- Equator line -->
+  <ellipse
+     cx="256"
+     cy="256"
+     rx="180"
+     ry="54"
+     fill="none"
+     stroke="#ffffff"
+     stroke-width="14"
+     stroke-linecap="round" />
+  <!-- Upper latitude parallel -->
+  <ellipse
+     cx="256"
+     cy="176"
+     rx="160"
+     ry="44"
+     fill="none"
+     stroke="#ffffff"
+     stroke-width="10"
+     stroke-opacity="0.65"
+     stroke-linecap="round" />
+  <!-- Lower latitude parallel -->
+  <ellipse
+     cx="256"
+     cy="336"
+     rx="160"
+     ry="44"
+     fill="none"
+     stroke="#ffffff"
+     stroke-width="10"
+     stroke-opacity="0.65"
+     stroke-linecap="round" />
+  <!-- Central meridian ellipse -->
+  <ellipse
+     cx="256"
+     cy="256"
+     rx="76"
+     ry="180"
+     fill="none"
+     stroke="#ffffff"
+     stroke-width="14"
+     stroke-linecap="round" />
+  <!-- Observer viewing frustum cone on the sphere -->
+  <path
+     d="M 256,256 L 372,168 A 180,180 0 0,0 328,124 Z"
+     fill="#ffffff"
+     fill-opacity="0.28"
+     stroke="#ffffff"
+     stroke-width="12"
+     stroke-linejoin="round"
+     stroke-linecap="round" />
+  <circle
+     cx="256"
+     cy="256"
+     r="8"
+     fill="#ffffff" />
+</svg>

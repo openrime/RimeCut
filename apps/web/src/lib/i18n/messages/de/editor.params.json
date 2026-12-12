@@ -1,0 +1,91 @@
+{
+	"_meta": {
+		"namespace": "editor.params",
+		"description": "Parameter-Beschriftungen (Transform, Deckkraft, Mischmodus, Audio, Text)."
+	},
+	"element": {
+		"transform": {
+			"position_x": "Position X",
+			"position_y": "Position Y",
+			"scale_x": "Skalierung X",
+			"scale_y": "Skalierung Y",
+			"rotate": "Drehen"
+		},
+		"opacity": "Deckkraft",
+		"blend_mode": "Mischmodus",
+		"volume": "Lautstärke",
+		"muted": "Stumm"
+	},
+	"text": {
+		"content": "Inhalt",
+		"content_default": "Standardtext",
+		"font_family": "Schriftart",
+		"font_size": "Schriftgröße",
+		"color": "Farbe",
+		"text_align": "Ausrichtung",
+		"align_left": "Links",
+		"align_center": "Zentriert",
+		"align_right": "Rechts",
+		"font_weight": "Schriftstärke",
+		"weight_normal": "Normal",
+		"weight_bold": "Fett",
+		"font_style": "Stil",
+		"style_normal": "Normal",
+		"style_italic": "Kursiv",
+		"text_decoration": "Textdekoration",
+		"decoration_none": "Keine",
+		"decoration_underline": "Unterstreichung",
+		"decoration_line_through": "Durchstreichen",
+		"letter_spacing": "Zeichenabstand",
+		"line_height": "Zeilenhöhe",
+		"background_enabled": "Hintergrund aktiv",
+		"background_color": "Hintergrundfarbe",
+		"background_radius": "Hintergrundradius",
+		"background_padding_x": "Hintergrund-Abstand X",
+		"background_padding_y": "Hintergrund-Abstand Y",
+		"background_offset_x": "Hintergrund-Offset X",
+		"background_offset_y": "Hintergrund-Offset Y"
+	},
+	"mask": {
+		"position_x": "X",
+		"position_y": "Y",
+		"width": "Breite",
+		"height": "Höhe",
+		"rotation": "Drehung",
+		"scale": "Skalierung",
+		"feather": "Weiche Kante",
+		"stroke_width": "Konturstärke",
+		"stroke_color": "Konturfarbe",
+		"stroke_alignment": "Konturausrichtung",
+		"stroke_inside": "Innen",
+		"stroke_center": "Mittig",
+		"stroke_outside": "Außen",
+		"font_size": "Größe",
+		"letter_spacing": "Zeichenabstand",
+		"line_height": "Zeilenhöhe",
+		"content": "Inhalt",
+		"font": "Schriftart"
+	},
+	"blend_mode_option": {
+		"normal": "Normal",
+		"darken": "Abdunkeln",
+		"multiply": "Multiplizieren",
+		"color_burn": "Farbig nachbelichten",
+		"lighten": "Aufhellen",
+		"screen": "Negativ multiplizieren",
+		"plus_lighter": "Hinzufügen (heller)",
+		"color_dodge": "Farbig abwedeln",
+		"overlay": "Ineinanderkopieren",
+		"soft_light": "Weiches Licht",
+		"hard_light": "Hartes Licht",
+		"difference": "Differenz",
+		"exclusion": "Ausschluss",
+		"hue": "Farbton",
+		"saturation": "Sättigung",
+		"color": "Farbe",
+		"luminosity": "Leuchtdichte"
+	},
+	"keyframe": {
+		"toggle_hint": "Keyframe für „{label}“ umschalten"
+	}
+}

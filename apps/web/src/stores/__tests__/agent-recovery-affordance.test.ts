@@ -1,0 +1,72 @@
+import { describe, expect, test } from "bun:test";
+import { useAgentStore } from "@/stores/agent-store";
+
+/**
+ * Recovery affordance contract: once an interrupted run is detected
+ * (unfinishedRunId set), the continue/discard buttons must be usable —
+ * the card is the escape hatch for a wedged session, so it can never be
+ * gated off by transient status, and a failed resume must leave the card
+ * (with Discard reachable) instead of hiding it.
+ */
+
+describe("agent recovery affordances", () => {
+	test("cancel mid-run leaves idle + unfinishedRunId (buttons usable)", () => {
+		useAgentStore.setState({
+			status: "thinking",
+			streamingContent: "",
+			abortController: null,
+			activeRunId: "run-1",
+			unfinishedRunId: null,
+			pendingApproval: null,
+		});
+		useAgentStore.getState().cancel();
+		const s = useAgentStore.getState();
+		expect(s.status).toBe("idle");
+		expect(s.unfinishedRunId).toBe("run-1");
+	});
+
+	test("resume works even when a wedged stream left status non-idle", () => {
+		// Wedged state: a previous stream never emitted a terminal event, so
+		// status stuck at "thinking" with a live abortController.
+		const wedgedController = new AbortController();
+		useAgentStore.setState({
+			status: "thinking",
+			abortController: wedgedController,
+			unfinishedRunId: "run-wedged",
+			pendingApproval: null,
+		});
+		// Escape action must not be gated by status.
+		void useAgentStore.getState().resumeUnfinishedRun();
+		const s = useAgentStore.getState();
+		expect(s.status).toBe("thinking"); // re-entered running state
+		expect(s.unfinishedRunId).toBeNull(); // card hidden while resuming
+		expect(wedgedController.signal.aborted).toBe(true); // wedged run killed
+	});
+
+	test("discard works even when status is non-idle", () => {
+		const wedgedController = new AbortController();
+		useAgentStore.setState({
+			status: "streaming",
+			abortController: wedgedController,
+			unfinishedRunId: "run-wedged",
+			sessionEpoch: 3,
+		});
+		useAgentStore.getState().discardUnfinishedRun();
+		const s = useAgentStore.getState();
+		expect(s.unfinishedRunId).toBeNull();
+		expect(s.sessionEpoch).toBe(4);
+		expect(s.status).toBe("idle");
+		expect(wedgedController.signal.aborted).toBe(true);
+	});
+	test("discard clears the card and bumps the session epoch", () => {
+		useAgentStore.setState({
+			status: "idle",
+			unfinishedRunId: "run-stuck",
+			sessionEpoch: 0,
+		});
+		useAgentStore.getState().discardUnfinishedRun();
+		const s = useAgentStore.getState();
+		expect(s.unfinishedRunId).toBeNull();
+		expect(s.sessionEpoch).toBe(1);
+	});
+});

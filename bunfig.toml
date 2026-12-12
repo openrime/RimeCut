@@ -1,0 +1,3 @@
+[test]
+preload = ["./apps/web/src/test-utils/wasm-mock.ts"]
+pathIgnorePatterns = ["tests/ui_automation/**", "builds/**"]

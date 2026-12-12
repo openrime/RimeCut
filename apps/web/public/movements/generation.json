@@ -1,0 +1,55 @@
+{
+	"version": 1,
+	"previews": {
+		"panorama.planet-reveal": {
+			"signature": "9eb920569fc0795100715b988698b5a100ace5a1cb1f761b25f3f8025c86ef62",
+			"slug": "planet-reveal",
+			"duration": 5,
+			"width": 320,
+			"height": 180,
+			"fps": 24,
+			"bytes": 118986,
+			"posterBytes": 5320
+		},
+		"panorama.planet-retreat": {
+			"signature": "0ce26f1f0e1fffdf81d4d1fd7101b992e9360b1eecb2483f081fb5fd3a976969",
+			"slug": "planet-retreat",
+			"duration": 5,
+			"width": 320,
+			"height": 180,
+			"fps": 24,
+			"bytes": 115925,
+			"posterBytes": 6354
+		},
+		"panorama.orbit": {
+			"signature": "c4a416ae15b6117375cac0781e7a3f61d76825206d48003b659590e08d5cb90e",
+			"slug": "orbit",
+			"duration": 8,
+			"width": 320,
+			"height": 180,
+			"fps": 24,
+			"bytes": 183018,
+			"posterBytes": 6596
+		},
+		"panorama.double-orbit": {
+			"signature": "5ca55da0d631d3f7906c6d1e3f1318b518b4c91e3322952fcb45d30327d51c85",
+			"slug": "double-orbit",
+			"duration": 12,
+			"width": 320,
+			"height": 180,
+			"fps": 24,
+			"bytes": 275672,
+			"posterBytes": 6590
+		},
+		"panorama.sky-flip": {
+			"signature": "54be09e77f627bea6e835bb7bbca633d7b7a7f3e989ba60512d3a5506b12a870",
+			"slug": "sky-flip",
+			"duration": 5,
+			"width": 320,
+			"height": 180,
+			"fps": 24,
+			"bytes": 119959,
+			"posterBytes": 6204
+		}
+	}
+}

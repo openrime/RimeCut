@@ -1,0 +1,29 @@
+{
+	"_meta": {
+		"namespace": "landing",
+		"description": "Openbare startpagina: hero, navigatie, voettekst."
+	},
+	"meta": {
+		"title": "RimeCut — Open source video-editor",
+		"description": "Een eenvoudige maar krachtige video-editor. In je browser."
+	},
+	"nav": {
+		"privacy": "Privacy",
+		"terms": "Voorwaarden",
+		"terms_of_use": "Gebruiksvoorwaarden",
+		"projects_cta": "Projecten",
+		"open_menu": "Menu openen",
+		"close_menu": "Menu sluiten"
+	},
+	"hero": {
+		"tagline_open_source": "De open source",
+		"tagline_video_editor": "video-editor",
+		"subtitle": "Een eenvoudige maar krachtige video-editor die de klus klaart. Werkt op elk platform.",
+		"cta": "Vroege bèta proberen"
+	},
+	"footer": {
+		"tagline": "Een eenvoudige maar krachtige video-editor.",
+		"links_heading": "Links",
+		"copyright": "© {year} RimeCut. Alle rechten voorbehouden."
+	}
+}

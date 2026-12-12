@@ -1,0 +1,24 @@
+[package]
+name = "media-telemetry-parser"
+version = "0.1.15"
+edition = "2024"
+license = "Apache-2.0"
+description = "Telemetry extraction from video files — conversion layer over telemetry-parser"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+media-telemetry-types = { workspace = true }
+telemetry-parser = { git = "https://github.com/AdrianEddy/telemetry-parser", rev = "0c14d5e45c7514f08167375989d0814d0e7a2bd2" }
+log = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rimecut-plugin-api = { path = "../rimecut-plugin-api" }
+
+# Native-only telemetry conversion helper using the same parser as the host.
+[[bin]]
+name = "media_telemetry_dump"
+path = "src/bin/media_telemetry_dump.rs"

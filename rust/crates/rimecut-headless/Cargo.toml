@@ -1,0 +1,25 @@
+[package]
+name = "rimecut-headless"
+version = "0.5.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Portable HeadlessEngine / HeadlessSession contract for RimeCut Phase 2 (docs/rimecut-refactor.md §14.3.4). Mirrors the TypeScript contract in @rimecut/api/headless so Tauri, CLI and community adapters share command semantics without going through TypeScript."
+repository = "https://gitlab.com/rimecut/rimecut"
+readme = "README.md"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+parking_lot = { workspace = true }
+tokio = { version = "1", default-features = false, features = ["sync"] }
+sha2 = "0.10"
+hex = "0.4"
+rimecut-timeline = { workspace = true }
+time = { workspace = true }
+[dev-dependencies]
+compositor = { workspace = true }
+gpu = { workspace = true }
+image = { workspace = true, features = ["gif"] }
+pollster = { workspace = true }
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync"] }

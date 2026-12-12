@@ -1,0 +1,46 @@
+{
+	"_meta": {
+		"namespace": "editor.dialogs",
+		"description": "Editor-dialoogvensters (hernoemen, verwijderen, projectinfo, dankbetuiging, opslag, migratie)."
+	},
+	"rename": {
+		"title": "Project hernoemen",
+		"new_name_label": "Nieuwe naam",
+		"placeholder": "Voer een nieuwe naam in",
+		"confirm": "Hernoemen"
+	},
+	"delete": {
+		"title_single": "„{name}” verwijderen?",
+		"title_many": "{count} projecten verwijderen?",
+		"warning_heading": "Waarschuwing",
+		"warning_body_single": "Hiermee worden „{name}” en alle bijbehorende bestanden permanent verwijderd.",
+		"warning_body_many": "Hiermee worden {count} projecten en alle bijbehorende bestanden permanent verwijderd.",
+		"confirm_label": "Typ „DELETE” om te bevestigen",
+		"confirm_placeholder": "DELETE",
+		"confirm": "Project verwijderen"
+	},
+	"project_info": {
+		"duration": "Duur",
+		"created": "Aangemaakt",
+		"modified": "Gewijzigd",
+		"project_id": "Project-ID",
+		"done": "Klaar"
+	},
+	"open_source": {
+		"title": "Dankbetuiging",
+		"intro": "RimeCut bouwt voort op de volgende opensourceprojecten. We zijn hun auteurs en beheerders dankbaar."
+	},
+	"storage": {
+		"title": "Verlies je projecten niet",
+		"body1": "Je browser kan je projecten automatisch verwijderen als de opslag bijna vol raakt.",
+		"body2": "RimeCut toestaan ze te beschermen?",
+		"not_now": "Niet nu",
+		"allow": "Toestaan"
+	},
+	"migration": {
+		"title_single": "Project wordt bijgewerkt",
+		"title_many": "Projecten worden bijgewerkt",
+		"description_single": "„{name}” wordt bijgewerkt van v{from} naar v{to}",
+		"description_many": "Projecten worden bijgewerkt van v{from} naar v{to}"
+	}
+}

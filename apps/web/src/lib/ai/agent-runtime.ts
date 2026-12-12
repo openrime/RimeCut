@@ -1,0 +1,247 @@
+import {
+	createAgentRuntime,
+	SkillRegistry,
+	ToolRegistry,
+	type AgentRuntime,
+	type AgentRuntimeConfig,
+	type AgentTool,
+	type DurableAgentTool,
+	type ExecutionReceipt,
+	type AgentSessionStore,
+} from "rimeagent";
+import {
+	createIndexedDBStores,
+	type IndexedDBStores,
+} from "rimeagent/adapters/web";
+import { EditorCore } from "@/core";
+import { withHeadlessCommandCapture } from "@/core/managers/headless-project-adapter";
+import type { SessionDescriptor } from "@rimecut/api/headless";
+import { useAISettingsStore } from "@/stores/ai-settings-store";
+import { registerAllTools } from "@/lib/ai/tools";
+import type { HostAgentTool } from "@/lib/ai/tools/annotations";
+import { withToolCommandOrigin } from "@/lib/ai/tools/tool-context";
+import { registerAllSkills, registerPluginSkills } from "@/lib/ai/skills";
+import { registerAllRoles } from "@/lib/ai/roles/expert-roles";
+import { buildTimelineContext } from "@/lib/ai/context/timeline-context";
+import {
+	buildRagContext,
+	buildErrorRecoveryContext,
+} from "@/lib/ai/rag/retrieval";
+import { RIMECUT_IDENTITY, RIMECUT_WORK_RULES } from "@/lib/ai/roles/identity";
+import type { ToolFailure } from "@/lib/ai/rag/retrieval";
+import type { ExpertRole } from "@/lib/ai/roles/expert-roles";
+
+// Side-effect import: registers the Vercel AI SDK backend before any runtime
+// LLM call. Must stay above all rimeagent runtime usage in this module.
+import "@/lib/ai/llm-backend";
+
+/**
+ * Agent persistence layer, separate from RimeCut project documents, the
+ * HeadlessSession command log, and OPFS media storage. IndexedDB name is
+ * versioned so a future schema change can migrate deliberately.
+ */
+const AGENT_DB_NAME = "rimecut-agent-v1";
+
+let storesPromise: Promise<IndexedDBStores> | null = null;
+
+/** Lazily created singleton stores; concurrent callers share one open DB. */
+export function getAgentStores(): Promise<IndexedDBStores> {
+	if (!storesPromise) {
+		storesPromise = createIndexedDBStores({ name: AGENT_DB_NAME }).catch(
+			(err) => {
+				storesPromise = null;
+				throw err;
+			},
+		);
+	}
+	return storesPromise;
+}
+
+/** Deterministic per-project session ID — history/approvals/ledger resume on it. */
+export function agentSessionIdForProject(projectId: string): string {
+	return `rimecut-agent:${projectId}`;
+}
+
+/**
+ * Refresh the global registries and return every tool — built-ins plus tools
+ * contributed by skills (including plugin skills). Registration is idempotent
+ * (each register* call clears and rebuilds its registry).
+ */
+export function assembleAgentTools(): AgentTool[] {
+	registerAllRoles();
+	registerAllTools();
+	registerAllSkills();
+	registerPluginSkills();
+	return [...ToolRegistry.getAll(), ...SkillRegistry.getAllTools()];
+}
+
+const HOST_UNDOABLE_TOOLS: Record<string, true> = {
+	add_sound_to_timeline: true,
+	add_effect: true,
+	add_element_effect: true,
+	add_audio: true,
+	add_text: true,
+	add_video: true,
+	delete_elements: true,
+	duplicate_elements: true,
+	move_element: true,
+	set_element_volume: true,
+	set_speed: true,
+	split_element: true,
+	trim_element: true,
+	update_element: true,
+	genai_generate_image: true,
+	genai_generate_video: true,
+	add_graphic: true,
+	add_mask: true,
+	batch_keyframes: true,
+	remove_keyframe: true,
+	upsert_keyframe: true,
+	add_lut: true,
+	apply_template: true,
+	modify_template_params: true,
+	replace_template_media: true,
+	add_transition: true,
+	remove_transition: true,
+	set_transition_duration: true,
+};
+
+/** Stable host-owned capability used only by the UI mirror. */
+export function isHostToolUndoable(name: string): boolean {
+	const registered = ToolRegistry.getAll()
+		.concat(SkillRegistry.getAllTools())
+		.find((tool) => tool.name === name) as HostAgentTool | undefined;
+	return registered?.hostUndoable ?? HOST_UNDOABLE_TOOLS[name] === true;
+}
+
+export function hostSnapshotFromDescriptor(
+	descriptor: Pick<SessionDescriptor, "projectId" | "revision">,
+) {
+	const { projectId, revision } = descriptor;
+	return {
+		authoritativeContext: {
+			text: JSON.stringify({ projectId, revision }),
+			producedBy: "host" as const,
+		},
+		externalStateBinding: {
+			scopeId: projectId,
+			version: String(revision.counter),
+		},
+	};
+}
+
+function getHostSnapshot() {
+	const headless = EditorCore.getInstance().getHeadlessSession();
+	if (!headless) return undefined;
+	return hostSnapshotFromDescriptor(headless.describe());
+}
+
+export function asDurableTool(tool: HostAgentTool): DurableAgentTool {
+	const { hostUndoable: _hostUndoable, ...durableTool } = tool;
+	return {
+		...durableTool,
+		async execute(args) {
+			const headless = EditorCore.getInstance().getHeadlessSession();
+			const before = headless?.describe();
+			const capturesWrites = tool.annotations?.readOnly !== true;
+			const execution =
+				headless && capturesWrites
+					? await withHeadlessCommandCapture(
+							headless,
+							(origin) =>
+								withToolCommandOrigin(origin, headless, () =>
+									tool.execute(args),
+								),
+							before,
+						)
+					: { value: await tool.execute(args), commits: [], ambiguous: false };
+			const { undoable: _undoable, ...durableResult } = execution.value;
+			if (!before || execution.ambiguous || execution.commits.length === 0)
+				return { result: durableResult };
+			let continuous = execution.commits[0].before === before.revision.counter;
+			for (let i = 1; i < execution.commits.length; i++)
+				continuous &&=
+					execution.commits[i - 1].after === execution.commits[i].before;
+			if (!continuous) return { result: durableResult };
+			const last = execution.commits[execution.commits.length - 1];
+			const receipt: ExecutionReceipt = {
+				operationId:
+					execution.commits.length === 1
+						? execution.commits[0].commandId
+						: undefined,
+				stateChange: {
+					before: {
+						scopeId: before.projectId,
+						version: String(before.revision.counter),
+					},
+					after: { scopeId: before.projectId, version: String(last.after) },
+				},
+			};
+			return { result: durableResult, receipt };
+		},
+	};
+}
+
+function llmConfigForRole(role: ExpertRole) {
+	const { baseUrl, apiKey, model, provider } = useAISettingsStore
+		.getState()
+		.getConfigForRole(role);
+	return { baseUrl, apiKey, model, provider };
+}
+
+export function buildRuntimeConfig(
+	sessionId: string,
+	sessionStore: AgentSessionStore,
+	options: {
+		expertRole: ExpertRole;
+		initialMessages?: AgentRuntimeConfig["initialMessages"];
+	},
+): AgentRuntimeConfig {
+	return {
+		sessionId,
+		sessionStore,
+		llmConfig: llmConfigForRole(options.expertRole),
+		expertRoleId: options.expertRole,
+		activeRoleId: options.expertRole,
+		tools: assembleAgentTools().map((tool) =>
+			asDurableTool({
+				...tool,
+				hostUndoable:
+					(tool as HostAgentTool).hostUndoable ?? isHostToolUndoable(tool.name),
+			}),
+		),
+		executor: { parallelReadOnly: true },
+		identityPrompt: RIMECUT_IDENTITY,
+		workRules: RIMECUT_WORK_RULES,
+		customLayers: SkillRegistry.getAllPromptLayers(),
+		initialMessages: options.initialMessages,
+		hooks: {
+			getHostSnapshot,
+			buildDynamicContext: () => buildTimelineContext(),
+			buildRagContext: (message, options) =>
+				buildRagContext(message, options) ?? "",
+			buildErrorRecovery: (failures: readonly ToolFailure[]) =>
+				buildErrorRecoveryContext([...failures]) ?? "",
+			onRoleSwitch: (roleId) =>
+				llmConfigForRole(roleId as ExpertRole) || undefined,
+		},
+	};
+}
+
+export async function createProjectAgentRuntime(
+	sessionId: string,
+	options: {
+		expertRole: ExpertRole;
+		initialMessages?: AgentRuntimeConfig["initialMessages"];
+	},
+): Promise<AgentRuntime> {
+	const stores = await getAgentStores();
+	return createAgentRuntime({
+		...buildRuntimeConfig(sessionId, stores.sessionStore, options),
+		sessionStore: stores.sessionStore,
+		artifactStore: stores.artifactStore,
+		ledger: stores.ledger,
+	});
+}
+
+export type { AgentRuntime };

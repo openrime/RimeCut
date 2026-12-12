@@ -1,0 +1,225 @@
+{
+	"version": 1,
+	"scope": "Rust/WASM-backed TypeScript Session and CLI/Rust contracts only; not UI or full Issue21 acceptance",
+	"trust": "Trusted CI runner observations and integrity checks, not cryptographic execution attestation",
+	"ts": {
+		"manifest": "tests/contracts/product-core.v1.json",
+		"directory": "product-evidence/ts-session"
+	},
+	"cli": {
+		"directory": "cli-process",
+		"fixtures": {
+			"packages/api/__tests__/fixtures/cli-serve-parity.golden.json": "6942d891fe37c5902363190737abc15f7415f468f59bd77bb6ede5b09469a474",
+			"packages/api/__tests__/fixtures/timeline-edit-parity-matrix.golden.json": "eb835a87ae72767d81e77f843df0d09f9075ba96b2cb38cacd8c688a10cfa375",
+			"packages/api/__tests__/fixtures/timeline-animation-semantic-matrix.json": "893c47fec951653c5a3196b0443be28b082b35b45eb96c086791b4e7d6bc1a28",
+			"packages/api/__tests__/fixtures/timeline-movement-semantic-matrix.json": "eebd21461f717af6d16bd79003af8985a065261296464be0444d13df37f3cb0c",
+			"packages/api/__tests__/fixtures/document-preservation-matrix.json": "372b65872dbd399984fab45cd5a60357f97aa2584a8946be52e88c7c86d739db",
+			"packages/api/__tests__/fixtures/project-transaction-matrix.json": "fe73d1a25752017ded09ca7cc0fb8094e292940860d1817f6112822665ec1348",
+			"packages/api/__tests__/fixtures/duplicate-elements-matrix.json": "e168f4812e10f4d4fd2133490a1249d43af5a41c13d17de582c5725e6f76e8df",
+			"packages/api/__tests__/fixtures/paste-elements-matrix.json": "3c94b5362af4bc0898ea2f98217ab680294cd69e1a1c5699509bea92f6639117",
+			"packages/api/__tests__/fixtures/media-transaction-matrix.json": "18b9ebc4aa823c4709011cbd60a5c2b608a836007effb92483246ccc21c122d1"
+		},
+		"commands": [
+			{
+				"id": "edit-parity-matrix",
+				"args": [
+					"test",
+					"-p",
+					"rimecut-headless",
+					"--test",
+					"edit_parity_matrix"
+				],
+				"cases": [
+					"matrix_applied_undo_redo_fork_and_conflict_per_kind",
+					"matrix_stale_and_real_rejection_preserve_full_snapshot_per_kind"
+				]
+			},
+			{
+				"id": "animation-semantic-matrix",
+				"args": [
+					"test",
+					"-p",
+					"rimecut-headless",
+					"--test",
+					"animation_semantic_matrix"
+				],
+				"cases": [
+					"public_sdk_executes_all_fourteen_animation_and_retime_actions",
+					"malformed_late_semantic_batch_is_atomic"
+				]
+			},
+			{
+				"id": "movement-semantic-matrix",
+				"args": [
+					"test",
+					"-p",
+					"rimecut-headless",
+					"--test",
+					"movement_semantic_matrix"
+				],
+				"cases": [
+					"all_six_public_typed_actions_round_trip_fractional_timing_and_required_nullable_easing",
+					"production_sdk_matches_independent_full_raw_scenes_and_monotonic_history",
+					"late_overlap_in_a_real_movement_batch_rolls_back_all_raw_state"
+				]
+			},
+			{
+				"id": "document-preservation-matrix",
+				"args": [
+					"test",
+					"-p",
+					"rimecut-headless",
+					"--test",
+					"document_preservation_matrix"
+				],
+				"cases": [
+					"production_sdk_matches_all_fixed_full_document_oracles_and_history",
+					"revision_closed_and_unknown_project_settings_rejected",
+					"raw_json_ingress_serializes_every_envelope_before_opening",
+					"duplicate_media_import_rejects_without_losing_existing_reference_extras"
+				]
+			},
+			{
+				"id": "revision-counter-domain",
+				"args": [
+					"test",
+					"-p",
+					"rimecut-headless",
+					"--test",
+					"revision_counter_domain"
+				],
+				"cases": [
+					"serde_closes_revision_keys_and_safe_integer_domain",
+					"programmatic_sdk_document_cannot_bypass_ingress_domain",
+					"last_project_increment_replay_and_exhaustion_are_atomic",
+					"edit_boundary_preserves_retryable_history_and_replay",
+					"semantic_noop_at_maximum_does_not_emit_or_increment"
+				]
+			},
+			{
+				"id": "semantic-session-commit",
+				"args": [
+					"test",
+					"-p",
+					"rimecut-headless",
+					"--test",
+					"semantic_session_commit"
+				],
+				"cases": [
+					"semantic_numeric_noop_keeps_original_integer_json_representation",
+					"semantic_noop_preserves_redo_group_and_events",
+					"semantic_duration_is_one_revision_patch_and_history_unit",
+					"unchanged_retry_is_cached_before_stale_guard_and_conflicting_ids_fail",
+					"semantic_batch_noop_is_optimized_but_legacy_batch_still_commits",
+					"unrecorded_semantic_noop_does_not_fork_redo",
+					"late_invalid_duration_keeps_primary_related_history_and_events_atomic"
+				]
+			},
+			{
+				"id": "project-transaction-matrix",
+				"args": [
+					"test",
+					"-p",
+					"rimecut-headless",
+					"--test",
+					"project_transaction_matrix"
+				],
+				"cases": [
+					"public_apply_matches_24_independent_whole_documents_and_exports_strict_wasm_evidence",
+					"nine_public_operation_serializers_are_strict_and_preserve_raw_document_envelopes",
+					"mixed_real_timeline_settings_and_remove_replay_prior_deleted_scene_history_in_order",
+					"later_navigation_and_host_timestamp_survive_replay_and_business_forks_redo",
+					"preimage_conflicts_are_retryable_and_recorded_transactions_reject_empty_groups",
+					"unchanged_cache_conflicting_id_stale_revision_and_safe_maximum_are_atomic"
+				]
+			},
+			{
+				"id": "duplicate-elements-matrix",
+				"args": [
+					"test",
+					"-p",
+					"rimecut-headless",
+					"--test",
+					"duplicate_elements_matrix"
+				],
+				"cases": [
+					"public_duplicate_matrix_matches_11_independent_whole_documents_and_exports_strict_wasm_evidence",
+					"public_duplicate_parser_rejects_unknown_and_missing_nested_fields",
+					"duplicate_rejections_are_retryable_same_id_and_success_cache_rejects_conflicts_and_stale_revisions",
+					"late_duplicate_batch_failure_is_atomic_and_creates_no_history",
+					"duplicate_is_one_history_unit_with_undo_and_redo_for_all_new_tracks",
+					"duplicate_auxiliary_scene_refreshes_linked_template_snapshot_and_history_restores_both_scenes"
+				]
+			},
+			{
+				"id": "paste-elements-matrix",
+				"args": [
+					"test",
+					"-p",
+					"rimecut-headless",
+					"--test",
+					"paste_elements_matrix"
+				],
+				"cases": [
+					"public_paste_matrix_matches_15_fixed_full_documents_and_exports_native_evidence",
+					"paste_late_batch_failure_is_atomic_and_creates_no_history",
+					"paste_auxiliary_scene_related_template_undo_redo_restores_both_scenes",
+					"paste_history_undo_redo_preserves_later_navigation",
+					"paste_retry_same_id_conflict_and_stale_revision_are_atomic",
+					"public_paste_parser_rejects_fixture_negative_cases"
+				]
+			},
+			{
+				"id": "media-transaction-matrix",
+				"args": [
+					"test",
+					"-p",
+					"rimecut-headless",
+					"--test",
+					"media_transaction_matrix"
+				],
+				"cases": [
+					"public_media_transactions_match_eleven_fixed_documents_and_export_native_evidence",
+					"failed_media_transaction_id_is_retryable_and_success_cache_preserves_live_history"
+				]
+			},
+			{
+				"id": "serve-process",
+				"args": [
+					"test",
+					"-p",
+					"rimecut-cli",
+					"--test",
+					"serve_process",
+					"--message-format=json"
+				],
+				"cases": [
+					"methods_one_shot_exits_successfully_with_json",
+					"serve_process_handles_ndjson_lifecycle_errors_and_eof",
+					"serve_process_replays_pinned_parity_fixture_and_saves_canonical_document",
+					"serve_process_restores_executor_and_completes_group_undo_redo",
+					"serve_process_cached_edit_ack_preserves_current_document_and_history",
+					"serve_process_inserts_full_media_and_restores_atomic_settings_with_history",
+					"serve_process_replaces_params_and_respects_explicit_unrecorded_edits",
+					"serve_process_preserves_empty_track_defaults_and_track_state_history",
+					"serve_process_edits_bookmarks_with_rational_snap_collision_and_history",
+					"serve_process_extracts_and_recovers_source_audio_atomically_with_element_state_history",
+					"serve_process_edits_complete_clip_effects_without_losing_metadata_order_or_animation",
+					"serve_process_edits_complete_masks_with_animated_geometry_and_history",
+					"serve_process_opens_raw_gauge_projects_and_preserves_canonical_edits",
+					"serve_process_edits_complete_transitions_with_targeting_and_history",
+					"serve_process_edits_semantic_animation_and_retime_with_history",
+					"serve_process_edits_complete_movements_with_history",
+					"serve_process_executes_atomic_project_transactions_and_document_history",
+					"serve_process_duplicates_complete_raw_elements_with_atomic_history",
+					"serve_process_pastes_complete_raw_elements_with_atomic_history",
+					"serve_process_executes_atomic_media_transactions_and_history",
+					"rimp_file_renders_real_image_and_reports_removed_source",
+					"rimp_file_requires_native_source_and_never_fakes_video_rendering",
+					"serve_render_frame_rasterizes_gradient_background_and_reuses_session_gpu",
+					"serve_render_frame_composites_a_nested_template_scene"
+				]
+			}
+		]
+	}
+}

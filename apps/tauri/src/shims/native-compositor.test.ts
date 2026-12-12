@@ -1,0 +1,556 @@
+import { afterEach, expect, test } from "bun:test";
+import type { ProgramPassSubmission } from "@rimecut/api";
+import { injectionDispatcher } from "@/lib/plugins/dispatcher";
+import type {
+	FrameDescriptor,
+	TextureUploadDescriptor,
+} from "@/services/renderer/compositor/types";
+import { createPromiseResolvers } from "@/utils/promise";
+import { NativeCompositor } from "./native-compositor";
+import { videoCache } from "./native-video-cache";
+import { PreviewRenderGate } from "@/services/renderer/preview-render-gate";
+
+const cleanups: Array<() => void> = [];
+
+afterEach(() => {
+	for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+});
+
+async function createHarness(
+	overrideInvokeCommand?: <T>(
+		command: string,
+		args?: Record<string, unknown>,
+	) => Promise<T>,
+	options: {
+		gpuPresentation?: boolean;
+		onPreviewFailure?: (error: unknown) => Promise<void>;
+	} = {},
+) {
+	const presented: number[][] = [];
+	const context = {
+		createImageData: (width: number, height: number) => ({
+			data: new Uint8ClampedArray(width * height * 4),
+		}),
+		putImageData: (image: { data: Uint8ClampedArray }) => {
+			presented.push(Array.from(image.data));
+		},
+	};
+	const canvas = {
+		width: 0,
+		height: 0,
+		getContext: (kind: string) => (kind === "2d" ? context : null),
+	};
+	const originalDocument = Object.getOwnPropertyDescriptor(
+		globalThis,
+		"document",
+	);
+	Object.defineProperty(globalThis, "document", {
+		configurable: true,
+		value: { createElement: () => canvas },
+	});
+	cleanups.push(() => {
+		if (originalDocument)
+			Object.defineProperty(globalThis, "document", originalDocument);
+		else Reflect.deleteProperty(globalThis, "document");
+	});
+	const renderStarted = createPromiseResolvers<void>();
+	const renderResult = createPromiseResolvers<ArrayBuffer>();
+	cleanups.push(() =>
+		renderResult.resolve(new Uint8Array([255, 0, 0, 255]).buffer),
+	);
+	const state = {
+		nativeDecodePending: false,
+		renders: 0,
+		commands: [] as string[],
+	};
+	const compositor = new NativeCompositor({
+		gpuPresentation: false,
+		...options,
+		hasPendingNativeFrames: () => state.nativeDecodePending,
+		invokeCommand: async <T>(
+			command: string,
+			args?: Record<string, unknown>,
+		): Promise<T> => {
+			state.commands.push(command);
+			if (overrideInvokeCommand) return overrideInvokeCommand<T>(command, args);
+			let result: unknown = true;
+			if (command === "gpu_render_frame") {
+				state.renders++;
+				renderStarted.resolve();
+				result = await renderResult.promise;
+			}
+			// The generic Tauri boundary erases the fixed response type of each command.
+			return result as T;
+		},
+	});
+
+	await compositor.ensureInitialized({ width: 1, height: 1 });
+	const frame: FrameDescriptor = {
+		width: 1,
+		height: 1,
+		clear: { color: [0, 0, 0, 1] },
+		items: [
+			{
+				type: "layer",
+				textureId: "front",
+				opacity: 1,
+				blendMode: "normal",
+				transform: {
+					centerX: 0.5,
+					centerY: 0.5,
+					width: 1,
+					height: 1,
+					rotationDegrees: 0,
+					flipX: false,
+					flipY: false,
+				},
+				effectPassGroups: [],
+				mask: null,
+			},
+		],
+		time: 0,
+	};
+	const texture: TextureUploadDescriptor = {
+		kind: "native-texture",
+		id: "front",
+		textureId: "video:front:frame",
+		width: 1,
+		height: 1,
+	};
+	return {
+		compositor,
+		frame,
+		texture,
+		state,
+		presented,
+		renderStarted,
+		renderResult,
+	};
+}
+
+test("native stream preparation preserves the displayed canvas allocation across source-size initialization", async () => {
+	const { compositor } = await createHarness(undefined, {
+		gpuPresentation: true,
+	});
+	const canvas = compositor.getCanvas();
+	// The presenter owns physical preview dimensions after its first copy.
+	canvas.width = 356;
+	canvas.height = 267;
+	await compositor.ensureInitialized({ width: 4096, height: 3072 });
+	await compositor.ensureInitialized({ width: 4096, height: 3072 });
+	expect(canvas.width).toBe(356);
+	expect(canvas.height).toBe(267);
+});
+
+test("GPU stream failure requests a complete provider recovery without rendering native IDs in WASM", async () => {
+	const recovered = createPromiseResolvers<unknown>();
+	const failure = new Error("native stream device lost");
+	const harness = await createHarness(undefined, {
+		gpuPresentation: true,
+		onPreviewFailure: async (error) => {
+			recovered.resolve(error);
+		},
+	});
+	Reflect.set(harness.compositor, "gpuPresenter", {
+		present: async () => {
+			throw failure;
+		},
+	});
+	let wasmRenders = 0;
+	Reflect.set(harness.compositor, "fallback", {
+		render: () => {
+			wasmRenders++;
+			return true;
+		},
+	});
+	expect(
+		await harness.compositor.render(harness.frame, [harness.texture]),
+	).toBe(false);
+	expect(await recovered.promise).toBe(failure);
+	expect(wasmRenders).toBe(0);
+	expect(Reflect.get(harness.compositor, "fallbackActive")).toBe(false);
+});
+
+test("native submission hands off preparation before its browser delivery settles", async () => {
+	const browser = createPromiseResolvers<void>();
+	const submitted = createPromiseResolvers<void>();
+	const gate = new PreviewRenderGate();
+	const lease = gate.begin(3);
+	if (!lease) throw new Error("missing preview owner");
+	const harness = await createHarness(undefined, { gpuPresentation: true });
+	Reflect.set(harness.compositor, "gpuPresenter", {
+		browserReady: true,
+		present: async (_frame: FrameDescriptor, onSubmitted?: () => void) => {
+			onSubmitted?.();
+			submitted.resolve();
+			await browser.promise;
+			return true;
+		},
+	});
+	let done = false;
+	const rendering = Promise.resolve(
+		harness.compositor.render(harness.frame, [harness.texture], () =>
+			gate.handoff(lease),
+		),
+	).then((value) => {
+		done = true;
+		return value;
+	});
+	await submitted.promise;
+	expect(done).toBe(false);
+	expect(gate.begin(3)).not.toBeNull();
+	browser.resolve();
+	expect(await rendering).toBe(true);
+	gate.release(lease);
+});
+
+test("drains pending native publications before export ownership", async () => {
+	const harness = await createHarness();
+	await harness.compositor.beginExport({ width: 1, height: 1 });
+	expect(harness.state.commands).toContain("gpu_drain_native_publications");
+	harness.compositor.endExport();
+});
+
+test("queued native render retains the submitted source slot when another preparation changes the mapping", async () => {
+	let submitted: FrameDescriptor | undefined;
+	const harness = await createHarness(
+		async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
+			if (command === "gpu_render_frame") {
+				submitted = args?.frame as FrameDescriptor;
+				return new Uint8Array([255, 0, 0, 255]).buffer as T;
+			}
+			return true as T;
+		},
+	);
+	const first = harness.compositor.render(harness.frame, [harness.texture]);
+	if (harness.texture.kind !== "native-texture")
+		throw new Error("expected native source");
+	harness.compositor.syncTextures(
+		[{ ...harness.texture, textureId: "video:replacement:frame" }],
+		false,
+	);
+	expect(await first).toBe(true);
+	expect(submitted?.items[0]?.type).toBe("layer");
+	const item = submitted?.items[0];
+	if (item?.type !== "layer")
+		throw new Error("expected a submitted source layer");
+	expect(item.textureId).toBe(harness.texture.textureId);
+});
+
+test("holds the presented image while native decoders are replacing a paired texture", async () => {
+	const harness = await createHarness();
+	const initialRender = harness.compositor.render(harness.frame, [
+		harness.texture,
+	]);
+	await harness.renderStarted.promise;
+	harness.renderResult.resolve(new Uint8Array([255, 0, 0, 255]).buffer);
+	expect(await initialRender).toBe(true);
+	await harness.compositor.waitForLogicalIdle();
+	harness.state.nativeDecodePending = true;
+	const textures = [harness.texture];
+	const nextFrame = { ...harness.frame, time: 1 };
+	expect(harness.compositor.render(nextFrame, textures)).toBe(false);
+	expect(harness.state.renders).toBe(1);
+	expect(harness.presented).toEqual([[255, 0, 0, 255]]);
+	expect(textures).toEqual([]);
+	harness.state.nativeDecodePending = false;
+	expect(await harness.compositor.render(nextFrame, [harness.texture])).toBe(
+		true,
+	);
+	expect(harness.state.renders).toBe(2);
+});
+
+test("Windows keeps presenting the held frame while the next decode is pending", async () => {
+	const original = Object.getOwnPropertyDescriptor(
+		globalThis,
+		"__TAURI_PLATFORM__",
+	);
+	Object.defineProperty(globalThis, "__TAURI_PLATFORM__", {
+		configurable: true,
+		value: "windows",
+	});
+	cleanups.push(() => {
+		if (original)
+			Object.defineProperty(globalThis, "__TAURI_PLATFORM__", original);
+		else Reflect.deleteProperty(globalThis, "__TAURI_PLATFORM__");
+	});
+	const harness = await createHarness();
+	const initialRender = harness.compositor.render(harness.frame, [
+		harness.texture,
+	]);
+	await harness.renderStarted.promise;
+	harness.renderResult.resolve(new Uint8Array([255, 0, 0, 255]).buffer);
+	expect(await initialRender).toBe(true);
+	await harness.compositor.waitForLogicalIdle();
+	harness.state.nativeDecodePending = true;
+	const nextFrame = { ...harness.frame, time: 1 };
+	expect(await harness.compositor.render(nextFrame, [harness.texture])).toBe(
+		true,
+	);
+	expect(harness.state.renders).toBe(2);
+});
+
+test("applies preview backpressure until the native render and presentation settle", async () => {
+	const harness = await createHarness();
+	expect(harness.compositor.isLogicalQueueFull()).toBe(false);
+	const render = harness.compositor.render(harness.frame, [harness.texture]);
+	await harness.renderStarted.promise;
+	expect(harness.compositor.isLogicalQueueFull()).toBe(true);
+	harness.renderResult.resolve(new Uint8Array([0, 255, 0, 255]).buffer);
+	expect(await render).toBe(true);
+	await harness.compositor.waitForLogicalIdle();
+	expect(harness.compositor.isLogicalQueueFull()).toBe(false);
+	expect(harness.presented).toEqual([[0, 255, 0, 255]]);
+});
+
+for (const platform of ["macos", "android", "web"]) {
+	test(`${platform} retains its existing native queue clock barrier`, async () => {
+		const original = Object.getOwnPropertyDescriptor(
+			globalThis,
+			"__TAURI_PLATFORM__",
+		);
+		Object.defineProperty(globalThis, "__TAURI_PLATFORM__", {
+			configurable: true,
+			value: platform,
+		});
+		cleanups.push(() => {
+			if (original)
+				Object.defineProperty(globalThis, "__TAURI_PLATFORM__", original);
+			else Reflect.deleteProperty(globalThis, "__TAURI_PLATFORM__");
+		});
+		const harness = await createHarness();
+		const render = harness.compositor.render(harness.frame, [harness.texture]);
+		await harness.renderStarted.promise;
+		expect(harness.compositor.isLogicalQueueFull()).toBe(true);
+		expect(harness.compositor.isLogicalBlockingActive()).toBe(true);
+		harness.renderResult.resolve(new Uint8Array([0, 255, 0, 255]).buffer);
+		expect(await render).toBe(true);
+	});
+}
+
+test("republishes the host GPU session when the runtime went away", async () => {
+	const canvas = {
+		width: 0,
+		height: 0,
+		getContext: () => ({ putImageData: () => {} }),
+	} as unknown as HTMLCanvasElement;
+	const originalDocument = Object.getOwnPropertyDescriptor(
+		globalThis,
+		"document",
+	);
+	Object.defineProperty(globalThis, "document", {
+		configurable: true,
+		value: { createElement: () => canvas },
+	});
+	cleanups.push(() => {
+		if (originalDocument)
+			Object.defineProperty(globalThis, "document", originalDocument);
+		else Reflect.deleteProperty(globalThis, "document");
+	});
+	const commands: string[] = [];
+	let probed = 0;
+	const compositor = new NativeCompositor({
+		// The host answers `gpu_init` but its published session is already gone
+		// (a rejected shader program used to clear the runtime). The decode
+		// texture callback then fails until the session is published again.
+		invokeCommand: (async <T>(command: string): Promise<T> => {
+			commands.push(command);
+			if (command === "gpu_runtime_epoch") {
+				probed++;
+				return (probed === 1 ? 0 : 1) as unknown as T;
+			}
+			return true as unknown as T;
+		}) as never,
+	});
+
+	await compositor.ensureGpuReady();
+
+	expect(commands.filter((command) => command === "gpu_init")).toHaveLength(2);
+	expect(probed).toBe(2);
+	expect(compositor.getCanvas()).toBe(canvas);
+});
+
+function emptyReadbackPacket(): ArrayBuffer {
+	const metadata = new TextEncoder().encode("[]");
+	const bytes = new Uint8Array(8 + metadata.length);
+	bytes.set([82, 67, 82, 49], 0);
+	new DataView(bytes.buffer).setUint32(4, metadata.length, true);
+	bytes.set(metadata, 8);
+	return bytes.buffer;
+}
+
+const releasePassSubmission: ProgramPassSubmission = {
+	instanceKey: "main/clip",
+	frameIndex: 4,
+	sourceTextureId: "front",
+	sourceWidth: 1,
+	sourceHeight: 1,
+	passes: [],
+};
+
+test("native compositor shares lazy shader registration across concurrent submissions", async () => {
+	const featureId = "test-native-program-shader";
+	injectionDispatcher.register({
+		featureId,
+		point: "render.shaderRegister",
+		handle: () => [
+			{
+				id: "lazy-compute",
+				wgslSource: "@compute @workgroup_size(1) fn main() {}",
+				stage: "compute",
+				onProgramPass: true,
+			},
+		],
+	});
+	cleanups.push(() => injectionDispatcher.unregisterFeature(featureId));
+	const registration = Promise.withResolvers<void>();
+	const harness = await createHarness(
+		async <T>(command: string): Promise<T> => {
+			if (command === "gpu_register_shader") await registration.promise;
+			if (command === "gpu_run_program_passes")
+				return emptyReadbackPacket() as T;
+			return true as T;
+		},
+	);
+	const commands = harness.state.commands;
+	expect(commands).not.toContain("gpu_register_shader");
+	const submission = {
+		...releasePassSubmission,
+		passes: [{ shader: "lazy-compute" }],
+	};
+	const first = harness.compositor.runProgramPasses(submission);
+	const second = harness.compositor.runProgramPasses(submission);
+	await Promise.resolve();
+	expect(
+		commands.filter((command) => command === "gpu_register_shader"),
+	).toHaveLength(1);
+	expect(commands).not.toContain("gpu_run_program_passes");
+	registration.resolve();
+	await Promise.all([first, second]);
+	expect(
+		commands.filter((command) => command === "gpu_run_program_passes"),
+	).toHaveLength(2);
+});
+
+test("session release drains in-flight program passes before dropping host resources", async () => {
+	const passGate = Promise.withResolvers<void>();
+	const harness = await createHarness(
+		async <T>(command: string): Promise<T> => {
+			if (command === "gpu_run_program_passes") {
+				await passGate.promise;
+				return emptyReadbackPacket() as unknown as T;
+			}
+			if (command === "gpu_take_frame_readbacks")
+				return emptyReadbackPacket() as unknown as T;
+			if (command === "gpu_release_session_resources") return undefined as T;
+			return true as unknown as T;
+		},
+	);
+
+	const passes = harness.compositor.runProgramPasses(releasePassSubmission);
+	for (let tick = 0; tick < 10; tick++) {
+		if (harness.state.commands.includes("gpu_run_program_passes")) break;
+		await Promise.resolve();
+	}
+	expect(harness.state.commands).toContain("gpu_run_program_passes");
+
+	let released = false;
+	const release = harness.compositor.releaseSessionResources().then(() => {
+		released = true;
+	});
+	await Promise.resolve();
+	expect(released).toBe(false);
+	expect(harness.state.commands).not.toContain("gpu_release_session_resources");
+
+	passGate.resolve();
+	await passes;
+	await release;
+	videoCache.resumeSessions();
+
+	expect(released).toBe(true);
+	expect(harness.state.commands).toContain("gpu_release_session_resources");
+	// The JS-side frame/upload bookkeeping is gone, so a re-activation uploads
+	// fresh textures instead of trusting ids the host no longer owns.
+	expect(harness.compositor.getLastRenderedFrame()).toBeNull();
+});
+
+test("snapshot correlates private mapping keys and freezes JS sampling metadata", async () => {
+	const gate = Promise.withResolvers<void>();
+	const harness = await createHarness(
+		async <T>(command: string): Promise<T> => {
+			if (command === "gpu_texture_snapshot") {
+				await gate.promise;
+				return {
+					requestId: "sample-1",
+					epoch: 1,
+					runtimeAvailable: true,
+					sampledAtMs: 1,
+					limit: 128,
+					possiblyTruncated: false,
+					entries: [],
+				} as T;
+			}
+			return true as T;
+		},
+	);
+	const textures = Array.from(
+		{ length: 130 },
+		(_, index): TextureUploadDescriptor => ({
+			kind: "native-texture",
+			id: `logical-${index}`,
+			textureId: `private-media-${index}`,
+			width: 1,
+			height: 1,
+		}),
+	);
+	harness.compositor.syncTextures(textures, false);
+	const pending = harness.compositor.diagnosticTextureSnapshot("sample-1");
+	harness.compositor.syncTextures([], false);
+	gate.resolve();
+	const snapshot = await pending;
+	expect(snapshot.js.entries).toHaveLength(128);
+	expect(snapshot.js.possiblyTruncated).toBe(true);
+	expect(JSON.stringify(snapshot)).not.toContain("private-media");
+	expect(JSON.stringify(snapshot)).not.toContain("logical-");
+});
+
+test("program submission preserves typed native failures without retrying", async () => {
+	const failure = {
+		code: "missing-texture",
+		message: "changed text",
+		textureId: "video:front:frame",
+		epoch: 7,
+		retryable: false,
+	};
+	let calls = 0;
+	const harness = await createHarness(
+		async <T>(command: string): Promise<T> => {
+			if (command === "gpu_run_program_passes") {
+				calls++;
+				throw failure;
+			}
+			return true as T;
+		},
+	);
+	await expect(
+		harness.compositor.runProgramPasses(releasePassSubmission),
+	).rejects.toMatchObject(failure);
+	expect(calls).toBe(1);
+});
+
+test("session release refuses while export owns the compositor", async () => {
+	const harness = await createHarness(
+		async <T>(command: string): Promise<T> => {
+			if (command === "gpu_release_session_resources") return undefined as T;
+			return true as unknown as T;
+		},
+	);
+	await harness.compositor.beginExport({ width: 1, height: 1 });
+
+	await expect(harness.compositor.releaseSessionResources()).rejects.toThrow(
+		/export/,
+	);
+	expect(harness.state.commands).not.toContain("gpu_release_session_resources");
+
+	harness.compositor.endExport();
+});

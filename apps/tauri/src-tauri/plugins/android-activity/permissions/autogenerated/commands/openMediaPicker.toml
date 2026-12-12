@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-openMediaPicker"
+description = "Enables the openMediaPicker command without any pre-configured scope."
+commands.allow = ["openMediaPicker"]
+
+[[permission]]
+identifier = "deny-openMediaPicker"
+description = "Denies the openMediaPicker command without any pre-configured scope."
+commands.deny = ["openMediaPicker"]

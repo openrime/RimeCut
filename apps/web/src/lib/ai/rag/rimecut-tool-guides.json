@@ -1,0 +1,129 @@
+{
+	"subsystems": [
+		{
+			"name": "Media Library",
+			"keywords": [
+				"media",
+				"asset",
+				"library",
+				"browse",
+				"素材",
+				"媒体",
+				"资源库",
+				"导入"
+			],
+			"apis": [
+				"list_media(type?) → List all media assets in the project library. Filter by type: video, image, audio. Shows name, ID, duration, resolution"
+			]
+		},
+		{
+			"name": "Element Operations",
+			"keywords": [
+				"element",
+				"clip",
+				"video",
+				"text",
+				"audio",
+				"image",
+				"元素",
+				"片段",
+				"素材"
+			],
+			"apis": [
+				"add_text(content, startTime, duration, fontSize?, color?) → Add text overlay. fontSize default 15, color default #ffffff",
+				"add_video(mediaId, startTime?, duration?) → Add video/image from media library. Use list_media to discover available assets first",
+				"add_audio(mediaId, startTime?, duration?) → Add audio from media library. Use list_media to discover available assets first",
+				"split_element(elementId, time) → Split at time. IMPORTANT: creates NEW element with NEW ID",
+				"trim_element(elementId, trimStart, trimEnd, startTime?, duration?) → Adjust in/out points. trimStart/trimEnd relative to media source",
+				"delete_elements(elementIds[]) → Delete one or more elements by ID array",
+				"duplicate_elements(elementIds[]) → Duplicate elements on same track",
+				"move_element(elementId, startTime, targetTrackId?) → Move to new time/track. Returns suggestedStartTime on overlap",
+				"update_element(elementId, transform?, opacity?, volume?, startTime?, duration?, name?) → Update properties. Position uses center0 pixel offsets (0,0=center), scale 1=100%",
+				"set_element_volume(elementId, volume) → Set volume 0-1",
+				"set_speed(elementId, speed) → Playback speed multiplier (0.5=half, 2.0=double)"
+			]
+		},
+		{
+			"name": "Transitions",
+			"keywords": [
+				"transition",
+				"fade",
+				"dissolve",
+				"wipe",
+				"burn",
+				"glitch",
+				"转场",
+				"过渡"
+			],
+			"apis": [
+				"list_transitions() → List all available transition types with display names and keywords",
+				"add_transition(transitionType, duration?, elementAId?, elementBId?) → Add transition. Fuzzy matching: display name, type key, or keyword. Auto-detects target if IDs omitted",
+				"remove_transition(trackId, elementAId, elementBId) → Remove transition at cut point",
+				"set_transition_duration(trackId, elementAId, elementBId, duration) → Change transition duration in seconds"
+			]
+		},
+		{
+			"name": "Effects & Color",
+			"keywords": [
+				"effect",
+				"filter",
+				"LUT",
+				"color",
+				"grade",
+				"特效",
+				"滤镜",
+				"调色",
+				"色彩"
+			],
+			"apis": [
+				"list_effects() → List available effect types grouped by category",
+				"add_effect(effectType, startTime?, duration?) → Add standalone effect overlay element. Default duration 5s",
+				"list_luts(category?) → List LUT color presets. Categories: apple, bw, color, fujifilm, picturefx, pixelmator",
+				"add_lut(lutId, elementId?) → Apply LUT color grading to element"
+			]
+		},
+		{
+			"name": "Keyframe Animation",
+			"keywords": [
+				"keyframe",
+				"animation",
+				"animate",
+				"ease",
+				"motion",
+				"关键帧",
+				"动画",
+				"缓动"
+			],
+			"apis": [
+				"list_animatable_properties(elementId) → Discover actual target IDs/paths, native units, ranges and scalar components; masks/effects must exist",
+				"get_keyframes(elementId, propertyPath?) → Read actual IDs, local-second time, values, interpolation and component curves",
+				"upsert_keyframe(elementId, propertyPath, time, value, interpolation?) → Create/update and return persisted key IDs; value is number|string|boolean, color is CSS string. Local seconds; linear|hold|bezier (discrete requires hold)",
+				"batch_keyframes(keyframes) → One undoable command, per-entry persisted keys or failures",
+				"move_keyframe(elementId, propertyPath, keyframeId, time) → Move exact key/group in local seconds",
+				"update_keyframe_curve(elementId, propertyPath, keyframeId, componentKey, patch) → Edit scalar segment/tangents; handle dt signed local seconds, dv native scalar delta. Speed handles translate through source mapping",
+				"remove_keyframe(elementId, propertyPath, keyframeId) → Delete exact existing key/group; obtain ID with get_keyframes"
+			]
+		},
+		{
+			"name": "Timeline & Playback",
+			"keywords": [
+				"timeline",
+				"playhead",
+				"seek",
+				"track",
+				"时间线",
+				"轨道",
+				"播放",
+				"undo",
+				"redo"
+			],
+			"apis": [
+				"get_timeline() → Full timeline state: tracks, elements, playhead, durations. Call this before modifications (silently, without announcing it to the user)",
+				"seek(time) → Move playhead to time in seconds",
+				"add_track(type) → Add new track. Types: overlay (video/text/image), audio",
+				"undo() → Undo last operation",
+				"redo() → Redo last undone operation"
+			]
+		}
+	]
+}

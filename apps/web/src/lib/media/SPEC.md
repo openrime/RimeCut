@@ -1,0 +1,83 @@
+---
+id: web-media-ingest
+type: submodule-design
+status: draft
+title: Media Admission, Probing and Source Adapters
+parent: web-app
+---
+
+# Media Admission, Probing, and Source Adaptation
+
+## Responsibilities and Non-Goals
+
+Owns browser wiring for import, admission, range-read adaptation, metadata probing, thumbnails, and background-patch scheduling.
+Does not own private-format parsing/repair algorithms, host permissions, project transactions, or platform-neutral media algorithms.
+Boundaries follow the [application spec](../../../SPEC.md) and [architecture](../../../../../ARCHITECTURE.md).
+[types.ts](types.ts) preserves asset identity through source; url is only a display URL, not a substitute for the source.
+
+## Public Entry Points and Sources
+
+Sources belong to [API pipelines](../../../../../packages/api/src/pipelines.ts): file, native-path, app-container-path, content-uri.
+[input-source.ts](input-source.ts) provides create, readBlob, createDisplayUrl, getSize, readRange, and optional readRanges.
+Web supports only file; other sources throw explicitly and are not coerced into Blob or path strings.
+[source-reader.ts](source-reader.ts) converts File/MediaSource to SourceReader; read uses half-open interval [start,end).
+The [public reader contract](../../../../../packages/api/src/injection-points.ts) batch-reads at most 256 ranges and 16 MiB total, concatenated tightly in request order.
+Optional batch reads are exposed only for native/app-container paths that are not http://asset.localhost/; others retain single-range reads.
+Native source readers may provide prepareTelemetry(requiredBrand); admission revalidates host source and parser identity each time. Web File does not provide this capability.
+The [Tauri alias](../../../../tauri/vite.config.ts) replaces processing/input-source without maintaining a second UI.
+[file-upload-source.ts](file-upload-source.ts) owns the picker/source adaptation seam consumed by the shared upload hook. Web opens the hidden input and preserves File sources; Tauri replaces only this adapter for native dialogs, Android grants and authorized native paths. Input normalization may be asynchronous and must finish before source callbacks receive the resulting MediaSource array. The host resolves E2E fixture placeholders through its gated fixture command before media probing; placeholders must not become empty File-backed assets.
+The [native reader](../../../../tauri/src/shims/native-media-input-source.ts) handles path commands, asset URLs, and Android URI transport.
+URI permissions and native range validation belong to the host; TypeScript types do not prove persistent authorization.
+
+## Admission and Private Extension Boundaries
+
+[media-admission.ts](media-admission.ts) dispatches media.sourceAdmission and takes the first claimed result in dispatcher order.
+[dispatcher](../plugins/dispatcher.ts) sorts by priority and isolates handler errors; admission exceptions become claimed rejections.
+Unclaimed media defaults to admitted without caching; only claimed-and-admitted source objects enter the WeakSet.
+Caching uses object identity, not filename/path; dispatcher notifications on registration, unload, and clear empty the validation cache.
+Rejections are completed with ID, filename, path, status, version, and reason, then shown by the admission store without continuing ordinary processing.
+Private extensions supply policy and metadata only through public admission/typeDetect/probe/decodeOpen injection points.
+The public layer does not import private parsers or hard-code private-version policies; ordinary media must work with zero plugins.
+repair.run is an in-memory callback from a trusted Provider, not persistent project data; this layer does not copy transformation algorithms.
+executeMediaRepair coalesces in-flight execution by notice ID, re-admits, and checks original project identity before processing and before save.
+Failure retains actionable rejection/diagnostics; success saves through MediaManager and only then removes the repair item.
+
+## Format Registration, Selection Filtering, and Decode Boundaries
+
+[format-registry.ts](../plugins/format-registry.ts) build() clears derived tables, registers built-in formats, then collects media.formatRegister; extensions normalize to lowercase dotted form, and later same-name registrations overwrite earlier ones.
+The [public registration contract](../../../../../packages/api/src/pipelines.ts) MediaFormatRegistration provides extensions/mimeTypes/mediaType/container/presets; current registry indexes types and presets by extension, without using mimeTypes/container to determine decode capability. Supported extensions follow current build output; no camera-model suffix list is maintained.
+processMediaAssets in [processing.ts](processing.ts) first uses the first nonempty media.typeDetect result, then calls getMediaTypeFromFile in [media-utils.ts](media-utils.ts): image/video/audio MIME prefixes take priority, filename registry lookup occurs only if unrecognized, and still-unknown files are skipped; presets are initial metadata and later video probing can override them.
+
+The [asset panel](../../components/editor/panels/assets/views/assets.tsx) fileAccept combines current extensions from getAcceptString() with image/*,video/*,audio/*; when the registry is empty it uses only these three MIME wildcards. useMemo([]) reads it only on mount, not as a live subscription.
+[use-file-upload.ts](../../hooks/use-file-upload.ts) uses accept to filter the file picker; dragged files go directly to processing without checking accept. The [paste entry](../../hooks/use-paste-media.ts) instead filters by clipboard MIME prefix, so extension registration does not imply all import entries accept it.
+Extension recognition only chooses candidate media type; [input-source.ts](input-source.ts) provides bytes, and readVideoFile in [mediabunny.ts](mediabunny.ts) parses with ALL_FORMATS and checks runtime capability via videoTrack.canDecode(). Successful registration, selectable filters, or returned assets do not guarantee container parsing, codec availability, or preview success.
+
+Derived-table construction belongs to loadPluginsOnce() at the end of [plugin loader](../plugins/loader.ts); invalidation/rebuild after plugin removal belongs to plugin-host lifecycle ([registry.ts](../plugins/registry.ts) unregister/clear), not reader/import consumers.
+Current unregister/clear removes dispatcher handlers and other resources but does not rebuild the format table; although [dispatcher.ts](../plugins/dispatcher.ts) emits change notifications, format registry does not subscribe. Extensions/presets may remain after removal until explicit build(), and a mounted asset panel's accept also needs refresh; automatic hot-unload invalidation is not promised.
+
+## Processing, Invariants, and Release
+
+[processing.ts](processing.ts) performs admission, type detection, capacity checks, URL creation, and probing in order; a returned asset is not necessarily persisted.
+Video-probe metadata and decodeOpen policies merge through injection points; media must not be implicitly uploaded.
+Web rejects non-file sources; unsupported types/insufficient capacity are skipped, and progress is not guaranteed to reach 100% after skips.
+Video probe failure or inability to decode gives a warning but may still return an asset with missing metadata; the whole batch is not an atomic failure.
+The container-only `probeVideoRotation` in [mediabunny.ts](mediabunny.ts) reads video-track ordinal 0 clockwise rotation (`getVideoTracks()[0]`, matching native default selection, not primary-track ranking) and disposes Input without requiring a Web decoder. Only Windows native import uses it for orientation, preserving native coded dimensions and marking the stored asset `dimensionSpace: coded`; the Web full probe retains display dimensions. The shared scene-frame host converts display axes to coded axes only in scene requests, leaving stored dimensions for thumbnails/UI unchanged.
+readVideoFile in [mediabunny.ts](mediabunny.ts) disposes Input in finally, and closes poster frames after drawing.
+The 3-second poster wait limit protects only decorative thumbnails, not cancellation of underlying decoding; release of late results still needs dedicated verification.
+[Image thumbnails](image-thumbnail.ts) manage temporary URLs/canvas; outer processing failure revokes display URLs, while success transfers them to asset lifecycle.
+Thumbnail consumers use the generated cover when available. Only an image asset can use its original display URL as the cover. A video without a cover uses the surface's placeholder or sampled timeline cells.
+[background-processing.ts](background-processing.ts) transfers tasks through WeakMap, runs stages concurrently, and serially commits patches in completion order.
+Stages may declare requiresHeadlessSession; MediaManager makes only those stages wait for Session binding (EditorCore has already bound the thumbnail Worker), while ordinary metadata/telemetry stages run immediately, even in the same task as a poster. Waiting stages remain managed by the same controller; cancellation, removal, replacement, and project release wake them and prevent execution.
+Patches strip id/source/url; token and AbortSignal prevent late submission from removed/replaced tasks.
+Native video prepares a telemetry summary only after real dimensions are probed, returning pending metadata; background work reads chunks by token and commits compact storage before producing a ready patch. Unknown/zero dimensions do not generate gyro metadata. On project restoration, source and parser tokens are compared; on mismatch, old tracks/gauge snapshots are removed before replacement is scheduled; failure clears old gyro/GPS.
+Native video PTS probing attaches the lossless compact `VideoFrameTimes` record, retained by pending-to-ready metadata patches and restoration when the parser/source fingerprint matches. Restored legacy arrays are compacted without reprobing. `portableMediaMetadata` also compacts legacy arrays on its cloned gyro object before document/resource duplication, leaving the source asset unchanged; project JSON persistence retains the self-contained record. This does not change source clocks, omit times or increase the Session IPC cap.
+MediaManager waits for current Headless Session metadata update before publishing a patch to observable assets; after both persistence and Session-sync awaits it rechecks task signal, project generation, and asset identity, reverting stale commits to current metadata. Current storage APIs receive a complete buffer; 4 MiB host reads do not guarantee bounded JS heap.
+Callers still need reconcile/cancelAll; Promise rejections returned by cancellation callbacks are swallowed, but synchronous throws still propagate and can interrupt batch cancellation or task replacement. Cancellation does not mean host work has drained.
+
+## Verification and Open Questions
+
+Call evidence: [asset panel](../../components/editor/panels/assets/views/assets.tsx), [paste import](../../hooks/use-paste-media.ts), [MediaManager](../../core/managers/media-manager.ts).
+[Admission tests](__tests__/media-admission.test.ts) cover default admission, rejection, and plugin-lifecycle invalidation.
+[Repair tests](__tests__/media-repair.test.ts) cover deduplication, cross-batch notifications, error retry, and project switch.
+[Source tests](__tests__/input-source.test.ts), [background tests](__tests__/background-processing.test.ts) cover Web restrictions, cancellation, and identity guards.
+This review checked source/test entry points only and did not run build/tests; native permissions, real media, and private Provider behavior have no execution evidence here.

@@ -1,0 +1,320 @@
+{
+	"version": "1.0",
+	"errors": [
+		{
+			"id": "err-element-not-found",
+			"category": "id-resolution",
+			"errorPattern": "Element not found",
+			"errorRegex": "Element.*not found|element.*not found",
+			"severity": "high",
+			"frequency": "very-common",
+			"keywords": ["element", "not found", "ID", "找不到", "元素"],
+			"cause": "Element ID is stale (post-split), mistyped, or element was deleted",
+			"fix": {
+				"checkList": [
+					"Call get_timeline to refresh element list",
+					"Check error suggestions for similar IDs",
+					"Try matching by element name or 8-char ID prefix",
+					"If element was split, IDs have changed — re-query"
+				]
+			},
+			"relatedErrors": ["err-stale-id"]
+		},
+		{
+			"id": "err-stale-id",
+			"category": "id-resolution",
+			"errorPattern": "Stale element ID after split",
+			"errorRegex": "not found.*split|ID.*changed",
+			"severity": "high",
+			"frequency": "common",
+			"keywords": ["stale", "split", "ID changed", "post-split", "分割后"],
+			"cause": "After split_element, the original element ID may change and a new element is created with a new ID",
+			"fix": {
+				"explanation": "Always call get_timeline immediately after split_element to get the updated element IDs before any further operations",
+				"checkList": [
+					"Call get_timeline after every split",
+					"Use the returned new element IDs, not the old ones",
+					"The original element gets trimmed, a NEW element is created for the second half"
+				]
+			},
+			"relatedErrors": ["err-element-not-found"]
+		},
+		{
+			"id": "err-track-type-mismatch",
+			"category": "constraint",
+			"errorPattern": "Cannot place element on incompatible track",
+			"errorRegex": "(?:audio.*video track|video.*audio track|wrong track type|incompatible)",
+			"severity": "high",
+			"frequency": "common",
+			"keywords": [
+				"track",
+				"type",
+				"mismatch",
+				"audio",
+				"video",
+				"轨道",
+				"类型不匹配"
+			],
+			"cause": "Attempted to place element on incompatible track type",
+			"fix": {
+				"wrong": "add_audio on Main/Overlay track",
+				"correct": "add_audio on Audio track (or omit trackId to use auto-placement)",
+				"explanation": "Video/image → Main or Overlay tracks. Audio → Audio tracks. Text → Overlay tracks. Omit trackId to let auto-placement handle it."
+			}
+		},
+		{
+			"id": "err-overlap-conflict",
+			"category": "timeline",
+			"errorPattern": "Element overlaps with existing element",
+			"errorRegex": "overlap|conflict|suggestedStartTime|Would overlap",
+			"severity": "medium",
+			"frequency": "common",
+			"keywords": ["overlap", "conflict", "collision", "重叠", "冲突"],
+			"cause": "New element's time range conflicts with existing element on same track",
+			"fix": {
+				"checkList": [
+					"Check error response for suggestedStartTime and use it directly",
+					"Use get_timeline to find available time slots on the track",
+					"Consider using a different track (add_track if needed)",
+					"Move the conflicting element first"
+				]
+			}
+		},
+		{
+			"id": "err-transition-exists",
+			"category": "constraint",
+			"errorPattern": "Transition already exists at this cut point",
+			"errorRegex": "(?:transition.*already|already.*transition|already applied)",
+			"severity": "low",
+			"frequency": "common",
+			"keywords": [
+				"transition",
+				"exists",
+				"already",
+				"duplicate",
+				"转场",
+				"已存在"
+			],
+			"cause": "A transition is already applied between these two clips",
+			"fix": {
+				"wrong": "add_transition directly on cut point with existing transition",
+				"correct": "remove_transition first, then add_transition with new type",
+				"explanation": "Only one transition per cut point. Remove existing before adding new."
+			}
+		},
+		{
+			"id": "err-transition-no-pair",
+			"category": "constraint",
+			"errorPattern": "No adjacent clip pair found",
+			"errorRegex": "No adjacent clip pair|no.*clip pair|position the playhead",
+			"severity": "medium",
+			"frequency": "common",
+			"keywords": ["transition", "adjacent", "pair", "clip", "相邻", "片段"],
+			"cause": "No two adjacent clips found at the playhead position or selection",
+			"fix": {
+				"checkList": [
+					"Specify elementAId and elementBId explicitly",
+					"Ensure both elements are on the SAME video track",
+					"Ensure elements are truly adjacent (no gap between them)",
+					"Use get_timeline to verify clip positions"
+				]
+			}
+		},
+		{
+			"id": "err-negative-time",
+			"category": "parameter",
+			"errorPattern": "startTime cannot be negative",
+			"errorRegex": "(?:negative|cannot be negative|less than 0|< 0)",
+			"severity": "medium",
+			"frequency": "uncommon",
+			"keywords": ["negative", "time", "parameter", "负数", "时间"],
+			"cause": "Time parameter was negative, possibly from incorrect calculation",
+			"fix": {
+				"wrong": "add_text({ startTime: -1.5, ... })",
+				"correct": "add_text({ startTime: 0, ... })",
+				"explanation": "All time parameters must be >= 0 seconds. Double-check arithmetic when computing times."
+			}
+		},
+		{
+			"id": "err-duration-non-positive",
+			"category": "parameter",
+			"errorPattern": "Duration must be positive",
+			"errorRegex": "duration must be positive|duration.*<= 0|duration.*zero",
+			"severity": "medium",
+			"frequency": "uncommon",
+			"keywords": ["duration", "positive", "zero", "parameter", "时长"],
+			"cause": "Duration was zero or negative",
+			"fix": {
+				"explanation": "Duration must be > 0 seconds. Minimum practical duration is ~0.1s."
+			}
+		},
+		{
+			"id": "err-split-out-of-range",
+			"category": "parameter",
+			"errorPattern": "Split time outside element range",
+			"errorRegex": "split time.*outside|outside element range",
+			"severity": "medium",
+			"frequency": "uncommon",
+			"keywords": ["split", "range", "outside", "time", "分割", "范围"],
+			"cause": "Split time is before element start or after element end",
+			"fix": {
+				"checkList": [
+					"Call get_timeline to check element's actual startTime and duration",
+					"Split time must be strictly between startTime and (startTime + duration)",
+					"Remember time is in seconds"
+				]
+			}
+		},
+		{
+			"id": "err-keyframe-out-of-range",
+			"category": "parameter",
+			"errorPattern": "Keyframe time exceeds element duration",
+			"errorRegex": "keyframe time.*exceeds|exceeds element duration",
+			"severity": "medium",
+			"frequency": "uncommon",
+			"keywords": [
+				"keyframe",
+				"range",
+				"duration",
+				"exceeds",
+				"关键帧",
+				"超出"
+			],
+			"cause": "Keyframe time is beyond the element's duration",
+			"fix": {
+				"explanation": "Keyframe time is local to the element (0 = element start). Must be between 0 and element duration in seconds."
+			}
+		},
+		{
+			"id": "err-media-not-found",
+			"category": "id-resolution",
+			"errorPattern": "Media asset not found",
+			"errorRegex": "Media.*not found|media.*not found",
+			"severity": "high",
+			"frequency": "common",
+			"keywords": ["media", "asset", "not found", "素材", "找不到"],
+			"cause": "Media ID or name doesn't match any asset in the library",
+			"fix": {
+				"checkList": [
+					"The error message lists available media assets — use one of those",
+					"Try matching by partial name (case-insensitive)",
+					"Use the 8-char ID prefix from the error message"
+				]
+			}
+		},
+		{
+			"id": "err-media-type-wrong",
+			"category": "constraint",
+			"errorPattern": "Media type mismatch (video vs audio)",
+			"errorRegex": "not video|not audio|Use add_audio|Use add_video",
+			"severity": "medium",
+			"frequency": "uncommon",
+			"keywords": ["media", "type", "video", "audio", "类型", "格式"],
+			"cause": "Used wrong tool for the media type (add_video for audio file or vice versa)",
+			"fix": {
+				"explanation": "Use add_video for video/image files, add_audio for audio files. Check the media type in the error message."
+			}
+		},
+		{
+			"id": "err-track-not-found",
+			"category": "id-resolution",
+			"errorPattern": "Track not found",
+			"errorRegex": "Track.*not found|track.*not found|trackId.*invalid",
+			"severity": "medium",
+			"frequency": "common",
+			"keywords": ["track", "not found", "轨道", "找不到", "invalid"],
+			"cause": "The specified trackId does not exist in the timeline",
+			"fix": {
+				"checkList": [
+					"Call get_timeline to get current track IDs",
+					"Omit trackId to let auto-placement choose the correct track",
+					"If needed, create a new track with add_track first"
+				]
+			}
+		},
+		{
+			"id": "err-invalid-property-path",
+			"category": "parameter",
+			"errorPattern": "Invalid keyframe property path",
+			"errorRegex": "invalid.*property|property.*not supported|unknown property",
+			"severity": "medium",
+			"frequency": "common",
+			"keywords": ["keyframe", "property", "path", "invalid", "属性"],
+			"cause": "The property path for keyframe is not a valid animatable property",
+			"fix": {
+				"checkList": [
+					"Valid properties: transform.positionX, transform.positionY, transform.scaleX, transform.scaleY, transform.rotate, opacity, volume",
+					"Property names are case-sensitive",
+					"Use full path with dot notation (e.g. transform.scaleX, not just scaleX)"
+				]
+			}
+		},
+		{
+			"id": "err-effect-not-found",
+			"category": "id-resolution",
+			"errorPattern": "Effect type not found",
+			"errorRegex": "Unknown effect|effect.*not found|invalid.*effect",
+			"severity": "medium",
+			"frequency": "common",
+			"keywords": ["effect", "not found", "unknown", "特效", "找不到"],
+			"cause": "The effect type name does not match any available effect",
+			"fix": {
+				"explanation": "Call list_effects() first to see all available effect types. Use the exact type key or display name from the returned list."
+			}
+		},
+		{
+			"id": "err-lut-not-found",
+			"category": "id-resolution",
+			"errorPattern": "LUT preset not found",
+			"errorRegex": "Unknown.*lut|lut.*not found|invalid.*lut",
+			"severity": "medium",
+			"frequency": "common",
+			"keywords": ["lut", "not found", "unknown", "调色", "滤镜"],
+			"cause": "The LUT ID does not match any available LUT preset",
+			"fix": {
+				"explanation": "Call list_luts() first to see all available LUT presets. Use the exact ID from the returned list."
+			}
+		},
+		{
+			"id": "err-transition-not-found",
+			"category": "id-resolution",
+			"errorPattern": "Transition type not found",
+			"errorRegex": "Unknown transition|transition.*not found|not a valid transition",
+			"severity": "medium",
+			"frequency": "common",
+			"keywords": ["transition", "not found", "unknown", "转场", "类型"],
+			"cause": "The transition type name does not match any available transition",
+			"fix": {
+				"explanation": "Call list_transitions() first. Fuzzy matching is supported, so try simpler keywords like 'dissolve', 'burn', 'fade'. Use exact display names for best results."
+			}
+		},
+		{
+			"id": "err-speed-invalid",
+			"category": "parameter",
+			"errorPattern": "Speed value out of range",
+			"errorRegex": "speed.*invalid|speed.*range|speed must be",
+			"severity": "low",
+			"frequency": "uncommon",
+			"keywords": ["speed", "range", "invalid", "速度", "变速"],
+			"cause": "Speed value is outside the allowed range",
+			"fix": {
+				"explanation": "Speed must be > 0. Typical range: 0.25 (4x slower) to 4.0 (4x faster). A value of 1.0 is normal speed."
+			}
+		},
+		{
+			"id": "err-volume-out-of-range",
+			"category": "parameter",
+			"errorPattern": "Volume must be between 0 and 1",
+			"errorRegex": "volume.*range|volume must be|volume.*between",
+			"severity": "low",
+			"frequency": "uncommon",
+			"keywords": ["volume", "range", "音量", "范围"],
+			"cause": "Volume value is outside 0-1 range",
+			"fix": {
+				"wrong": "set_element_volume({ volume: 50 })",
+				"correct": "set_element_volume({ volume: 0.5 })",
+				"explanation": "Volume is normalized 0-1, not 0-100. Use 0.5 for 50% volume."
+			}
+		}
+	]
+}

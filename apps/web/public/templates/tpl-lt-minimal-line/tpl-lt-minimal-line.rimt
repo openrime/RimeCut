@@ -1,0 +1,268 @@
+{
+  "manifest": {
+    "id": "tpl-lt-minimal-line",
+    "version": 1,
+    "name": "Minimal Line Lower Third",
+    "description": "Minimalist lower third with line accent",
+    "category": "lower-third",
+    "level": "clip",
+    "duration": 600000,
+    "aspectRatio": "16:9",
+    "tags": [
+      "lower-third",
+      "minimal",
+      "clean"
+    ],
+    "author": "RimeCut",
+    "thumbnail": "/effects/template_thumb.webp"
+  },
+  "params": [
+    {
+      "key": "personName",
+      "label": "Name",
+      "type": "text",
+      "default": "John Doe",
+      "group": "Text",
+      "bindings": [
+        {
+          "target": {
+            "type": "element-prop",
+            "elementId": "lt-name",
+            "path": "params.content"
+          }
+        }
+      ]
+    },
+    {
+      "key": "personTitle",
+      "label": "Title",
+      "type": "text",
+      "default": "CEO & Founder",
+      "group": "Text",
+      "bindings": [
+        {
+          "target": {
+            "type": "element-prop",
+            "elementId": "lt-title",
+            "path": "params.content"
+          }
+        }
+      ]
+    },
+    {
+      "key": "accentColor",
+      "label": "Accent Color",
+      "type": "color",
+      "default": "#FFFFFF",
+      "group": "Color",
+      "bindings": [
+        {
+          "target": {
+            "type": "element-prop",
+            "elementId": "lt-name",
+            "path": "params.color"
+          }
+        }
+      ]
+    },
+    {
+      "key": "duration",
+      "label": "Duration",
+      "type": "duration",
+      "default": 5,
+      "min": 2,
+      "max": 10,
+      "group": "Duration",
+      "bindings": []
+    }
+  ],
+  "scene": {
+    "id": "s-lt",
+    "name": "Minimal Line Lower Third",
+    "isMain": true,
+    "tracks": {
+      "overlay": [],
+      "main": {
+        "id": "track-main",
+        "name": "Main",
+        "type": "video",
+        "elements": [
+          {
+            "id": "bg-video",
+            "type": "video",
+            "name": "Background Video",
+            "mediaId": "asset-bg-placeholder",
+            "startTime": 0,
+            "duration": 600000,
+            "trimStart": 0,
+            "trimEnd": 0,
+            "params": {},
+            "effects": [],
+            "masks": [],
+            "replaceable": true
+          }
+        ],
+        "transitions": [],
+        "muted": false,
+        "hidden": false
+      },
+      "audio": []
+    },
+    "bookmarks": [],
+    "createdAt": "2025-01-01T00:00:00.000Z",
+    "updatedAt": "2025-01-01T00:00:00.000Z"
+  },
+  "elements": [
+    {
+      "id": "lt-name",
+      "type": "text",
+      "name": "Name",
+      "startTime": 0,
+      "duration": 600000,
+      "trimStart": 0,
+      "trimEnd": 0,
+      "params": {
+        "content": "John Doe",
+        "fontSize": 28,
+        "fontFamily": "Inter",
+        "fontWeight": "bold",
+        "fontStyle": "normal",
+        "color": "#FFFFFF",
+        "textAlign": "left"
+      },
+      "animations": {
+        "opacity": {
+          "keys": [
+            {
+              "id": "nf-fio-1",
+              "time": 0,
+              "value": 0,
+              "segmentToNext": "bezier",
+              "tangentMode": "auto"
+            },
+            {
+              "id": "nf-fio-2",
+              "time": 36000,
+              "value": 1,
+              "segmentToNext": "linear",
+              "tangentMode": "auto"
+            },
+            {
+              "id": "nf-fio-3",
+              "time": 564000,
+              "value": 1,
+              "segmentToNext": "bezier",
+              "tangentMode": "auto"
+            },
+            {
+              "id": "nf-fio-4",
+              "time": 600000,
+              "value": 0,
+              "segmentToNext": "linear",
+              "tangentMode": "auto"
+            }
+          ]
+        },
+        "transform.positionY": {
+          "keys": [
+            {
+              "id": "n-su-y1",
+              "time": 0,
+              "value": 15,
+              "segmentToNext": "bezier",
+              "tangentMode": "auto"
+            },
+            {
+              "id": "n-su-y2",
+              "time": 36000,
+              "value": 0,
+              "segmentToNext": "linear",
+              "tangentMode": "auto"
+            }
+          ]
+        }
+      },
+      "effects": []
+    },
+    {
+      "id": "lt-title",
+      "type": "text",
+      "name": "Title",
+      "startTime": 18000,
+      "duration": 582000,
+      "trimStart": 0,
+      "trimEnd": 0,
+      "params": {
+        "content": "CEO & Founder",
+        "fontSize": 18,
+        "fontFamily": "Inter",
+        "fontWeight": "normal",
+        "fontStyle": "normal",
+        "color": "#CCCCCC",
+        "textAlign": "left"
+      },
+      "animations": {
+        "opacity": {
+          "keys": [
+            {
+              "id": "tf-fio-1",
+              "time": 0,
+              "value": 0,
+              "segmentToNext": "bezier",
+              "tangentMode": "auto"
+            },
+            {
+              "id": "tf-fio-2",
+              "time": 36000,
+              "value": 1,
+              "segmentToNext": "linear",
+              "tangentMode": "auto"
+            },
+            {
+              "id": "tf-fio-3",
+              "time": 546000,
+              "value": 1,
+              "segmentToNext": "bezier",
+              "tangentMode": "auto"
+            },
+            {
+              "id": "tf-fio-4",
+              "time": 582000,
+              "value": 0,
+              "segmentToNext": "linear",
+              "tangentMode": "auto"
+            }
+          ]
+        },
+        "transform.positionY": {
+          "keys": [
+            {
+              "id": "t-su-y1",
+              "time": 0,
+              "value": 15,
+              "segmentToNext": "bezier",
+              "tangentMode": "auto"
+            },
+            {
+              "id": "t-su-y2",
+              "time": 36000,
+              "value": 0,
+              "segmentToNext": "linear",
+              "tangentMode": "auto"
+            }
+          ]
+        }
+      },
+      "effects": []
+    }
+  ],
+  "assets": [
+    {
+      "id": "asset-bg-placeholder",
+      "type": "image",
+      "name": "Background Media",
+      "url": "/effects/template_thumb.webp",
+      "placeholder": true
+    }
+  ]
+}

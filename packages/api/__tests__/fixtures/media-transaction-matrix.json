@@ -1,0 +1,4035 @@
+{
+	"$comment": "Independent fixed media transaction v2 document oracles. Expectations constructed from explicit owned-array edits and standard SHA-256, never from an executor. Runtime resources excluded. Version1 journal compatibility has an explicit rejection case.",
+	"cases": [
+		{
+			"name": "imports-full-media-envelope",
+			"inputDocument": {
+				"projectId": "media-transaction-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Media transactions",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0"
+					},
+					"metadataExtra": {
+						"retain": null
+					}
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 1500000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": true
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 360,
+					"background": {
+						"type": "color",
+						"color": "#000000",
+						"opaque": null
+					},
+					"canvasSizeMode": "custom",
+					"originalCanvasSize": null
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "source-media"
+						}
+					},
+					{
+						"mediaId": "retained-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "retained-media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"tracks": {
+								"overlay": [],
+								"main": {
+									"id": "main-track",
+									"name": "Main Track",
+									"type": "video",
+									"hidden": false,
+									"muted": false,
+									"elements": [
+										{
+											"id": "source-video",
+											"type": "video",
+											"name": "source-video",
+											"startTime": 0,
+											"duration": 120000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"params": {
+												"opacity": 1,
+												"extra": null
+											},
+											"opaque": {
+												"keep": ["raw", null]
+											}
+										},
+										{
+											"id": "retained-text",
+											"type": "text",
+											"name": "Text",
+											"startTime": 120000,
+											"duration": 60000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"content": "retain",
+												"opacity": 1
+											},
+											"textExtension": {
+												"keep": true
+											}
+										}
+									],
+									"transitions": [
+										{
+											"id": "incident",
+											"type": "cross_dissolve",
+											"elementAId": "source-video",
+											"elementBId": "retained-text",
+											"duration": 12000,
+											"enabled": true,
+											"params": {},
+											"transitionExtra": null
+										},
+										{
+											"id": "keep-transition",
+											"type": "cross_dissolve",
+											"elementAId": "retained-text",
+											"elementBId": "retained-text",
+											"duration": 1000,
+											"enabled": false,
+											"params": {
+												"keep": true
+											}
+										}
+									],
+									"trackExtra": [null, "retain"]
+								},
+								"audio": []
+							},
+							"bookmarks": [],
+							"sceneExtra": {
+								"keep": true
+							}
+						},
+						"refExtra": {
+							"keep": null
+						}
+					}
+				],
+				"documentExtra": [
+					null,
+					{
+						"keep": true
+					}
+				]
+			},
+			"payload": {
+				"payloadVersion": 2,
+				"history": "record",
+				"operations": [
+					{
+						"op": "media.import",
+						"media": {
+							"mediaId": "new-media",
+							"descriptorVersion": 1,
+							"metadata": {
+								"kind": "image",
+								"opaque": [null, true]
+							},
+							"mediaExtension": {
+								"retain": "new-media"
+							}
+						}
+					}
+				]
+			},
+			"parserAccepts": true,
+			"status": "applied",
+			"expectedDocument": {
+				"projectId": "media-transaction-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Media transactions",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0"
+					},
+					"metadataExtra": {
+						"retain": null
+					}
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 1500000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": true
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 360,
+					"background": {
+						"type": "color",
+						"color": "#000000",
+						"opaque": null
+					},
+					"canvasSizeMode": "custom",
+					"originalCanvasSize": null
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "source-media"
+						}
+					},
+					{
+						"mediaId": "retained-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "retained-media"
+						}
+					},
+					{
+						"mediaId": "new-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "new-media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"tracks": {
+								"overlay": [],
+								"main": {
+									"id": "main-track",
+									"name": "Main Track",
+									"type": "video",
+									"hidden": false,
+									"muted": false,
+									"elements": [
+										{
+											"id": "source-video",
+											"type": "video",
+											"name": "source-video",
+											"startTime": 0,
+											"duration": 120000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"params": {
+												"opacity": 1,
+												"extra": null
+											},
+											"opaque": {
+												"keep": ["raw", null]
+											}
+										},
+										{
+											"id": "retained-text",
+											"type": "text",
+											"name": "Text",
+											"startTime": 120000,
+											"duration": 60000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"content": "retain",
+												"opacity": 1
+											},
+											"textExtension": {
+												"keep": true
+											}
+										}
+									],
+									"transitions": [
+										{
+											"id": "incident",
+											"type": "cross_dissolve",
+											"elementAId": "source-video",
+											"elementBId": "retained-text",
+											"duration": 12000,
+											"enabled": true,
+											"params": {},
+											"transitionExtra": null
+										},
+										{
+											"id": "keep-transition",
+											"type": "cross_dissolve",
+											"elementAId": "retained-text",
+											"elementBId": "retained-text",
+											"duration": 1000,
+											"enabled": false,
+											"params": {
+												"keep": true
+											}
+										}
+									],
+									"trackExtra": [null, "retain"]
+								},
+								"audio": []
+							},
+							"bookmarks": [],
+							"sceneExtra": {
+								"keep": true
+							}
+						},
+						"refExtra": {
+							"keep": null
+						}
+					}
+				],
+				"documentExtra": [
+					null,
+					{
+						"keep": true
+					}
+				]
+			}
+		},
+		{
+			"name": "imports-and-pastes-video-in-one-draft",
+			"inputDocument": {
+				"projectId": "media-transaction-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Media transactions",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0"
+					},
+					"metadataExtra": {
+						"retain": null
+					}
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 1500000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": true
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 360,
+					"background": {
+						"type": "color",
+						"color": "#000000",
+						"opaque": null
+					},
+					"canvasSizeMode": "custom",
+					"originalCanvasSize": null
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "source-media"
+						}
+					},
+					{
+						"mediaId": "retained-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "retained-media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"tracks": {
+								"overlay": [],
+								"main": {
+									"id": "main-track",
+									"name": "Main Track",
+									"type": "video",
+									"hidden": false,
+									"muted": false,
+									"elements": [
+										{
+											"id": "source-video",
+											"type": "video",
+											"name": "source-video",
+											"startTime": 0,
+											"duration": 120000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"params": {
+												"opacity": 1,
+												"extra": null
+											},
+											"opaque": {
+												"keep": ["raw", null]
+											}
+										},
+										{
+											"id": "retained-text",
+											"type": "text",
+											"name": "Text",
+											"startTime": 120000,
+											"duration": 60000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"content": "retain",
+												"opacity": 1
+											},
+											"textExtension": {
+												"keep": true
+											}
+										}
+									],
+									"transitions": [
+										{
+											"id": "incident",
+											"type": "cross_dissolve",
+											"elementAId": "source-video",
+											"elementBId": "retained-text",
+											"duration": 12000,
+											"enabled": true,
+											"params": {},
+											"transitionExtra": null
+										},
+										{
+											"id": "keep-transition",
+											"type": "cross_dissolve",
+											"elementAId": "retained-text",
+											"elementBId": "retained-text",
+											"duration": 1000,
+											"enabled": false,
+											"params": {
+												"keep": true
+											}
+										}
+									],
+									"trackExtra": [null, "retain"]
+								},
+								"audio": []
+							},
+							"bookmarks": [],
+							"sceneExtra": {
+								"keep": true
+							}
+						},
+						"refExtra": {
+							"keep": null
+						}
+					}
+				],
+				"documentExtra": [
+					null,
+					{
+						"keep": true
+					}
+				]
+			},
+			"payload": {
+				"payloadVersion": 2,
+				"history": "record",
+				"operations": [
+					{
+						"op": "media.import",
+						"media": {
+							"mediaId": "new-video-media",
+							"descriptorVersion": 1,
+							"metadata": {
+								"kind": "video",
+								"opaque": [null, true]
+							},
+							"mediaExtension": {
+								"retain": "new-video-media"
+							}
+						}
+					},
+					{
+						"op": "scene.edit-timeline",
+						"sceneId": "scene-main",
+						"operations": [
+							{
+								"kind": "timeline.paste",
+								"payload": {
+									"payloadVersion": 1,
+									"time": 180000,
+									"tracks": [
+										{
+											"sourceTrackId": "main-track",
+											"newTrackId": "unused-fallback",
+											"trackType": "video",
+											"elements": [
+												{
+													"newElementId": "inserted-video",
+													"elementData": {
+														"type": "video",
+														"name": "inserted-video",
+														"startTime": 0,
+														"duration": 60000,
+														"trimStart": 0,
+														"trimEnd": 0,
+														"mediaId": "new-video-media",
+														"params": {
+															"opacity": 1,
+															"extra": null
+														},
+														"opaque": {
+															"keep": ["raw", null]
+														}
+													}
+												}
+											]
+										}
+									]
+								}
+							}
+						]
+					}
+				]
+			},
+			"parserAccepts": true,
+			"status": "applied",
+			"expectedDocument": {
+				"projectId": "media-transaction-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Media transactions",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0"
+					},
+					"metadataExtra": {
+						"retain": null
+					}
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 2000000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": true
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 360,
+					"background": {
+						"type": "color",
+						"color": "#000000",
+						"opaque": null
+					},
+					"canvasSizeMode": "custom",
+					"originalCanvasSize": null
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "source-media"
+						}
+					},
+					{
+						"mediaId": "retained-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "retained-media"
+						}
+					},
+					{
+						"mediaId": "new-video-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "new-video-media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "6b6828f3fa2897d9290c7b04840673b78c6c3bbb85e9c2c5943ae6ccaa58cb1b",
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"tracks": {
+								"overlay": [],
+								"main": {
+									"id": "main-track",
+									"name": "Main Track",
+									"type": "video",
+									"hidden": false,
+									"muted": false,
+									"elements": [
+										{
+											"id": "source-video",
+											"type": "video",
+											"name": "source-video",
+											"startTime": 0,
+											"duration": 120000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"params": {
+												"opacity": 1,
+												"extra": null
+											},
+											"opaque": {
+												"keep": ["raw", null]
+											}
+										},
+										{
+											"id": "retained-text",
+											"type": "text",
+											"name": "Text",
+											"startTime": 120000,
+											"duration": 60000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"content": "retain",
+												"opacity": 1
+											},
+											"textExtension": {
+												"keep": true
+											}
+										},
+										{
+											"id": "inserted-video",
+											"type": "video",
+											"name": "inserted-video",
+											"startTime": 180000,
+											"duration": 60000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "new-video-media",
+											"params": {
+												"opacity": 1,
+												"extra": null
+											},
+											"opaque": {
+												"keep": ["raw", null]
+											}
+										}
+									],
+									"transitions": [
+										{
+											"id": "incident",
+											"type": "cross_dissolve",
+											"elementAId": "source-video",
+											"elementBId": "retained-text",
+											"duration": 12000,
+											"enabled": true,
+											"params": {},
+											"transitionExtra": null
+										},
+										{
+											"id": "keep-transition",
+											"type": "cross_dissolve",
+											"elementAId": "retained-text",
+											"elementBId": "retained-text",
+											"duration": 1000,
+											"enabled": false,
+											"params": {
+												"keep": true
+											}
+										}
+									],
+									"trackExtra": [null, "retain"]
+								},
+								"audio": []
+							},
+							"bookmarks": [],
+							"sceneExtra": {
+								"keep": true
+							}
+						},
+						"refExtra": {
+							"keep": null
+						}
+					}
+				],
+				"documentExtra": [
+					null,
+					{
+						"keep": true
+					}
+				]
+			}
+		},
+		{
+			"name": "removes-media-and-dependent-clip-and-incident-transition",
+			"inputDocument": {
+				"projectId": "media-transaction-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Media transactions",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0"
+					},
+					"metadataExtra": {
+						"retain": null
+					}
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 1500000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": true
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 360,
+					"background": {
+						"type": "color",
+						"color": "#000000",
+						"opaque": null
+					},
+					"canvasSizeMode": "custom",
+					"originalCanvasSize": null
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "source-media"
+						}
+					},
+					{
+						"mediaId": "retained-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "retained-media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"tracks": {
+								"overlay": [],
+								"main": {
+									"id": "main-track",
+									"name": "Main Track",
+									"type": "video",
+									"hidden": false,
+									"muted": false,
+									"elements": [
+										{
+											"id": "source-video",
+											"type": "video",
+											"name": "source-video",
+											"startTime": 0,
+											"duration": 120000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"params": {
+												"opacity": 1,
+												"extra": null
+											},
+											"opaque": {
+												"keep": ["raw", null]
+											}
+										},
+										{
+											"id": "retained-text",
+											"type": "text",
+											"name": "Text",
+											"startTime": 120000,
+											"duration": 60000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"content": "retain",
+												"opacity": 1
+											},
+											"textExtension": {
+												"keep": true
+											}
+										}
+									],
+									"transitions": [
+										{
+											"id": "incident",
+											"type": "cross_dissolve",
+											"elementAId": "source-video",
+											"elementBId": "retained-text",
+											"duration": 12000,
+											"enabled": true,
+											"params": {},
+											"transitionExtra": null
+										},
+										{
+											"id": "keep-transition",
+											"type": "cross_dissolve",
+											"elementAId": "retained-text",
+											"elementBId": "retained-text",
+											"duration": 1000,
+											"enabled": false,
+											"params": {
+												"keep": true
+											}
+										}
+									],
+									"trackExtra": [null, "retain"]
+								},
+								"audio": []
+							},
+							"bookmarks": [],
+							"sceneExtra": {
+								"keep": true
+							}
+						},
+						"refExtra": {
+							"keep": null
+						}
+					}
+				],
+				"documentExtra": [
+					null,
+					{
+						"keep": true
+					}
+				]
+			},
+			"payload": {
+				"payloadVersion": 2,
+				"history": "record",
+				"operations": [
+					{
+						"op": "media.remove",
+						"mediaIds": ["source-media"]
+					}
+				]
+			},
+			"parserAccepts": true,
+			"status": "applied",
+			"expectedDocument": {
+				"projectId": "media-transaction-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Media transactions",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0"
+					},
+					"metadataExtra": {
+						"retain": null
+					}
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 1500000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": true
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 360,
+					"background": {
+						"type": "color",
+						"color": "#000000",
+						"opaque": null
+					},
+					"canvasSizeMode": "custom",
+					"originalCanvasSize": null
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "retained-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "retained-media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "42cfb45421db51eb9a5a28dc43ce9d75961314a23cda8e287a0ebcee233372e7",
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"tracks": {
+								"overlay": [],
+								"main": {
+									"id": "main-track",
+									"name": "Main Track",
+									"type": "video",
+									"hidden": false,
+									"muted": false,
+									"elements": [
+										{
+											"id": "retained-text",
+											"type": "text",
+											"name": "Text",
+											"startTime": 120000,
+											"duration": 60000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"content": "retain",
+												"opacity": 1
+											},
+											"textExtension": {
+												"keep": true
+											}
+										}
+									],
+									"transitions": [
+										{
+											"id": "keep-transition",
+											"type": "cross_dissolve",
+											"elementAId": "retained-text",
+											"elementBId": "retained-text",
+											"duration": 1000,
+											"enabled": false,
+											"params": {
+												"keep": true
+											}
+										}
+									],
+									"trackExtra": [null, "retain"]
+								},
+								"audio": []
+							},
+							"bookmarks": [],
+							"sceneExtra": {
+								"keep": true
+							}
+						},
+						"refExtra": {
+							"keep": null
+						}
+					}
+				],
+				"documentExtra": [
+					null,
+					{
+						"keep": true
+					}
+				]
+			}
+		},
+		{
+			"name": "removes-across-wrapped-scenes-and-nested-template-dependencies",
+			"inputDocument": {
+				"projectId": "media-transaction-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Media transactions",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0"
+					},
+					"metadataExtra": {
+						"retain": null
+					}
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 1500000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": true
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 360,
+					"background": {
+						"type": "color",
+						"color": "#000000",
+						"opaque": null
+					},
+					"canvasSizeMode": "custom",
+					"originalCanvasSize": null
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "source-media"
+						}
+					},
+					{
+						"mediaId": "retained-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "retained-media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"tracks": {
+								"overlay": [
+									{
+										"id": "template-overlay",
+										"name": "Templates",
+										"type": "video",
+										"hidden": true,
+										"muted": false,
+										"elements": [
+											{
+												"id": "template-dependent",
+												"type": "template-clip",
+												"name": "Template",
+												"templateId": "embedded",
+												"templateScene": {
+													"id": "embedded",
+													"name": "Embedded",
+													"isMain": false,
+													"order": 0,
+													"tracks": {
+														"main": {
+															"id": "embedded-main",
+															"name": "Embedded main",
+															"type": "video",
+															"elements": [
+																{
+																	"id": "embedded-dependent",
+																	"type": "video",
+																	"name": "embedded-dependent",
+																	"startTime": 0,
+																	"duration": 120000,
+																	"trimStart": 0,
+																	"trimEnd": 0,
+																	"mediaId": "source-media",
+																	"params": {
+																		"opacity": 1,
+																		"extra": null
+																	},
+																	"opaque": {
+																		"keep": ["raw", null]
+																	}
+																}
+															]
+														},
+														"overlay": [],
+														"audio": []
+													},
+													"bookmarks": []
+												},
+												"templateMeta": {
+													"name": "Embedded",
+													"thumbnail": "",
+													"editableTexts": [],
+													"replaceableMedia": []
+												},
+												"textOverrides": {},
+												"mediaOverrides": {
+													"image": "retained-media"
+												},
+												"startTime": 0,
+												"duration": 120000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {},
+												"opaque": {
+													"keep": true
+												}
+											},
+											{
+												"id": "retained-image",
+												"type": "image",
+												"name": "Keep",
+												"mediaId": "retained-media",
+												"startTime": 0,
+												"duration": 60000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {}
+											}
+										],
+										"transitions": [],
+										"trackOpaque": {
+											"keep": null
+										}
+									}
+								],
+								"main": {
+									"id": "main-track",
+									"name": "Main Track",
+									"type": "video",
+									"hidden": false,
+									"muted": false,
+									"elements": [
+										{
+											"id": "source-video",
+											"type": "video",
+											"name": "source-video",
+											"startTime": 0,
+											"duration": 120000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"params": {
+												"opacity": 1,
+												"extra": null
+											},
+											"opaque": {
+												"keep": ["raw", null]
+											}
+										},
+										{
+											"id": "retained-text",
+											"type": "text",
+											"name": "Text",
+											"startTime": 120000,
+											"duration": 60000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"content": "retain",
+												"opacity": 1
+											},
+											"textExtension": {
+												"keep": true
+											}
+										}
+									],
+									"transitions": [
+										{
+											"id": "incident",
+											"type": "cross_dissolve",
+											"elementAId": "source-video",
+											"elementBId": "retained-text",
+											"duration": 12000,
+											"enabled": true,
+											"params": {},
+											"transitionExtra": null
+										},
+										{
+											"id": "keep-transition",
+											"type": "cross_dissolve",
+											"elementAId": "retained-text",
+											"elementBId": "retained-text",
+											"duration": 1000,
+											"enabled": false,
+											"params": {
+												"keep": true
+											}
+										}
+									],
+									"trackExtra": [null, "retain"]
+								},
+								"audio": []
+							},
+							"bookmarks": [],
+							"sceneExtra": {
+								"keep": true
+							}
+						},
+						"refExtra": {
+							"keep": null
+						}
+					},
+					{
+						"sceneId": "scene-other",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"payload": {
+							"scenePayload": {
+								"id": "scene-other",
+								"name": "Main",
+								"isMain": false,
+								"order": 1,
+								"createdAt": "2026-10-20T00:00:00.000Z",
+								"updatedAt": "2026-10-20T00:00:00.000Z",
+								"tracks": {
+									"overlay": [],
+									"main": {
+										"id": "other-main",
+										"name": "Main Track",
+										"type": "video",
+										"hidden": false,
+										"muted": false,
+										"elements": [
+											{
+												"id": "other-dependent",
+												"type": "video",
+												"name": "other-dependent",
+												"startTime": 0,
+												"duration": 120000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"mediaId": "source-media",
+												"params": {
+													"opacity": 1,
+													"extra": null
+												},
+												"opaque": {
+													"keep": ["raw", null]
+												}
+											}
+										],
+										"transitions": [],
+										"trackExtra": [null, "retain"]
+									},
+									"audio": []
+								},
+								"bookmarks": [],
+								"sceneExtra": {
+									"keep": true
+								}
+							},
+							"wrapperExtra": {
+								"keep": [null, true]
+							}
+						},
+						"refExtra": {
+							"keep": "other"
+						}
+					}
+				],
+				"documentExtra": [
+					null,
+					{
+						"keep": true
+					}
+				]
+			},
+			"payload": {
+				"payloadVersion": 2,
+				"history": "record",
+				"operations": [
+					{
+						"op": "media.remove",
+						"mediaIds": ["source-media"]
+					}
+				]
+			},
+			"parserAccepts": true,
+			"status": "applied",
+			"expectedDocument": {
+				"projectId": "media-transaction-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Media transactions",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0"
+					},
+					"metadataExtra": {
+						"retain": null
+					}
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 1500000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": true
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 360,
+					"background": {
+						"type": "color",
+						"color": "#000000",
+						"opaque": null
+					},
+					"canvasSizeMode": "custom",
+					"originalCanvasSize": null
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "retained-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "retained-media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "af25c10c006a28699b734c2080558f146a13588f9aca2cbe68dd83666a169e15",
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"tracks": {
+								"overlay": [
+									{
+										"id": "template-overlay",
+										"name": "Templates",
+										"type": "video",
+										"hidden": true,
+										"muted": false,
+										"elements": [
+											{
+												"id": "retained-image",
+												"type": "image",
+												"name": "Keep",
+												"mediaId": "retained-media",
+												"startTime": 0,
+												"duration": 60000,
+												"trimStart": 0,
+												"trimEnd": 0,
+												"params": {}
+											}
+										],
+										"transitions": [],
+										"trackOpaque": {
+											"keep": null
+										}
+									}
+								],
+								"main": {
+									"id": "main-track",
+									"name": "Main Track",
+									"type": "video",
+									"hidden": false,
+									"muted": false,
+									"elements": [
+										{
+											"id": "retained-text",
+											"type": "text",
+											"name": "Text",
+											"startTime": 120000,
+											"duration": 60000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"content": "retain",
+												"opacity": 1
+											},
+											"textExtension": {
+												"keep": true
+											}
+										}
+									],
+									"transitions": [
+										{
+											"id": "keep-transition",
+											"type": "cross_dissolve",
+											"elementAId": "retained-text",
+											"elementBId": "retained-text",
+											"duration": 1000,
+											"enabled": false,
+											"params": {
+												"keep": true
+											}
+										}
+									],
+									"trackExtra": [null, "retain"]
+								},
+								"audio": []
+							},
+							"bookmarks": [],
+							"sceneExtra": {
+								"keep": true
+							}
+						},
+						"refExtra": {
+							"keep": null
+						}
+					},
+					{
+						"sceneId": "scene-other",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "ad98b5fa2af0075cccef0628fb151f6a64116f88974d4557e8db3a50ee4962bb",
+						"payload": {
+							"scenePayload": {
+								"id": "scene-other",
+								"name": "Main",
+								"isMain": false,
+								"order": 1,
+								"createdAt": "2026-10-20T00:00:00.000Z",
+								"updatedAt": "2026-10-20T00:00:00.000Z",
+								"tracks": {
+									"overlay": [],
+									"main": {
+										"id": "other-main",
+										"name": "Main Track",
+										"type": "video",
+										"hidden": false,
+										"muted": false,
+										"elements": [],
+										"transitions": [],
+										"trackExtra": [null, "retain"]
+									},
+									"audio": []
+								},
+								"bookmarks": [],
+								"sceneExtra": {
+									"keep": true
+								}
+							},
+							"wrapperExtra": {
+								"keep": [null, true]
+							}
+						},
+						"refExtra": {
+							"keep": "other"
+						}
+					}
+				],
+				"documentExtra": [
+					null,
+					{
+						"keep": true
+					}
+				]
+			}
+		},
+		{
+			"name": "removes-multiple-media-as-one-history-unit",
+			"inputDocument": {
+				"projectId": "media-transaction-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Media transactions",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0"
+					},
+					"metadataExtra": {
+						"retain": null
+					}
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 1500000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": true
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 360,
+					"background": {
+						"type": "color",
+						"color": "#000000",
+						"opaque": null
+					},
+					"canvasSizeMode": "custom",
+					"originalCanvasSize": null
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "source-media"
+						}
+					},
+					{
+						"mediaId": "retained-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "retained-media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"tracks": {
+								"overlay": [],
+								"main": {
+									"id": "main-track",
+									"name": "Main Track",
+									"type": "video",
+									"hidden": false,
+									"muted": false,
+									"elements": [
+										{
+											"id": "source-video",
+											"type": "video",
+											"name": "source-video",
+											"startTime": 0,
+											"duration": 120000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"params": {
+												"opacity": 1,
+												"extra": null
+											},
+											"opaque": {
+												"keep": ["raw", null]
+											}
+										},
+										{
+											"id": "retained-text",
+											"type": "text",
+											"name": "Text",
+											"startTime": 120000,
+											"duration": 60000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"content": "retain",
+												"opacity": 1
+											},
+											"textExtension": {
+												"keep": true
+											}
+										}
+									],
+									"transitions": [
+										{
+											"id": "incident",
+											"type": "cross_dissolve",
+											"elementAId": "source-video",
+											"elementBId": "retained-text",
+											"duration": 12000,
+											"enabled": true,
+											"params": {},
+											"transitionExtra": null
+										},
+										{
+											"id": "keep-transition",
+											"type": "cross_dissolve",
+											"elementAId": "retained-text",
+											"elementBId": "retained-text",
+											"duration": 1000,
+											"enabled": false,
+											"params": {
+												"keep": true
+											}
+										}
+									],
+									"trackExtra": [null, "retain"]
+								},
+								"audio": []
+							},
+							"bookmarks": [],
+							"sceneExtra": {
+								"keep": true
+							}
+						},
+						"refExtra": {
+							"keep": null
+						}
+					}
+				],
+				"documentExtra": [
+					null,
+					{
+						"keep": true
+					}
+				]
+			},
+			"payload": {
+				"payloadVersion": 2,
+				"history": "record",
+				"operations": [
+					{
+						"op": "media.remove",
+						"mediaIds": ["source-media", "retained-media"]
+					}
+				]
+			},
+			"parserAccepts": true,
+			"status": "applied",
+			"expectedDocument": {
+				"projectId": "media-transaction-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Media transactions",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0"
+					},
+					"metadataExtra": {
+						"retain": null
+					}
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 1500000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": true
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 360,
+					"background": {
+						"type": "color",
+						"color": "#000000",
+						"opaque": null
+					},
+					"canvasSizeMode": "custom",
+					"originalCanvasSize": null
+				},
+				"currentSceneId": "scene-main",
+				"media": [],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "42cfb45421db51eb9a5a28dc43ce9d75961314a23cda8e287a0ebcee233372e7",
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"tracks": {
+								"overlay": [],
+								"main": {
+									"id": "main-track",
+									"name": "Main Track",
+									"type": "video",
+									"hidden": false,
+									"muted": false,
+									"elements": [
+										{
+											"id": "retained-text",
+											"type": "text",
+											"name": "Text",
+											"startTime": 120000,
+											"duration": 60000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"content": "retain",
+												"opacity": 1
+											},
+											"textExtension": {
+												"keep": true
+											}
+										}
+									],
+									"transitions": [
+										{
+											"id": "keep-transition",
+											"type": "cross_dissolve",
+											"elementAId": "retained-text",
+											"elementBId": "retained-text",
+											"duration": 1000,
+											"enabled": false,
+											"params": {
+												"keep": true
+											}
+										}
+									],
+									"trackExtra": [null, "retain"]
+								},
+								"audio": []
+							},
+							"bookmarks": [],
+							"sceneExtra": {
+								"keep": true
+							}
+						},
+						"refExtra": {
+							"keep": null
+						}
+					}
+				],
+				"documentExtra": [
+					null,
+					{
+						"keep": true
+					}
+				]
+			}
+		},
+		{
+			"name": "duplicate-import-rejects-full-envelope-replacement",
+			"inputDocument": {
+				"projectId": "media-transaction-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Media transactions",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0"
+					},
+					"metadataExtra": {
+						"retain": null
+					}
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 1500000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": true
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 360,
+					"background": {
+						"type": "color",
+						"color": "#000000",
+						"opaque": null
+					},
+					"canvasSizeMode": "custom",
+					"originalCanvasSize": null
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "source-media"
+						}
+					},
+					{
+						"mediaId": "retained-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "retained-media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"tracks": {
+								"overlay": [],
+								"main": {
+									"id": "main-track",
+									"name": "Main Track",
+									"type": "video",
+									"hidden": false,
+									"muted": false,
+									"elements": [
+										{
+											"id": "source-video",
+											"type": "video",
+											"name": "source-video",
+											"startTime": 0,
+											"duration": 120000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"params": {
+												"opacity": 1,
+												"extra": null
+											},
+											"opaque": {
+												"keep": ["raw", null]
+											}
+										},
+										{
+											"id": "retained-text",
+											"type": "text",
+											"name": "Text",
+											"startTime": 120000,
+											"duration": 60000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"content": "retain",
+												"opacity": 1
+											},
+											"textExtension": {
+												"keep": true
+											}
+										}
+									],
+									"transitions": [
+										{
+											"id": "incident",
+											"type": "cross_dissolve",
+											"elementAId": "source-video",
+											"elementBId": "retained-text",
+											"duration": 12000,
+											"enabled": true,
+											"params": {},
+											"transitionExtra": null
+										},
+										{
+											"id": "keep-transition",
+											"type": "cross_dissolve",
+											"elementAId": "retained-text",
+											"elementBId": "retained-text",
+											"duration": 1000,
+											"enabled": false,
+											"params": {
+												"keep": true
+											}
+										}
+									],
+									"trackExtra": [null, "retain"]
+								},
+								"audio": []
+							},
+							"bookmarks": [],
+							"sceneExtra": {
+								"keep": true
+							}
+						},
+						"refExtra": {
+							"keep": null
+						}
+					}
+				],
+				"documentExtra": [
+					null,
+					{
+						"keep": true
+					}
+				]
+			},
+			"payload": {
+				"payloadVersion": 2,
+				"history": "record",
+				"operations": [
+					{
+						"op": "media.import",
+						"media": {
+							"mediaId": "source-media",
+							"descriptorVersion": 1,
+							"metadata": {
+								"kind": "image",
+								"opaque": [null, true]
+							},
+							"mediaExtension": {
+								"retain": "source-media"
+							}
+						}
+					}
+				]
+			},
+			"parserAccepts": true,
+			"status": "failed",
+			"expectedDocument": {
+				"projectId": "media-transaction-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Media transactions",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0"
+					},
+					"metadataExtra": {
+						"retain": null
+					}
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 1500000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": true
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 360,
+					"background": {
+						"type": "color",
+						"color": "#000000",
+						"opaque": null
+					},
+					"canvasSizeMode": "custom",
+					"originalCanvasSize": null
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "source-media"
+						}
+					},
+					{
+						"mediaId": "retained-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "retained-media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"tracks": {
+								"overlay": [],
+								"main": {
+									"id": "main-track",
+									"name": "Main Track",
+									"type": "video",
+									"hidden": false,
+									"muted": false,
+									"elements": [
+										{
+											"id": "source-video",
+											"type": "video",
+											"name": "source-video",
+											"startTime": 0,
+											"duration": 120000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"params": {
+												"opacity": 1,
+												"extra": null
+											},
+											"opaque": {
+												"keep": ["raw", null]
+											}
+										},
+										{
+											"id": "retained-text",
+											"type": "text",
+											"name": "Text",
+											"startTime": 120000,
+											"duration": 60000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"content": "retain",
+												"opacity": 1
+											},
+											"textExtension": {
+												"keep": true
+											}
+										}
+									],
+									"transitions": [
+										{
+											"id": "incident",
+											"type": "cross_dissolve",
+											"elementAId": "source-video",
+											"elementBId": "retained-text",
+											"duration": 12000,
+											"enabled": true,
+											"params": {},
+											"transitionExtra": null
+										},
+										{
+											"id": "keep-transition",
+											"type": "cross_dissolve",
+											"elementAId": "retained-text",
+											"elementBId": "retained-text",
+											"duration": 1000,
+											"enabled": false,
+											"params": {
+												"keep": true
+											}
+										}
+									],
+									"trackExtra": [null, "retain"]
+								},
+								"audio": []
+							},
+							"bookmarks": [],
+							"sceneExtra": {
+								"keep": true
+							}
+						},
+						"refExtra": {
+							"keep": null
+						}
+					}
+				],
+				"documentExtra": [
+					null,
+					{
+						"keep": true
+					}
+				]
+			}
+		},
+		{
+			"name": "late-remove-missing-rolls-back-prior-import",
+			"inputDocument": {
+				"projectId": "media-transaction-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Media transactions",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0"
+					},
+					"metadataExtra": {
+						"retain": null
+					}
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 1500000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": true
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 360,
+					"background": {
+						"type": "color",
+						"color": "#000000",
+						"opaque": null
+					},
+					"canvasSizeMode": "custom",
+					"originalCanvasSize": null
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "source-media"
+						}
+					},
+					{
+						"mediaId": "retained-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "retained-media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"tracks": {
+								"overlay": [],
+								"main": {
+									"id": "main-track",
+									"name": "Main Track",
+									"type": "video",
+									"hidden": false,
+									"muted": false,
+									"elements": [
+										{
+											"id": "source-video",
+											"type": "video",
+											"name": "source-video",
+											"startTime": 0,
+											"duration": 120000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"params": {
+												"opacity": 1,
+												"extra": null
+											},
+											"opaque": {
+												"keep": ["raw", null]
+											}
+										},
+										{
+											"id": "retained-text",
+											"type": "text",
+											"name": "Text",
+											"startTime": 120000,
+											"duration": 60000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"content": "retain",
+												"opacity": 1
+											},
+											"textExtension": {
+												"keep": true
+											}
+										}
+									],
+									"transitions": [
+										{
+											"id": "incident",
+											"type": "cross_dissolve",
+											"elementAId": "source-video",
+											"elementBId": "retained-text",
+											"duration": 12000,
+											"enabled": true,
+											"params": {},
+											"transitionExtra": null
+										},
+										{
+											"id": "keep-transition",
+											"type": "cross_dissolve",
+											"elementAId": "retained-text",
+											"elementBId": "retained-text",
+											"duration": 1000,
+											"enabled": false,
+											"params": {
+												"keep": true
+											}
+										}
+									],
+									"trackExtra": [null, "retain"]
+								},
+								"audio": []
+							},
+							"bookmarks": [],
+							"sceneExtra": {
+								"keep": true
+							}
+						},
+						"refExtra": {
+							"keep": null
+						}
+					}
+				],
+				"documentExtra": [
+					null,
+					{
+						"keep": true
+					}
+				]
+			},
+			"payload": {
+				"payloadVersion": 2,
+				"history": "record",
+				"operations": [
+					{
+						"op": "media.import",
+						"media": {
+							"mediaId": "new-media",
+							"descriptorVersion": 1,
+							"metadata": {
+								"kind": "image",
+								"opaque": [null, true]
+							},
+							"mediaExtension": {
+								"retain": "new-media"
+							}
+						}
+					},
+					{
+						"op": "media.remove",
+						"mediaIds": ["missing-media"]
+					}
+				]
+			},
+			"parserAccepts": true,
+			"status": "failed",
+			"expectedDocument": {
+				"projectId": "media-transaction-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Media transactions",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0"
+					},
+					"metadataExtra": {
+						"retain": null
+					}
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 1500000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": true
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 360,
+					"background": {
+						"type": "color",
+						"color": "#000000",
+						"opaque": null
+					},
+					"canvasSizeMode": "custom",
+					"originalCanvasSize": null
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "source-media"
+						}
+					},
+					{
+						"mediaId": "retained-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "retained-media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"tracks": {
+								"overlay": [],
+								"main": {
+									"id": "main-track",
+									"name": "Main Track",
+									"type": "video",
+									"hidden": false,
+									"muted": false,
+									"elements": [
+										{
+											"id": "source-video",
+											"type": "video",
+											"name": "source-video",
+											"startTime": 0,
+											"duration": 120000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"params": {
+												"opacity": 1,
+												"extra": null
+											},
+											"opaque": {
+												"keep": ["raw", null]
+											}
+										},
+										{
+											"id": "retained-text",
+											"type": "text",
+											"name": "Text",
+											"startTime": 120000,
+											"duration": 60000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"content": "retain",
+												"opacity": 1
+											},
+											"textExtension": {
+												"keep": true
+											}
+										}
+									],
+									"transitions": [
+										{
+											"id": "incident",
+											"type": "cross_dissolve",
+											"elementAId": "source-video",
+											"elementBId": "retained-text",
+											"duration": 12000,
+											"enabled": true,
+											"params": {},
+											"transitionExtra": null
+										},
+										{
+											"id": "keep-transition",
+											"type": "cross_dissolve",
+											"elementAId": "retained-text",
+											"elementBId": "retained-text",
+											"duration": 1000,
+											"enabled": false,
+											"params": {
+												"keep": true
+											}
+										}
+									],
+									"trackExtra": [null, "retain"]
+								},
+								"audio": []
+							},
+							"bookmarks": [],
+							"sceneExtra": {
+								"keep": true
+							}
+						},
+						"refExtra": {
+							"keep": null
+						}
+					}
+				],
+				"documentExtra": [
+					null,
+					{
+						"keep": true
+					}
+				]
+			}
+		},
+		{
+			"name": "late-timeline-rejection-rolls-back-import",
+			"inputDocument": {
+				"projectId": "media-transaction-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Media transactions",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0"
+					},
+					"metadataExtra": {
+						"retain": null
+					}
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 1500000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": true
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 360,
+					"background": {
+						"type": "color",
+						"color": "#000000",
+						"opaque": null
+					},
+					"canvasSizeMode": "custom",
+					"originalCanvasSize": null
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "source-media"
+						}
+					},
+					{
+						"mediaId": "retained-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "retained-media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"tracks": {
+								"overlay": [],
+								"main": {
+									"id": "main-track",
+									"name": "Main Track",
+									"type": "video",
+									"hidden": false,
+									"muted": false,
+									"elements": [
+										{
+											"id": "source-video",
+											"type": "video",
+											"name": "source-video",
+											"startTime": 0,
+											"duration": 120000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"params": {
+												"opacity": 1,
+												"extra": null
+											},
+											"opaque": {
+												"keep": ["raw", null]
+											}
+										},
+										{
+											"id": "retained-text",
+											"type": "text",
+											"name": "Text",
+											"startTime": 120000,
+											"duration": 60000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"content": "retain",
+												"opacity": 1
+											},
+											"textExtension": {
+												"keep": true
+											}
+										}
+									],
+									"transitions": [
+										{
+											"id": "incident",
+											"type": "cross_dissolve",
+											"elementAId": "source-video",
+											"elementBId": "retained-text",
+											"duration": 12000,
+											"enabled": true,
+											"params": {},
+											"transitionExtra": null
+										},
+										{
+											"id": "keep-transition",
+											"type": "cross_dissolve",
+											"elementAId": "retained-text",
+											"elementBId": "retained-text",
+											"duration": 1000,
+											"enabled": false,
+											"params": {
+												"keep": true
+											}
+										}
+									],
+									"trackExtra": [null, "retain"]
+								},
+								"audio": []
+							},
+							"bookmarks": [],
+							"sceneExtra": {
+								"keep": true
+							}
+						},
+						"refExtra": {
+							"keep": null
+						}
+					}
+				],
+				"documentExtra": [
+					null,
+					{
+						"keep": true
+					}
+				]
+			},
+			"payload": {
+				"payloadVersion": 2,
+				"history": "record",
+				"operations": [
+					{
+						"op": "media.import",
+						"media": {
+							"mediaId": "new-media",
+							"descriptorVersion": 1,
+							"metadata": {
+								"kind": "image",
+								"opaque": [null, true]
+							},
+							"mediaExtension": {
+								"retain": "new-media"
+							}
+						}
+					},
+					{
+						"op": "scene.edit-timeline",
+						"sceneId": "scene-main",
+						"operations": [
+							{
+								"kind": "timeline.remove-track",
+								"payload": {
+									"payloadVersion": 1,
+									"trackId": "missing-track"
+								}
+							}
+						]
+					}
+				]
+			},
+			"parserAccepts": true,
+			"status": "failed",
+			"expectedDocument": {
+				"projectId": "media-transaction-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Media transactions",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0"
+					},
+					"metadataExtra": {
+						"retain": null
+					}
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 1500000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": true
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 360,
+					"background": {
+						"type": "color",
+						"color": "#000000",
+						"opaque": null
+					},
+					"canvasSizeMode": "custom",
+					"originalCanvasSize": null
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "source-media"
+						}
+					},
+					{
+						"mediaId": "retained-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "retained-media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"tracks": {
+								"overlay": [],
+								"main": {
+									"id": "main-track",
+									"name": "Main Track",
+									"type": "video",
+									"hidden": false,
+									"muted": false,
+									"elements": [
+										{
+											"id": "source-video",
+											"type": "video",
+											"name": "source-video",
+											"startTime": 0,
+											"duration": 120000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"params": {
+												"opacity": 1,
+												"extra": null
+											},
+											"opaque": {
+												"keep": ["raw", null]
+											}
+										},
+										{
+											"id": "retained-text",
+											"type": "text",
+											"name": "Text",
+											"startTime": 120000,
+											"duration": 60000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"content": "retain",
+												"opacity": 1
+											},
+											"textExtension": {
+												"keep": true
+											}
+										}
+									],
+									"transitions": [
+										{
+											"id": "incident",
+											"type": "cross_dissolve",
+											"elementAId": "source-video",
+											"elementBId": "retained-text",
+											"duration": 12000,
+											"enabled": true,
+											"params": {},
+											"transitionExtra": null
+										},
+										{
+											"id": "keep-transition",
+											"type": "cross_dissolve",
+											"elementAId": "retained-text",
+											"elementBId": "retained-text",
+											"duration": 1000,
+											"enabled": false,
+											"params": {
+												"keep": true
+											}
+										}
+									],
+									"trackExtra": [null, "retain"]
+								},
+								"audio": []
+							},
+							"bookmarks": [],
+							"sceneExtra": {
+								"keep": true
+							}
+						},
+						"refExtra": {
+							"keep": null
+						}
+					}
+				],
+				"documentExtra": [
+					null,
+					{
+						"keep": true
+					}
+				]
+			}
+		},
+		{
+			"name": "version-one-rejects-new-operation",
+			"inputDocument": {
+				"projectId": "media-transaction-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Media transactions",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0"
+					},
+					"metadataExtra": {
+						"retain": null
+					}
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 1500000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": true
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 360,
+					"background": {
+						"type": "color",
+						"color": "#000000",
+						"opaque": null
+					},
+					"canvasSizeMode": "custom",
+					"originalCanvasSize": null
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "source-media"
+						}
+					},
+					{
+						"mediaId": "retained-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "retained-media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"tracks": {
+								"overlay": [],
+								"main": {
+									"id": "main-track",
+									"name": "Main Track",
+									"type": "video",
+									"hidden": false,
+									"muted": false,
+									"elements": [
+										{
+											"id": "source-video",
+											"type": "video",
+											"name": "source-video",
+											"startTime": 0,
+											"duration": 120000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"params": {
+												"opacity": 1,
+												"extra": null
+											},
+											"opaque": {
+												"keep": ["raw", null]
+											}
+										},
+										{
+											"id": "retained-text",
+											"type": "text",
+											"name": "Text",
+											"startTime": 120000,
+											"duration": 60000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"content": "retain",
+												"opacity": 1
+											},
+											"textExtension": {
+												"keep": true
+											}
+										}
+									],
+									"transitions": [
+										{
+											"id": "incident",
+											"type": "cross_dissolve",
+											"elementAId": "source-video",
+											"elementBId": "retained-text",
+											"duration": 12000,
+											"enabled": true,
+											"params": {},
+											"transitionExtra": null
+										},
+										{
+											"id": "keep-transition",
+											"type": "cross_dissolve",
+											"elementAId": "retained-text",
+											"elementBId": "retained-text",
+											"duration": 1000,
+											"enabled": false,
+											"params": {
+												"keep": true
+											}
+										}
+									],
+									"trackExtra": [null, "retain"]
+								},
+								"audio": []
+							},
+							"bookmarks": [],
+							"sceneExtra": {
+								"keep": true
+							}
+						},
+						"refExtra": {
+							"keep": null
+						}
+					}
+				],
+				"documentExtra": [
+					null,
+					{
+						"keep": true
+					}
+				]
+			},
+			"payload": {
+				"payloadVersion": 1,
+				"history": "record",
+				"operations": [
+					{
+						"op": "media.import",
+						"media": {
+							"mediaId": "new-media",
+							"descriptorVersion": 1,
+							"metadata": {
+								"kind": "image",
+								"opaque": [null, true]
+							},
+							"mediaExtension": {
+								"retain": "new-media"
+							}
+						}
+					}
+				]
+			},
+			"parserAccepts": false,
+			"status": "failed",
+			"expectedDocument": {
+				"projectId": "media-transaction-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Media transactions",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0"
+					},
+					"metadataExtra": {
+						"retain": null
+					}
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 1500000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": true
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 360,
+					"background": {
+						"type": "color",
+						"color": "#000000",
+						"opaque": null
+					},
+					"canvasSizeMode": "custom",
+					"originalCanvasSize": null
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "source-media"
+						}
+					},
+					{
+						"mediaId": "retained-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "retained-media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"tracks": {
+								"overlay": [],
+								"main": {
+									"id": "main-track",
+									"name": "Main Track",
+									"type": "video",
+									"hidden": false,
+									"muted": false,
+									"elements": [
+										{
+											"id": "source-video",
+											"type": "video",
+											"name": "source-video",
+											"startTime": 0,
+											"duration": 120000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"params": {
+												"opacity": 1,
+												"extra": null
+											},
+											"opaque": {
+												"keep": ["raw", null]
+											}
+										},
+										{
+											"id": "retained-text",
+											"type": "text",
+											"name": "Text",
+											"startTime": 120000,
+											"duration": 60000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"content": "retain",
+												"opacity": 1
+											},
+											"textExtension": {
+												"keep": true
+											}
+										}
+									],
+									"transitions": [
+										{
+											"id": "incident",
+											"type": "cross_dissolve",
+											"elementAId": "source-video",
+											"elementBId": "retained-text",
+											"duration": 12000,
+											"enabled": true,
+											"params": {},
+											"transitionExtra": null
+										},
+										{
+											"id": "keep-transition",
+											"type": "cross_dissolve",
+											"elementAId": "retained-text",
+											"elementBId": "retained-text",
+											"duration": 1000,
+											"enabled": false,
+											"params": {
+												"keep": true
+											}
+										}
+									],
+									"trackExtra": [null, "retain"]
+								},
+								"audio": []
+							},
+							"bookmarks": [],
+							"sceneExtra": {
+								"keep": true
+							}
+						},
+						"refExtra": {
+							"keep": null
+						}
+					}
+				],
+				"documentExtra": [
+					null,
+					{
+						"keep": true
+					}
+				]
+			}
+		},
+		{
+			"name": "inner-timeline-identity-is-rejected",
+			"inputDocument": {
+				"projectId": "media-transaction-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Media transactions",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0"
+					},
+					"metadataExtra": {
+						"retain": null
+					}
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 1500000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": true
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 360,
+					"background": {
+						"type": "color",
+						"color": "#000000",
+						"opaque": null
+					},
+					"canvasSizeMode": "custom",
+					"originalCanvasSize": null
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "source-media"
+						}
+					},
+					{
+						"mediaId": "retained-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "retained-media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"tracks": {
+								"overlay": [],
+								"main": {
+									"id": "main-track",
+									"name": "Main Track",
+									"type": "video",
+									"hidden": false,
+									"muted": false,
+									"elements": [
+										{
+											"id": "source-video",
+											"type": "video",
+											"name": "source-video",
+											"startTime": 0,
+											"duration": 120000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"params": {
+												"opacity": 1,
+												"extra": null
+											},
+											"opaque": {
+												"keep": ["raw", null]
+											}
+										},
+										{
+											"id": "retained-text",
+											"type": "text",
+											"name": "Text",
+											"startTime": 120000,
+											"duration": 60000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"content": "retain",
+												"opacity": 1
+											},
+											"textExtension": {
+												"keep": true
+											}
+										}
+									],
+									"transitions": [
+										{
+											"id": "incident",
+											"type": "cross_dissolve",
+											"elementAId": "source-video",
+											"elementBId": "retained-text",
+											"duration": 12000,
+											"enabled": true,
+											"params": {},
+											"transitionExtra": null
+										},
+										{
+											"id": "keep-transition",
+											"type": "cross_dissolve",
+											"elementAId": "retained-text",
+											"elementBId": "retained-text",
+											"duration": 1000,
+											"enabled": false,
+											"params": {
+												"keep": true
+											}
+										}
+									],
+									"trackExtra": [null, "retain"]
+								},
+								"audio": []
+							},
+							"bookmarks": [],
+							"sceneExtra": {
+								"keep": true
+							}
+						},
+						"refExtra": {
+							"keep": null
+						}
+					}
+				],
+				"documentExtra": [
+					null,
+					{
+						"keep": true
+					}
+				]
+			},
+			"payload": {
+				"payloadVersion": 2,
+				"history": "record",
+				"operations": [
+					{
+						"op": "scene.edit-timeline",
+						"sceneId": "scene-main",
+						"operations": [
+							{
+								"kind": "timeline.delete",
+								"commandId": "forbidden-inner",
+								"payload": {
+									"payloadVersion": 1,
+									"elementIds": ["source-video"]
+								}
+							}
+						]
+					}
+				]
+			},
+			"parserAccepts": false,
+			"status": "failed",
+			"expectedDocument": {
+				"projectId": "media-transaction-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Media transactions",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0"
+					},
+					"metadataExtra": {
+						"retain": null
+					}
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 1500000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": true
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 360,
+					"background": {
+						"type": "color",
+						"color": "#000000",
+						"opaque": null
+					},
+					"canvasSizeMode": "custom",
+					"originalCanvasSize": null
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "source-media"
+						}
+					},
+					{
+						"mediaId": "retained-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "retained-media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"tracks": {
+								"overlay": [],
+								"main": {
+									"id": "main-track",
+									"name": "Main Track",
+									"type": "video",
+									"hidden": false,
+									"muted": false,
+									"elements": [
+										{
+											"id": "source-video",
+											"type": "video",
+											"name": "source-video",
+											"startTime": 0,
+											"duration": 120000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"params": {
+												"opacity": 1,
+												"extra": null
+											},
+											"opaque": {
+												"keep": ["raw", null]
+											}
+										},
+										{
+											"id": "retained-text",
+											"type": "text",
+											"name": "Text",
+											"startTime": 120000,
+											"duration": 60000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"content": "retain",
+												"opacity": 1
+											},
+											"textExtension": {
+												"keep": true
+											}
+										}
+									],
+									"transitions": [
+										{
+											"id": "incident",
+											"type": "cross_dissolve",
+											"elementAId": "source-video",
+											"elementBId": "retained-text",
+											"duration": 12000,
+											"enabled": true,
+											"params": {},
+											"transitionExtra": null
+										},
+										{
+											"id": "keep-transition",
+											"type": "cross_dissolve",
+											"elementAId": "retained-text",
+											"elementBId": "retained-text",
+											"duration": 1000,
+											"enabled": false,
+											"params": {
+												"keep": true
+											}
+										}
+									],
+									"trackExtra": [null, "retain"]
+								},
+								"audio": []
+							},
+							"bookmarks": [],
+							"sceneExtra": {
+								"keep": true
+							}
+						},
+						"refExtra": {
+							"keep": null
+						}
+					}
+				],
+				"documentExtra": [
+					null,
+					{
+						"keep": true
+					}
+				]
+			}
+		},
+		{
+			"name": "runtime-media-metadata-is-rejected",
+			"inputDocument": {
+				"projectId": "media-transaction-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Media transactions",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0"
+					},
+					"metadataExtra": {
+						"retain": null
+					}
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 1500000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": true
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 360,
+					"background": {
+						"type": "color",
+						"color": "#000000",
+						"opaque": null
+					},
+					"canvasSizeMode": "custom",
+					"originalCanvasSize": null
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "source-media"
+						}
+					},
+					{
+						"mediaId": "retained-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "retained-media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"tracks": {
+								"overlay": [],
+								"main": {
+									"id": "main-track",
+									"name": "Main Track",
+									"type": "video",
+									"hidden": false,
+									"muted": false,
+									"elements": [
+										{
+											"id": "source-video",
+											"type": "video",
+											"name": "source-video",
+											"startTime": 0,
+											"duration": 120000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"params": {
+												"opacity": 1,
+												"extra": null
+											},
+											"opaque": {
+												"keep": ["raw", null]
+											}
+										},
+										{
+											"id": "retained-text",
+											"type": "text",
+											"name": "Text",
+											"startTime": 120000,
+											"duration": 60000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"content": "retain",
+												"opacity": 1
+											},
+											"textExtension": {
+												"keep": true
+											}
+										}
+									],
+									"transitions": [
+										{
+											"id": "incident",
+											"type": "cross_dissolve",
+											"elementAId": "source-video",
+											"elementBId": "retained-text",
+											"duration": 12000,
+											"enabled": true,
+											"params": {},
+											"transitionExtra": null
+										},
+										{
+											"id": "keep-transition",
+											"type": "cross_dissolve",
+											"elementAId": "retained-text",
+											"elementBId": "retained-text",
+											"duration": 1000,
+											"enabled": false,
+											"params": {
+												"keep": true
+											}
+										}
+									],
+									"trackExtra": [null, "retain"]
+								},
+								"audio": []
+							},
+							"bookmarks": [],
+							"sceneExtra": {
+								"keep": true
+							}
+						},
+						"refExtra": {
+							"keep": null
+						}
+					}
+				],
+				"documentExtra": [
+					null,
+					{
+						"keep": true
+					}
+				]
+			},
+			"payload": {
+				"payloadVersion": 2,
+				"history": "record",
+				"operations": [
+					{
+						"op": "media.import",
+						"media": {
+							"mediaId": "new-media",
+							"descriptorVersion": 1,
+							"metadata": {
+								"pixels": [1, 2]
+							},
+							"mediaExtension": {
+								"retain": "new-media"
+							}
+						}
+					}
+				]
+			},
+			"parserAccepts": false,
+			"status": "failed",
+			"expectedDocument": {
+				"projectId": "media-transaction-matrix",
+				"schemaVersion": 2,
+				"revision": {
+					"counter": 0,
+					"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+				},
+				"metadata": {
+					"title": "Media transactions",
+					"createdAtMs": 0,
+					"updatedAtMs": 0,
+					"host": {
+						"platform": "web",
+						"appVersion": "0.5.0"
+					},
+					"metadataExtra": {
+						"retain": null
+					}
+				},
+				"providers": {},
+				"timeline": {
+					"durationMicroseconds": 1500000,
+					"frameRateNumerator": 30,
+					"frameRateDenominator": 1,
+					"sampleRate": 48000,
+					"channels": 2,
+					"timelineExtra": true
+				},
+				"renderSettings": {
+					"width": 640,
+					"height": 360,
+					"background": {
+						"type": "color",
+						"color": "#000000",
+						"opaque": null
+					},
+					"canvasSizeMode": "custom",
+					"originalCanvasSize": null
+				},
+				"currentSceneId": "scene-main",
+				"media": [
+					{
+						"mediaId": "source-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "video",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "source-media"
+						}
+					},
+					{
+						"mediaId": "retained-media",
+						"descriptorVersion": 1,
+						"metadata": {
+							"kind": "image",
+							"opaque": [null, true]
+						},
+						"mediaExtension": {
+							"retain": "retained-media"
+						}
+					}
+				],
+				"scenes": [
+					{
+						"sceneId": "scene-main",
+						"ownerFeatureId": "rimecut.timeline",
+						"payloadSchemaVersion": 1,
+						"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+						"payload": {
+							"id": "scene-main",
+							"name": "Main",
+							"isMain": true,
+							"order": 0,
+							"createdAt": "2026-10-20T00:00:00.000Z",
+							"updatedAt": "2026-10-20T00:00:00.000Z",
+							"tracks": {
+								"overlay": [],
+								"main": {
+									"id": "main-track",
+									"name": "Main Track",
+									"type": "video",
+									"hidden": false,
+									"muted": false,
+									"elements": [
+										{
+											"id": "source-video",
+											"type": "video",
+											"name": "source-video",
+											"startTime": 0,
+											"duration": 120000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"mediaId": "source-media",
+											"params": {
+												"opacity": 1,
+												"extra": null
+											},
+											"opaque": {
+												"keep": ["raw", null]
+											}
+										},
+										{
+											"id": "retained-text",
+											"type": "text",
+											"name": "Text",
+											"startTime": 120000,
+											"duration": 60000,
+											"trimStart": 0,
+											"trimEnd": 0,
+											"params": {
+												"content": "retain",
+												"opacity": 1
+											},
+											"textExtension": {
+												"keep": true
+											}
+										}
+									],
+									"transitions": [
+										{
+											"id": "incident",
+											"type": "cross_dissolve",
+											"elementAId": "source-video",
+											"elementBId": "retained-text",
+											"duration": 12000,
+											"enabled": true,
+											"params": {},
+											"transitionExtra": null
+										},
+										{
+											"id": "keep-transition",
+											"type": "cross_dissolve",
+											"elementAId": "retained-text",
+											"elementBId": "retained-text",
+											"duration": 1000,
+											"enabled": false,
+											"params": {
+												"keep": true
+											}
+										}
+									],
+									"trackExtra": [null, "retain"]
+								},
+								"audio": []
+							},
+							"bookmarks": [],
+							"sceneExtra": {
+								"keep": true
+							}
+						},
+						"refExtra": {
+							"keep": null
+						}
+					}
+				],
+				"documentExtra": [
+					null,
+					{
+						"keep": true
+					}
+				]
+			}
+		}
+	]
+}

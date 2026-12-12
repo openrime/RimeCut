@@ -1,0 +1,861 @@
+//! Bounded GPU presentation slots for the existing WebView canvas.
+use super::state::RenderRuntime;
+use compositor::FrameDescriptor;
+use std::cell::RefCell;
+use std::ffi::c_void;
+use std::sync::{
+    atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
+    Arc,
+};
+use windows::Win32::Foundation::RECT;
+use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::Direct3D11on12::ID3D11On12Device2;
+use windows::Win32::Graphics::Direct3D12::*;
+
+use windows::core::Interface as D3dInterface;
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601,
+    DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_RATIONAL, DXGI_SAMPLE_DESC,
+};
+use windows::Win32::Graphics::Dxgi::IDXGIKeyedMutex;
+use windows_core::{IUnknown, IUnknown_Vtbl, Interface, GUID, HRESULT};
+
+// The method order comes from the official WebView2 1.0.4071-prerelease
+// WebView2Experimental.h. These prefixes never call an unlisted method.
+#[repr(C)]
+struct Environment12Vtable {
+    base: IUnknown_Vtbl,
+    create_stream: unsafe extern "system" fn(
+        *mut c_void,
+        *const u16,
+        *mut c_void,
+        *mut *mut c_void,
+    ) -> HRESULT,
+    adapter_luid: unsafe extern "system" fn(*mut c_void, *mut u64) -> HRESULT,
+}
+
+#[repr(C)]
+struct TextureStreamVtable {
+    base: IUnknown_Vtbl,
+    get_id: usize,
+    add_origin: unsafe extern "system" fn(*mut c_void, *const u16, i32) -> HRESULT,
+    remove_origin: usize,
+    add_start: unsafe extern "system" fn(*mut c_void, *mut c_void, *mut i64) -> HRESULT,
+    remove_start: usize,
+    add_stopped: usize,
+    remove_stopped: usize,
+    create_texture: unsafe extern "system" fn(*mut c_void, u32, u32, *mut *mut c_void) -> HRESULT,
+    available_texture: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT,
+    close_texture: usize,
+    present_texture: unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT,
+    stop: unsafe extern "system" fn(*mut c_void) -> HRESULT,
+}
+
+#[repr(C)]
+struct TextureVtable {
+    base: IUnknown_Vtbl,
+    get_handle: usize,
+    get_resource: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT,
+    get_timestamp: usize,
+    set_timestamp: unsafe extern "system" fn(*mut c_void, u64) -> HRESULT,
+}
+
+struct PreviewStream {
+    textures: Vec<IUnknown>,
+    _start_handler: IUnknown,
+    _stream: IUnknown,
+    _device: ID3D11Device,
+    stream_id: String,
+
+    epoch: u64,
+    started: Arc<AtomicBool>,
+    processor: Option<StreamProcessor>,
+    _presentation_device: gpu::native_codec::WindowsOn12Device,
+    input_target: Option<(u32, u32, ID3D11Texture2D, gpu::wgpu::Texture)>,
+    render_fence: Option<ID3D12Fence>,
+    pending: std::collections::VecDeque<PendingPresentation>,
+    completion_queries: Vec<(usize, ID3D11Query)>,
+    alive: Arc<AtomicBool>,
+    pending_count: Arc<AtomicU32>,
+    closing: bool,
+}
+
+struct PendingPresentation {
+    texture: IUnknown,
+    _resource: ID3D11Texture2D,
+    write: SharedTextureWrite,
+    query: ID3D11Query,
+}
+
+struct StreamProcessor {
+    width: u32,
+    height: u32,
+    video: ID3D11VideoDevice,
+    context: ID3D11VideoContext1,
+    enumerator: ID3D11VideoProcessorEnumerator,
+    processor: ID3D11VideoProcessor,
+    outputs: Vec<(usize, ID3D11VideoProcessorOutputView)>,
+    input: Option<(ID3D11Texture2D, ID3D11VideoProcessorInputView)>,
+}
+
+impl Drop for PreviewStream {
+    fn drop(&mut self) {
+        self.alive.store(false, Ordering::Release);
+        let raw = Interface::as_raw(&self._stream);
+        // SAFETY: this owner retains the stream on its WebView UI thread.
+        // Stop retires browser delivery before releasing registered textures.
+        unsafe {
+            let vtable = &**(raw as *const *const TextureStreamVtable);
+            let _ = (vtable.stop)(raw);
+        }
+    }
+}
+
+struct SharedTextureWrite(IDXGIKeyedMutex, bool);
+impl SharedTextureWrite {
+    fn acquire(resource: &ID3D11Texture2D) -> Result<Self, String> {
+        let mutex: IDXGIKeyedMutex = resource
+            .cast()
+            .map_err(|error| format!("TextureStream shared mutex: {error}"))?;
+        // SAFETY: the retained resource owns this mutex. Check S_OK explicitly:
+        // WAIT_TIMEOUT is positive and HRESULT::ok alone would accept it.
+        let status = unsafe {
+            (D3dInterface::vtable(&mutex).AcquireSync)(D3dInterface::as_raw(&mutex), 0, 0)
+        };
+        if status.0 != 0 {
+            return Err(format!(
+                "TextureStream AcquireSync: 0x{:08X}",
+                status.0 as u32
+            ));
+        }
+        Ok(Self(mutex, true))
+    }
+    fn release(&mut self) -> Result<(), String> {
+        if self.1 {
+            // SAFETY: this guard owns the acquired mutex; release only after
+            // the GPU conversion completion query or on an abort path.
+            unsafe { self.0.ReleaseSync(0) }
+                .map_err(|error| format!("TextureStream ReleaseSync: {error}"))?;
+            self.1 = false;
+        }
+        Ok(())
+    }
+}
+impl Drop for SharedTextureWrite {
+    fn drop(&mut self) {
+        if let Err(error) = self.release() {
+            eprintln!("{error}");
+        }
+    }
+}
+
+#[repr(C)]
+struct StartHandler {
+    vtable: &'static StartVtable,
+    references: AtomicU32,
+    started: Arc<AtomicBool>,
+}
+#[repr(C)]
+struct StartVtable {
+    base: IUnknown_Vtbl,
+    invoke: unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void) -> HRESULT,
+}
+const START_IID: GUID = GUID::from_u128(0x62d09330_00a9_41bf_a9ae_55aaef8b3c44);
+static START_VTABLE: StartVtable = StartVtable {
+    base: IUnknown_Vtbl {
+        QueryInterface: start_query,
+        AddRef: start_add_ref,
+        Release: start_release,
+    },
+    invoke: start_requested,
+};
+unsafe extern "system" fn start_query(
+    this: *mut c_void,
+    iid: *const GUID,
+    out: *mut *mut c_void,
+) -> HRESULT {
+    if iid.is_null() || out.is_null() {
+        return HRESULT(0x80004003_u32 as i32);
+    }
+    // SAFETY: COM calls with live handler and valid GUID/out pointers. The
+    // only supported interfaces share this exact IUnknown-derived vtable.
+    unsafe {
+        *out = std::ptr::null_mut();
+        if *iid == START_IID || *iid == IUnknown::IID {
+            start_add_ref(this);
+            *out = this;
+            HRESULT(0)
+        } else {
+            HRESULT(0x80004002_u32 as i32)
+        }
+    }
+}
+unsafe extern "system" fn start_add_ref(this: *mut c_void) -> u32 {
+    // SAFETY: the caller retains a live COM reference to this boxed handler.
+    unsafe { &*this.cast::<StartHandler>() }
+        .references
+        .fetch_add(1, Ordering::Relaxed)
+        + 1
+}
+unsafe extern "system" fn start_release(this: *mut c_void) -> u32 {
+    // SAFETY: each caller releases exactly one prior owned COM reference.
+    let remaining = unsafe { &*this.cast::<StartHandler>() }
+        .references
+        .fetch_sub(1, Ordering::AcqRel)
+        - 1;
+    if remaining == 0 {
+        // SAFETY: final reference uniquely owns the original boxed allocation.
+        drop(unsafe { Box::from_raw(this.cast::<StartHandler>()) });
+    }
+    remaining
+}
+unsafe extern "system" fn start_requested(
+    this: *mut c_void,
+    _stream: *mut c_void,
+    _args: *mut c_void,
+) -> HRESULT {
+    // Acknowledge the JS consumer. GPU allocation happens in a separate UI
+    // request after getTextureStream completes, never before StartRequested.
+    // SAFETY: the stream retains this registered handler during invocation.
+    unsafe { &*this.cast::<StartHandler>() }
+        .started
+        .store(true, Ordering::Release);
+    HRESULT(0)
+}
+
+thread_local! {
+    // UI-thread COM objects stay on the owning WebView thread. A repeated
+    // experiment releases its previous resources before replacing them.
+    static PREVIEW_STREAM: RefCell<Option<PreviewStream>> = const { RefCell::new(None) };
+    static RETIRED_STREAMS: RefCell<Vec<PreviewStream>> = const { RefCell::new(Vec::new()) };
+}
+static NEXT_STREAM: AtomicU64 = AtomicU64::new(1);
+
+pub(super) fn initialize(
+    environment: &IUnknown,
+    origin: &str,
+    context: &gpu::GpuContext,
+    video_device: &gpu::native_codec::WindowsOn12Device,
+    epoch: u64,
+    window: tauri::WebviewWindow,
+) -> Result<serde_json::Value, String> {
+    PREVIEW_STREAM.with(|probe| {
+        if let Some(old) = probe.borrow_mut().take() {
+            retire_stream(old);
+        }
+    });
+    let raw_environment = Interface::as_raw(environment);
+    // SAFETY: the caller queried exactly ICoreWebView2ExperimentalEnvironment12
+    // and retains that reference on this UI thread throughout this function.
+    let vtable = unsafe { &**(raw_environment as *const *const Environment12Vtable) };
+    let mut luid = 0;
+    // SAFETY: the interface and writable u64 out-parameter remain live.
+    unsafe { (vtable.adapter_luid)(raw_environment, &mut luid) }
+        .ok()
+        .map_err(|error| error.to_string())?;
+
+    if context.d3d12_adapter_luid() != Some(luid) {
+        return Err("host and WebView render adapters differ".into());
+    }
+    // SAFETY: wrap the existing host device/queue. The UI-thread probe retains
+    // the D3D11 wrapper; no second independent GPU context is created.
+    let _ = video_device;
+    // Separate D3D11 immediate-context state for presentation; the wrapper
+    // uses the exact same host D3D12 device/queue and introduces no copy.
+    // Decoder command sequences must not share mutable video context state.
+    let presentation_device = gpu::native_codec::WindowsOn12Device::new(context)?;
+    let device = presentation_device.device().clone();
+
+    let stream_id = format!(
+        "rimecut-gpu-preview-{}",
+        NEXT_STREAM.fetch_add(1, Ordering::Relaxed)
+    );
+    let wide_id: Vec<u16> = stream_id.encode_utf16().chain(Some(0)).collect();
+    let mut raw_stream = std::ptr::null_mut();
+    // SAFETY: the borrowed D3D device and UTF-16 ID stay alive during the call.
+    // Successful creation returns one owned IUnknown-derived stream reference.
+    unsafe {
+        (vtable.create_stream)(
+            raw_environment,
+            wide_id.as_ptr(),
+            D3dInterface::as_raw(&device),
+            &mut raw_stream,
+        )
+    }
+    .ok()
+    .map_err(|error| format!("CreateTextureStream: {error}"))?;
+    if raw_stream.is_null() {
+        return Err("TextureStream returned null".into());
+    }
+    // SAFETY: CreateTextureStream returned an owned interface on success.
+    let stream = unsafe { IUnknown::from_raw(raw_stream) };
+    // SAFETY: this pointer has the SDK's TextureStream interface prefix.
+    let stream_vtable = unsafe { &**(raw_stream as *const *const TextureStreamVtable) };
+    let wide_origin: Vec<u16> = origin.encode_utf16().chain(Some(0)).collect();
+    // SAFETY: live stream reference and a terminated UTF-16 origin string.
+    unsafe { (stream_vtable.add_origin)(raw_stream, wide_origin.as_ptr(), 1) }
+        .ok()
+        .map_err(|error| format!("TextureStream origin: {error}"))?;
+    let started = Arc::new(AtomicBool::new(false));
+    let handler = Box::new(StartHandler {
+        vtable: &START_VTABLE,
+        references: AtomicU32::new(1),
+        started: started.clone(),
+    });
+    // SAFETY: the handler has the exact SDK COM event vtable and one owned
+    // reference. The stream adds its own reference while registered.
+    let handler = unsafe { IUnknown::from_raw(Box::into_raw(handler).cast()) };
+    let mut event_token = 0;
+    // SAFETY: live handler/stream references and valid registration-token output.
+    unsafe { (stream_vtable.add_start)(raw_stream, Interface::as_raw(&handler), &mut event_token) }
+        .ok()
+        .map_err(|error| format!("TextureStream start handler: {error}"))?;
+    let alive = Arc::new(AtomicBool::new(true));
+    let pending_count = Arc::new(AtomicU32::new(0));
+    PREVIEW_STREAM.with(|probe| {
+        *probe.borrow_mut() = Some(PreviewStream {
+            textures: Vec::new(),
+            _start_handler: handler,
+            _stream: stream,
+            _device: device,
+            stream_id: stream_id.clone(),
+
+            epoch,
+            started,
+            processor: None,
+            _presentation_device: presentation_device,
+            input_target: None,
+            render_fence: None,
+            pending: std::collections::VecDeque::with_capacity(3),
+            completion_queries: Vec::with_capacity(3),
+            alive: alive.clone(),
+            pending_count: pending_count.clone(),
+            closing: false,
+        })
+    });
+    start_completion_pump(window, alive, pending_count);
+    Ok(serde_json::json!({ "streamId": stream_id, "epoch": epoch, "frameTransferred": false }))
+}
+
+fn start_completion_pump(
+    window: tauri::WebviewWindow,
+    alive: Arc<AtomicBool>,
+    pending: Arc<AtomicU32>,
+) {
+    let scheduled = Arc::new(AtomicBool::new(false));
+    // One bounded completion pump per stream, with COM access exclusively on
+    // the owning UI thread. No per-frame waiter or CPU spin/wait is created.
+    tauri::async_runtime::spawn(async move {
+        let mut ticks = tokio::time::interval(std::time::Duration::from_millis(2));
+        while alive.load(Ordering::Acquire) {
+            ticks.tick().await;
+            if pending.load(Ordering::Acquire) == 0 || scheduled.swap(true, Ordering::AcqRel) {
+                continue;
+            }
+            let scheduled = scheduled.clone();
+            let active = alive.clone();
+            if window
+                .run_on_main_thread(move || {
+                    if active.load(Ordering::Acquire) {
+                        if let Err(error) = poll_completions() {
+                            eprintln!("[gpu] native preview completion failed: {error}");
+                            active.store(false, Ordering::Release);
+                        }
+                    }
+                    scheduled.store(false, Ordering::Release);
+                })
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
+}
+
+fn poll_completions() -> Result<(), String> {
+    PREVIEW_STREAM.with(|current| {
+        let mut current = current.borrow_mut();
+        if let Some(stream) = current.as_mut() {
+            poll_stream(stream)?;
+        }
+        Ok::<_, String>(())
+    })?;
+    RETIRED_STREAMS.with(|retired| {
+        let mut retired = retired.borrow_mut();
+        for stream in retired.iter_mut() {
+            poll_stream(stream)?;
+        }
+        retired.retain(|stream| !stream.pending.is_empty());
+        Ok(())
+    })
+}
+
+fn poll_stream(stream: &mut PreviewStream) -> Result<(), String> {
+    // SAFETY: the UI-thread owner retains the immediate context, queries
+    // and stream. A query only reports readiness; no pixel bytes are mapped.
+    unsafe {
+        let context = stream
+            ._device
+            .GetImmediateContext()
+            .map_err(|e| e.to_string())?;
+        loop {
+            let Some(front) = stream.pending.front() else {
+                break;
+            };
+            let mut completed = 0u32;
+            context
+                .GetData(
+                    &front.query,
+                    Some((&mut completed as *mut u32).cast()),
+                    4,
+                    D3D11_ASYNC_GETDATA_DONOTFLUSH.0 as u32,
+                )
+                .map_err(|e| e.to_string())?;
+            if completed == 0 {
+                break;
+            }
+            let mut ready = stream
+                .pending
+                .pop_front()
+                .ok_or("missing completed preview slot")?;
+            ready.write.release()?;
+            let raw = Interface::as_raw(&stream._stream);
+            let vtable = &**(raw as *const *const TextureStreamVtable);
+            if !stream.closing {
+                (vtable.present_texture)(raw, Interface::as_raw(&ready.texture))
+                    .ok()
+                    .map_err(|e| e.to_string())?;
+            }
+            stream.pending_count.fetch_sub(1, Ordering::Release);
+        }
+    }
+    Ok(())
+}
+
+fn retire_stream(mut stream: PreviewStream) {
+    stream.closing = true;
+    // SAFETY: called only on the owning WebView thread. Stop browser delivery
+    // immediately, but retain active GPU writes until queries complete.
+    unsafe {
+        let raw = Interface::as_raw(&stream._stream);
+        let vtable = &**(raw as *const *const TextureStreamVtable);
+        let _ = (vtable.stop)(raw);
+    }
+    if stream.pending.is_empty() {
+        drop(stream);
+    } else {
+        RETIRED_STREAMS.with(|retired| retired.borrow_mut().push(stream));
+    }
+}
+
+pub(super) fn close(stream_id: &str) {
+    PREVIEW_STREAM.with(|current| {
+        if current
+            .borrow()
+            .as_ref()
+            .is_some_and(|stream| stream.stream_id == stream_id)
+        {
+            if let Some(stream) = current.borrow_mut().take() {
+                retire_stream(stream);
+            }
+        }
+    });
+}
+
+pub(super) fn present_frame(
+    runtime: &mut RenderRuntime,
+    epoch: u64,
+    stream_id: &str,
+    frame: &FrameDescriptor,
+    sequence: u64,
+) -> Result<serde_json::Value, String> {
+    poll_completions()?;
+    PREVIEW_STREAM.with(|current| {
+        let mut current = current.borrow_mut();
+        let stream = current.as_mut().ok_or("native preview stream is closed")?;
+        if stream.stream_id != stream_id || stream.epoch != epoch { return Err("native preview stream belongs to a retired GPU session".into()); }
+        if !stream.started.load(Ordering::Acquire) { return Ok(serde_json::json!({"ready": false})); }
+        if frame.width == 0 || frame.height == 0 || sequence == 0 { return Err("invalid native preview frame".into()); }
+        let width = frame.width.checked_add(1).ok_or("preview width overflow")? & !1;
+        let height = frame.height.checked_add(1).ok_or("preview height overflow")? & !1;
+        // SAFETY: this is confined to the owning WebView UI thread. Texture
+        //Stream hands out only new/released slots; keyed mutexes order GPU
+        // writes against browser sampling, with no CPU completion wait.
+        unsafe {
+            let raw_stream = Interface::as_raw(&stream._stream);
+            let vtable = &**(raw_stream as *const *const TextureStreamVtable);
+            let mut raw_texture = std::ptr::null_mut();
+            let reused = (vtable.available_texture)(raw_stream, &mut raw_texture).is_ok();
+            if !reused {
+                if stream.textures.len() >= 3 { return Ok(serde_json::json!({"ready": false, "backpressure": true})); }
+                (vtable.create_texture)(raw_stream, width, height, &mut raw_texture).ok().map_err(|e| e.to_string())?;
+            }
+            if raw_texture.is_null() { return Err("preview ring returned no texture".into()); }
+            let texture = IUnknown::from_raw(raw_texture);
+            let texture_vtable = &**(raw_texture as *const *const TextureVtable);
+            let mut raw_resource = std::ptr::null_mut();
+            (texture_vtable.get_resource)(raw_texture, &mut raw_resource).ok().map_err(|e| e.to_string())?;
+            if raw_resource.is_null() { return Err("preview slot returned no resource".into()); }
+            let output: ID3D11Texture2D = windows::core::IUnknown::from_raw(raw_resource).cast().map_err(|e| e.to_string())?;
+            // GetAvailableTexture can still expose an allocated slot until
+            // PresentTexture is called. Our GPU writer reserves it earlier;
+            // never acquire its keyed mutex twice on the same native device.
+            if stream.pending.iter().any(|pending| pending._resource.as_raw() == output.as_raw()) {
+                return Ok(serde_json::json!({"ready": false, "backpressure": true}));
+            }
+            let mut desc = D3D11_TEXTURE2D_DESC::default(); output.GetDesc(&mut desc);
+            if desc.Width != width || desc.Height != height { return Err("native preview stream dimensions changed; reopen the stream".into()); }
+            if stream.processor.as_ref().is_none_or(|processor| processor.width != width || processor.height != height) {
+                stream.processor = Some(StreamProcessor::new(&stream._device, width, height)?);
+            }
+            let write = SharedTextureWrite::acquire(&output)?;
+            let interop: ID3D11On12Device2 = stream._device.cast().map_err(|e| e.to_string())?;
+            let hal = runtime.context.device().as_hal::<gpu::wgpu::hal::dx12::Api>().ok_or("host is not DX12")?;
+            hal.raw_device().GetDeviceRemovedReason().map_err(|e| format!("native preview device unavailable before render: {e}"))?;
+            if stream.input_target.as_ref().is_none_or(|(w,h,_,_)| *w != width || *h != height) {
+                let mut input=None;
+                stream._device.CreateTexture2D(&D3D11_TEXTURE2D_DESC {
+                    Width:width, Height:height, MipLevels:1, ArraySize:1, Format:DXGI_FORMAT_B8G8R8A8_UNORM,
+                    SampleDesc:DXGI_SAMPLE_DESC{Count:1,Quality:0}, Usage:D3D11_USAGE_DEFAULT,
+                    BindFlags:(D3D11_BIND_RENDER_TARGET.0|D3D11_BIND_SHADER_RESOURCE.0) as u32,..Default::default()
+                },None,Some(&mut input)).map_err(|e|format!("preview render target: {e}"))?;
+                let input:ID3D11Texture2D=input.ok_or("preview render target missing")?;
+                let raw:ID3D12Resource=interop.UnwrapUnderlyingResource(&input,hal.raw_queue()).map_err(|e|e.to_string())?;
+                let size=gpu::wgpu::Extent3d {width,height,depth_or_array_layers:1};
+                let raw=gpu::wgpu::hal::dx12::Device::texture_from_raw(raw,gpu::wgpu::TextureFormat::Bgra8Unorm,gpu::wgpu::TextureDimension::D2,size,1,1);
+                let target=runtime.context.device().create_texture_from_hal::<gpu::wgpu::hal::dx12::Api>(raw,&gpu::wgpu::TextureDescriptor {
+                    label:Some("native-preview-direct-output"),size,mip_level_count:1,sample_count:1,dimension:gpu::wgpu::TextureDimension::D2,
+                    format:gpu::wgpu::TextureFormat::Bgra8Unorm,usage:gpu::wgpu::TextureUsages::RENDER_ATTACHMENT|gpu::wgpu::TextureUsages::TEXTURE_BINDING,view_formats:&[]
+                });
+                interop.ReturnUnderlyingResource(&input,0,std::ptr::null(),std::ptr::null()).map_err(|e|e.to_string())?;
+                stream.input_target=Some((width,height,input,target));
+            }
+            let (_,_,input,scene)=stream.input_target.as_ref().ok_or("missing preview render target")?;
+            let _:ID3D12Resource=interop.UnwrapUnderlyingResource(input,hal.raw_queue()).map_err(|e|e.to_string())?;
+            hal.raw_device().GetDeviceRemovedReason().map_err(|e| format!("native preview device unavailable after checkout: {e}"))?;
+            let commands = runtime.compositor.encode_frame_into_texture(&runtime.context, frame,scene).map_err(|e|e.to_string())?;
+            let mut release = runtime.context.device().create_command_encoder(&gpu::wgpu::CommandEncoderDescriptor::default());
+            release.transition_resources(std::iter::empty(), std::iter::once(gpu::wgpu::TextureTransition { texture: scene, selector: None, state: gpu::wgpu::TextureUses::PRESENT }));
+            runtime.context.queue().submit([commands, release.finish()]);
+            if stream.render_fence.is_none() {
+                stream.render_fence=Some(hal.raw_device().CreateFence(0,D3D12_FENCE_FLAG_NONE).map_err(|e|e.to_string())?);
+            }
+            let fence=stream.render_fence.as_ref().ok_or("preview render fence missing")?;
+            hal.raw_queue().Signal(fence,sequence).map_err(|e|e.to_string())?;
+            interop.ReturnUnderlyingResource(input,1,&sequence,[Some(fence.clone())].as_ptr()).map_err(|e|e.to_string())?;
+            let converted = stream.processor.as_mut().ok_or("preview converter missing")?.convert(input, &output,sequence as u32);
+            converted?;
+            (texture_vtable.set_timestamp)(raw_texture, sequence.saturating_mul(16_667)).ok().map_err(|e| e.to_string())?;
+            let key=output.as_raw() as usize;
+            let query=if let Some((_,query))=stream.completion_queries.iter().find(|(id,_)|*id==key){query.clone()}else{
+                let mut query=None;stream._device.CreateQuery(&D3D11_QUERY_DESC{Query:D3D11_QUERY_EVENT,MiscFlags:0},Some(&mut query)).map_err(|e|e.to_string())?;
+                let query=query.ok_or("preview completion query missing")?;stream.completion_queries.push((key,query.clone()));query
+            };
+            let context=stream._device.GetImmediateContext().map_err(|e|e.to_string())?;
+            context.End(&query);context.Flush();
+            stream.pending.push_back(PendingPresentation{texture:texture.clone(),_resource:output,write,query});
+            stream.pending_count.fetch_add(1,Ordering::Release);
+            if !reused { stream.textures.push(texture); }
+            Ok(serde_json::json!({"ready": true, "streamId": stream_id, "sequence": sequence, "epoch": epoch, "width": width, "height": height, "timelineTimeSeconds": frame.time, "ringCapacity": 3, "allocatedSlots": stream.textures.len()}))
+        }
+    })
+}
+
+impl StreamProcessor {
+    unsafe fn new(device: &ID3D11Device, width: u32, height: u32) -> Result<Self, String> {
+        // SAFETY: all COM objects below belong to the retained host video
+        // device; this pipeline is created once per output size.
+        unsafe {
+            let video: ID3D11VideoDevice = device.cast().map_err(|e| e.to_string())?;
+            let context: ID3D11VideoContext1 = device
+                .GetImmediateContext()
+                .map_err(|e| e.to_string())?
+                .cast()
+                .map_err(|e| e.to_string())?;
+            let enumerator = video
+                .CreateVideoProcessorEnumerator(&D3D11_VIDEO_PROCESSOR_CONTENT_DESC {
+                    InputFrameFormat: D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
+                    InputFrameRate: DXGI_RATIONAL {
+                        Numerator: 60,
+                        Denominator: 1,
+                    },
+                    InputWidth: width,
+                    InputHeight: height,
+                    OutputFrameRate: DXGI_RATIONAL {
+                        Numerator: 60,
+                        Denominator: 1,
+                    },
+                    OutputWidth: width,
+                    OutputHeight: height,
+                    Usage: D3D11_VIDEO_USAGE_PLAYBACK_NORMAL,
+                })
+                .map_err(|e| format!("create preview video enumerator: {e}"))?;
+            let processor = video
+                .CreateVideoProcessor(&enumerator, 0)
+                .map_err(|e| format!("create preview video processor: {e}"))?;
+            context.VideoProcessorSetStreamFrameFormat(
+                &processor,
+                0,
+                D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
+            );
+            context.VideoProcessorSetStreamAutoProcessingMode(&processor, 0, false);
+            let target_rect = RECT {
+                left: 0,
+                top: 0,
+                right: width as i32,
+                bottom: height as i32,
+            };
+            // The existing final compositor pass draws the original viewport
+            // into this even allocation. Convert equal extents: video drivers
+            // may silently truncate odd rectangles to the chroma grid.
+            context.VideoProcessorSetStreamSourceRect(&processor, 0, true, Some(&target_rect));
+            context.VideoProcessorSetStreamDestRect(&processor, 0, true, Some(&target_rect));
+            context.VideoProcessorSetOutputTargetRect(&processor, true, Some(&target_rect));
+            context.VideoProcessorSetStreamColorSpace1(
+                &processor,
+                0,
+                DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709,
+            );
+            context.VideoProcessorSetOutputColorSpace1(
+                &processor,
+                DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601,
+            );
+            Ok(Self {
+                width,
+                height,
+                video,
+                context,
+                enumerator,
+                processor,
+                outputs: Vec::with_capacity(3),
+                input: None,
+            })
+        }
+    }
+    unsafe fn convert(
+        &mut self,
+        input: &ID3D11Texture2D,
+        output: &ID3D11Texture2D,
+        sequence: u32,
+    ) -> Result<(), String> {
+        // SAFETY: input wrapper is acquired in COMMON and output slot owns
+        // its keyed mutex. GPU lifetime is retained by submitted D3D commands.
+        unsafe {
+            if self
+                .input
+                .as_ref()
+                .is_none_or(|(source, _)| source.as_raw() != input.as_raw())
+            {
+                let mut view = None;
+                self.video.CreateVideoProcessorInputView(input,&self.enumerator,&D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
+                FourCC:0,ViewDimension:D3D11_VPIV_DIMENSION_TEXTURE2D,
+                Anonymous:D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0 {Texture2D:D3D11_TEX2D_VPIV {MipSlice:0,ArraySlice:0}},
+            },Some(&mut view)).map_err(|e| { let mut desc=D3D11_TEXTURE2D_DESC::default();input.GetDesc(&mut desc);format!("create preview input view {}x{} format={} bind={} layers={} misc={}: {e}",desc.Width,desc.Height,desc.Format.0,desc.BindFlags,desc.ArraySize,desc.MiscFlags) })?;
+                self.input = Some((input.clone(), view.ok_or("preview input view missing")?));
+            }
+            let view = self
+                .input
+                .as_ref()
+                .ok_or("preview input view missing")?
+                .1
+                .clone();
+            let id = output.as_raw() as usize;
+            let target = if let Some((_, view)) = self.outputs.iter().find(|(key, _)| *key == id) {
+                view.clone()
+            } else {
+                let mut view = None;
+                self.video
+                    .CreateVideoProcessorOutputView(
+                        output,
+                        &self.enumerator,
+                        &D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
+                            ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
+                            Anonymous: D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0 {
+                                Texture2D: D3D11_TEX2D_VPOV { MipSlice: 0 },
+                            },
+                        },
+                        Some(&mut view),
+                    )
+                    .map_err(|e| format!("create preview output view: {e}"))?;
+                let view = view.ok_or("preview output view missing")?;
+                self.outputs.push((id, view.clone()));
+                view
+            };
+            let mut stream = D3D11_VIDEO_PROCESSOR_STREAM {
+                Enable: true.into(),
+                InputFrameOrField: sequence,
+                pInputSurface: std::mem::ManuallyDrop::new(Some(view)),
+                ..Default::default()
+            };
+            let result = self.context.VideoProcessorBlt(
+                &self.processor,
+                &target,
+                sequence,
+                std::slice::from_ref(&stream),
+            );
+            std::mem::ManuallyDrop::drop(&mut stream.pInputSurface);
+            result.map_err(|e| {
+                format!(
+                    "native preview color conversion {}x{} -> {}x{}: {e}",
+                    self.width, self.height, self.width, self.height,
+                )
+            })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_NV12;
+
+    #[test]
+    fn preview_conversion_accepts_odd_canvas_dimensions() -> Result<(), String> {
+        let context = pollster::block_on(async {
+            let instance = gpu::GpuContext::create_instance().await;
+            gpu::GpuContext::new_with_instance_and_surface(instance, None).await
+        })
+        .map_err(|e| e.to_string())?;
+        let on12 = gpu::native_codec::WindowsOn12Device::new(&context)?;
+        let device = on12.device();
+        for (width, height) in [(640u32, 480u32), (537, 403), (640, 403), (537, 480)] {
+            let (out_width, out_height) = ((width + 1) & !1, (height + 1) & !1);
+            let mut pixels = vec![0u8; (out_width * out_height * 4) as usize];
+            for y in 0..out_height {
+                for x in 0..out_width {
+                    let color = if x >= width || y >= height {
+                        [0, 0, 0, 0]
+                    } else if y == height - 1 {
+                        [0, 255, 0, 255]
+                    } else if x == width - 1 {
+                        [255, 0, 0, 255]
+                    } else {
+                        [0, 0, 255, 255]
+                    };
+                    let offset = ((y * out_width + x) * 4) as usize;
+                    pixels[offset..offset + 4].copy_from_slice(&color);
+                }
+            }
+            // SAFETY: all textures, views and queries use this retained same-device
+            // wrapper. The test waits for submitted writes before releasing them.
+            unsafe {
+                let mut input = None;
+                device
+                    .CreateTexture2D(
+                        &D3D11_TEXTURE2D_DESC {
+                            Width: out_width,
+                            Height: out_height,
+                            MipLevels: 1,
+                            ArraySize: 1,
+                            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                            SampleDesc: DXGI_SAMPLE_DESC {
+                                Count: 1,
+                                Quality: 0,
+                            },
+                            Usage: D3D11_USAGE_DEFAULT,
+                            BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0)
+                                as u32,
+                            ..Default::default()
+                        },
+                        Some(&D3D11_SUBRESOURCE_DATA {
+                            pSysMem: pixels.as_ptr().cast(),
+                            SysMemPitch: out_width * 4,
+                            SysMemSlicePitch: out_width * out_height * 4,
+                        }),
+                        Some(&mut input),
+                    )
+                    .map_err(|e| e.to_string())?;
+                let input = input.ok_or("test input missing")?;
+                let immediate = device.GetImmediateContext().map_err(|e| e.to_string())?;
+                let mut output = None;
+                device
+                    .CreateTexture2D(
+                        &D3D11_TEXTURE2D_DESC {
+                            Width: out_width,
+                            Height: out_height,
+                            MipLevels: 1,
+                            ArraySize: 1,
+                            Format: DXGI_FORMAT_NV12,
+                            SampleDesc: DXGI_SAMPLE_DESC {
+                                Count: 1,
+                                Quality: 0,
+                            },
+                            Usage: D3D11_USAGE_DEFAULT,
+                            BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
+                            ..Default::default()
+                        },
+                        None,
+                        Some(&mut output),
+                    )
+                    .map_err(|e| e.to_string())?;
+                let output = output.ok_or("test output missing")?;
+                let mut processor = StreamProcessor::new(device, out_width, out_height)?;
+                processor.convert(&input, &output, 1).map_err(|e| {
+                    format!("canvas {width}x{height}, transport {out_width}x{out_height}: {e}")
+                })?;
+                // Diagnostic readback belongs only to this hardware test. The
+                // production path neither stages pixels nor returns them by IPC.
+                let mut staging_desc = D3D11_TEXTURE2D_DESC::default();
+                output.GetDesc(&mut staging_desc);
+                staging_desc.Usage = D3D11_USAGE_STAGING;
+                staging_desc.BindFlags = 0;
+                staging_desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
+                let mut staging = None;
+                device
+                    .CreateTexture2D(&staging_desc, None, Some(&mut staging))
+                    .map_err(|e| e.to_string())?;
+                let staging = staging.ok_or("test staging missing")?;
+                immediate.CopyResource(&staging, &output);
+                let mut query = None;
+                device
+                    .CreateQuery(
+                        &D3D11_QUERY_DESC {
+                            Query: D3D11_QUERY_EVENT,
+                            MiscFlags: 0,
+                        },
+                        Some(&mut query),
+                    )
+                    .map_err(|e| e.to_string())?;
+                let query = query.ok_or("test query missing")?;
+                immediate.End(&query);
+                immediate.Flush();
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                loop {
+                    let mut done = 0u32;
+                    immediate
+                        .GetData(&query, Some((&mut done as *mut u32).cast()), 4, 0)
+                        .map_err(|e| e.to_string())?;
+                    if done != 0 {
+                        break;
+                    }
+                    if std::time::Instant::now() >= deadline {
+                        return Err("test conversion GPU completion timed out".into());
+                    }
+                    std::thread::yield_now();
+                }
+                let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+                immediate
+                    .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
+                    .map_err(|e| e.to_string())?;
+                // SAFETY: the completed, mapped NV12 allocation has out_height
+                // luma rows. These three points stay inside the original canvas.
+                let luma = |x: u32, y: u32| {
+                    *mapped
+                        .pData
+                        .cast::<u8>()
+                        .add((y * mapped.RowPitch + x) as usize)
+                };
+                let observed = [
+                    luma(width / 2, height / 2),
+                    luma(width - 1, height / 2),
+                    luma(width / 2, height - 1),
+                ];
+                immediate.Unmap(&staging, 0);
+                for (actual, expected) in observed.into_iter().zip([82u8, 41, 145]) {
+                    assert!(actual.abs_diff(expected) <= 3, "{width}x{height}: luma {observed:?}, expected red/blue-right-edge/green-bottom-edge; padding must not stretch or clip the canvas");
+                }
+            }
+        }
+        Ok(())
+    }
+}

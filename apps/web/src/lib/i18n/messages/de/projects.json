@@ -1,0 +1,64 @@
+{
+	"_meta": {
+		"namespace": "projects",
+		"description": "Projektübersicht: Kopfzeile, Toolbar, Sortierung, Leerzustand, Dialoge."
+	},
+	"meta": {
+		"title": "Projekte — RimeCut",
+		"description": "Deine RimeCut-Videoprojekte durchsuchen und verwalten."
+	},
+	"breadcrumb": {
+		"home": "Startseite",
+		"all_projects": "Alle Projekte"
+	},
+	"view_mode": {
+		"grid": "Rasteransicht",
+		"list": "Listenansicht"
+	},
+	"toolbar": {
+		"select_all": "Alle auswählen",
+		"sort_ascending": "Aufsteigend sortieren",
+		"sort_descending": "Absteigend sortieren",
+		"project_menu": "Projektmenü",
+		"search_placeholder": "Suchen…"
+	},
+	"sort": {
+		"created": "Erstellt",
+		"modified": "Geändert",
+		"name": "Name",
+		"duration": "Dauer"
+	},
+	"actions": {
+		"duplicate": "Duplizieren",
+		"delete": "Löschen",
+		"rename": "Umbenennen",
+		"info": "Info",
+		"new_project": "Neues Projekt",
+		"new_project_short": "Neu",
+		"clear_search": "Suche löschen",
+		"create_first_project": "Erstes Projekt erstellen"
+	},
+	"defaults": {
+		"new_project_name": "Neues Projekt"
+	},
+	"card": {
+		"created_at": "Erstellt am {date}",
+		"no_duration": "—"
+	},
+	"migration": {
+		"title_single": "Projekt wird aktualisiert",
+		"title_many": "Projekte werden aktualisiert",
+		"description_single": "„{name}“ wird von v{from} auf v{to} aktualisiert",
+		"description_many": "Projekte werden von v{from} auf v{to} aktualisiert"
+	},
+	"empty": {
+		"no_results_heading": "Keine Ergebnisse",
+		"no_results_body": "Deine Suche nach „{query}“ ergab keine Treffer.",
+		"no_projects_heading": "Noch keine Projekte",
+		"no_projects_body": "Erstelle dein erstes Projekt. Medien importieren, bearbeiten und exportieren — alles privat."
+	},
+	"errors": {
+		"create_failed_title": "Projekt konnte nicht erstellt werden",
+		"generic_retry": "Bitte erneut versuchen."
+	}
+}

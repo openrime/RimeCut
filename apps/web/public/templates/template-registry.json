@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": "tpl-intro-minimal-text",
+      "path": "tpl-intro-minimal-text"
+    },
+    {
+      "id": "tpl-outro-subscribe-cta",
+      "path": "tpl-outro-subscribe-cta"
+    },
+    {
+      "id": "tpl-lt-minimal-line",
+      "path": "tpl-lt-minimal-line"
+    },
+    {
+      "id": "tpl-tc-fullscreen-title",
+      "path": "tpl-tc-fullscreen-title"
+    },
+    {
+      "id": "tpl-ta-typewriter",
+      "path": "tpl-ta-typewriter"
+    }
+  ]
+}

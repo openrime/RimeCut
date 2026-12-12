@@ -1,0 +1,62 @@
+{
+	"version": 1,
+	"fixtureRootEnv": "RIMECUT_FIXTURE_ROOT",
+	"assets": [
+		{
+			"id": "actual-gopro-hero8-h264-gpmd",
+			"file": "hero8.mp4",
+			"sha256": "0e068f543ebf59bccb4228e7b5950a4f681753d2bbbf1c838ae60336bc75c1bd",
+			"sizeBytes": 4402730,
+			"purposes": [
+				"actual-media.import",
+				"actual-media.playback",
+				"actual-media.seek-replay",
+				"actual-media.second-media",
+				"actual-media.preview",
+				"actual-media.export",
+				"telemetry.gpmd"
+			],
+			"expectedProbe": {
+				"formatName": "mov,mp4,m4a,3gp,3g2,mj2",
+				"durationSeconds": 12.679,
+				"streams": [
+					{
+						"index": 0,
+						"codecType": "video",
+						"codecName": "h264",
+						"width": 848,
+						"height": 480,
+						"frameRate": "30000/1001",
+						"frameCount": 379
+					},
+					{
+						"index": 1,
+						"codecType": "audio",
+						"codecName": "aac",
+						"frameRate": "0/0",
+						"frameCount": 593
+					},
+					{
+						"index": 2,
+						"codecType": "data",
+						"frameRate": "90000/3003",
+						"frameCount": 1
+					},
+					{
+						"index": 3,
+						"codecType": "data",
+						"codecName": "bin_data",
+						"frameRate": "0/0",
+						"frameCount": 13
+					},
+					{
+						"index": 4,
+						"codecType": "data",
+						"frameRate": "0/0",
+						"frameCount": 987
+					}
+				]
+			}
+		}
+	]
+}

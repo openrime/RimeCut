@@ -1,0 +1,48 @@
+{
+	"name": "@rimecut/plugin-map-view",
+	"version": "0.1.0",
+	"private": false,
+	"description": "Map View plugin for RimeCut — shows GNSS tracks and camera heading in the property rail",
+	"rimecut-plugin": {
+		"id": "map-view",
+		"type": "content",
+		"apiVersion": "^0.5.0",
+		"platforms": [
+			"web",
+			"macos",
+			"windows",
+			"linux",
+			"ios",
+			"android"
+		]
+	},
+	"type": "module",
+	"main": "./src/index.tsx",
+	"types": "./src/index.tsx",
+	"exports": {
+		".": {
+			"types": "./src/index.tsx",
+			"default": "./src/index.tsx"
+		}
+	},
+	"files": [
+		"src"
+	],
+	"dependencies": {
+		"@rimecut/media-telemetry": "^0.1.3",
+		"@rimecut/api": "^0.5.0",
+		"maplibre-gl": "^4.5.0"
+	},
+	"peerDependencies": {
+		"react": ">=18",
+		"lucide-react": "*",
+		"zustand": ">=5"
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"devDependencies": {
+		"typescript": "^5.8.3",
+		"@types/react": "^19.0.0"
+	}
+}

@@ -1,0 +1,1683 @@
+{
+	"$comment": "Additive structural boundary cases shared by TS parser and Rust serde tests. Existing command goldens are intentionally unchanged. Each mutation applies to an independent envelope assembled from envelope, kind and payloads[kind]. Opaque JSON content is not interpreted as timeline business data.",
+	"envelope": {
+		"commandId": "boundary",
+		"expectedRevision": 0,
+		"sceneId": "scene-main"
+	},
+	"payloads": {
+		"timeline.resize": {
+			"payloadVersion": 1,
+			"elements": [{ "trackId": "main", "elementId": "clip" }],
+			"side": "right",
+			"deltaTime": -60000
+		},
+		"timeline.edit-effect": {
+			"payloadVersion": 1,
+			"elementId": "clip",
+			"sourceTrackId": "main",
+			"action": "add",
+			"effect": {
+				"id": "fx-new",
+				"type": "blur",
+				"enabled": true,
+				"params": { "radius": 4 },
+				"vendor": { "retained": true }
+			}
+		},
+		"timeline.edit-mask": {
+			"payloadVersion": 1,
+			"elementId": "clip",
+			"sourceTrackId": "main",
+			"action": "replace-list",
+			"masks": [
+				{
+					"id": "mask-freeform",
+					"type": "freeform",
+					"enabled": true,
+					"params": {
+						"path": [
+							{
+								"id": "point-1",
+								"x": 0,
+								"y": 1,
+								"inX": -0.1,
+								"inY": 0,
+								"outX": 0.1,
+								"outY": 0,
+								"pointVendor": { "retained": [null, true, 3] }
+							}
+						],
+						"feather": 4,
+						"metadata": { "nested": [null, true, 3, { "future": "retained" }] }
+					},
+					"vendor": { "retained": { "array": [false, null, 7] } }
+				}
+			]
+		},
+		"timeline.insert": {
+			"payloadVersion": 1,
+			"trackId": "main",
+			"element": {
+				"id": "clip",
+				"type": "video",
+				"startTime": 0,
+				"duration": 120000,
+				"trimStart": 0,
+				"trimEnd": 0,
+				"params": {}
+			}
+		},
+		"timeline.trim": {
+			"payloadVersion": 1,
+			"elementId": "clip",
+			"duration": 60000
+		},
+		"timeline.move": {
+			"payloadVersion": 1,
+			"elementId": "clip",
+			"toTrackId": "main",
+			"position": 0
+		},
+		"timeline.split": {
+			"payloadVersion": 1,
+			"elementId": "clip",
+			"splitAtTime": 60000
+		},
+		"timeline.delete": { "payloadVersion": 1, "elementId": "clip" },
+		"timeline.duplicate": {
+			"payloadVersion": 1,
+			"tracks": [
+				{
+					"sourceTrackId": "main",
+					"newTrackId": "duplicate-main",
+					"elements": [
+						{ "elementId": "clip", "newElementId": "duplicate-clip" }
+					]
+				}
+			]
+		},
+		"timeline.paste": {
+			"payloadVersion": 1,
+			"time": -120000,
+			"tracks": [
+				{
+					"sourceTrackId": "main",
+					"newTrackId": "paste-track",
+					"trackType": "video",
+					"elements": [
+						{
+							"newElementId": "paste-clip",
+							"elementData": {
+								"type": "video",
+								"name": "",
+								"startTime": -60000,
+								"duration": 60000,
+								"trimStart": 0,
+								"trimEnd": 0,
+								"params": { "opaque": [null, true] }
+							}
+						}
+					]
+				}
+			]
+		},
+		"timeline.ripple-delete": {
+			"payloadVersion": 1,
+			"elementId": "clip",
+			"gapPolicy": "close"
+		},
+		"timeline.add-track": {
+			"payloadVersion": 1,
+			"type": "video",
+			"trackId": "overlay",
+			"name": "Overlay"
+		},
+		"timeline.remove-track": { "payloadVersion": 1, "trackId": "overlay" },
+		"timeline.set-track-state": {
+			"payloadVersion": 1,
+			"trackId": "main",
+			"muted": false
+		},
+		"timeline.add-bookmark": {
+			"payloadVersion": 1,
+			"time": 120000,
+			"label": "Mark"
+		},
+		"timeline.edit-bookmark": {
+			"payloadVersion": 1,
+			"action": "toggle",
+			"time": 60000
+		},
+		"timeline.set-transition": {
+			"payloadVersion": 1,
+			"elementAId": "clip",
+			"elementBId": "next",
+			"transition": {
+				"id": "transition",
+				"type": "crossfade",
+				"duration": 12000,
+				"params": {},
+				"enabled": true
+			}
+		},
+		"timeline.remove-transition": {
+			"payloadVersion": 1,
+			"elementAId": "clip",
+			"elementBId": "next"
+		},
+		"timeline.set-effect": {
+			"payloadVersion": 1,
+			"elementId": "clip",
+			"effect": {
+				"id": "effect",
+				"type": "blur",
+				"params": {},
+				"enabled": true
+			}
+		},
+		"timeline.remove-effect": {
+			"payloadVersion": 1,
+			"elementId": "clip",
+			"effectId": "effect"
+		},
+		"timeline.set-mask": {
+			"payloadVersion": 1,
+			"elementId": "clip",
+			"mask": {
+				"id": "mask",
+				"type": "custom",
+				"params": { "geometry": { "points": [[0, 1]], "future": true } }
+			}
+		},
+		"timeline.remove-mask": {
+			"payloadVersion": 1,
+			"elementId": "clip",
+			"maskId": "mask"
+		},
+		"timeline.set-animation": {
+			"payloadVersion": 1,
+			"elementId": "clip",
+			"propertyPath": "opacity",
+			"keyframes": [
+				{ "time": 0, "value": 1, "futureCurve": { "opaque": true } }
+			]
+		},
+		"timeline.remove-animation": {
+			"payloadVersion": 1,
+			"elementId": "clip",
+			"propertyPath": "opacity"
+		},
+		"timeline.set-params": {
+			"payloadVersion": 1,
+			"elementId": "clip",
+			"params": {
+				"opacity": 1,
+				"visible": true,
+				"name": "clip",
+				"removed": null
+			}
+		},
+		"timeline.set-element-state": {
+			"payloadVersion": 1,
+			"elementId": "clip",
+			"hidden": false
+		},
+		"timeline.toggle-source-audio": {
+			"payloadVersion": 1,
+			"elementId": "clip",
+			"sourceTrackId": "main",
+			"audioElementId": "audio",
+			"newTrackId": "audio-track",
+			"mediaAvailable": false
+		},
+		"timeline.edit-transition": {
+			"payloadVersion": 1,
+			"action": "add",
+			"sourceTrackId": "main",
+			"elementAId": "clip",
+			"elementBId": "next",
+			"transitionId": "tr-domain",
+			"type": "plugin:transition",
+			"params": {
+				"nested": { "metadata": [null, true, 3, { "future": "retained" }] }
+			},
+			"duration": 60000
+		},
+		"timeline.edit-animation": {
+			"payloadVersion": 1,
+			"sourceTrackId": "main",
+			"elementId": "clip",
+			"action": "upsert",
+			"propertyPath": "opacity",
+			"descriptor": {
+				"version": 1,
+				"target": {
+					"kind": "element-param",
+					"elementType": "video",
+					"paramKey": "opacity"
+				},
+				"codec": "scalar-number-v1",
+				"value": {
+					"type": "number",
+					"defaultValue": 1,
+					"min": 0,
+					"max": 1,
+					"step": 0.01
+				}
+			},
+			"time": 120,
+			"value": 0.75,
+			"keyframeId": "kf-opacity"
+		},
+		"timeline.edit-retime": {
+			"payloadVersion": 1,
+			"sourceTrackId": "main",
+			"elementId": "clip",
+			"action": "set-constant",
+			"rate": 2,
+			"maintainPitch": true
+		},
+		"timeline.edit-movement": {
+			"payloadVersion": 1,
+			"sourceTrackId": "main",
+			"elementId": "clip",
+			"action": "update-range",
+			"movementId": "movement-1",
+			"duration": 60000
+		},
+		"timeline.edit-element": {
+			"payloadVersion": 1,
+			"sourceTrackId": "main",
+			"elementId": "clip",
+			"action": "replace-media",
+			"mediaId": "media-new",
+			"mediaType": "video",
+			"trimStart": 0,
+			"trimEnd": 0
+		},
+		"timeline.batch": {
+			"payloadVersion": 1,
+			"operations": [
+				{
+					"kind": "timeline.trim",
+					"payload": {
+						"payloadVersion": 1,
+						"elementId": "clip",
+						"duration": 60000
+					}
+				}
+			]
+		}
+	},
+	"requiredPayloadFields": {
+		"timeline.resize": ["elements", "side", "deltaTime"],
+		"timeline.paste": ["time", "tracks"],
+		"timeline.insert": ["trackId", "element"],
+		"timeline.trim": ["elementId"],
+		"timeline.move": ["elementId", "toTrackId"],
+		"timeline.split": ["elementId", "splitAtTime"],
+		"timeline.delete": ["elementId"],
+		"timeline.duplicate": ["tracks"],
+		"timeline.ripple-delete": ["elementId", "gapPolicy"],
+		"timeline.add-track": ["type", "trackId"],
+		"timeline.remove-track": ["trackId"],
+		"timeline.set-track-state": ["trackId"],
+		"timeline.add-bookmark": ["time"],
+		"timeline.edit-bookmark": ["action", "time"],
+		"timeline.set-transition": ["elementAId", "elementBId", "transition"],
+		"timeline.remove-transition": ["elementAId", "elementBId"],
+		"timeline.edit-effect": ["elementId", "sourceTrackId", "action"],
+		"timeline.edit-mask": ["elementId", "sourceTrackId", "action", "masks"],
+		"timeline.set-effect": ["elementId", "effect"],
+		"timeline.remove-effect": ["elementId", "effectId"],
+		"timeline.set-mask": ["elementId", "mask"],
+		"timeline.remove-mask": ["elementId", "maskId"],
+		"timeline.set-animation": ["elementId", "propertyPath", "keyframes"],
+		"timeline.remove-animation": ["elementId", "propertyPath"],
+		"timeline.set-element-state": ["elementId"],
+		"timeline.toggle-source-audio": [
+			"elementId",
+			"sourceTrackId",
+			"audioElementId",
+			"newTrackId",
+			"mediaAvailable"
+		],
+		"timeline.set-params": ["elementId", "params"],
+		"timeline.batch": ["operations"],
+		"timeline.edit-transition": [
+			"action",
+			"sourceTrackId",
+			"elementAId",
+			"elementBId",
+			"transitionId",
+			"type",
+			"params",
+			"duration"
+		],
+		"timeline.edit-animation": [
+			"action",
+			"sourceTrackId",
+			"elementId",
+			"propertyPath",
+			"descriptor",
+			"time",
+			"value",
+			"keyframeId"
+		],
+		"timeline.edit-movement": [
+			"action",
+			"sourceTrackId",
+			"elementId",
+			"movementId"
+		],
+		"timeline.edit-element": [
+			"action",
+			"sourceTrackId",
+			"elementId",
+			"mediaId",
+			"mediaType",
+			"trimStart",
+			"trimEnd"
+		],
+		"timeline.edit-retime": ["action", "sourceTrackId", "elementId", "rate"]
+	},
+	"reject": [
+		{
+			"name": "resize-empty-selection",
+			"kind": "timeline.resize",
+			"path": ["payload", "elements"],
+			"value": []
+		},
+		{
+			"name": "resize-duplicate-reference",
+			"kind": "timeline.resize",
+			"path": ["payload", "elements"],
+			"value": [
+				{ "trackId": "main", "elementId": "clip" },
+				{ "trackId": "main", "elementId": "clip" }
+			]
+		},
+		{
+			"name": "resize-unsafe-delta",
+			"kind": "timeline.resize",
+			"path": ["payload", "deltaTime"],
+			"value": 9007199254740992
+		},
+		{
+			"name": "resize-fractional-delta",
+			"kind": "timeline.resize",
+			"path": ["payload", "deltaTime"],
+			"value": 1.5
+		},
+		{
+			"name": "resize-null-ripple",
+			"kind": "timeline.resize",
+			"path": ["payload", "ripplePolicy"],
+			"value": null
+		},
+		{
+			"name": "resize-unknown-side",
+			"kind": "timeline.resize",
+			"path": ["payload", "side"],
+			"value": "both"
+		},
+		{
+			"name": "movement-start-policy-wrong-action",
+			"kind": "timeline.edit-movement",
+			"path": ["payload", "startPolicy"],
+			"value": "clamp-to-start"
+		},
+		{
+			"name": "movement-timing-policy-unknown",
+			"kind": "timeline.edit-movement",
+			"path": ["payload", "timingPolicy"],
+			"value": "unknown"
+		},
+		{
+			"name": "movement-timing-policy-null",
+			"kind": "timeline.edit-movement",
+			"path": ["payload", "timingPolicy"],
+			"value": null
+		},
+		{
+			"name": "movement-timing-policy-wrong-domain",
+			"kind": "timeline.edit-movement",
+			"path": ["payload", "timingPolicy"],
+			"value": "clamp-to-start"
+		},
+		{
+			"name": "movement-exact-negative-duration",
+			"kind": "timeline.edit-movement",
+			"path": ["payload", "duration"],
+			"value": -1
+		},
+		{
+			"name": "movement-move-missing-start-extra-duration",
+			"kind": "timeline.edit-movement",
+			"path": ["payload", "timingPolicy"],
+			"value": "move"
+		},
+		{
+			"name": "movement-nudge-missing-start-extra-duration",
+			"kind": "timeline.edit-movement",
+			"path": ["payload", "timingPolicy"],
+			"value": "nudge"
+		},
+		{
+			"name": "movement-resize-left-missing-start-extra-duration",
+			"kind": "timeline.edit-movement",
+			"path": ["payload", "timingPolicy"],
+			"value": "resize-left"
+		},
+		{
+			"name": "movement-resize-right-missing-duration",
+			"kind": "timeline.edit-movement",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "clip",
+				"movementId": "movement-1",
+				"action": "update-range",
+				"timingPolicy": "resize-right"
+			}
+		},
+		{
+			"name": "movement-move-extra-duration",
+			"kind": "timeline.edit-movement",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "clip",
+				"movementId": "movement-1",
+				"action": "update-range",
+				"timingPolicy": "move",
+				"startTime": -1,
+				"duration": 10
+			}
+		},
+		{
+			"name": "movement-resize-right-extra-start",
+			"kind": "timeline.edit-movement",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "clip",
+				"movementId": "movement-1",
+				"action": "update-range",
+				"timingPolicy": "resize-right",
+				"startTime": 0,
+				"duration": -1
+			}
+		},
+		{
+			"name": "movement-start-policy-unknown",
+			"kind": "timeline.edit-movement",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "clip",
+				"movementId": "movement-1",
+				"action": "apply-preset",
+				"startTime": 0,
+				"startPolicy": "unknown",
+				"preset": {
+					"id": "custom",
+					"label": "",
+					"duration": 100,
+					"channels": {},
+					"params": {}
+				}
+			}
+		},
+		{
+			"name": "movement-start-policy-null",
+			"kind": "timeline.edit-movement",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "clip",
+				"movementId": "movement-1",
+				"action": "apply-preset",
+				"startTime": 0,
+				"startPolicy": null,
+				"preset": {
+					"id": "custom",
+					"label": "",
+					"duration": 100,
+					"channels": {},
+					"params": {}
+				}
+			}
+		},
+		{
+			"name": "movement-timing-policy-wrong-action",
+			"kind": "timeline.edit-movement",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "clip",
+				"movementId": "movement-1",
+				"action": "apply-preset",
+				"startTime": 0,
+				"timingPolicy": "exact",
+				"preset": {
+					"id": "custom",
+					"label": "",
+					"duration": 100,
+					"channels": {},
+					"params": {}
+				}
+			}
+		},
+		{
+			"name": "movement-preset-exact-negative-start",
+			"kind": "timeline.edit-movement",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "clip",
+				"movementId": "movement-1",
+				"action": "apply-preset",
+				"startTime": -1,
+				"startPolicy": "exact",
+				"preset": {
+					"id": "custom",
+					"label": "",
+					"duration": 100,
+					"channels": {},
+					"params": {}
+				}
+			}
+		},
+		{
+			"name": "movement-update-range-requires-change",
+			"kind": "timeline.edit-movement",
+			"path": ["payload", "duration"],
+			"omit": true
+		},
+		{
+			"name": "movement-preset-key-null-easing",
+			"kind": "timeline.edit-movement",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "clip",
+				"movementId": "movement-1",
+				"action": "apply-preset",
+				"startTime": 0,
+				"preset": {
+					"id": "custom",
+					"label": "",
+					"duration": 100,
+					"channels": {
+						"camera.fov": [{ "time": 0, "value": 75, "easing": null }]
+					},
+					"params": {}
+				}
+			}
+		},
+		{
+			"name": "mask-action-unknown",
+			"kind": "timeline.edit-mask",
+			"path": ["payload", "action"],
+			"value": "unknown"
+		},
+		{
+			"name": "mask-replace-list-forbids-mask-id",
+			"kind": "timeline.edit-mask",
+			"path": ["payload", "maskId"],
+			"value": "mask-freeform"
+		},
+		{
+			"name": "mask-body-missing-id",
+			"kind": "timeline.edit-mask",
+			"path": ["payload", "masks"],
+			"value": [{ "type": "freeform", "params": {} }]
+		},
+		{
+			"name": "mask-body-missing-type",
+			"kind": "timeline.edit-mask",
+			"path": ["payload", "masks"],
+			"value": [{ "id": "mask-freeform", "params": {} }]
+		},
+		{
+			"name": "mask-body-missing-params",
+			"kind": "timeline.edit-mask",
+			"path": ["payload", "masks"],
+			"value": [{ "id": "mask-freeform", "type": "freeform" }]
+		},
+		{
+			"name": "mask-body-params-null",
+			"kind": "timeline.edit-mask",
+			"path": ["payload", "masks"],
+			"value": [{ "id": "mask-freeform", "type": "freeform", "params": null }]
+		},
+		{
+			"name": "mask-body-params-array",
+			"kind": "timeline.edit-mask",
+			"path": ["payload", "masks"],
+			"value": [{ "id": "mask-freeform", "type": "freeform", "params": [] }]
+		},
+		{
+			"name": "mask-body-recursive-pixels",
+			"kind": "timeline.edit-mask",
+			"path": ["payload", "masks"],
+			"value": [
+				{
+					"id": "mask-freeform",
+					"type": "freeform",
+					"params": {},
+					"vendor": { "pixels": [0, 1] }
+				}
+			]
+		},
+		{
+			"name": "mask-body-recursive-buffer",
+			"kind": "timeline.edit-mask",
+			"path": ["payload", "masks"],
+			"value": [
+				{
+					"id": "mask-freeform",
+					"type": "freeform",
+					"params": { "future": { "buffer": [0, 1] } }
+				}
+			]
+		},
+		{
+			"name": "mask-body-recursive-image-data-url",
+			"kind": "timeline.edit-mask",
+			"path": ["payload", "masks"],
+			"value": [
+				{
+					"id": "mask-freeform",
+					"type": "freeform",
+					"params": {},
+					"vendor": { "preview": "data:image/png;base64,AAAA" }
+				}
+			]
+		},
+		{
+			"name": "mask-append-bounds-missing-rotation",
+			"kind": "timeline.edit-mask",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"elementId": "clip",
+				"sourceTrackId": "main",
+				"action": "append-point",
+				"maskId": "mask-freeform",
+				"pointId": "point-new",
+				"canvasPoint": { "x": 20, "y": 30 },
+				"bounds": { "cx": 0, "cy": 0, "width": 100, "height": 80 },
+				"localTime": 0
+			}
+		},
+		{
+			"name": "mask-append-bounds-unknown-field",
+			"kind": "timeline.edit-mask",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"elementId": "clip",
+				"sourceTrackId": "main",
+				"action": "append-point",
+				"maskId": "mask-freeform",
+				"pointId": "point-new",
+				"canvasPoint": { "x": 20, "y": 30 },
+				"bounds": {
+					"cx": 0,
+					"cy": 0,
+					"width": 100,
+					"height": 80,
+					"rotation": 0,
+					"x": 0
+				},
+				"localTime": 0
+			}
+		},
+		{
+			"name": "effect-add-missing-enabled",
+			"kind": "timeline.edit-effect",
+			"path": ["payload", "effect", "enabled"],
+			"omit": true
+		},
+		{
+			"name": "effect-add-forbidden-field",
+			"kind": "timeline.edit-effect",
+			"path": ["payload", "effectId"],
+			"value": "not-allowed"
+		},
+		{
+			"name": "effect-action-missing-id",
+			"kind": "timeline.edit-effect",
+			"path": ["payload", "effectId"],
+			"value": ""
+		},
+		{
+			"name": "edit-bookmark-action-null",
+			"kind": "timeline.edit-bookmark",
+			"path": ["payload", "action"],
+			"value": null
+		},
+		{
+			"name": "edit-bookmark-action-unknown",
+			"kind": "timeline.edit-bookmark",
+			"path": ["payload", "action"],
+			"value": "append"
+		},
+		{
+			"name": "edit-bookmark-time-null",
+			"kind": "timeline.edit-bookmark",
+			"path": ["payload", "time"],
+			"value": null
+		},
+		{
+			"name": "edit-bookmark-time-negative",
+			"kind": "timeline.edit-bookmark",
+			"path": ["payload", "time"],
+			"value": -1
+		},
+		{
+			"name": "edit-bookmark-time-fractional",
+			"kind": "timeline.edit-bookmark",
+			"path": ["payload", "time"],
+			"value": 0.5
+		},
+		{
+			"name": "edit-bookmark-time-unsafe",
+			"kind": "timeline.edit-bookmark",
+			"path": ["payload", "time"],
+			"value": 9007199254740992
+		},
+		{
+			"name": "edit-bookmark-snap-null",
+			"kind": "timeline.edit-bookmark",
+			"path": ["payload", "snapToFrame"],
+			"value": null
+		},
+		{
+			"name": "edit-bookmark-snap-nonboolean",
+			"kind": "timeline.edit-bookmark",
+			"path": ["payload", "snapToFrame"],
+			"value": 1
+		},
+		{
+			"name": "edit-bookmark-toggle-forbids-destination",
+			"kind": "timeline.edit-bookmark",
+			"path": ["payload", "toTime"],
+			"value": 80000
+		},
+		{
+			"name": "edit-bookmark-toggle-forbids-updates",
+			"kind": "timeline.edit-bookmark",
+			"path": ["payload", "updates"],
+			"value": {}
+		},
+		{
+			"name": "edit-bookmark-remove-forbids-destination",
+			"kind": "timeline.edit-bookmark",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"action": "remove",
+				"time": 60000,
+				"toTime": 80000
+			}
+		},
+		{
+			"name": "edit-bookmark-remove-forbids-updates",
+			"kind": "timeline.edit-bookmark",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"action": "remove",
+				"time": 60000,
+				"updates": {}
+			}
+		},
+		{
+			"name": "edit-bookmark-move-requires-destination",
+			"kind": "timeline.edit-bookmark",
+			"path": ["payload", "action"],
+			"value": "move"
+		},
+		{
+			"name": "edit-bookmark-move-destination-null",
+			"kind": "timeline.edit-bookmark",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"action": "move",
+				"time": 60000,
+				"toTime": null
+			}
+		},
+		{
+			"name": "edit-bookmark-move-destination-negative",
+			"kind": "timeline.edit-bookmark",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"action": "move",
+				"time": 60000,
+				"toTime": -1
+			}
+		},
+		{
+			"name": "edit-bookmark-move-destination-unsafe",
+			"kind": "timeline.edit-bookmark",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"action": "move",
+				"time": 60000,
+				"toTime": 9007199254740992
+			}
+		},
+		{
+			"name": "edit-bookmark-move-forbids-updates",
+			"kind": "timeline.edit-bookmark",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"action": "move",
+				"time": 60000,
+				"toTime": 80000,
+				"updates": {}
+			}
+		},
+		{
+			"name": "edit-bookmark-update-requires-updates",
+			"kind": "timeline.edit-bookmark",
+			"path": ["payload", "action"],
+			"value": "update"
+		},
+		{
+			"name": "edit-bookmark-update-updates-null",
+			"kind": "timeline.edit-bookmark",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"action": "update",
+				"time": 60000,
+				"updates": null
+			}
+		},
+		{
+			"name": "edit-bookmark-update-updates-array",
+			"kind": "timeline.edit-bookmark",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"action": "update",
+				"time": 60000,
+				"updates": []
+			}
+		},
+		{
+			"name": "edit-bookmark-update-forbids-destination",
+			"kind": "timeline.edit-bookmark",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"action": "update",
+				"time": 60000,
+				"updates": {},
+				"toTime": 80000
+			}
+		},
+		{
+			"name": "edit-bookmark-update-unknown-field",
+			"kind": "timeline.edit-bookmark",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"action": "update",
+				"time": 60000,
+				"updates": { "label": "Mark" }
+			}
+		},
+		{
+			"name": "edit-bookmark-update-note-nonstring",
+			"kind": "timeline.edit-bookmark",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"action": "update",
+				"time": 60000,
+				"updates": { "note": 1 }
+			}
+		},
+		{
+			"name": "edit-bookmark-update-color-nonstring",
+			"kind": "timeline.edit-bookmark",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"action": "update",
+				"time": 60000,
+				"updates": { "color": false }
+			}
+		},
+		{
+			"name": "edit-bookmark-update-duration-negative",
+			"kind": "timeline.edit-bookmark",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"action": "update",
+				"time": 60000,
+				"updates": { "duration": -1 }
+			}
+		},
+		{
+			"name": "edit-bookmark-update-duration-fractional",
+			"kind": "timeline.edit-bookmark",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"action": "update",
+				"time": 60000,
+				"updates": { "duration": 0.5 }
+			}
+		},
+		{
+			"name": "edit-bookmark-update-duration-unsafe",
+			"kind": "timeline.edit-bookmark",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"action": "update",
+				"time": 60000,
+				"updates": { "duration": 9007199254740992 }
+			}
+		},
+		{
+			"name": "track-state-needs-a-flag",
+			"kind": "timeline.set-track-state",
+			"path": ["payload", "muted"],
+			"omit": true
+		},
+		{
+			"name": "track-state-track-id-empty",
+			"kind": "timeline.set-track-state",
+			"path": ["payload", "trackId"],
+			"value": ""
+		},
+		{
+			"name": "track-state-track-id-null",
+			"kind": "timeline.set-track-state",
+			"path": ["payload", "trackId"],
+			"value": null
+		},
+		{
+			"name": "track-state-muted-null",
+			"kind": "timeline.set-track-state",
+			"path": ["payload", "muted"],
+			"value": null
+		},
+		{
+			"name": "track-state-hidden-null-with-valid-muted",
+			"kind": "timeline.set-track-state",
+			"path": ["payload", "hidden"],
+			"value": null
+		},
+		{
+			"name": "track-state-muted-string",
+			"kind": "timeline.set-track-state",
+			"path": ["payload", "muted"],
+			"value": "false"
+		},
+		{
+			"name": "track-state-hidden-number",
+			"kind": "timeline.set-track-state",
+			"path": ["payload", "hidden"],
+			"value": 0
+		},
+		{
+			"name": "track-state-rejects-source-track-id",
+			"kind": "timeline.set-track-state",
+			"path": ["payload", "sourceTrackId"],
+			"value": "main"
+		},
+		{
+			"name": "track-state-rejects-toggle",
+			"kind": "timeline.set-track-state",
+			"path": ["payload", "toggle"],
+			"value": true
+		},
+		{
+			"name": "track-placement-null",
+			"kind": "timeline.add-track",
+			"path": ["payload", "placement"],
+			"value": null
+		},
+		{
+			"name": "track-placement-unknown",
+			"kind": "timeline.add-track",
+			"path": ["payload", "placement"],
+			"value": "auto"
+		},
+		{
+			"name": "track-placement-object",
+			"kind": "timeline.add-track",
+			"path": ["payload", "placement"],
+			"value": { "mode": "default" }
+		},
+		{
+			"name": "unknown-envelope-field",
+			"kind": "timeline.delete",
+			"path": ["unexpected"],
+			"value": true
+		},
+		{
+			"name": "merge-key-number",
+			"kind": "timeline.delete",
+			"path": ["mergeKey"],
+			"value": 42
+		},
+		{
+			"name": "merge-key-object",
+			"kind": "timeline.delete",
+			"path": ["mergeKey"],
+			"value": {}
+		},
+		{
+			"name": "command-id-number",
+			"kind": "timeline.delete",
+			"path": ["commandId"],
+			"value": 42
+		},
+		{
+			"name": "scene-id-array",
+			"kind": "timeline.delete",
+			"path": ["sceneId"],
+			"value": []
+		},
+		{
+			"name": "revision-negative",
+			"kind": "timeline.delete",
+			"path": ["expectedRevision"],
+			"value": -1
+		},
+		{
+			"name": "revision-fractional",
+			"kind": "timeline.delete",
+			"path": ["expectedRevision"],
+			"value": 0.5
+		},
+		{
+			"name": "insert-track-number",
+			"kind": "timeline.insert",
+			"path": ["payload", "trackId"],
+			"value": 42
+		},
+		{
+			"name": "insert-unknown-element-field",
+			"kind": "timeline.insert",
+			"path": ["payload", "element", "extra"],
+			"value": true
+		},
+		{
+			"name": "insert-nested-param",
+			"kind": "timeline.insert",
+			"path": ["payload", "element", "params", "opacity"],
+			"value": {}
+		},
+		{
+			"name": "trim-duration-string",
+			"kind": "timeline.trim",
+			"path": ["payload", "duration"],
+			"value": "60000"
+		},
+		{
+			"name": "move-position-fractional",
+			"kind": "timeline.move",
+			"path": ["payload", "position"],
+			"value": 0.5
+		},
+		{
+			"name": "split-time-negative",
+			"kind": "timeline.split",
+			"path": ["payload", "splitAtTime"],
+			"value": -1
+		},
+		{
+			"name": "delete-element-null",
+			"kind": "timeline.delete",
+			"path": ["payload", "elementId"],
+			"value": null
+		},
+		{
+			"name": "ripple-invalid-policy",
+			"kind": "timeline.ripple-delete",
+			"path": ["payload", "gapPolicy"],
+			"value": "automatic"
+		},
+		{
+			"name": "track-type-unknown",
+			"kind": "timeline.add-track",
+			"path": ["payload", "type"],
+			"value": "camera"
+		},
+		{
+			"name": "track-id-missing",
+			"kind": "timeline.add-track",
+			"path": ["payload", "trackId"],
+			"omit": true
+		},
+		{
+			"name": "track-name-number",
+			"kind": "timeline.add-track",
+			"path": ["payload", "name"],
+			"value": 7
+		},
+		{
+			"name": "remove-track-id-number",
+			"kind": "timeline.remove-track",
+			"path": ["payload", "trackId"],
+			"value": 7
+		},
+		{
+			"name": "bookmark-time-negative",
+			"kind": "timeline.add-bookmark",
+			"path": ["payload", "time"],
+			"value": -1
+		},
+		{
+			"name": "bookmark-time-fractional",
+			"kind": "timeline.add-bookmark",
+			"path": ["payload", "time"],
+			"value": 0.5
+		},
+		{
+			"name": "bookmark-label-object",
+			"kind": "timeline.add-bookmark",
+			"path": ["payload", "label"],
+			"value": {}
+		},
+		{
+			"name": "transition-source-number",
+			"kind": "timeline.set-transition",
+			"path": ["payload", "elementAId"],
+			"value": 7
+		},
+		{
+			"name": "transition-body-array",
+			"kind": "timeline.set-transition",
+			"path": ["payload", "transition"],
+			"value": []
+		},
+		{
+			"name": "transition-id-missing",
+			"kind": "timeline.set-transition",
+			"path": ["payload", "transition", "id"],
+			"omit": true
+		},
+		{
+			"name": "transition-duration-negative",
+			"kind": "timeline.set-transition",
+			"path": ["payload", "transition", "duration"],
+			"value": -1
+		},
+		{
+			"name": "transition-params-array",
+			"kind": "timeline.set-transition",
+			"path": ["payload", "transition", "params"],
+			"value": []
+		},
+		{
+			"name": "transition-enabled-number",
+			"kind": "timeline.set-transition",
+			"path": ["payload", "transition", "enabled"],
+			"value": 1
+		},
+		{
+			"name": "transition-unknown-field",
+			"kind": "timeline.set-transition",
+			"path": ["payload", "transition", "extra"],
+			"value": true
+		},
+		{
+			"name": "remove-transition-target-missing",
+			"kind": "timeline.remove-transition",
+			"path": ["payload", "elementBId"],
+			"omit": true
+		},
+		{
+			"name": "effect-element-number",
+			"kind": "timeline.set-effect",
+			"path": ["payload", "elementId"],
+			"value": 7
+		},
+		{
+			"name": "effect-body-null",
+			"kind": "timeline.set-effect",
+			"path": ["payload", "effect"],
+			"value": null
+		},
+		{
+			"name": "effect-type-number",
+			"kind": "timeline.set-effect",
+			"path": ["payload", "effect", "type"],
+			"value": 7
+		},
+		{
+			"name": "effect-params-null",
+			"kind": "timeline.set-effect",
+			"path": ["payload", "effect", "params"],
+			"value": null
+		},
+		{
+			"name": "effect-params-array",
+			"kind": "timeline.set-effect",
+			"path": ["payload", "effect", "params"],
+			"value": []
+		},
+		{
+			"name": "effect-enabled-string",
+			"kind": "timeline.set-effect",
+			"path": ["payload", "effect", "enabled"],
+			"value": "yes"
+		},
+		{
+			"name": "effect-unknown-field",
+			"kind": "timeline.set-effect",
+			"path": ["payload", "effect", "extra"],
+			"value": true
+		},
+		{
+			"name": "remove-effect-id-array",
+			"kind": "timeline.remove-effect",
+			"path": ["payload", "effectId"],
+			"value": []
+		},
+		{
+			"name": "mask-body-string",
+			"kind": "timeline.set-mask",
+			"path": ["payload", "mask"],
+			"value": "mask"
+		},
+		{
+			"name": "mask-id-null",
+			"kind": "timeline.set-mask",
+			"path": ["payload", "mask", "id"],
+			"value": null
+		},
+		{
+			"name": "mask-type-number",
+			"kind": "timeline.set-mask",
+			"path": ["payload", "mask", "type"],
+			"value": 1
+		},
+		{
+			"name": "mask-unknown-field",
+			"kind": "timeline.set-mask",
+			"path": ["payload", "mask", "extra"],
+			"value": true
+		},
+		{
+			"name": "remove-mask-id-object",
+			"kind": "timeline.remove-mask",
+			"path": ["payload", "maskId"],
+			"value": {}
+		},
+		{
+			"name": "animation-property-number",
+			"kind": "timeline.set-animation",
+			"path": ["payload", "propertyPath"],
+			"value": 7
+		},
+		{
+			"name": "animation-keyframes-object",
+			"kind": "timeline.set-animation",
+			"path": ["payload", "keyframes"],
+			"value": {}
+		},
+		{
+			"name": "animation-keyframes-null",
+			"kind": "timeline.set-animation",
+			"path": ["payload", "keyframes"],
+			"value": null
+		},
+		{
+			"name": "remove-animation-property-missing",
+			"kind": "timeline.remove-animation",
+			"path": ["payload", "propertyPath"],
+			"omit": true
+		},
+		{
+			"name": "params-element-id-number",
+			"kind": "timeline.set-params",
+			"path": ["payload", "elementId"],
+			"value": 7
+		},
+		{
+			"name": "params-map-null",
+			"kind": "timeline.set-params",
+			"path": ["payload", "params"],
+			"value": null
+		},
+		{
+			"name": "params-map-array",
+			"kind": "timeline.set-params",
+			"path": ["payload", "params"],
+			"value": []
+		},
+		{
+			"name": "params-nested-object",
+			"kind": "timeline.set-params",
+			"path": ["payload", "params", "nested"],
+			"value": {}
+		},
+		{
+			"name": "params-nested-array",
+			"kind": "timeline.set-params",
+			"path": ["payload", "params", "nested"],
+			"value": []
+		},
+		{
+			"name": "nonempty-business-id-policy",
+			"kind": "timeline.remove-track",
+			"path": ["payload", "trackId"],
+			"value": ""
+		},
+		{
+			"name": "optional-merge-key-null",
+			"kind": "timeline.delete",
+			"path": ["mergeKey"],
+			"value": null
+		},
+		{
+			"name": "optional-track-name-null",
+			"kind": "timeline.add-track",
+			"path": ["payload", "name"],
+			"value": null
+		},
+		{
+			"name": "optional-bookmark-label-null",
+			"kind": "timeline.add-bookmark",
+			"path": ["payload", "label"],
+			"value": null
+		},
+		{
+			"name": "optional-trim-duration-null",
+			"kind": "timeline.trim",
+			"path": ["payload", "duration"],
+			"value": null
+		},
+		{
+			"name": "optional-effect-enabled-null",
+			"kind": "timeline.set-effect",
+			"path": ["payload", "effect", "enabled"],
+			"value": null
+		},
+		{
+			"name": "transition-add-source-track-missing",
+			"kind": "timeline.edit-transition",
+			"path": ["payload", "sourceTrackId"],
+			"omit": true
+		},
+		{
+			"name": "transition-add-duration-fractional",
+			"kind": "timeline.edit-transition",
+			"path": ["payload", "duration"],
+			"value": 1.5
+		},
+		{
+			"name": "transition-add-pixel-field",
+			"kind": "timeline.edit-transition",
+			"path": ["payload", "params"],
+			"value": { "pixelData": [1, 2, 3] }
+		},
+		{
+			"name": "transition-add-number-type",
+			"kind": "timeline.edit-transition",
+			"path": ["payload", "type"],
+			"value": 42
+		},
+		{
+			"name": "animation-descriptor-value-kind-invalid",
+			"kind": "timeline.edit-animation",
+			"path": ["payload", "descriptor", "value", "kind"],
+			"value": "array"
+		},
+		{
+			"name": "animation-empty-key-id-invalid",
+			"kind": "timeline.edit-animation",
+			"path": ["payload", "keyframeId"],
+			"value": ""
+		},
+		{
+			"name": "retime-maintain-pitch-type-invalid",
+			"kind": "timeline.edit-retime",
+			"path": ["payload", "maintainPitch"],
+			"value": 1
+		}
+	],
+	"accept": [
+		{
+			"name": "movement-timing-explicit-exact",
+			"kind": "timeline.edit-movement",
+			"path": ["payload", "timingPolicy"],
+			"value": "exact"
+		},
+		{
+			"name": "movement-clamp-to-start-negative-proposal",
+			"kind": "timeline.edit-movement",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "clip",
+				"movementId": "movement-1",
+				"action": "apply-preset",
+				"startTime": -1.5,
+				"startPolicy": "clamp-to-start",
+				"preset": {
+					"id": "custom",
+					"label": "",
+					"duration": 100,
+					"channels": {},
+					"params": {},
+					"relativeChannels": ["unknown", "unknown"]
+				}
+			}
+		},
+		{
+			"name": "movement-clamp-to-element-negative-proposal",
+			"kind": "timeline.edit-movement",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "clip",
+				"movementId": "movement-1",
+				"action": "apply-preset",
+				"startTime": -9007199254740991,
+				"startPolicy": "clamp-to-element",
+				"preset": {
+					"id": "custom",
+					"label": "",
+					"duration": 100,
+					"channels": {},
+					"params": {}
+				}
+			}
+		},
+		{
+			"name": "movement-move-negative-proposal",
+			"kind": "timeline.edit-movement",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "clip",
+				"movementId": "movement-1",
+				"action": "update-range",
+				"timingPolicy": "move",
+				"startTime": -1.5
+			}
+		},
+		{
+			"name": "movement-nudge-negative-proposal",
+			"kind": "timeline.edit-movement",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "clip",
+				"movementId": "movement-1",
+				"action": "update-range",
+				"timingPolicy": "nudge",
+				"startTime": -1.5
+			}
+		},
+		{
+			"name": "movement-resize-left-negative-proposal",
+			"kind": "timeline.edit-movement",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "clip",
+				"movementId": "movement-1",
+				"action": "update-range",
+				"timingPolicy": "resize-left",
+				"startTime": -1.5
+			}
+		},
+		{
+			"name": "movement-resize-right-negative-proposal",
+			"kind": "timeline.edit-movement",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"sourceTrackId": "main",
+				"elementId": "clip",
+				"movementId": "movement-1",
+				"action": "update-range",
+				"timingPolicy": "resize-right",
+				"duration": -1.5
+			}
+		},
+		{
+			"name": "portable-mask-body-point-and-future-metadata",
+			"kind": "timeline.edit-mask",
+			"path": ["payload", "masks"],
+			"value": [
+				{
+					"id": "mask-freeform",
+					"type": "freeform",
+					"params": {
+						"path": [
+							{
+								"id": "point-1",
+								"x": 1,
+								"y": 2,
+								"inX": 0,
+								"inY": 0,
+								"outX": 0,
+								"outY": 0,
+								"futurePoint": { "values": [null, false, 2.5] }
+							}
+						],
+						"futureParams": {
+							"nested": [null, true, 3, ["portable"], { "retained": false }]
+						}
+					},
+					"futureMask": { "enabled": true, "weight": 0.25, "optional": null }
+				}
+			]
+		},
+		{
+			"name": "track-state-both-explicit-flags",
+			"kind": "timeline.set-track-state",
+			"path": ["payload", "hidden"],
+			"value": true
+		},
+		{
+			"name": "track-state-hidden-only-false",
+			"kind": "timeline.set-track-state",
+			"path": ["payload"],
+			"value": { "payloadVersion": 1, "trackId": "main", "hidden": false }
+		},
+		{
+			"name": "track-default-placement",
+			"kind": "timeline.add-track",
+			"path": ["payload", "placement"],
+			"value": "default"
+		},
+		{
+			"name": "track-default-placement-with-explicit-index",
+			"kind": "timeline.add-track",
+			"path": ["payload"],
+			"value": {
+				"payloadVersion": 1,
+				"type": "effect",
+				"trackId": "fx",
+				"placement": "default",
+				"displayIndex": 3
+			}
+		},
+		{
+			"name": "empty-merge-key-is-a-string",
+			"kind": "timeline.delete",
+			"path": ["mergeKey"],
+			"value": ""
+		},
+		{
+			"name": "empty-optional-label-is-a-string",
+			"kind": "timeline.add-bookmark",
+			"path": ["payload", "label"],
+			"value": ""
+		},
+		{
+			"name": "opaque-transition-params",
+			"kind": "timeline.set-transition",
+			"path": ["payload", "transition", "params"],
+			"value": { "future": { "nested": [null, true, 3] } }
+		},
+		{
+			"name": "opaque-effect-params",
+			"kind": "timeline.set-effect",
+			"path": ["payload", "effect", "params"],
+			"value": { "future": { "nested": [null, true, 3] } }
+		},
+		{
+			"name": "opaque-mask-array",
+			"kind": "timeline.set-mask",
+			"path": ["payload", "mask", "params"],
+			"value": [null, { "future": true }]
+		},
+		{
+			"name": "opaque-mask-null",
+			"kind": "timeline.set-mask",
+			"path": ["payload", "mask", "params"],
+			"value": null
+		},
+		{
+			"name": "opaque-animation-values",
+			"kind": "timeline.set-animation",
+			"path": ["payload", "keyframes"],
+			"value": [null, true, 3, "future", [1], { "custom": {} }]
+		},
+		{
+			"name": "opaque-transition-add-nested-metadata",
+			"kind": "timeline.edit-transition",
+			"path": ["payload", "params"],
+			"value": {
+				"nested": { "unknown": [null, true, 3, { "future": "kept" }] }
+			}
+		}
+	]
+}

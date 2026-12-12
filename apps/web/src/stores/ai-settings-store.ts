@@ -1,0 +1,134 @@
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
+import type { ExpertRole } from "@/lib/ai/roles/expert-roles";
+import type { LLMProvider } from "rimeagent"
+
+export interface RoleLLMOverride {
+	enabled: boolean;
+	provider: LLMProvider;
+	baseUrl: string;
+	apiKey: string;
+	model: string;
+}
+
+interface AISettingsState {
+	llmProvider: LLMProvider;
+	llmBaseUrl: string;
+	llmApiKey: string;
+	llmModel: string;
+	roleOverrides: Partial<Record<ExpertRole, RoleLLMOverride>>;
+	setLLMConfig: (config: {
+		provider?: LLMProvider;
+		baseUrl?: string;
+		apiKey?: string;
+		model?: string;
+	}) => void;
+	resetLLMConfig: () => void;
+	toggleRoleOverride: (role: ExpertRole, enabled: boolean) => void;
+	setRoleOverrideConfig: (
+		role: ExpertRole,
+		config: {
+			provider?: LLMProvider;
+			baseUrl?: string;
+			apiKey?: string;
+			model?: string;
+		},
+	) => void;
+	resetRoleOverride: (role: ExpertRole) => void;
+	getConfigForRole: (role: ExpertRole) => {
+		provider: LLMProvider;
+		baseUrl: string;
+		apiKey: string;
+		model: string;
+	};
+}
+
+const DEFAULTS = {
+	llmProvider: "openai" as LLMProvider,
+	llmBaseUrl: "https://api.openai.com/v1",
+	llmApiKey: "",
+	llmModel: "gpt-4.1",
+};
+
+export const useAISettingsStore = create<AISettingsState>()(
+	persist(
+		(set, get) => ({
+			...DEFAULTS,
+			roleOverrides: {},
+			setLLMConfig: (config) =>
+				set((state) => ({
+					llmProvider: config.provider ?? state.llmProvider,
+					llmBaseUrl: config.baseUrl ?? state.llmBaseUrl,
+					llmApiKey: config.apiKey ?? state.llmApiKey,
+					llmModel: config.model ?? state.llmModel,
+				})),
+			resetLLMConfig: () => set({ ...DEFAULTS, roleOverrides: {} }),
+			toggleRoleOverride: (role, enabled) =>
+				set((state) => {
+					const existing = state.roleOverrides[role];
+					return {
+						roleOverrides: {
+							...state.roleOverrides,
+							[role]: {
+								enabled,
+								provider: existing?.provider ?? state.llmProvider,
+								baseUrl: existing?.baseUrl ?? state.llmBaseUrl,
+								apiKey: existing?.apiKey ?? state.llmApiKey,
+								model: existing?.model ?? state.llmModel,
+							},
+						},
+					};
+				}),
+			setRoleOverrideConfig: (role, config) =>
+				set((state) => {
+					const existing = state.roleOverrides[role];
+					if (!existing?.enabled) return state;
+					return {
+						roleOverrides: {
+							...state.roleOverrides,
+							[role]: {
+								...existing,
+								provider: config.provider ?? existing.provider,
+								baseUrl: config.baseUrl ?? existing.baseUrl,
+								apiKey: config.apiKey ?? existing.apiKey,
+								model: config.model ?? existing.model,
+							},
+						},
+					};
+				}),
+			resetRoleOverride: (role) =>
+				set((state) => {
+					const { [role]: _, ...rest } = state.roleOverrides;
+					return { roleOverrides: rest };
+				}),
+			getConfigForRole: (role) => {
+				const state = get();
+				const override = state.roleOverrides[role];
+				if (override?.enabled) {
+					return {
+						provider: override.provider,
+						baseUrl: override.baseUrl,
+						apiKey: override.apiKey,
+						model: override.model,
+					};
+				}
+				return {
+					provider: state.llmProvider,
+					baseUrl: state.llmBaseUrl,
+					apiKey: state.llmApiKey,
+					model: state.llmModel,
+				};
+			},
+		}),
+		{
+			name: "ai-settings",
+			partialize: (state) => ({
+				llmProvider: state.llmProvider,
+				llmBaseUrl: state.llmBaseUrl,
+				llmApiKey: state.llmApiKey,
+				llmModel: state.llmModel,
+				roleOverrides: state.roleOverrides,
+			}),
+		},
+	),
+);

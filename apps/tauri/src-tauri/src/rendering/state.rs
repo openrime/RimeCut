@@ -1,0 +1,236 @@
+use parking_lot::Mutex;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::Arc;
+
+use super::overlay::SurfaceOverlay;
+use super::texture_bridge::ReadbackRing;
+use compositor::Compositor;
+use effects::EffectPipeline;
+use gpu::GpuContext;
+#[cfg(target_os = "windows")]
+use gpu::YuvConverter;
+use masks::MaskFeatherPipeline;
+
+#[derive(Default)]
+pub struct RenderFontCache {
+    pub by_bytes: HashMap<Vec<u8>, Arc<compositor::RasterizerFont>>,
+    pub by_family: HashMap<String, Arc<compositor::RasterizerFont>>,
+}
+
+#[derive(Clone)]
+pub struct RenderState {
+    pub gpu: Arc<Mutex<Option<RenderRuntime>>>,
+    /// Serializes runtime construction. `gpu_init` awaits the device before
+    /// publishing it; two concurrent calls used to build two runtimes and the
+    /// later publish dropped the earlier one together with every texture,
+    /// program tap and readback ring uploaded into it.
+    pub gpu_init: Arc<tokio::sync::Mutex<()>>,
+    /// Publication counter for the runtime in `gpu`: 0 means "no runtime".
+    /// Frontends compare it to detect a host session that went away under them.
+    pub gpu_epoch: Arc<AtomicU64>,
+    pub fonts: Arc<Mutex<RenderFontCache>>,
+    #[cfg(target_os = "windows")]
+    pub windows_publications: Arc<super::windows_publication::WindowsPublicationQueue>,
+}
+
+impl RenderState {
+    pub fn new() -> Self {
+        Self {
+            gpu: Arc::new(Mutex::new(None)),
+            gpu_init: Arc::new(tokio::sync::Mutex::new(())),
+            gpu_epoch: Arc::new(AtomicU64::new(0)),
+            fonts: Arc::new(Mutex::new(RenderFontCache::default())),
+            #[cfg(target_os = "windows")]
+            windows_publications: Arc::new(
+                super::windows_publication::WindowsPublicationQueue::default(),
+            ),
+        }
+    }
+
+    /// Publish a freshly built runtime and return the new session epoch.
+    pub fn publish_runtime(&self, runtime: RenderRuntime) -> u64 {
+        #[cfg(target_os = "windows")]
+        self.windows_publications.bind_context(&runtime.context);
+        #[cfg(target_os = "windows")]
+        let device = runtime.context.device().clone();
+        let epoch = self.gpu_epoch.fetch_add(1, Ordering::SeqCst) + 1;
+        *self.gpu.lock() = Some(runtime);
+        #[cfg(target_os = "windows")]
+        self.start_publication_pump(epoch, device);
+        epoch
+    }
+
+    #[cfg(target_os = "windows")]
+    fn start_publication_pump(&self, epoch: u64, device: gpu::wgpu::Device) {
+        let state = self.clone();
+        // One task per GPU runtime, never one detached waiter per video frame.
+        // Idle previews still complete accepted GPU leases, including warmup.
+        tauri::async_runtime::spawn(async move {
+            let mut ticks = tokio::time::interval(std::time::Duration::from_millis(2));
+            loop {
+                ticks.tick().await;
+                let active = {
+                    let mut guard = state.gpu.lock();
+                    if state.gpu_epoch.load(Ordering::SeqCst) != epoch {
+                        false
+                    } else if let Some(runtime) = guard.as_mut() {
+                        if let Err(error) = state.windows_publications.drain(runtime) {
+                            eprintln!("[gpu] native publication failed: {error}");
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                };
+                // Poll outside the global GPU mutex; callbacks only release
+                // retained resources/events and never call back into plugins.
+                let _ = device.poll(gpu::wgpu::PollType::Poll);
+                if !active {
+                    break;
+                }
+            }
+        });
+    }
+
+    /// Session epoch of the published runtime, or 0 when there is none.
+    pub fn runtime_epoch(&self) -> u64 {
+        if self.gpu.lock().is_some() {
+            self.gpu_epoch.load(Ordering::SeqCst)
+        } else {
+            0
+        }
+    }
+
+    /// Read while the caller already holds `gpu`; avoids recursive locking.
+    pub(crate) fn runtime_epoch_unchecked(&self) -> u64 {
+        self.gpu_epoch.load(Ordering::SeqCst)
+    }
+
+    /// Error text for a command that arrived after the GPU session went away.
+    /// Rate-limited: a provider retry loop must not flood the host log.
+    pub fn missing_runtime(&self, site: &'static str) -> String {
+        static REPORTED: AtomicU32 = AtomicU32::new(0);
+        const LIMIT: u32 = 8;
+        if REPORTED.fetch_add(1, Ordering::Relaxed) < LIMIT {
+            eprintln!("[gpu] no runtime at {site}; the host GPU session is gone");
+        }
+        "GPU not initialized".to_owned()
+    }
+}
+
+pub struct RenderRuntime {
+    pub context: GpuContext,
+    pub compositor: Compositor,
+    pub effects: EffectPipeline,
+    pub masks: MaskFeatherPipeline,
+    pub readback_ring: Option<ReadbackRing>,
+    pub overlay: Option<SurfaceOverlay>,
+    #[cfg(target_os = "windows")]
+    pub yuv_converter: YuvConverter,
+    #[cfg(target_os = "windows")]
+    pub video_device: Option<gpu::native_codec::WindowsOn12Device>,
+    #[cfg(target_os = "windows")]
+    pub planar_generations: HashMap<String, u64>,
+    #[cfg(target_os = "windows")]
+    pub(super) planar_imports:
+        HashMap<(usize, u32), super::windows_publication::ImportedPlanarTexture>,
+    /// Imported Windows export-ring targets, owned by this GPU device.
+    #[cfg(target_os = "windows")]
+    pub export_targets: Vec<(u64, gpu::wgpu::Texture)>,
+}
+
+#[cfg(target_os = "android")]
+use gpu::native_codec as native_gpu;
+impl RenderRuntime {
+    pub fn release_texture(&mut self, texture_id: &str) {
+        #[cfg(target_os = "windows")]
+        {
+            self.planar_imports
+                .retain(|_, imported| imported.owner != texture_id);
+        }
+        self.compositor.release_texture(texture_id);
+    }
+
+    /// Builds the single GPU runtime. Plugin shaders and passes arrive through
+    /// the shared render registration/submission commands, so nothing
+    /// GPU-shaped is instantiated from a plugin descriptor here.
+    pub async fn new(_window: &tauri::WebviewWindow) -> Result<Self, String> {
+        #[cfg(target_os = "windows")]
+        let mut overlay = None;
+        #[cfg(not(target_os = "windows"))]
+        let overlay = None;
+        #[cfg(target_os = "android")]
+        let context = {
+            let descriptor = native_gpu::AndroidAhbDescriptor::rgba_sampled_color_output(1, 1);
+            native_gpu::create_android_interop_gpu_context(descriptor)
+                .await
+                .map(|(context, _probe)| context)
+                .map_err(|error| error.to_string())?
+        };
+
+        #[cfg(not(target_os = "android"))]
+        let context = {
+            let instance = GpuContext::create_instance().await;
+            #[cfg(target_os = "windows")]
+            if std::env::var("RIMECUT_NATIVE_PREVIEW_SURFACE").as_deref() == Ok("1") {
+                overlay = Some(create_preview_overlay(_window, instance.clone()).await?);
+            }
+            GpuContext::new_with_instance_and_surface(
+                instance,
+                overlay.as_ref().map(SurfaceOverlay::surface),
+            )
+            .await
+            .map_err(|e| e.to_string())?
+        };
+
+        let compositor = Compositor::new(&context);
+        let effects = EffectPipeline::new(&context);
+        let masks = MaskFeatherPipeline::new(&context);
+
+        #[cfg(target_os = "windows")]
+        let yuv_converter = YuvConverter::new(&context);
+        #[cfg(target_os = "windows")]
+        let video_device = match gpu::native_codec::WindowsOn12Device::new(&context) {
+            Ok(device) => Some(device),
+            Err(error) => {
+                eprintln!("[gpu] native video device unavailable: {error}");
+                None
+            }
+        };
+        Ok(Self {
+            context,
+            compositor,
+            effects,
+            masks,
+            readback_ring: None,
+            overlay,
+            #[cfg(target_os = "windows")]
+            yuv_converter,
+            #[cfg(target_os = "windows")]
+            video_device,
+            #[cfg(target_os = "windows")]
+            planar_generations: HashMap::new(),
+            #[cfg(target_os = "windows")]
+            planar_imports: HashMap::new(),
+            #[cfg(target_os = "windows")]
+            export_targets: Vec::with_capacity(3),
+        })
+    }
+}
+
+#[cfg(target_os = "windows")]
+async fn create_preview_overlay(
+    window: &tauri::WebviewWindow,
+    instance: gpu::wgpu::Instance,
+) -> Result<SurfaceOverlay, String> {
+    let hwnd = window.hwnd().map_err(|error| error.to_string())?.0 as usize;
+    let (send, receive) = tokio::sync::oneshot::channel();
+    window
+        .run_on_main_thread(move || {
+            let result = unsafe { SurfaceOverlay::new(hwnd as *mut std::ffi::c_void, &instance) };
+            let _ = send.send(result);
+        })
+        .map_err(|error| error.to_string())?;
+    receive.await.map_err(|error| error.to_string())?
+}

@@ -1,0 +1,608 @@
+{
+	"skills": [
+		{
+			"id": "media-library",
+			"name": "Media Library & Assets",
+			"triggers": [
+				"素材",
+				"媒体",
+				"资源",
+				"导入",
+				"library",
+				"asset",
+				"media",
+				"browse",
+				"import",
+				"available",
+				"视频",
+				"图片",
+				"音频"
+			],
+			"sections": {
+				"quickStart": "list_media() → see all available assets\nlist_media({ type: \"video\" }) → filter by type",
+				"patterns": [
+					{
+						"title": "Browse All Assets",
+						"code": "list_media()"
+					},
+					{
+						"title": "Find Video/Image Assets",
+						"code": "list_media({ type: \"video\" })"
+					},
+					{
+						"title": "Find Audio Assets",
+						"code": "list_media({ type: \"audio\" })"
+					}
+				],
+				"gotchas": [
+					"Call list_media before add_video/add_audio to discover available assets and their IDs",
+					"Assets can be referenced by full ID, 8-char ID prefix, or name (fuzzy match)",
+					"Media types: video, image, audio"
+				],
+				"apiQuickRef": [
+					"list_media(type?) → list all media assets, optionally filtered by type"
+				]
+			},
+			"relatedSkills": ["clip-editing", "audio-mixing", "timeline-management"]
+		},
+		{
+			"id": "transitions",
+			"name": "Transition Effects",
+			"triggers": [
+				"转场",
+				"过渡",
+				"淡入",
+				"淡出",
+				"dissolve",
+				"fade",
+				"transition",
+				"wipe",
+				"burn",
+				"glitch"
+			],
+			"sections": {
+				"quickStart": "1. get_timeline → find adjacent clips\n2. list_transitions → see types\n3. add_transition({ transitionType: \"Cross Dissolve\", duration: 1.0 })",
+				"patterns": [
+					{
+						"title": "Cross Dissolve (standard)",
+						"code": "add_transition({ transitionType: \"Cross Dissolve\", elementAId: \"<A>\", elementBId: \"<B>\", duration: 1.0 })"
+					},
+					{
+						"title": "Fade to Black (scene change)",
+						"code": "add_transition({ transitionType: \"Fade Black\", duration: 1.5 })"
+					},
+					{
+						"title": "Replace existing transition",
+						"code": "remove_transition({ trackId: \"<track>\", elementAId: \"<A>\", elementBId: \"<B>\" })\nadd_transition({ transitionType: \"Burn\", elementAId: \"<A>\", elementBId: \"<B>\", duration: 0.5 })"
+					}
+				],
+				"gotchas": [
+					"Both elements MUST be on the same video track",
+					"Elements must be adjacent — no gap between them",
+					"Only one transition per cut point; remove_transition first if replacing",
+					"Duration range: 0.3-2.0s typical; default 1.0s",
+					"If elementAId/elementBId omitted, auto-detects from selection/playhead",
+					"Transition type supports fuzzy matching: display name, type key, or keyword"
+				],
+				"apiQuickRef": [
+					"list_transitions() → available transition types with display names",
+					"add_transition(transitionType, duration?, elementAId?, elementBId?) → add",
+					"remove_transition(trackId, elementAId, elementBId) → remove existing",
+					"set_transition_duration(trackId, elementAId, elementBId, duration) → adjust"
+				]
+			},
+			"relatedSkills": ["clip-editing", "timeline-management"]
+		},
+		{
+			"id": "text-overlay",
+			"name": "Text & Title Overlays",
+			"triggers": [
+				"文字",
+				"字幕",
+				"标题",
+				"caption",
+				"title",
+				"text",
+				"subtitle",
+				"lower third",
+				"水印",
+				"watermark"
+			],
+			"sections": {
+				"quickStart": "add_text({ content: \"Title\", startTime: 0, duration: 3, fontSize: 20 })",
+				"patterns": [
+					{
+						"title": "Centered Title",
+						"code": "add_text({ content: \"My Title\", startTime: 0, duration: 5, fontSize: 24, color: \"#ffffff\" })"
+					},
+					{
+						"title": "Lower Third Caption",
+						"code": "add_text({ content: \"Speaker Name\", startTime: 2.5, duration: 4, fontSize: 12 })\n// For a 1920x1080 canvas, center0 pixels:\nupdate_element({ elementId: \"<text>\", transform: { positionX: 0, positionY: 378 } })"
+					},
+					{
+						"title": "Animated Fade-In Title",
+						"code": "add_text({ content: \"Title\", startTime: 0, duration: 5, fontSize: 24 })\nupsert_keyframe({ elementId: \"<text>\", propertyPath: \"opacity\", time: 0, value: 0 })\nupsert_keyframe({ elementId: \"<text>\", propertyPath: \"opacity\", time: 1, value: 1 })"
+					}
+				],
+				"gotchas": [
+					"fontSize default is 15; Title: 20-30, Caption: 10-15, Label: 8-10",
+					"Auto-placed on Overlay track; use center0 pixel offsets (0,0) for canvas center",
+					"Use update_element to reposition after creation",
+					"For animated text, add keyframes with upsert_keyframe after creation",
+					"Color defaults to #ffffff; use dark colors on light backgrounds"
+				],
+				"apiQuickRef": [
+					"add_text(content, startTime, duration, fontSize?, color?) → create text",
+					"update_element(elementId, transform?, opacity?) → reposition/restyle",
+					"upsert_keyframe(elementId, \"opacity\", time, value) → animate"
+				]
+			},
+			"relatedSkills": ["keyframe-animation"]
+		},
+		{
+			"id": "clip-editing",
+			"name": "Clip Editing & Arrangement",
+			"triggers": [
+				"剪切",
+				"裁剪",
+				"分割",
+				"删除",
+				"移动",
+				"速度",
+				"split",
+				"trim",
+				"cut",
+				"speed",
+				"arrange",
+				"rearrange",
+				"复制",
+				"duplicate"
+			],
+			"sections": {
+				"quickStart": "1. get_timeline → understand current layout\n2. split_element / trim_element / move_element as needed\n3. get_timeline → verify result",
+				"patterns": [
+					{
+						"title": "Split and Remove Middle Section",
+						"code": "split_element({ elementId: \"clip1\", time: 5.0 })\nget_timeline() // MUST re-query to get new IDs\nsplit_element({ elementId: \"<new-clip-id>\", time: 10.0 })\nget_timeline()\ndelete_elements({ elementIds: [\"<middle-section-id>\"] })"
+					},
+					{
+						"title": "Speed Ramp",
+						"code": "split_element({ elementId: \"clip1\", time: 3.0 })\nget_timeline()\nset_speed({ elementId: \"<second-half>\", speed: 2.0 })"
+					},
+					{
+						"title": "Trim to Exact Duration",
+						"code": "trim_element({ elementId: \"clip1\", trimStart: 2.0, trimEnd: 1.5 })"
+					}
+				],
+				"gotchas": [
+					"After split, original element gets trimmed and a NEW element is created with a NEW ID",
+					"ALWAYS call get_timeline after split to get the new element IDs",
+					"trim_element's trimStart/trimEnd are relative to media source, not timeline position",
+					"move_element to wrong track type will fail — check video→Main/Overlay, audio→Audio",
+					"set_speed changes visible duration proportionally (2x speed = half duration)"
+				],
+				"apiQuickRef": [
+					"split_element(elementId, time) → split at time",
+					"trim_element(elementId, trimStart, trimEnd, startTime?, duration?) → adjust in/out",
+					"delete_elements(elementIds[]) → remove",
+					"duplicate_elements(elementIds[]) → copy",
+					"move_element(elementId, startTime, targetTrackId?) → reposition",
+					"set_speed(elementId, speed) → playback speed"
+				]
+			},
+			"relatedSkills": ["timeline-management", "transitions"]
+		},
+		{
+			"id": "effects-color",
+			"name": "Effects & Color Grading",
+			"triggers": [
+				"特效",
+				"滤镜",
+				"调色",
+				"LUT",
+				"effect",
+				"filter",
+				"color grade",
+				"色彩",
+				"风格化"
+			],
+			"sections": {
+				"quickStart": "1. list_effects() or list_luts() → see available options\n2. add_effect / add_lut to apply",
+				"patterns": [
+					{
+						"title": "Apply LUT Color Grade",
+						"code": "list_luts()\nadd_lut({ lutId: \"<lut-id>\", elementId: \"<target>\" })"
+					},
+					{
+						"title": "Add Standalone Effect",
+						"code": "list_effects()\nadd_effect({ effectType: \"<type>\", startTime: 0, duration: 5 })"
+					},
+					{
+						"title": "Browse LUTs by Category",
+						"code": "list_luts({ category: \"fujifilm\" })"
+					}
+				],
+				"gotchas": [
+					"Always call list_effects/list_luts first — effect/LUT IDs are not guessable",
+					"Effects are standalone overlay elements; LUTs apply to specific elements",
+					"add_effect default duration is 5s, placed at playhead if startTime omitted",
+					"LUT categories: apple, bw, color, fujifilm, picturefx, pixelmator"
+				],
+				"apiQuickRef": [
+					"list_effects() → available effect types",
+					"add_effect(effectType, startTime?, duration?) → add",
+					"list_luts(category?) → available LUT presets",
+					"add_lut(lutId, elementId?) → apply"
+				]
+			},
+			"relatedSkills": ["clip-editing"]
+		},
+		{
+			"id": "audio-mixing",
+			"name": "Audio Editing & Mixing",
+			"triggers": [
+				"音频",
+				"音乐",
+				"音量",
+				"配音",
+				"audio",
+				"music",
+				"volume",
+				"voice",
+				"sound",
+				"BGM",
+				"混音"
+			],
+			"sections": {
+				"quickStart": "list_media({ type: \"audio\" }) → discover audio assets\nadd_audio({ mediaId: \"...\", startTime: 0 })\nset_element_volume({ elementId: \"...\", volume: 0.5 })",
+				"patterns": [
+					{
+						"title": "BGM with Fade In/Out",
+						"code": "add_audio({ mediaId: \"bgm\", startTime: 0 })\nupsert_keyframe({ elementId: \"<audio>\", propertyPath: \"volume\", time: 0, value: 0 })\nupsert_keyframe({ elementId: \"<audio>\", propertyPath: \"volume\", time: 2, value: 0.3 })\nupsert_keyframe({ elementId: \"<audio>\", propertyPath: \"volume\", time: 28, value: 0.3 })\nupsert_keyframe({ elementId: \"<audio>\", propertyPath: \"volume\", time: 30, value: 0 })"
+					},
+					{
+						"title": "Duck BGM Under Voice",
+						"code": "// Set BGM to low level\nset_element_volume({ elementId: \"<bgm>\", volume: 0.2 })\n// Keep voice at high level\nset_element_volume({ elementId: \"<voice>\", volume: 0.9 })"
+					}
+				],
+				"gotchas": [
+					"Audio elements can ONLY go on Audio tracks",
+					"Volume range: 0-1 (0.5 is typical for background music under voice)",
+					"Use keyframes for fade in/out — no built-in fade parameter",
+					"Recommended levels: Voice 0.8-1.0, BGM 0.15-0.3 (under voice), SFX 0.4-0.6"
+				],
+				"apiQuickRef": [
+					"add_audio(mediaId, startTime?, duration?) → add audio",
+					"set_element_volume(elementId, volume) → set volume 0-1",
+					"upsert_keyframe(elementId, \"volume\", time, value) → volume automation"
+				]
+			},
+			"relatedSkills": ["keyframe-animation"]
+		},
+		{
+			"id": "keyframe-animation",
+			"name": "Keyframe Animation",
+			"triggers": [
+				"关键帧",
+				"动画",
+				"缓动",
+				"keyframe",
+				"animate",
+				"easing",
+				"motion",
+				"运动"
+			],
+			"sections": {
+				"quickStart": "list_animatable_properties({ elementId: \"...\" })\nupsert_keyframe({ elementId: \"...\", propertyPath: \"transform.positionX\", time: 0, value: 0, interpolation: \"linear\" })\nupsert_keyframe({ elementId: \"...\", propertyPath: \"transform.positionX\", time: 2, value: 120 })\nget_keyframes({ elementId: \"...\", propertyPath: \"transform.positionX\" })",
+				"patterns": [
+					{
+						"title": "Ken Burns (Slow Zoom + Pan)",
+						"code": "upsert_keyframe({ elementId: \"img\", propertyPath: \"transform.scaleX\", time: 0, value: 1.0 })\nupsert_keyframe({ elementId: \"img\", propertyPath: \"transform.scaleY\", time: 0, value: 1.0 })\nupsert_keyframe({ elementId: \"img\", propertyPath: \"transform.scaleX\", time: 5, value: 1.3 })\nupsert_keyframe({ elementId: \"img\", propertyPath: \"transform.scaleY\", time: 5, value: 1.3 })\nupsert_keyframe({ elementId: \"img\", propertyPath: \"transform.positionX\", time: 0, value: 0 })\nupsert_keyframe({ elementId: \"img\", propertyPath: \"transform.positionX\", time: 5, value: 120 })"
+					},
+					{
+						"title": "Fade In Element",
+						"code": "upsert_keyframe({ elementId: \"el\", propertyPath: \"opacity\", time: 0, value: 0 })\nupsert_keyframe({ elementId: \"el\", propertyPath: \"opacity\", time: 1, value: 1 })"
+					}
+				],
+				"gotchas": [
+					"Keyframe time is relative to element's own start (local time), NOT timeline time",
+					"Discover actual animatable paths and mask/effect IDs with list_animatable_properties; never infer supported plugin properties",
+					"Position uses center0 pixel offsets (0,0=center), not normalized 0-1",
+					"Need at least 2 keyframes to create animation",
+					"Interpolation options: linear (default), hold, bezier"
+				],
+				"apiQuickRef": [
+					"list_animatable_properties(elementId) → paths, target IDs, units, components and ranges",
+					"get_keyframes(elementId, propertyPath?) → actual IDs, local seconds, values, interpolation and component curves",
+					"upsert_keyframe(elementId, propertyPath, time, value, interpolation?) → persisted IDs; number|string|boolean, CSS color strings",
+					"move_keyframe(elementId, propertyPath, keyframeId, time) → move key/group in local seconds",
+					"update_keyframe_curve(elementId, propertyPath, keyframeId, componentKey, patch) → scalar curves; dt signed local seconds, dv native scalar delta",
+					"remove_keyframe(elementId, propertyPath, keyframeId) → delete exact key/group (not by time)"
+				]
+			},
+			"relatedSkills": ["text-overlay", "clip-editing"]
+		},
+		{
+			"id": "timeline-management",
+			"name": "Timeline & Track Management",
+			"triggers": [
+				"时间线",
+				"轨道",
+				"播放",
+				"timeline",
+				"track",
+				"seek",
+				"playhead",
+				"撤销",
+				"undo"
+			],
+			"sections": {
+				"quickStart": "get_timeline() → view current state\nseek({ time: 5.0 }) → move playhead",
+				"patterns": [
+					{
+						"title": "Inspect Before Edit",
+						"code": "get_timeline()\n// Read track structure, element positions, IDs"
+					},
+					{
+						"title": "Add Overlay Track",
+						"code": "add_track({ type: \"overlay\" })\nget_timeline() // confirm new track ID"
+					}
+				],
+				"gotchas": [
+					"Call get_timeline before modifications (silently, without telling the user)",
+					"Track types: Main (one, video), Overlay[N] (text/video/image), Audio[N]",
+					"Time is always in seconds — system converts to ticks internally (120,000 ticks/sec)",
+					"Elements can be referenced by: full ID, 8-char prefix, name, or index",
+					"After any split/delete/move, call get_timeline again to refresh state"
+				],
+				"apiQuickRef": [
+					"get_timeline() → full state snapshot",
+					"seek(time) → move playhead",
+					"add_track(type) → create new track (overlay or audio)",
+					"undo() → undo last operation",
+					"redo() → redo last undone"
+				]
+			},
+			"relatedSkills": ["clip-editing"]
+		},
+		{
+			"id": "project-workflow",
+			"name": "Project Workflow & Stages",
+			"triggers": [
+				"工作流",
+				"流程",
+				"粗剪",
+				"精剪",
+				"picture lock",
+				"workflow",
+				"stage",
+				"rough cut",
+				"fine cut",
+				"assembly",
+				"锁定",
+				"阶段"
+			],
+			"sections": {
+				"quickStart": "1. list_media() → discover available assets\n2. Rough cut → 3. Fine cut → 4. Picture Lock → 5. Audio/Color/Export",
+				"patterns": [
+					{
+						"title": "Standard Editing Workflow",
+						"code": "// Phase 0: Discover Assets\nlist_media()\n// Phase 1: Rough Cut\nget_timeline()\nadd_video({ mediaId: \"clip1\", startTime: 0 })\nadd_video({ mediaId: \"clip2\" })\n// Phase 2: Fine Cut\ntrim_element({ elementId: \"<clip1>\", trimStart: 2, trimEnd: 1 })\n// Phase 3: Transitions\nadd_transition({ transitionType: \"Cross Dissolve\", duration: 1.0 })\n// Phase 4: Text & Audio\nadd_text({ content: \"Title\", startTime: 0, duration: 3 })\nadd_audio({ mediaId: \"bgm\", startTime: 0 })"
+					},
+					{
+						"title": "Rough to Fine Cut",
+						"code": "get_timeline() // review structure\ntrim_element({ elementId: \"<clip>\", trimStart: 1.5, trimEnd: 0.8 }) // tighten\nmove_element({ elementId: \"<clip>\", startTime: <new-time> }) // close gaps"
+					}
+				],
+				"gotchas": [
+					"Always work in order: rough cut → fine cut → transitions → text → color → audio (recommended, not required — users may start at any phase)",
+					"After Picture Lock, do NOT add/remove video frames — it breaks audio and color sync",
+					"Save audio mixing and color grading for AFTER video editing is finalized",
+					"Use proxy workflow for 4K/6K footage to avoid performance issues",
+					"For collaborative projects, use Frame.io-style review before locking"
+				],
+				"apiQuickRef": [
+					"get_timeline() → inspect current state before each phase (silently)",
+					"add_video/add_audio/add_text → place media in correct phase order",
+					"trim_element/split_element → refine during fine cut phase",
+					"add_transition → add only after clips are in final position"
+				]
+			},
+			"relatedSkills": ["clip-editing", "timeline-management"]
+		},
+		{
+			"id": "export-delivery",
+			"name": "Export & Delivery",
+			"triggers": [
+				"导出",
+				"输出",
+				"渲染",
+				"编码",
+				"格式",
+				"export",
+				"render",
+				"codec",
+				"format",
+				"delivery",
+				"YouTube",
+				"TikTok",
+				"Instagram"
+			],
+			"sections": {
+				"quickStart": "Choose codec and settings based on target platform, then export at recommended bitrate",
+				"patterns": [
+					{
+						"title": "YouTube 4K Export",
+						"code": "// MP4, H.264 or H.265, 3840x2160, 45-60 Mbps, 24/30fps\n// Audio: AAC 48kHz stereo, -14 LUFS"
+					},
+					{
+						"title": "TikTok/Reels Vertical Export",
+						"code": "// MP4, H.264, 1080x1920 (9:16), 10-15 Mbps, 30fps\n// Consider auto-reframe for 16:9 → 9:16 conversion"
+					},
+					{
+						"title": "Archive Master",
+						"code": "// ProRes 422 HQ or ProRes 4444, full resolution\n// Keep clean version (no titles/graphics) as Gold Master"
+					}
+				],
+				"gotchas": [
+					"Always export at higher bitrate than platform minimum — platforms re-compress your video",
+					"Switch from proxy back to full-resolution before final export",
+					"Match frame rate to source material (don't export 24fps source at 30fps)",
+					"For HDR: use Rec.2020 color space with ST.2084 (PQ) transfer and include MaxCLL/MaxFALL metadata",
+					"File naming: ProjectName_V01_FINAL_YYYYMMDD format"
+				],
+				"apiQuickRef": [
+					"Codec vs Container: H.264 (codec) inside .mp4 (container)",
+					"File Size = [Bitrate (Mbps) × Duration (sec)] / 8",
+					"VBR preferred over CBR for delivery",
+					"ProRes 422 HQ: 10-bit professional standard",
+					"ProRes 4444: 12-bit with alpha channel support"
+				]
+			},
+			"relatedSkills": ["timeline-management"]
+		},
+		{
+			"id": "editing-theory",
+			"name": "Editing Theory & Techniques",
+			"triggers": [
+				"理论",
+				"剪辑理论",
+				"J-cut",
+				"L-cut",
+				"match cut",
+				"匹配",
+				"蒙太奇",
+				"节奏",
+				"theory",
+				"technique",
+				"pacing",
+				"montage",
+				"continuity",
+				"连续性"
+			],
+			"sections": {
+				"quickStart": "Apply cut types (J/L/match/jump) based on emotional context and pacing needs",
+				"patterns": [
+					{
+						"title": "J-Cut Setup",
+						"code": "// Next scene's audio enters 1-2s before its video\nadd_audio({ mediaId: \"<next-scene-audio>\", startTime: <scene-B-start - 1.5> })\nupsert_keyframe(audioId, \"volume\", 0, 0)\nupsert_keyframe(audioId, \"volume\", 1.0, 0.8)"
+					},
+					{
+						"title": "L-Cut Setup",
+						"code": "// Current scene's audio continues 1-2s into next scene's video\n// Extend audio A past its video endpoint\nupsert_keyframe(audioA, \"volume\", trailStart, 0.8)\nupsert_keyframe(audioA, \"volume\", trailEnd, 0)"
+					},
+					{
+						"title": "Cutting on Action",
+						"code": "// Split mid-movement to make the cut invisible\nsplit_element({ elementId: \"<clip>\", time: <mid-action-time> })\nget_timeline()"
+					}
+				],
+				"gotchas": [
+					"Rule of Six: Emotion (51%) > Story (23%) > Rhythm (10%) > Eye Trace (7%) > 2D Plane (5%) > 3D Space (4%)",
+					"J-cuts prepare the viewer for the next scene; L-cuts carry emotion forward",
+					"Match cuts need visual or audio similarity between exit and entry frames",
+					"Cutting exactly on music beats gets monotonous — try 2-3 frames off-beat for organic feel",
+					"180-degree rule: keep camera on one side of the action axis to avoid disorientation"
+				],
+				"apiQuickRef": [
+					"split_element(elementId, time) → cut at specific moment",
+					"trim_element(elementId, trimStart, trimEnd) → tighten clip boundaries",
+					"add_audio(mediaId, startTime) → place audio for J/L cuts",
+					"upsert_keyframe(elementId, \"volume\", time, value) → fade audio for split edits"
+				]
+			},
+			"relatedSkills": ["clip-editing", "audio-mixing", "transitions"]
+		},
+		{
+			"id": "color-science",
+			"name": "Color Science & Grading",
+			"triggers": [
+				"色彩科学",
+				"色彩空间",
+				"ACES",
+				"CST",
+				"scopes",
+				"waveform",
+				"vectorscope",
+				"bit depth",
+				"位深",
+				"色域",
+				"color science",
+				"color space",
+				"grading theory"
+			],
+			"sections": {
+				"quickStart": "1. list_luts() → browse available presets\n2. Apply correction LUT for LOG→Rec.709\n3. Apply creative LUT for look development",
+				"patterns": [
+					{
+						"title": "Apply Consistent Color Across All Clips",
+						"code": "list_luts()\nget_timeline() // find all clips\n// Apply same LUT category for consistency\nadd_lut({ lutId: \"<lut>\", elementId: \"<clip1>\" })\nadd_lut({ lutId: \"<lut>\", elementId: \"<clip2>\" })"
+					},
+					{
+						"title": "Browse by LUT Category",
+						"code": "list_luts({ category: \"fujifilm\" }) // warm film look\nlist_luts({ category: \"bw\" }) // black & white"
+					}
+				],
+				"gotchas": [
+					"CST preserves data mathematically; LUTs are fixed masks that can clip highlights/shadows",
+					"Always color grade AFTER picture lock — frame changes break color consistency",
+					"10-bit required for professional grading (8-bit shows banding in gradients)",
+					"Use Waveform scope: 0-100 IRE, above=clipped, below=crushed",
+					"Skin tones should fall on the Vectorscope skin tone line regardless of ethnicity",
+					"Chroma subsampling: 4:2:2+ needed for green screen/keying work"
+				],
+				"apiQuickRef": [
+					"list_luts(category?) → browse available LUT presets by category",
+					"add_lut(lutId, elementId?) → apply LUT to specific element",
+					"list_effects() → check for color-related effects"
+				]
+			},
+			"relatedSkills": ["effects-color"]
+		},
+		{
+			"id": "quality-control",
+			"name": "Quality Control & Review",
+			"triggers": [
+				"质量",
+				"检查",
+				"质控",
+				"QC",
+				"闪帧",
+				"同步",
+				"审查",
+				"quality",
+				"check",
+				"review",
+				"flash frame",
+				"sync",
+				"验收"
+			],
+			"sections": {
+				"quickStart": "get_timeline() → inspect for gaps, overlaps, and missing elements before export",
+				"patterns": [
+					{
+						"title": "Pre-Export Checklist",
+						"code": "get_timeline() // check for:\n// 1. Flash frames (gaps between cuts)\n// 2. Audio-video sync\n// 3. All text elements visible and correctly timed\n// 4. Transitions rendering correctly\n// 5. Consistent color across scenes"
+					},
+					{
+						"title": "Fix Flash Frames",
+						"code": "get_timeline() // find gaps between clips\nmove_element({ elementId: \"<next-clip>\", startTime: <prev-clip-end> }) // close gap"
+					}
+				],
+				"gotchas": [
+					"Always switch from proxy to full-resolution before final export",
+					"Check first and last frames of final render for stray content",
+					"Audio levels must be within target LUFS range (-14 for YouTube, -23 for TV)",
+					"Verify aspect ratio matches target platform (16:9 vs 9:16)",
+					"Watch final render on a different device/monitor to catch issues",
+					"Don't leave muted reference tracks or guide clips in the timeline"
+				],
+				"apiQuickRef": [
+					"get_timeline() → full state inspection",
+					"seek(time) → jump to specific points for review",
+					"undo() → revert if issues found"
+				]
+			},
+			"relatedSkills": ["timeline-management", "export-delivery"]
+		}
+	]
+}

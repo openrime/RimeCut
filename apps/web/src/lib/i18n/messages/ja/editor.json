@@ -1,0 +1,80 @@
+{
+	"_meta": {
+		"namespace": "editor",
+		"description": "エディター本体：ヘッダーメニュー、書き出しボタン、シーン一覧。"
+	},
+	"toasts": {
+		"rename_failed_title": "プロジェクト名の変更に失敗しました",
+		"delete_failed_title": "プロジェクトの削除に失敗しました",
+		"generic_retry": "もう一度お試しください"
+	},
+	"export": {
+		"button": "書き出し",
+		"popover_title_idle": "プロジェクトを書き出す",
+		"popover_title_active": "書き出し中",
+		"cancel": "キャンセル",
+		"failed_heading": "書き出しに失敗しました",
+		"unknown_error": "不明なエラーが発生しました",
+		"copy": "コピー",
+		"retry": "再試行",
+		"progress_max": "100%",
+		"progress_current": "{percent, number, ::percent .}",
+		"section": {
+			"quality": "品質",
+			"resolution": "解像度",
+			"audio": "オーディオ",
+			"encoder": "エンコーダー",
+			"save_location": "保存先"
+		},
+		"quality_option": {
+			"efficient": "高効率（{bitrate} Mbps）",
+			"balanced": "バランス（{bitrate} Mbps）",
+			"high": "高画質（{bitrate} Mbps）"
+		},
+		"include_audio": "書き出しにオーディオを含める",
+		"encoder": {
+			"h264": "H.264 — MP4",
+			"hevc": "HEVC — MP4",
+			"checking": "ハードウェアエンコードを確認中…",
+			"hardware": "ハードウェアエンコード",
+			"unsupported": "ハードウェアエンコードは利用できません",
+			"probe_failed": "ハードウェアエンコーダーの対応状況を確認できません。",
+			"current_config_unsupported": "現在の {encoder} 設定はハードウェアエンコードに対応していません。解像度、フレームレート、または画質を下げてください。"
+		},
+		"save_location": {
+			"default": "ダウンロードフォルダー（ブラウザー既定）",
+			"browse": "場所を選択…",
+			"clear": "リセット"
+		}
+	},
+	"scenes": {
+		"sheet_title": "シーン",
+		"sheet_title_select_mode": "シーンを選択（{count}）",
+		"sheet_description": "ドラッグして並び順を変更",
+		"sheet_description_select_mode": "削除するシーンを選択してください",
+		"new_scene": "新規シーン",
+		"new_scene_dialog_title": "新規シーン",
+		"new_scene_dialog_description": "空のシーンを作成します。",
+		"new_scene_placeholder": "シーン名",
+		"create": "作成",
+		"default_scene_name": "名称未設定シーン",
+		"select": "選択",
+		"cancel_select": "キャンセル",
+		"delete_selected": "削除（{count}）",
+		"empty": "シーンがありません",
+		"main_badge": "メイン",
+		"add_to_main_track": "メイントラックに追加",
+		"save_as_template": "テンプレートとして保存",
+		"delete_dialog_title": "シーンを削除",
+		"delete_dialog_body_singular": "このシーンを削除しますか？この操作は取り消せません。",
+		"delete_dialog_body_plural": "{count} 個のシーンを削除しますか？この操作は取り消せません。",
+		"delete_confirm": "削除",
+		"toast_scene_created": "シーン「{name}」を作成しました",
+		"toast_scene_created_failed": "シーンの作成に失敗しました",
+		"toast_delete_failed": "シーンの削除に失敗しました",
+		"toast_no_main_scene": "メインシーンが見つかりません",
+		"toast_scene_empty": "シーンが空のため追加できません",
+		"toast_added_to_main": "「{name}」をメイントラックに追加しました",
+		"toast_add_failed": "メイントラックへの追加に失敗しました"
+	}
+}

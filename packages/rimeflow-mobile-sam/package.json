@@ -1,0 +1,15 @@
+{
+	"name": "@rimecut/rimeflow-mobile-sam",
+	"version": "0.1.0",
+	"private": false,
+	"type": "module",
+	"description": "Public MobileSAM model operator: canonical assets, CPU tensor contracts and mask decoding",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"files": [
+		"src",
+		"rust"
+	],
+	"sideEffects": false
+}

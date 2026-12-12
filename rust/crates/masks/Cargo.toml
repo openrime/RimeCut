@@ -1,0 +1,13 @@
+[package]
+name = "masks"
+version = "0.1.15"
+edition = "2024"
+
+[lib]
+path = "src/masks.rs"
+crate-type = ["rlib"]
+
+[dependencies]
+bytemuck = { workspace = true }
+gpu = { workspace = true }
+wgpu = { workspace = true }

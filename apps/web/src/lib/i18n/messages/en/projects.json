@@ -1,0 +1,64 @@
+{
+	"_meta": {
+		"namespace": "projects",
+		"description": "Projects list page: header, toolbar, sort, empty state, dialogs."
+	},
+	"meta": {
+		"title": "Projects — RimeCut",
+		"description": "Browse and manage your RimeCut video projects."
+	},
+	"breadcrumb": {
+		"home": "Home",
+		"all_projects": "All projects"
+	},
+	"view_mode": {
+		"grid": "Grid view",
+		"list": "List view"
+	},
+	"toolbar": {
+		"select_all": "Select all",
+		"sort_ascending": "Sort ascending",
+		"sort_descending": "Sort descending",
+		"project_menu": "Project menu",
+		"search_placeholder": "Search…"
+	},
+	"sort": {
+		"created": "Created",
+		"modified": "Modified",
+		"name": "Name",
+		"duration": "Duration"
+	},
+	"actions": {
+		"duplicate": "Duplicate",
+		"delete": "Delete",
+		"rename": "Rename",
+		"info": "Info",
+		"new_project": "New project",
+		"new_project_short": "New",
+		"clear_search": "Clear search",
+		"create_first_project": "Create your first project"
+	},
+	"defaults": {
+		"new_project_name": "New project"
+	},
+	"card": {
+		"created_at": "Created {date}",
+		"no_duration": "—"
+	},
+	"migration": {
+		"title_single": "Updating project",
+		"title_many": "Updating projects",
+		"description_single": "Upgrading \"{name}\" from v{from} to v{to}",
+		"description_many": "Upgrading projects from v{from} to v{to}"
+	},
+	"empty": {
+		"no_results_heading": "No results found",
+		"no_results_body": "Your search for \"{query}\" did not return any results.",
+		"no_projects_heading": "No projects yet",
+		"no_projects_body": "Start creating your first project. Import media, edit, and export your videos. All privately."
+	},
+	"errors": {
+		"create_failed_title": "Failed to create project",
+		"generic_retry": "Please try again"
+	}
+}

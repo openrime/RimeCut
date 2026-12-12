@@ -1,0 +1,80 @@
+{
+	"_meta": {
+		"namespace": "editor",
+		"description": "Shell principal de l’éditeur : menu supérieur, bouton exporter, vue des scènes."
+	},
+	"toasts": {
+		"rename_failed_title": "Impossible de renommer le projet",
+		"delete_failed_title": "Impossible de supprimer le projet",
+		"generic_retry": "Veuillez réessayer"
+	},
+	"export": {
+		"button": "Exporter",
+		"popover_title_idle": "Exporter le projet",
+		"popover_title_active": "Exportation en cours",
+		"cancel": "Annuler",
+		"failed_heading": "Échec de l’export",
+		"unknown_error": "Une erreur inconnue est survenue",
+		"copy": "Copier",
+		"retry": "Réessayer",
+		"progress_max": "100 %",
+		"progress_current": "{percent, number, ::percent .}",
+		"section": {
+			"quality": "Qualité",
+			"resolution": "Résolution",
+			"audio": "Audio",
+			"encoder": "Encodeur",
+			"save_location": "Emplacement d’enregistrement"
+		},
+		"quality_option": {
+			"efficient": "Efficace ({bitrate} Mbps)",
+			"balanced": "Équilibrée ({bitrate} Mbps)",
+			"high": "Haute qualité ({bitrate} Mbps)"
+		},
+		"include_audio": "Inclure l’audio dans l’export",
+		"encoder": {
+			"h264": "H.264 — MP4",
+			"hevc": "HEVC — MP4",
+			"checking": "Vérification de l’encodage matériel…",
+			"hardware": "Encodage matériel",
+			"unsupported": "Encodage matériel indisponible",
+			"probe_failed": "Impossible de vérifier la prise en charge de l’encodeur matériel.",
+			"current_config_unsupported": "La configuration {encoder} actuelle ne prend pas en charge l’encodage matériel. Réduisez la résolution, la fréquence d’images ou la qualité."
+		},
+		"save_location": {
+			"default": "Dossier de téléchargement (par défaut du navigateur)",
+			"browse": "Choisir l’emplacement…",
+			"clear": "Réinitialiser"
+		}
+	},
+	"scenes": {
+		"sheet_title": "Scènes",
+		"sheet_title_select_mode": "Sélectionner des scènes ({count})",
+		"sheet_description": "Faites glisser pour réorganiser les scènes",
+		"sheet_description_select_mode": "Sélectionnez les scènes à supprimer",
+		"new_scene": "Nouvelle scène",
+		"new_scene_dialog_title": "Nouvelle scène",
+		"new_scene_dialog_description": "Créer une nouvelle scène vide.",
+		"new_scene_placeholder": "Nom de la scène",
+		"create": "Créer",
+		"default_scene_name": "Scène sans titre",
+		"select": "Sélectionner",
+		"cancel_select": "Annuler",
+		"delete_selected": "Supprimer ({count})",
+		"empty": "Aucune scène",
+		"main_badge": "Principale",
+		"add_to_main_track": "Ajouter à la piste principale",
+		"save_as_template": "Enregistrer comme modèle",
+		"delete_dialog_title": "Supprimer des scènes",
+		"delete_dialog_body_singular": "Voulez-vous vraiment supprimer cette scène ? Cette action est irréversible.",
+		"delete_dialog_body_plural": "Voulez-vous vraiment supprimer {count} scènes ? Cette action est irréversible.",
+		"delete_confirm": "Supprimer",
+		"toast_scene_created": "Scène « {name} » créée",
+		"toast_scene_created_failed": "Impossible de créer la scène",
+		"toast_delete_failed": "Impossible de supprimer la scène",
+		"toast_no_main_scene": "Aucune scène principale trouvée",
+		"toast_scene_empty": "La scène est vide, rien à ajouter",
+		"toast_added_to_main": "« {name} » ajoutée à la piste principale",
+		"toast_add_failed": "Impossible d’ajouter à la piste principale"
+	}
+}

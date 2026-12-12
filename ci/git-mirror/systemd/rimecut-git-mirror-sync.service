@@ -1,0 +1,14 @@
+[Unit]
+Description=Synchronize RimeCut Git dependency mirrors
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/rimecut/git-mirror.env
+ExecStart=%h/.local/libexec/rimecut-git-mirror-sync
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

@@ -1,0 +1,113 @@
+{
+	"version": 1,
+	"package": {
+		"name": "rimecut-performance-fixtures",
+		"version": "issue-26-v1"
+	},
+	"browser": {
+		"version": "152.0.7977.75",
+		"archives": {
+			"chrome": {
+				"id": "chrome",
+				"file": "chrome-win64.zip",
+				"sizeBytes": 202789024,
+				"sha256": "2a749ac992885a9e309254ec4d9045df57a6fa9ed0fb7d30d07efd4d93056860",
+				"path": "chrome-win64.zip"
+			},
+			"chromedriver": {
+				"id": "chromedriver",
+				"file": "chromedriver-win64.zip",
+				"sizeBytes": 11207091,
+				"sha256": "dd286be513d700de9e57fa8e4db4b1b9fa0c774bb62cff7548d9e506d72a578b",
+				"path": "chromedriver-win64.zip"
+			}
+		}
+	},
+	"runnerClass": {
+		"platform": "win32",
+		"architecture": "windows/amd64"
+	},
+	"assets": {
+		"normal": {
+			"id": "normal",
+			"file": "normal.mp4",
+			"sizeBytes": 592856593,
+			"sha256": "0d6b655555605acf890fbe8ea86e5a556572dafce2003f75c6b887cfbcadf2d8",
+			"source": {
+				"device": "user-provided normal video",
+				"container": "MP4",
+				"capture": "HEVC with AAC audio"
+			},
+			"streams": {
+				"video": {
+					"count": 1,
+					"codec": "hevc",
+					"width": 4096,
+					"height": 3072,
+					"frameRate": "60000/1001"
+				},
+				"audio": {
+					"count": 1
+				}
+			},
+			"path": "normal.mp4"
+		},
+		"panorama": {
+			"id": "panorama",
+			"file": "panorama.insv",
+			"sizeBytes": 628805977,
+			"sha256": "4a38c6c4abc6892000ba1dc4e5f6fbcca36dc9449673519209fc32916863f29f",
+			"source": {
+				"device": "user-provided Insta360 camera",
+				"container": "INSV",
+				"capture": "two HEVC fisheye streams with AAC audio"
+			},
+			"streams": {
+				"video": {
+					"count": 2,
+					"codec": "hevc",
+					"width": 2880,
+					"height": 2880,
+					"frameRate": "30000/1001"
+				},
+				"audio": {
+					"count": 1
+				}
+			},
+			"path": "panorama.insv"
+		}
+	},
+	"cases": {
+		"warmupMs": 2000,
+		"measureMs": 5000,
+		"previewRounds": 2,
+		"preview": {
+			"sourceStartSeconds": 0,
+			"playbackRate": 1,
+			"bucketMs": 1000
+		},
+		"export": {
+			"sourceRangeSeconds": {
+				"start": 0,
+				"end": 7
+			},
+			"normal": {
+				"width": 4096,
+				"height": 3072,
+				"frameRate": "60000/1001",
+				"format": "mp4",
+				"codec": "h264",
+				"includeAudio": true
+			},
+			"panorama": {
+				"width": 3840,
+				"height": 1920,
+				"frameRate": "30000/1001",
+				"format": "mp4",
+				"codec": "h264",
+				"includeAudio": true
+			}
+		}
+	},
+	"resultsDirectory": "performance-evidence"
+}

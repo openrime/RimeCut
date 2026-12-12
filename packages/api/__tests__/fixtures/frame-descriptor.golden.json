@@ -1,0 +1,196 @@
+{
+	"description": "Golden FrameDescriptor fixture shared by the Rust suite (rust/crates/rimecut-timeline/tests/frame_golden.rs) and the TypeScript parity suite (apps/web/src/lib/headless/worker-frame-evaluator.golden.test.ts). Pins the D7 parity contract: layer order (main bottom, earlier overlay tracks on top), track-internal (startTime,id) sorting, hidden-element filtering, contain-fit transform math, positionScale, negative-scale flips, and blend-mode mapping must evaluate identically through the product web chain (evaluateWorkerFrame -> buildScene -> resolveRenderTreeAsync -> buildFrameDescriptor) and the Rust SDK chain (resolve_active_elements -> build_frame_descriptor). Only video/image elements are pinned: text needs canvas text measurement and graphics need a definition registry, neither deterministic across hosts. textureId strings are host plumbing (web: node-tree path ids; Rust: media:<id>/canvas:<id> placeholders) and are NOT compared; layers are addressed by elementId via the elementTextureMap the web chain produces.",
+	"canvas": { "width": 1280, "height": 720 },
+	"positionScale": 1,
+	"tick": 600000,
+	"renderSettings": {
+		"width": 1280,
+		"height": 720,
+		"background": { "type": "color", "color": "transparent" }
+	},
+	"scene": {
+		"id": "scene-golden",
+		"name": "FrameDescriptor golden",
+		"isMain": true,
+		"createdAt": "2026-09-23T00:00:00.000Z",
+		"updatedAt": "2026-09-23T00:00:00.000Z",
+		"bookmarks": [],
+		"tracks": {
+			"main": {
+				"id": "main",
+				"name": "Main",
+				"type": "video",
+				"hidden": false,
+				"muted": false,
+				"elements": [
+					{
+						"type": "video",
+						"id": "vid-m2",
+						"name": "Second by list order",
+						"mediaId": "m-m2",
+						"startTime": 300000,
+						"duration": 2100000,
+						"trimStart": 0,
+						"trimEnd": 2400000,
+						"params": {
+							"opacity": 0.9,
+							"blendMode": "multiply",
+							"transform.scaleX": 0.5,
+							"transform.scaleY": 0.5,
+							"transform.positionX": 200,
+							"transform.positionY": 100
+						}
+					},
+					{
+						"type": "video",
+						"id": "vid-m1",
+						"name": "First by sort order",
+						"mediaId": "m-m1",
+						"startTime": 0,
+						"duration": 2400000,
+						"trimStart": 0,
+						"trimEnd": 2400000,
+						"params": {
+							"opacity": 1,
+							"blendMode": "normal"
+						}
+					},
+					{
+						"type": "image",
+						"id": "img-hidden",
+						"name": "Hidden image",
+						"mediaId": "m-img",
+						"startTime": 0,
+						"duration": 2400000,
+						"trimStart": 0,
+						"trimEnd": 2400000,
+						"hidden": true,
+						"params": {}
+					}
+				]
+			},
+			"overlay": [
+				{
+					"type": "video",
+					"id": "track-ov-a",
+					"name": "Overlay A (top)",
+					"hidden": false,
+					"muted": true,
+					"elements": [
+						{
+							"type": "video",
+							"id": "vid-cap",
+							"name": "Top video",
+							"mediaId": "m-cap",
+							"startTime": 0,
+							"duration": 2400000,
+							"trimStart": 0,
+							"trimEnd": 2400000,
+							"params": {
+								"opacity": 0.8,
+								"blendMode": "plus-lighter",
+								"transform.scaleX": -1,
+								"transform.scaleY": 1,
+								"transform.rotate": 15
+							}
+						}
+					]
+				},
+				{
+					"type": "video",
+					"id": "track-ov-b",
+					"name": "Overlay B (below A)",
+					"hidden": false,
+					"muted": true,
+					"elements": [
+						{
+							"type": "image",
+							"id": "img-top",
+							"name": "Flipped image",
+							"mediaId": "m-img",
+							"startTime": 0,
+							"duration": 2400000,
+							"trimStart": 0,
+							"trimEnd": 2400000,
+							"params": {
+								"opacity": 0.7,
+								"blendMode": "screen",
+								"transform.scaleX": 1,
+								"transform.scaleY": -0.5,
+								"transform.positionX": 100,
+								"transform.positionY": -50
+							}
+						}
+					]
+				}
+			],
+			"audio": []
+		}
+	},
+	"mediaAssets": [
+		{ "id": "m-m1", "width": 320, "height": 240 },
+		{ "id": "m-m2", "width": 1600, "height": 900 },
+		{ "id": "m-cap", "width": 512, "height": 512 },
+		{ "id": "m-img", "width": 640, "height": 480, "url": "blob:golden-image" }
+	],
+	"expectedLayers": [
+		{
+			"elementId": "vid-m1",
+			"opacity": 1,
+			"blendMode": "normal",
+			"transform": {
+				"centerX": 640,
+				"centerY": 360,
+				"width": 960,
+				"height": 720,
+				"rotationDegrees": 0,
+				"flipX": false,
+				"flipY": false
+			}
+		},
+		{
+			"elementId": "vid-m2",
+			"opacity": 0.9,
+			"blendMode": "multiply",
+			"transform": {
+				"centerX": 840,
+				"centerY": 460,
+				"width": 640,
+				"height": 360,
+				"rotationDegrees": 0,
+				"flipX": false,
+				"flipY": false
+			}
+		},
+		{
+			"elementId": "img-top",
+			"opacity": 0.7,
+			"blendMode": "screen",
+			"transform": {
+				"centerX": 740,
+				"centerY": 310,
+				"width": 960,
+				"height": 360,
+				"rotationDegrees": 0,
+				"flipX": false,
+				"flipY": true
+			}
+		},
+		{
+			"elementId": "vid-cap",
+			"opacity": 0.8,
+			"blendMode": "plus-lighter",
+			"transform": {
+				"centerX": 640,
+				"centerY": 360,
+				"width": 720,
+				"height": 720,
+				"rotationDegrees": 15,
+				"flipX": true,
+				"flipY": false
+			}
+		}
+	],
+	"expectedClear": { "color": [0, 0, 0, 1] },
+	"expectedTime": 5
+}

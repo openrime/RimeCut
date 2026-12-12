@@ -1,0 +1,16 @@
+[package]
+name = "rimeflow-types"
+version = "0.1.15"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Shared tracking/flow types for RimeCut — zero external deps"
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+serde = ["dep:serde"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"], optional = true }

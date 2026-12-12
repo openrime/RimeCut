@@ -1,0 +1,80 @@
+{
+	"_meta": {
+		"namespace": "editor",
+		"description": "Hoofdshell van de editor: kopmenu, exportknop, scèneweergave."
+	},
+	"toasts": {
+		"rename_failed_title": "Kan project niet hernoemen",
+		"delete_failed_title": "Kan project niet verwijderen",
+		"generic_retry": "Probeer het opnieuw"
+	},
+	"export": {
+		"button": "Exporteren",
+		"popover_title_idle": "Project exporteren",
+		"popover_title_active": "Bezig met exporteren",
+		"cancel": "Annuleren",
+		"failed_heading": "Export mislukt",
+		"unknown_error": "Er is een onbekende fout opgetreden",
+		"copy": "Kopiëren",
+		"retry": "Opnieuw proberen",
+		"progress_max": "100%",
+		"progress_current": "{percent, number, ::percent .}",
+		"section": {
+			"quality": "Kwaliteit",
+			"resolution": "Resolutie",
+			"audio": "Audio",
+			"encoder": "Encoder",
+			"save_location": "Opslaglocatie"
+		},
+		"quality_option": {
+			"efficient": "Efficiënt ({bitrate} Mbps)",
+			"balanced": "Gebalanceerd ({bitrate} Mbps)",
+			"high": "Hoge kwaliteit ({bitrate} Mbps)"
+		},
+		"include_audio": "Audio meenemen in export",
+		"encoder": {
+			"h264": "H.264 — MP4",
+			"hevc": "HEVC — MP4",
+			"checking": "Hardware-encoding controleren…",
+			"hardware": "Hardware-encoding",
+			"unsupported": "Hardware-encoding niet beschikbaar",
+			"probe_failed": "Ondersteuning voor de hardware-encoder kon niet worden gecontroleerd.",
+			"current_config_unsupported": "De huidige {encoder}-configuratie ondersteunt geen hardware-encoding. Verlaag de resolutie, framesnelheid of kwaliteit."
+		},
+		"save_location": {
+			"default": "Downloadmap (browserstandaard)",
+			"browse": "Locatie kiezen…",
+			"clear": "Herstellen"
+		}
+	},
+	"scenes": {
+		"sheet_title": "Scènes",
+		"sheet_title_select_mode": "Scènes selecteren ({count})",
+		"sheet_description": "Sleep om de scènes te herordenen",
+		"sheet_description_select_mode": "Selecteer scènes om te verwijderen",
+		"new_scene": "Nieuwe scène",
+		"new_scene_dialog_title": "Nieuwe scène",
+		"new_scene_dialog_description": "Maak een nieuwe lege scène.",
+		"new_scene_placeholder": "Naam van scène",
+		"create": "Aanmaken",
+		"default_scene_name": "Naamloze scène",
+		"select": "Selecteren",
+		"cancel_select": "Annuleren",
+		"delete_selected": "Verwijderen ({count})",
+		"empty": "Geen scènes beschikbaar",
+		"main_badge": "Hoofd",
+		"add_to_main_track": "Aan hoofdspoor toevoegen",
+		"save_as_template": "Opslaan als sjabloon",
+		"delete_dialog_title": "Scènes verwijderen",
+		"delete_dialog_body_singular": "Weet je zeker dat je deze scène wilt verwijderen? Deze actie kan niet ongedaan worden gemaakt.",
+		"delete_dialog_body_plural": "Weet je zeker dat je {count} scènes wilt verwijderen? Deze actie kan niet ongedaan worden gemaakt.",
+		"delete_confirm": "Verwijderen",
+		"toast_scene_created": "Scène „{name}” aangemaakt",
+		"toast_scene_created_failed": "Kan scène niet aanmaken",
+		"toast_delete_failed": "Kan scène niet verwijderen",
+		"toast_no_main_scene": "Geen hoofdscène gevonden",
+		"toast_scene_empty": "Scène is leeg, niets om toe te voegen",
+		"toast_added_to_main": "„{name}” toegevoegd aan hoofdspoor",
+		"toast_add_failed": "Toevoegen aan hoofdspoor mislukt"
+	}
+}

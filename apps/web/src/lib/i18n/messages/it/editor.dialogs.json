@@ -1,0 +1,46 @@
+{
+	"_meta": {
+		"namespace": "editor.dialogs",
+		"description": "Finestre modali dell’editor (rinomina, elimina, info progetto, ringraziamenti, archiviazione, migrazione)."
+	},
+	"rename": {
+		"title": "Rinomina progetto",
+		"new_name_label": "Nuovo nome",
+		"placeholder": "Inserisci un nuovo nome",
+		"confirm": "Rinomina"
+	},
+	"delete": {
+		"title_single": "Eliminare «{name}»?",
+		"title_many": "Eliminare {count} progetti?",
+		"warning_heading": "Attenzione",
+		"warning_body_single": "Questa azione eliminerà definitivamente «{name}» e tutti i file associati.",
+		"warning_body_many": "Questa azione eliminerà definitivamente {count} progetti e tutti i file associati.",
+		"confirm_label": "Digita «DELETE» per confermare",
+		"confirm_placeholder": "DELETE",
+		"confirm": "Elimina progetto"
+	},
+	"project_info": {
+		"duration": "Durata",
+		"created": "Creato",
+		"modified": "Modificato",
+		"project_id": "ID progetto",
+		"done": "Fatto"
+	},
+	"open_source": {
+		"title": "Ringraziamenti",
+		"intro": "RimeCut poggia sulle spalle dei seguenti progetti open source. Grazie ai loro autori e maintainer."
+	},
+	"storage": {
+		"title": "Non perdere i tuoi progetti",
+		"body1": "Quando lo spazio scarseggia, il browser può eliminare automaticamente i tuoi progetti.",
+		"body2": "Consentire a RimeCut di proteggerli?",
+		"not_now": "Non ora",
+		"allow": "Consenti"
+	},
+	"migration": {
+		"title_single": "Aggiornamento del progetto",
+		"title_many": "Aggiornamento dei progetti",
+		"description_single": "«{name}» in aggiornamento da v{from} a v{to}",
+		"description_many": "Progetti in aggiornamento da v{from} a v{to}"
+	}
+}

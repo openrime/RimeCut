@@ -1,0 +1,208 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://rimecut.dev/schemas/project.schema.json",
+	"title": "RimeCut Project Document",
+	"description": "Portable, transport-agnostic project document persisted by RimeCut hosts (docs/rimecut-refactor.md §14.3.1). Every field mirrors the TypeScript type in @rimecut/api/headless#ProjectDocument; validators MUST accept JSON that structuredClone would produce over a Worker boundary.",
+	"type": "object",
+	"required": [
+		"projectId",
+		"schemaVersion",
+		"revision",
+		"metadata",
+		"providers",
+		"timeline",
+		"scenes"
+	],
+	"additionalProperties": true,
+	"properties": {
+		"projectId": {
+			"type": "string",
+			"minLength": 1
+		},
+		"schemaVersion": {
+			"type": "integer",
+			"const": 2
+		},
+		"revision": {
+			"type": "object",
+			"required": ["counter", "hash"],
+			"additionalProperties": false,
+			"properties": {
+				"counter": {
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 9007199254740991
+				},
+				"hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+			}
+		},
+		"metadata": {
+			"type": "object",
+			"required": ["title", "createdAtMs", "updatedAtMs", "host"],
+			"additionalProperties": true,
+			"properties": {
+				"title": { "type": "string" },
+				"createdAtMs": {
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 9007199254740991
+				},
+				"updatedAtMs": {
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 9007199254740991
+				},
+				"host": {
+					"type": "object",
+					"required": ["platform", "appVersion"],
+					"additionalProperties": true,
+					"properties": {
+						"platform": {
+							"type": "string",
+							"enum": ["web", "macos", "windows", "linux", "ios", "android"]
+						},
+						"appVersion": {
+							"type": "string",
+							"pattern": "^\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?$"
+						}
+					}
+				}
+			}
+		},
+		"providers": {
+			"type": "object",
+			"additionalProperties": { "$ref": "#/$defs/providerSelection" },
+			"propertyNames": {
+				"pattern": "^(?:feature|compute|media|render|runtime|host)(?:\\.[a-z0-9]+(?:-[a-z0-9]+)*){2,}/v[1-9][0-9]*$"
+			}
+		},
+		"timeline": {
+			"type": "object",
+			"required": [
+				"durationMicroseconds",
+				"frameRateNumerator",
+				"frameRateDenominator",
+				"sampleRate",
+				"channels"
+			],
+			"additionalProperties": true,
+			"properties": {
+				"durationMicroseconds": { "type": "integer", "minimum": 0 },
+				"frameRateNumerator": { "type": "integer", "minimum": 1 },
+				"frameRateDenominator": { "type": "integer", "minimum": 1 },
+				"sampleRate": { "type": "integer", "minimum": 1 },
+				"channels": { "type": "integer", "minimum": 1, "maximum": 32 }
+			}
+		},
+		"renderSettings": {
+			"type": "object",
+			"required": ["width", "height", "background"],
+			"additionalProperties": true,
+			"properties": {
+				"width": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+				"height": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+				"background": { "type": "object", "additionalProperties": true },
+				"canvasSizeMode": { "enum": ["preset", "custom"] },
+				"originalCanvasSize": {
+					"anyOf": [{ "$ref": "#/$defs/canvasSize" }, { "type": "null" }]
+				},
+				"lastCustomCanvasSize": {
+					"anyOf": [{ "$ref": "#/$defs/canvasSize" }, { "type": "null" }]
+				},
+				"extensions": { "type": "object", "additionalProperties": true }
+			}
+		},
+		"currentSceneId": { "type": "string" },
+		"media": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"required": ["mediaId", "descriptorVersion", "metadata"],
+				"additionalProperties": true,
+				"properties": {
+					"mediaId": { "type": "string", "minLength": 1 },
+					"descriptorVersion": { "type": "integer", "minimum": 1 },
+					"source": {
+						"type": "object",
+						"required": ["version", "kind", "locator"],
+						"additionalProperties": false,
+						"properties": {
+							"version": { "const": 1 },
+							"kind": {
+								"enum": [
+									"pool",
+									"native-path",
+									"app-container-path",
+									"content-uri",
+									"remote-url"
+								]
+							},
+							"locator": { "type": "string", "minLength": 1 }
+						}
+					},
+					"metadata": { "type": "object", "additionalProperties": true }
+				}
+			}
+		},
+		"scenes": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"required": [
+					"sceneId",
+					"ownerFeatureId",
+					"payloadSchemaVersion",
+					"payloadHash",
+					"payload"
+				],
+				"additionalProperties": true,
+				"properties": {
+					"sceneId": { "type": "string", "minLength": 1 },
+					"ownerFeatureId": {
+						"type": "string",
+						"pattern": "^[a-z0-9]+(?:[.-][a-z0-9]+)*$"
+					},
+					"payloadSchemaVersion": { "type": "integer", "minimum": 1 },
+					"payloadHash": {
+						"type": "string",
+						"pattern": "^[0-9a-f]{64}$"
+					},
+					"payload": {
+						"type": "object",
+						"additionalProperties": true
+					}
+				}
+			}
+		}
+	},
+	"$defs": {
+		"canvasSize": {
+			"type": "object",
+			"required": ["width", "height"],
+			"additionalProperties": true,
+			"properties": {
+				"width": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+				"height": { "type": "integer", "minimum": 1, "maximum": 4294967295 }
+			}
+		},
+		"providerSelection": {
+			"type": "object",
+			"required": ["providerId", "capabilityVersion"],
+			"additionalProperties": true,
+			"properties": {
+				"providerId": {
+					"type": "string",
+					"pattern": "^[a-z0-9]+(?:\\.[a-z0-9-]+)+$"
+				},
+				"capabilityVersion": {
+					"type": "string",
+					"pattern": "^v\\d+$"
+				},
+				"config": {
+					"type": "object",
+					"additionalProperties": true
+				}
+			}
+		}
+	}
+}

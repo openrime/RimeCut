@@ -1,0 +1,20 @@
+{
+	"name": "rimecut-ui-automation",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"test": "wdio run wdio.conf.ts"
+	},
+	"devDependencies": {
+		"@types/node": "^22",
+		"@wdio/cli": "9.29.0",
+		"@wdio/local-runner": "9.29.0",
+		"@wdio/mocha-framework": "9.29.0",
+		"@wdio/junit-reporter": "9.29.0",
+		"@wdio/spec-reporter": "9.29.0",
+		"mediabunny": "1.66.2",
+		"ts-node": "^10",
+		"typescript": "^5",
+		"webdriverio": "9.29.0"
+	}
+}

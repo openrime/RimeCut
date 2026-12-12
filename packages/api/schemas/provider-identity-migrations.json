@@ -1,0 +1,8 @@
+{
+	"com.rimecut.tracking-yolov8n": "org.rimecut.tracking-yolov8n",
+	"com.rimecut.rimeflow-gyro": "org.rimecut.rimeflow-gyro",
+	"com.rimecut.rimeflow-tracking": "org.rimecut.rimeflow-tracking",
+	"com.rimecut.rimeflow-onnx-base": "org.rimecut.rimeflow-onnx-base",
+	"com.rimecut.rimeflow-coreml-base": "org.rimecut.rimeflow-coreml-base",
+	"com.rimecut.rimeflow-litert-base": "org.rimecut.rimeflow-litert-base"
+}

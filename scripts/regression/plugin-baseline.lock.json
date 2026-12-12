@@ -1,0 +1,23 @@
+{
+	"$comment": "Phase 0 plugin baseline lock — see scripts/regression/plugin-baseline-lock.ts and docs/rimecut-refactor.md §14.1.1. Update these entries atomically with a fresh fixture capture; otherwise the harness must fail.",
+	"plugins": [
+		{
+			"name": "@rimecut/plugin-panorama",
+			"path": "packages/plugin-panorama",
+			"commit": "4ceb7e5c9eac5c9aa337ce5b97e27b3f449e8af1",
+			"date": "2026-08-14T16:20:17+08:00"
+		},
+		{
+			"name": "@rimecut/plugin-gyro-stabilizer",
+			"path": "packages/plugin-gyro-stabilizer",
+			"commit": "ff0e14f494d54c4d990c34b2823f26fc7fc2d19c",
+			"date": "2026-08-14T15:10:57+08:00"
+		},
+		{
+			"name": "@rimecut/plugin-tracking",
+			"path": "packages/plugin-tracking",
+			"commit": "ba08ee6562a5a86c87305acb80bd85f2d949e3a7",
+			"date": "2026-08-14T15:50:40+08:00"
+		}
+	]
+}

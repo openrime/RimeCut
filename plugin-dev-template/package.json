@@ -1,0 +1,36 @@
+{
+	"name": "@example/rimecut-plugin-example",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"files": [
+		"dist"
+	],
+	"rimecut-plugin": {
+		"id": "example",
+		"type": "content",
+		"apiVersion": "^0.5.0",
+		"platforms": [
+			"web",
+			"macos",
+			"windows",
+			"linux",
+			"ios",
+			"android"
+		]
+	},
+	"peerDependencies": {
+		"@rimecut/api": "^0.5.0"
+	},
+	"devDependencies": {
+		"@rimecut/api": "^0.5.0",
+		"tsup": "^8.5.0",
+		"typescript": "^5.8.3"
+	},
+	"scripts": {
+		"build": "tsup src/index.ts --format esm --dts --clean",
+		"typecheck": "tsc --noEmit"
+	}
+}

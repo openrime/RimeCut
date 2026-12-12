@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodically synchronize RimeCut Git dependency mirrors
+
+[Timer]
+OnCalendar=*-*-* *:00/30:00
+RandomizedDelaySec=2min
+Persistent=true
+Unit=rimecut-git-mirror-sync.service
+
+[Install]
+WantedBy=timers.target

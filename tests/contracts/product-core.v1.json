@@ -1,0 +1,48 @@
+{
+	"fixtureVersion": 1,
+	"evidenceVersion": 1,
+	"description": "Issue 21 initial required L1 journal lane. Does not certify production factories, CLI, UI, media or P0-P6 completion.",
+	"protocolVersions": {
+		"projectSchema": 2,
+		"headlessApi": "0.5.0",
+		"timelineCommand": "1.21.0",
+		"timelineCommandPayload": 1
+	},
+	"required": [
+		{
+			"caseId": "cli-edit-journal",
+			"surface": "ts-session",
+			"executor": "rust-wasm",
+			"providers": [],
+			"fixture": "packages/api/__tests__/fixtures/cli-serve-parity.golden.json",
+			"fixtureDigest": "6942d891fe37c5902363190737abc15f7415f468f59bd77bb6ede5b09469a474",
+			"stepIds": [
+				"cli-1",
+				"cli-2",
+				"cli-3",
+				"cli-4",
+				"cli-5",
+				"cli-6",
+				"cli-7",
+				"cli-8",
+				"cli-9"
+			],
+			"revisionCounters": [1, 2, 3, 4, 5, 6, 7, 8, 9],
+			"oracle": "cli-serve-parity-v1",
+			"assertions": [
+				"request",
+				"status",
+				"revision-chain",
+				"revision-hash",
+				"final-document"
+			]
+		}
+	],
+	"externalDependencies": [
+		{
+			"issue": 26,
+			"scope": "preview/export performance regression",
+			"requiredByThisLane": false
+		}
+	]
+}

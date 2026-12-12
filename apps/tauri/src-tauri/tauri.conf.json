@@ -1,0 +1,73 @@
+{
+	"$schema": "https://schema.tauri.app/config/2",
+	"productName": "RimeCut",
+	"version": "0.1.15",
+	"identifier": "com.rimecut.app",
+	"build": {
+		"beforeDevCommand": "bun run dev",
+		"beforeBuildCommand": "bun run build",
+		"devUrl": "http://127.0.0.1:5173",
+		"frontendDist": "../dist"
+	},
+	"app": {
+		"windows": [
+			{
+				"title": "RimeCut",
+				"width": 1280,
+				"height": 720,
+				"minWidth": 960,
+				"minHeight": 600,
+				"resizable": true,
+				"fullscreen": false
+			}
+		],
+		"security": {
+			"csp": null,
+			"assetProtocol": {
+				"enable": true,
+				"scope": [
+					"$RESOURCE/plugins/**",
+					"$EXE/../plugins/**",
+					"$HOME/.rimecut/plugins/**"
+				]
+			}
+		}
+	},
+	"bundle": {
+		"active": true,
+		"android": {
+			"minSdkVersion": 28
+		},
+		"targets": "all",
+		"resources": {
+			"resources/plugins/": "plugins/"
+		},
+		"icon": [
+			"icons/32x32.png",
+			"icons/128x128.png",
+			"icons/128x128@2x.png",
+			"icons/icon.icns",
+			"icons/icon.ico"
+		],
+		"fileAssociations": [
+			{
+				"ext": ["osv"],
+				"name": "OSV Panoramic Video",
+				"role": "Viewer",
+				"exportedType": {
+					"identifier": "com.rimecut.osv",
+					"conformsTo": ["public.movie"]
+				}
+			},
+			{
+				"ext": ["insv"],
+				"name": "Insta360 Video",
+				"role": "Viewer",
+				"exportedType": {
+					"identifier": "com.rimecut.insv",
+					"conformsTo": ["public.movie"]
+				}
+			}
+		]
+	}
+}

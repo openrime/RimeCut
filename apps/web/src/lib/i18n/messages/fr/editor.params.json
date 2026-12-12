@@ -1,0 +1,91 @@
+{
+	"_meta": {
+		"namespace": "editor.params",
+		"description": "Étiquettes de paramètres (transformation, opacité, fusion, audio, texte)."
+	},
+	"element": {
+		"transform": {
+			"position_x": "Position X",
+			"position_y": "Position Y",
+			"scale_x": "Échelle X",
+			"scale_y": "Échelle Y",
+			"rotate": "Rotation"
+		},
+		"opacity": "Opacité",
+		"blend_mode": "Mode de fusion",
+		"volume": "Volume",
+		"muted": "Muet"
+	},
+	"text": {
+		"content": "Contenu",
+		"content_default": "Texte par défaut",
+		"font_family": "Police",
+		"font_size": "Taille",
+		"color": "Couleur",
+		"text_align": "Alignement",
+		"align_left": "Gauche",
+		"align_center": "Centre",
+		"align_right": "Droite",
+		"font_weight": "Graisse",
+		"weight_normal": "Normal",
+		"weight_bold": "Gras",
+		"font_style": "Style",
+		"style_normal": "Normal",
+		"style_italic": "Italique",
+		"text_decoration": "Décoration",
+		"decoration_none": "Aucune",
+		"decoration_underline": "Souligné",
+		"decoration_line_through": "Barré",
+		"letter_spacing": "Interlettrage",
+		"line_height": "Interligne",
+		"background_enabled": "Fond activé",
+		"background_color": "Couleur du fond",
+		"background_radius": "Rayon du fond",
+		"background_padding_x": "Marge du fond X",
+		"background_padding_y": "Marge du fond Y",
+		"background_offset_x": "Décalage X",
+		"background_offset_y": "Décalage Y"
+	},
+	"mask": {
+		"position_x": "X",
+		"position_y": "Y",
+		"width": "Largeur",
+		"height": "Hauteur",
+		"rotation": "Rotation",
+		"scale": "Échelle",
+		"feather": "Contour progressif",
+		"stroke_width": "Épaisseur du contour",
+		"stroke_color": "Couleur du contour",
+		"stroke_alignment": "Alignement du contour",
+		"stroke_inside": "Intérieur",
+		"stroke_center": "Centre",
+		"stroke_outside": "Extérieur",
+		"font_size": "Taille",
+		"letter_spacing": "Interlettrage",
+		"line_height": "Interligne",
+		"content": "Contenu",
+		"font": "Police"
+	},
+	"blend_mode_option": {
+		"normal": "Normal",
+		"darken": "Obscurcir",
+		"multiply": "Produit",
+		"color_burn": "Densité couleur —",
+		"lighten": "Éclaircir",
+		"screen": "Superposition",
+		"plus_lighter": "Somme claire",
+		"color_dodge": "Densité couleur +",
+		"overlay": "Incrustation",
+		"soft_light": "Lumière tamisée",
+		"hard_light": "Lumière crue",
+		"difference": "Différence",
+		"exclusion": "Exclusion",
+		"hue": "Teinte",
+		"saturation": "Saturation",
+		"color": "Couleur",
+		"luminosity": "Luminosité"
+	},
+	"keyframe": {
+		"toggle_hint": "Basculer l’image clé « {label} »"
+	}
+}

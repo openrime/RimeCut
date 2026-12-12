@@ -1,0 +1,78 @@
+---
+id: web-editor-core
+type: submodule-design
+status: draft
+title: Editor State and Command Coordination
+parent: web-app
+depends-on: [web-headless-adapter, web-plugin-host, web-storage]
+---
+
+# Editor State and Command Coordination
+
+## Ownership and Boundaries
+
+`EditorCore` is the shared editor's application-level singleton, assembling managers, subscriptions, and browser services without owning another deterministic editing algorithm.
+Project/scene/timeline managers translate interactions into public commands; Rust/WASM is the execution authority for canonical editing and project transactions.
+Selection, clipboard, playback position, preview drafts, and UI history annotations are host state, not grounds for reconstructing another project truth.
+The public boundary is [HeadlessSession](../../../../packages/api/src/headless/session.ts); execution wiring is in [worker-host-engine.ts](../lib/headless/worker-host-engine.ts).
+
+## Initialization and Session Binding
+
+The constructor in [index.ts](index.ts) starts save subscriptions and playback timeline binding, and supplies active-scene video occurrences to the video cache.
+Cache input maps Rust occurrence `mediaId/instanceKey` to actual asset sources, rather than including all imported videos.
+Timeline, scene, and media notifications trigger recomputation; the cache service still owns pipeline addition/removal and release.
+`ensureRegistries()` reuses an in-progress Promise; on failure it clears this layer's Promise, permitting another attempt at the initialization chain. Its optional empty-project hint comes only from a read-only storage preflight that rejects unknown project fields, nonempty tracks/bookmarks/provider state, or persisted media; uncertain and legacy project shapes retain eager plugin activation. Safe optional content activation may finish after editor readiness without changing provider selection.
+The chain registers default effects/masks/transitions before loading plugins, parameters, and templates; downstream loader retries are not guaranteed.
+`bindHeadlessSession()` creates the same adapter for project, scenes, and media, passing null on unbind.
+Codec selection projects into codec/GPU Provider locks; currently two commands are queued separately, not an atomic dual-lock transaction.
+Provider subscriptions read authored snapshots rather than overwriting persisted user intent with actual runtime-descriptor fallback.
+
+## Commands, Projections, and History
+
+[headless-project-adapter.ts](managers/headless-project-adapter.ts) covers transactions, edits, history, media-resource coordination, and projection subscriptions.
+Project commands, timeline edits, and undo/redo share the adapter dispatch queue; one failure does not poison later queued work.
+Revision is read at the serial boundary; bound operations check current session/scene, and stale bindings cannot publish to a new project.
+Command capture records real commit IDs and revision chains using synchronous origin markers, without mistaking unrelated UI commits during asynchronous work for agent commits.
+[scenes-manager.ts](managers/scenes-manager.ts) batch-projects scenes and currentSceneId from session patches, then notifies the editor.
+Scene-content patches rebuild lists from canonical snapshots, but navigation is projected only when ops explicitly modify `/currentSceneId`; completion of asynchronous edits to an old scene cannot navigate UI back to it. Unpublished navigation signals superseded by updated snapshots remain until the next valid projection.
+[timeline-manager.ts](managers/timeline-manager.ts) submits interaction intents; preview patches are not committed documents and cannot replace canonical results.
+[commands.ts](managers/commands.ts) stores host annotations such as selection restoration and forwards undo/redo to authoritative session history.
+History bindings use `historyOwner`, projectId, and token; after switching sessions, identical tokens must not cause old UI history to be reused.
+
+Persistent undo history in old projects uses an **invalidation notice** policy (Issue #47 decision): opening an old project must clearly state that history cannot be restored, while project content loads normally; snapshot→initial Session undo-stack conversion is not implemented. ProjectManager currently clears command history on open without notification, an implementation gap; silent discard and missing notice both violate the decision. Old `TCommandHistory` fields may remain in existing data; existence means neither usability nor migration.
+
+Settled `moveElements` moves use Session: a single existing-track move can send `timeline.move` alone, or combine a batch when empty tracks need cleanup; multiple moves/track creation also use one `timeline.batch` combining add-track, move, ripple, and prune. Failures do not fall back to old local MoveElementCommand; only applied results with current bindings update selection and host history. The old staged plan saying “only single moves migrated; others remain coarse commands” no longer describes current behavior. This conclusion comes from manager/contract-inventory source inspection, not reexecution of all move/UI acceptance.
+
+## Preview Playback Clock
+
+PlaybackManager owns the visible preview clock shared by Web and Tauri. When the active main-track video decoder lags, playback clamps to the buffered source time mapped through trim/retime and reanchors the wall clock, discarding waiting-time debt. End-of-timeline detection uses that same constrained playback time; an independent elapsed-time deadline must not skip unplayed content or force a seek to the end.
+
+Main-thread and Worker preview decode reports share the same clamp-release policy: release at the clip's final frame to cross its boundary, or after source completion once the playhead reaches the last buffered frame. Source completion includes decoder flush and pending outputs; demux EOS alone cannot establish the final buffered timestamp. Buffered tail playback must finish before release. Gaps and non-video timelines use wall time. Decoder failures and missing-frame recovery remain owned by the decode/render lifecycle; they cannot be hidden by a forced end seek.
+
+## Panorama Auto-Zoom Session State
+
+TimelineManager shares an H/e path origin between panel buttons and canvas wheel input, invoking public Rust/WASM geometry; the cache checks element, project, time, and output aspect. Manual adjustments and preset changes reset it, and external lens departures from the old path establish a new origin. The cache serves interaction only, is not stored in projects, and does not participate in playback/export; H/e commit as one Session edit and restore together on undo/redo. See the output camera contract (historical design archived separately) for boundary and post-saturation reversibility.
+
+## Media and Persistence Lifecycle
+
+[media-manager.ts](managers/media-manager.ts) owns host assets, archive resources, and background-task generations; sessions own canonical membership.
+The media participant prepares source open/close before canonical transactions; failure rolls back preparation without publishing the asset catalog early.
+After transaction success only target membership is published; publication-listener exceptions are logged without undoing successful canonical commits.
+Deleted source bytes remain for undo; runtime close is not permanent deletion, and generation/project/adapter guards prevent late tasks from contaminating new projects.
+[save-manager.ts](managers/save-manager.ts) debounces saves and coalesces in-flight writes, restoring dirty on failure; `stop()` does not drain saving.
+[project-manager.ts](managers/project-manager.ts) coalesces concurrent exits: cancels background tasks, attempts flush, then awaits compositor invalidation before closing.
+Exit flush exceptions are logged and closing continues; successful disk writes are not guaranteed on every exit, and beforeunload cannot guarantee asynchronous save completion.
+[editor-provider.tsx](../components/providers/editor-provider.tsx) coordinates acquisition/release: unbind first, then dispose session, finally release the runtime lease.
+
+## Evidence and Current Limitations
+
+The following is source/test-reading evidence, not results executed in this review or a full audit of every manager.
+- [headless-project-adapter.test.ts](managers/__tests__/headless-project-adapter.test.ts): serial revisions, intent projection, pixel rejection, and command capture.
+- [command-manager-session-history.test.ts](managers/__tests__/command-manager-session-history.test.ts): retry after failure, cross-binding isolation, late-result guards.
+- [media-resource-participant.test.ts](managers/__tests__/media-resource-participant.test.ts): prepare/rollback, undo/redo, publication exceptions not undoing commits.
+- [media-manager-session-lifecycle.test.ts](managers/__tests__/media-manager-session-lifecycle.test.ts): storage/source failures and stale-project isolation verification entry points.
+- [project-manager-exit.test.ts](managers/__tests__/project-manager-exit.test.ts): concurrent-exit coalescing and closing despite flush failure.
+
+`EditorCore.reset()` only nulls the static instance; it does not stop saving, unsubscribe cache, or dispose external sessions, and is not a total teardown API.
+This layer has no unified destructor guaranteeing release of all managers/services; resource release must be traced through actual owners.
+Scene serialization strips template posters, rejects embedded pixels, and generates portable hashes; runtime media handles are not project persistence data.

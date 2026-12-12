@@ -1,0 +1,75 @@
+// === Add these imports to definitions/index.ts ===
+
+import { badTvEffectDefinition } from "./bad-tv";
+import { bleachBypassEffectDefinition } from "./bleach-bypass";
+import { brightnessEffectDefinition } from "./brightness";
+import { bumpDistortionEffectDefinition } from "./bump-distortion";
+import { channelSlideEffectDefinition } from "./channel-slide";
+import { cmykHalftoneEffectDefinition } from "./cmyk-halftone";
+import { colorControlsEffectDefinition } from "./color-controls";
+import { colorInvertEffectDefinition } from "./color-invert";
+import { colorMonochromeEffectDefinition } from "./color-monochrome";
+import { colorPosterizeEffectDefinition } from "./color-posterize";
+import { convergenceEffectDefinition } from "./convergence";
+import { crosshatchEffectDefinition } from "./crosshatch";
+import { crtMaskEffectDefinition } from "./crt-mask";
+import { ditherBayerEffectDefinition } from "./dither-bayer";
+import { doubleVisionEffectDefinition } from "./double-vision";
+import { exposureAdjustEffectDefinition } from "./exposure-adjust";
+import { falseColorEffectDefinition } from "./false-color";
+import { frostedGlassEffectDefinition } from "./frosted-glass";
+import { gammaCorrectionEffectDefinition } from "./gamma-correction";
+import { hatchBlurEffectDefinition } from "./hatch-blur";
+import { kaleidoscopeEffectDefinition } from "./kaleidoscope";
+import { mirrorEffectDefinition } from "./mirror";
+import { pixellateEffectDefinition } from "./pixellate";
+import { posterizeEffectDefinition } from "./posterize";
+import { rgbHalftoneEffectDefinition } from "./rgb-halftone";
+import { ripplesEffectDefinition } from "./ripples";
+import { sepiaEffectDefinition } from "./sepia";
+import { shockwaveEffectDefinition } from "./shockwave";
+import { solarizeEffectDefinition } from "./solarize";
+import { technicolorEffectDefinition } from "./technicolor";
+import { toonEffectDefinition } from "./toon";
+import { twirlEffectDefinition } from "./twirl";
+import { vhsGlitchEffectDefinition } from "./vhs-glitch";
+import { vibranceEffectDefinition } from "./vibrance";
+import { vignetteEffectDefinition } from "./vignette";
+
+// === Add these to defaultEffects array ===
+
+	badTvEffectDefinition,
+	bleachBypassEffectDefinition,
+	brightnessEffectDefinition,
+	bumpDistortionEffectDefinition,
+	channelSlideEffectDefinition,
+	cmykHalftoneEffectDefinition,
+	colorControlsEffectDefinition,
+	colorInvertEffectDefinition,
+	colorMonochromeEffectDefinition,
+	colorPosterizeEffectDefinition,
+	convergenceEffectDefinition,
+	crosshatchEffectDefinition,
+	crtMaskEffectDefinition,
+	ditherBayerEffectDefinition,
+	doubleVisionEffectDefinition,
+	exposureAdjustEffectDefinition,
+	falseColorEffectDefinition,
+	frostedGlassEffectDefinition,
+	gammaCorrectionEffectDefinition,
+	hatchBlurEffectDefinition,
+	kaleidoscopeEffectDefinition,
+	mirrorEffectDefinition,
+	pixellateEffectDefinition,
+	posterizeEffectDefinition,
+	rgbHalftoneEffectDefinition,
+	ripplesEffectDefinition,
+	sepiaEffectDefinition,
+	shockwaveEffectDefinition,
+	solarizeEffectDefinition,
+	technicolorEffectDefinition,
+	toonEffectDefinition,
+	twirlEffectDefinition,
+	vhsGlitchEffectDefinition,
+	vibranceEffectDefinition,
+	vignetteEffectDefinition,

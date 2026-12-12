@@ -1,0 +1,51 @@
+{
+	"schemaVersion": 1,
+	"id": "media-core.v1",
+	"video": {
+		"codec": "h264",
+		"sourceInputColorMatrix": "bt601",
+		"sourceColorMetadata": {
+			"matrix": "bt709",
+			"primaries": "bt709",
+			"transfer": "bt709",
+			"range": "tv"
+		},
+		"width": 320,
+		"height": 180,
+		"fps": 30,
+		"durationSeconds": 3,
+		"frameCount": 90,
+		"rgbTolerance": 32,
+		"sampleOffsetsSeconds": [0.08, 0.5, 0.92],
+		"centerRegionFraction": 0.2
+	},
+	"audio": {
+		"codec": "aac",
+		"sampleRate": 48000,
+		"channels": 2,
+		"frequencyToleranceHz": 10,
+		"analysisWindowSeconds": 0.1,
+		"minimumRms": 0.02,
+		"minimumToneEnergyFraction": 0.75
+	},
+	"segments": [
+		{
+			"startSeconds": 0,
+			"durationSeconds": 1,
+			"rgb": [255, 0, 0],
+			"frequencyHz": 440
+		},
+		{
+			"startSeconds": 1,
+			"durationSeconds": 1,
+			"rgb": [0, 255, 0],
+			"frequencyHz": 880
+		},
+		{
+			"startSeconds": 2,
+			"durationSeconds": 1,
+			"rgb": [0, 0, 255],
+			"frequencyHz": 1320
+		}
+	]
+}

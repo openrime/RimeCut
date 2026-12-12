@@ -1,0 +1,1417 @@
+{
+	"$comment": "Timeline edit command parity matrix (Task 5.1). Every protocol kind covers applied → undo → redo → redo-after-fork, stale revision, a real rejection, replay, and same-commandId different-content rejection. Both drivers clone the complete canonical `seed` document, and execute `setup` and `rejectionSetup` as real commands at the current revision. Every `businessState` array contains manually derived JSON Pointer checks relative to the scene payload: `equals` requires presence and an exact fixed JSON value; `absent: true` requires a missing property/index, not null. Optional `setupState` uses the same checks before the tested edit and after both undos. History compares the complete document, normalizing only its monotonic revision, and checks snapshot revision against the response.",
+	"protocolVersion": "1.21.0",
+	"seed": {
+		"projectId": "prj-matrix",
+		"schemaVersion": 2,
+		"revision": {
+			"counter": 0,
+			"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+		},
+		"metadata": {
+			"title": "matrix",
+			"createdAtMs": 0,
+			"updatedAtMs": 0,
+			"host": { "platform": "web", "appVersion": "0.5.0" }
+		},
+		"providers": {},
+		"timeline": {
+			"durationMicroseconds": 4000000,
+			"frameRateNumerator": 30,
+			"frameRateDenominator": 1,
+			"sampleRate": 48000,
+			"channels": 2
+		},
+		"scenes": [
+			{
+				"sceneId": "scene-main",
+				"ownerFeatureId": "rimecut.timeline",
+				"payloadSchemaVersion": 1,
+				"payloadHash": "0000000000000000000000000000000000000000000000000000000000000000",
+				"payload": {
+					"id": "scene-main",
+					"name": "main",
+					"isMain": true,
+					"order": 0,
+					"tracks": {
+						"overlay": [
+							{
+								"type": "video",
+								"id": "tr-extra",
+								"name": "Extra",
+								"muted": false,
+								"hidden": false,
+								"elements": []
+							}
+						],
+						"main": {
+							"type": "video",
+							"id": "main",
+							"name": "Main",
+							"muted": false,
+							"hidden": false,
+							"elements": [
+								{
+									"type": "video",
+									"id": "el-1",
+									"name": "A",
+									"startTime": 0,
+									"duration": 120000,
+									"trimStart": 0,
+									"trimEnd": 0,
+									"params": {},
+									"mediaId": "m1",
+									"sourceDuration": 2400000
+								},
+								{
+									"type": "video",
+									"id": "el-2",
+									"name": "B",
+									"startTime": 120000,
+									"duration": 120000,
+									"trimStart": 0,
+									"trimEnd": 0,
+									"params": {},
+									"mediaId": "m1",
+									"sourceDuration": 2400000
+								}
+							]
+						},
+						"audio": []
+					},
+					"bookmarks": [],
+					"createdAt": "2026-10-13T00:00:00Z",
+					"updatedAt": "2026-10-13T00:00:00Z"
+				}
+			}
+		]
+	},
+	"kinds": [
+		{
+			"kind": "timeline.trim",
+			"apply": { "payloadVersion": 1, "elementId": "el-1", "duration": 100000 },
+			"businessState": [
+				{ "pointer": "/tracks/main/elements/0/id", "equals": "el-1" },
+				{ "pointer": "/tracks/main/elements/0/duration", "equals": 100000 },
+				{ "pointer": "/tracks/main/elements/0/startTime", "equals": 0 },
+				{ "pointer": "/tracks/main/elements/0/trimStart", "equals": 0 },
+				{ "pointer": "/tracks/main/elements/0/trimEnd", "equals": 0 },
+				{ "pointer": "/tracks/main/elements/1/id", "equals": "el-2" },
+				{ "pointer": "/tracks/main/elements/1/startTime", "equals": 120000 },
+				{ "pointer": "/tracks/main/elements/1/duration", "equals": 120000 },
+				{ "pointer": "/tracks/main/elements/2", "absent": true }
+			],
+			"conflict": { "path": ["elementId"], "value": "el-2" },
+			"notFoundPayload": {
+				"payloadVersion": 1,
+				"elementId": "el-none",
+				"duration": 1
+			}
+		},
+		{
+			"kind": "timeline.insert",
+			"apply": {
+				"payloadVersion": 1,
+				"trackId": "main",
+				"element": {
+					"id": "el-new",
+					"type": "video",
+					"name": "New",
+					"startTime": 50000,
+					"duration": 60000,
+					"trimStart": 0,
+					"trimEnd": 0,
+					"params": {},
+					"mediaId": "m1",
+					"sourceDuration": 2400000
+				}
+			},
+			"businessState": [
+				{ "pointer": "/tracks/main/elements/0/id", "equals": "el-1" },
+				{ "pointer": "/tracks/main/elements/1/id", "equals": "el-2" },
+				{
+					"pointer": "/tracks/main/elements/2",
+					"equals": {
+						"id": "el-new",
+						"type": "video",
+						"name": "New",
+						"startTime": 50000,
+						"duration": 60000,
+						"trimStart": 0,
+						"trimEnd": 0,
+						"params": {},
+						"mediaId": "m1",
+						"sourceDuration": 2400000
+					}
+				},
+				{ "pointer": "/tracks/main/elements/3", "absent": true }
+			],
+			"conflict": { "path": ["element", "name"], "value": "Conflict" },
+			"notFoundPayload": {
+				"payloadVersion": 1,
+				"trackId": "track-none",
+				"element": {
+					"id": "el-x",
+					"type": "video",
+					"startTime": 0,
+					"duration": 1,
+					"trimStart": 0,
+					"trimEnd": 0,
+					"params": {},
+					"mediaId": "m1"
+				}
+			}
+		},
+		{
+			"kind": "timeline.delete",
+			"apply": { "payloadVersion": 1, "elementId": "el-1" },
+			"businessState": [
+				{ "pointer": "/tracks/main/elements/0/id", "equals": "el-2" },
+				{ "pointer": "/tracks/main/elements/0/startTime", "equals": 120000 },
+				{ "pointer": "/tracks/main/elements/0/duration", "equals": 120000 },
+				{ "pointer": "/tracks/main/elements/1", "absent": true }
+			],
+			"conflict": { "path": ["elementId"], "value": "el-2" },
+			"notFoundPayload": { "payloadVersion": 1, "elementId": "el-none" }
+		},
+		{
+			"kind": "timeline.ripple-delete",
+			"apply": {
+				"payloadVersion": 1,
+				"elementId": "el-1",
+				"gapPolicy": "close"
+			},
+			"businessState": [
+				{ "pointer": "/tracks/main/elements/0/id", "equals": "el-2" },
+				{ "pointer": "/tracks/main/elements/0/startTime", "equals": 0 },
+				{ "pointer": "/tracks/main/elements/0/duration", "equals": 120000 },
+				{ "pointer": "/tracks/main/elements/1", "absent": true }
+			],
+			"conflict": { "path": ["elementId"], "value": "el-2" },
+			"notFoundPayload": {
+				"payloadVersion": 1,
+				"elementId": "el-none",
+				"gapPolicy": "close"
+			}
+		},
+		{
+			"kind": "timeline.move",
+			"apply": {
+				"payloadVersion": 1,
+				"elementId": "el-1",
+				"toTrackId": "main",
+				"position": 1,
+				"startTime": 10000
+			},
+			"businessState": [
+				{ "pointer": "/tracks/main/elements/0/id", "equals": "el-2" },
+				{ "pointer": "/tracks/main/elements/0/startTime", "equals": 120000 },
+				{ "pointer": "/tracks/main/elements/1/id", "equals": "el-1" },
+				{ "pointer": "/tracks/main/elements/1/startTime", "equals": 10000 },
+				{ "pointer": "/tracks/main/elements/1/duration", "equals": 120000 },
+				{ "pointer": "/tracks/main/elements/2", "absent": true }
+			],
+			"conflict": { "path": ["toTrackId"], "value": "tr-extra" },
+			"notFoundPayload": {
+				"payloadVersion": 1,
+				"elementId": "el-none",
+				"toTrackId": "main",
+				"position": 0
+			}
+		},
+		{
+			"kind": "timeline.split",
+			"apply": {
+				"payloadVersion": 1,
+				"elementId": "el-1",
+				"splitAtTime": 60000
+			},
+			"businessState": [
+				{ "pointer": "/tracks/main/elements/0/id", "equals": "el-1" },
+				{ "pointer": "/tracks/main/elements/0/name", "equals": "A (left)" },
+				{ "pointer": "/tracks/main/elements/0/startTime", "equals": 0 },
+				{ "pointer": "/tracks/main/elements/0/duration", "equals": 60000 },
+				{ "pointer": "/tracks/main/elements/0/trimStart", "equals": 0 },
+				{ "pointer": "/tracks/main/elements/0/trimEnd", "equals": 60000 },
+				{
+					"pointer": "/tracks/main/elements/1/id",
+					"equals": "el-1::split-right"
+				},
+				{ "pointer": "/tracks/main/elements/1/name", "equals": "A (right)" },
+				{ "pointer": "/tracks/main/elements/1/startTime", "equals": 60000 },
+				{ "pointer": "/tracks/main/elements/1/duration", "equals": 60000 },
+				{ "pointer": "/tracks/main/elements/1/trimStart", "equals": 60000 },
+				{ "pointer": "/tracks/main/elements/1/trimEnd", "equals": 0 },
+				{ "pointer": "/tracks/main/elements/2/id", "equals": "el-2" },
+				{ "pointer": "/tracks/main/elements/2/startTime", "equals": 120000 },
+				{ "pointer": "/tracks/main/elements/3", "absent": true }
+			],
+			"conflict": { "path": ["elementId"], "value": "el-2" },
+			"notFoundPayload": {
+				"payloadVersion": 1,
+				"elementId": "el-none",
+				"splitAtTime": 1
+			}
+		},
+		{
+			"kind": "timeline.add-track",
+			"apply": {
+				"payloadVersion": 1,
+				"type": "video",
+				"trackId": "tr-new",
+				"name": "T"
+			},
+			"businessState": [
+				{ "pointer": "/tracks/overlay/0/id", "equals": "tr-extra" },
+				{
+					"pointer": "/tracks/overlay/1",
+					"equals": {
+						"type": "video",
+						"id": "tr-new",
+						"name": "T",
+						"muted": false,
+						"hidden": false,
+						"elements": []
+					}
+				},
+				{ "pointer": "/tracks/overlay/2", "absent": true },
+				{ "pointer": "/tracks/main/id", "equals": "main" }
+			],
+			"conflict": { "path": ["name"], "value": "Conflict" },
+			"notFoundPayload": null,
+			"rejectionPayload": {
+				"payloadVersion": 1,
+				"type": "video",
+				"trackId": "tr-extra",
+				"name": "Duplicate"
+			}
+		},
+		{
+			"kind": "timeline.remove-track",
+			"apply": { "payloadVersion": 1, "trackId": "tr-extra" },
+			"businessState": [
+				{ "pointer": "/tracks/overlay", "equals": [] },
+				{ "pointer": "/tracks/main/id", "equals": "main" },
+				{ "pointer": "/tracks/main/elements/0/id", "equals": "el-1" },
+				{ "pointer": "/tracks/main/elements/1/id", "equals": "el-2" }
+			],
+			"conflict": { "path": ["trackId"], "value": "main" },
+			"notFoundPayload": { "payloadVersion": 1, "trackId": "tr-none" }
+		},
+		{
+			"kind": "timeline.set-track-state",
+			"apply": {
+				"payloadVersion": 1,
+				"trackId": "main",
+				"muted": true,
+				"hidden": true
+			},
+			"businessState": [
+				{ "pointer": "/tracks/main/muted", "equals": true },
+				{ "pointer": "/tracks/main/hidden", "equals": true },
+				{ "pointer": "/tracks/overlay/0/muted", "equals": false },
+				{ "pointer": "/tracks/overlay/0/hidden", "equals": false }
+			],
+			"expectedScenePayload": {
+				"id": "scene-main",
+				"name": "main",
+				"isMain": true,
+				"order": 0,
+				"tracks": {
+					"overlay": [
+						{
+							"type": "video",
+							"id": "tr-extra",
+							"name": "Extra",
+							"muted": false,
+							"hidden": false,
+							"elements": []
+						}
+					],
+					"main": {
+						"type": "video",
+						"id": "main",
+						"name": "Main",
+						"muted": true,
+						"hidden": true,
+						"elements": [
+							{
+								"type": "video",
+								"id": "el-1",
+								"name": "A",
+								"startTime": 0,
+								"duration": 120000,
+								"trimStart": 0,
+								"trimEnd": 0,
+								"params": {},
+								"mediaId": "m1",
+								"sourceDuration": 2400000
+							},
+							{
+								"type": "video",
+								"id": "el-2",
+								"name": "B",
+								"startTime": 120000,
+								"duration": 120000,
+								"trimStart": 0,
+								"trimEnd": 0,
+								"params": {},
+								"mediaId": "m1",
+								"sourceDuration": 2400000
+							}
+						]
+					},
+					"audio": []
+				},
+				"bookmarks": [],
+				"createdAt": "2026-10-13T00:00:00Z",
+				"updatedAt": "2026-10-13T00:00:00Z"
+			},
+			"conflict": { "path": ["muted"], "value": false },
+			"notFoundPayload": {
+				"payloadVersion": 1,
+				"trackId": "tr-none",
+				"muted": true
+			}
+		},
+		{
+			"kind": "timeline.add-bookmark",
+			"apply": { "payloadVersion": 1, "time": 70000, "label": "matrix" },
+			"businessState": [
+				{
+					"pointer": "/bookmarks",
+					"equals": [{ "time": 70000, "note": "matrix" }]
+				},
+				{ "pointer": "/tracks/main/elements/0/id", "equals": "el-1" },
+				{ "pointer": "/tracks/main/elements/1/id", "equals": "el-2" }
+			],
+			"conflict": { "path": ["label"], "value": "Conflict" },
+			"notFoundPayload": null,
+			"rejectionSetup": [
+				{
+					"kind": "timeline.add-bookmark",
+					"payload": { "payloadVersion": 1, "time": 70000, "label": "existing" }
+				}
+			],
+			"rejectionPayload": {
+				"payloadVersion": 1,
+				"time": 70000,
+				"label": "duplicate"
+			}
+		},
+		{
+			"kind": "timeline.set-transition",
+			"apply": {
+				"payloadVersion": 1,
+				"elementAId": "el-1",
+				"elementBId": "el-2",
+				"transition": {
+					"id": "tr-1",
+					"type": "dissolve",
+					"duration": 12000,
+					"params": {},
+					"enabled": true
+				}
+			},
+			"businessState": [
+				{
+					"pointer": "/tracks/main/transitions",
+					"equals": [
+						{
+							"id": "tr-1",
+							"type": "dissolve",
+							"duration": 12000,
+							"params": {},
+							"enabled": true,
+							"elementAId": "el-1",
+							"elementBId": "el-2"
+						}
+					]
+				},
+				{ "pointer": "/tracks/main/elements/0/id", "equals": "el-1" },
+				{ "pointer": "/tracks/main/elements/1/id", "equals": "el-2" }
+			],
+			"conflict": { "path": ["transition", "id"], "value": "tr-conflict" },
+			"notFoundPayload": {
+				"payloadVersion": 1,
+				"elementAId": "el-none",
+				"elementBId": "el-2",
+				"transition": {
+					"id": "t",
+					"type": "dissolve",
+					"duration": 1,
+					"params": {},
+					"enabled": true
+				}
+			}
+		},
+		{
+			"kind": "timeline.remove-transition",
+			"setup": [
+				{
+					"kind": "timeline.set-transition",
+					"payload": {
+						"payloadVersion": 1,
+						"elementAId": "el-1",
+						"elementBId": "el-2",
+						"transition": {
+							"id": "tr-remove",
+							"type": "dissolve",
+							"duration": 12000,
+							"params": {},
+							"enabled": true
+						}
+					}
+				}
+			],
+			"apply": {
+				"payloadVersion": 1,
+				"elementAId": "el-1",
+				"elementBId": "el-2"
+			},
+			"businessState": [
+				{ "pointer": "/tracks/main/transitions", "equals": [] },
+				{ "pointer": "/tracks/main/elements/0/id", "equals": "el-1" },
+				{ "pointer": "/tracks/main/elements/1/id", "equals": "el-2" }
+			],
+			"conflict": { "path": ["elementAId"], "value": "el-2" },
+			"notFoundPayload": {
+				"payloadVersion": 1,
+				"elementAId": "el-none",
+				"elementBId": "el-2"
+			}
+		},
+		{
+			"kind": "timeline.set-effect",
+			"apply": {
+				"payloadVersion": 1,
+				"elementId": "el-1",
+				"effect": {
+					"id": "fx-1",
+					"type": "blur",
+					"params": { "radius": 3 },
+					"enabled": true
+				}
+			},
+			"businessState": [
+				{ "pointer": "/tracks/main/elements/0/id", "equals": "el-1" },
+				{
+					"pointer": "/tracks/main/elements/0/effects",
+					"equals": [
+						{
+							"id": "fx-1",
+							"type": "blur",
+							"params": { "radius": 3 },
+							"enabled": true
+						}
+					]
+				},
+				{ "pointer": "/tracks/main/elements/1/id", "equals": "el-2" }
+			],
+			"conflict": { "path": ["effect", "id"], "value": "fx-conflict" },
+			"notFoundPayload": {
+				"payloadVersion": 1,
+				"elementId": "el-none",
+				"effect": { "id": "f", "type": "blur", "params": {}, "enabled": true }
+			}
+		},
+		{
+			"kind": "timeline.remove-effect",
+			"setup": [
+				{
+					"kind": "timeline.set-effect",
+					"payload": {
+						"payloadVersion": 1,
+						"elementId": "el-1",
+						"effect": {
+							"id": "fx-remove",
+							"type": "blur",
+							"params": { "radius": 3 },
+							"enabled": true
+						}
+					}
+				}
+			],
+			"apply": {
+				"payloadVersion": 1,
+				"elementId": "el-1",
+				"effectId": "fx-remove"
+			},
+			"businessState": [
+				{ "pointer": "/tracks/main/elements/0/id", "equals": "el-1" },
+				{ "pointer": "/tracks/main/elements/0/effects", "equals": [] },
+				{ "pointer": "/tracks/main/elements/1/id", "equals": "el-2" }
+			],
+			"conflict": { "path": ["effectId"], "value": "fx-other" },
+			"notFoundPayload": {
+				"payloadVersion": 1,
+				"elementId": "el-none",
+				"effectId": "fx-none"
+			}
+		},
+		{
+			"kind": "timeline.set-mask",
+			"apply": {
+				"payloadVersion": 1,
+				"elementId": "el-1",
+				"mask": {
+					"id": "mk-1",
+					"type": "rectangle",
+					"params": { "x": 0, "y": 0, "w": 5, "h": 5 }
+				}
+			},
+			"businessState": [
+				{ "pointer": "/tracks/main/elements/0/id", "equals": "el-1" },
+				{
+					"pointer": "/tracks/main/elements/0/masks",
+					"equals": [
+						{
+							"id": "mk-1",
+							"type": "rectangle",
+							"params": { "x": 0, "y": 0, "w": 5, "h": 5 }
+						}
+					]
+				},
+				{ "pointer": "/tracks/main/elements/1/id", "equals": "el-2" }
+			],
+			"conflict": { "path": ["mask", "id"], "value": "mk-conflict" },
+			"notFoundPayload": {
+				"payloadVersion": 1,
+				"elementId": "el-none",
+				"mask": { "id": "m", "type": "rectangle", "params": {} }
+			}
+		},
+		{
+			"kind": "timeline.remove-mask",
+			"setup": [
+				{
+					"kind": "timeline.set-mask",
+					"payload": {
+						"payloadVersion": 1,
+						"elementId": "el-1",
+						"mask": {
+							"id": "mk-remove",
+							"type": "rectangle",
+							"params": { "x": 0, "y": 0, "w": 5, "h": 5 }
+						}
+					}
+				}
+			],
+			"apply": {
+				"payloadVersion": 1,
+				"elementId": "el-1",
+				"maskId": "mk-remove"
+			},
+			"businessState": [
+				{ "pointer": "/tracks/main/elements/0/id", "equals": "el-1" },
+				{ "pointer": "/tracks/main/elements/0/masks", "equals": [] },
+				{ "pointer": "/tracks/main/elements/1/id", "equals": "el-2" }
+			],
+			"conflict": { "path": ["maskId"], "value": "mk-other" },
+			"notFoundPayload": {
+				"payloadVersion": 1,
+				"elementId": "el-none",
+				"maskId": "mk-none"
+			}
+		},
+		{
+			"kind": "timeline.set-animation",
+			"apply": {
+				"payloadVersion": 1,
+				"elementId": "el-1",
+				"propertyPath": "opacity",
+				"keyframes": [{ "id": "k1", "time": 0, "value": 1 }]
+			},
+			"businessState": [
+				{ "pointer": "/tracks/main/elements/0/id", "equals": "el-1" },
+				{
+					"pointer": "/tracks/main/elements/0/animations/opacity",
+					"equals": [{ "id": "k1", "time": 0, "value": 1 }]
+				},
+				{ "pointer": "/tracks/main/elements/1/id", "equals": "el-2" }
+			],
+			"conflict": { "path": ["propertyPath"], "value": "scale" },
+			"notFoundPayload": {
+				"payloadVersion": 1,
+				"elementId": "el-none",
+				"propertyPath": "opacity",
+				"keyframes": []
+			}
+		},
+		{
+			"kind": "timeline.remove-animation",
+			"setup": [
+				{
+					"kind": "timeline.set-animation",
+					"payload": {
+						"payloadVersion": 1,
+						"elementId": "el-1",
+						"propertyPath": "opacity",
+						"keyframes": [{ "id": "k-remove", "time": 0, "value": 1 }]
+					}
+				}
+			],
+			"apply": {
+				"payloadVersion": 1,
+				"elementId": "el-1",
+				"propertyPath": "opacity"
+			},
+			"businessState": [
+				{ "pointer": "/tracks/main/elements/0/id", "equals": "el-1" },
+				{
+					"pointer": "/tracks/main/elements/0/animations/opacity",
+					"absent": true
+				},
+				{ "pointer": "/tracks/main/elements/1/id", "equals": "el-2" }
+			],
+			"conflict": { "path": ["propertyPath"], "value": "scale" },
+			"notFoundPayload": {
+				"payloadVersion": 1,
+				"elementId": "el-none",
+				"propertyPath": "opacity"
+			}
+		},
+		{
+			"kind": "timeline.set-params",
+			"setup": [
+				{
+					"kind": "timeline.set-params",
+					"payload": {
+						"payloadVersion": 1,
+						"elementId": "el-1",
+						"params": { "opacity": 0.5, "volume": 0.8 }
+					}
+				}
+			],
+			"setupState": [
+				{
+					"pointer": "/tracks/main/elements/0/params",
+					"equals": { "opacity": 0.5, "volume": 0.8 }
+				}
+			],
+			"apply": {
+				"payloadVersion": 1,
+				"elementId": "el-1",
+				"params": { "opacity": null, "scale": 1.5 }
+			},
+			"businessState": [
+				{ "pointer": "/tracks/main/elements/0/id", "equals": "el-1" },
+				{
+					"pointer": "/tracks/main/elements/0/params",
+					"equals": { "volume": 0.8, "scale": 1.5 }
+				},
+				{ "pointer": "/tracks/main/elements/0/params/opacity", "absent": true },
+				{ "pointer": "/tracks/main/elements/1/params", "equals": {} }
+			],
+			"conflict": { "path": ["params", "opacity"], "value": 0.75 },
+			"notFoundPayload": {
+				"payloadVersion": 1,
+				"elementId": "el-none",
+				"params": { "a": 1 }
+			}
+		},
+		{
+			"kind": "timeline.edit-bookmark",
+			"apply": { "payloadVersion": 1, "action": "toggle", "time": 60000 },
+			"businessState": [
+				{ "pointer": "/bookmarks", "equals": [{ "time": 60000 }] }
+			],
+			"expectedScenePayload": {
+				"id": "scene-main",
+				"name": "main",
+				"isMain": true,
+				"order": 0,
+				"tracks": {
+					"overlay": [
+						{
+							"type": "video",
+							"id": "tr-extra",
+							"name": "Extra",
+							"muted": false,
+							"hidden": false,
+							"elements": []
+						}
+					],
+					"main": {
+						"type": "video",
+						"id": "main",
+						"name": "Main",
+						"muted": false,
+						"hidden": false,
+						"elements": [
+							{
+								"type": "video",
+								"id": "el-1",
+								"name": "A",
+								"startTime": 0,
+								"duration": 120000,
+								"trimStart": 0,
+								"trimEnd": 0,
+								"params": {},
+								"mediaId": "m1",
+								"sourceDuration": 2400000
+							},
+							{
+								"type": "video",
+								"id": "el-2",
+								"name": "B",
+								"startTime": 120000,
+								"duration": 120000,
+								"trimStart": 0,
+								"trimEnd": 0,
+								"params": {},
+								"mediaId": "m1",
+								"sourceDuration": 2400000
+							}
+						]
+					},
+					"audio": []
+				},
+				"bookmarks": [{ "time": 60000 }],
+				"createdAt": "2026-10-13T00:00:00Z",
+				"updatedAt": "2026-10-13T00:00:00Z"
+			},
+			"conflict": { "path": ["time"], "value": 80000 },
+			"notFoundPayload": {
+				"payloadVersion": 1,
+				"action": "remove",
+				"time": 60000
+			}
+		},
+		{
+			"kind": "timeline.set-element-state",
+			"apply": {
+				"payloadVersion": 1,
+				"elementId": "el-1",
+				"sourceTrackId": "main",
+				"hidden": true
+			},
+			"businessState": [
+				{ "pointer": "/tracks/main/elements/0/hidden", "equals": true },
+				{ "pointer": "/tracks/main/elements/1/hidden", "absent": true },
+				{ "pointer": "/tracks/audio", "equals": [] }
+			],
+			"expectedScenePayload": {
+				"id": "scene-main",
+				"name": "main",
+				"isMain": true,
+				"order": 0,
+				"tracks": {
+					"overlay": [
+						{
+							"type": "video",
+							"id": "tr-extra",
+							"name": "Extra",
+							"muted": false,
+							"hidden": false,
+							"elements": []
+						}
+					],
+					"main": {
+						"type": "video",
+						"id": "main",
+						"name": "Main",
+						"muted": false,
+						"hidden": false,
+						"elements": [
+							{
+								"type": "video",
+								"id": "el-1",
+								"name": "A",
+								"startTime": 0,
+								"duration": 120000,
+								"trimStart": 0,
+								"trimEnd": 0,
+								"params": {},
+								"mediaId": "m1",
+								"sourceDuration": 2400000,
+								"hidden": true
+							},
+							{
+								"type": "video",
+								"id": "el-2",
+								"name": "B",
+								"startTime": 120000,
+								"duration": 120000,
+								"trimStart": 0,
+								"trimEnd": 0,
+								"params": {},
+								"mediaId": "m1",
+								"sourceDuration": 2400000
+							}
+						]
+					},
+					"audio": []
+				},
+				"bookmarks": [],
+				"createdAt": "2026-10-13T00:00:00Z",
+				"updatedAt": "2026-10-13T00:00:00Z"
+			},
+			"conflict": { "path": ["hidden"], "value": false },
+			"notFoundPayload": {
+				"payloadVersion": 1,
+				"elementId": "el-none",
+				"sourceTrackId": "main",
+				"hidden": true
+			}
+		},
+		{
+			"kind": "timeline.edit-effect",
+			"apply": {
+				"payloadVersion": 1,
+				"elementId": "el-1",
+				"sourceTrackId": "main",
+				"action": "add",
+				"effect": {
+					"id": "fx-new",
+					"type": "blur",
+					"enabled": true,
+					"params": { "radius": 4 },
+					"vendor": { "retained": true }
+				}
+			},
+			"businessState": [
+				{
+					"pointer": "/tracks/main/elements/0/effects/0/id",
+					"equals": "fx-new"
+				},
+				{
+					"pointer": "/tracks/main/elements/0/effects/0/vendor/retained",
+					"equals": true
+				},
+				{ "pointer": "/tracks/main/elements/1/effects", "absent": true }
+			],
+			"expectedScenePayload": {
+				"id": "scene-main",
+				"name": "main",
+				"isMain": true,
+				"order": 0,
+				"tracks": {
+					"overlay": [
+						{
+							"type": "video",
+							"id": "tr-extra",
+							"name": "Extra",
+							"muted": false,
+							"hidden": false,
+							"elements": []
+						}
+					],
+					"main": {
+						"type": "video",
+						"id": "main",
+						"name": "Main",
+						"muted": false,
+						"hidden": false,
+						"elements": [
+							{
+								"type": "video",
+								"id": "el-1",
+								"name": "A",
+								"startTime": 0,
+								"duration": 120000,
+								"trimStart": 0,
+								"trimEnd": 0,
+								"params": {},
+								"mediaId": "m1",
+								"sourceDuration": 2400000,
+								"effects": [
+									{
+										"id": "fx-new",
+										"type": "blur",
+										"enabled": true,
+										"params": { "radius": 4 },
+										"vendor": { "retained": true }
+									}
+								]
+							},
+							{
+								"type": "video",
+								"id": "el-2",
+								"name": "B",
+								"startTime": 120000,
+								"duration": 120000,
+								"trimStart": 0,
+								"trimEnd": 0,
+								"params": {},
+								"mediaId": "m1",
+								"sourceDuration": 2400000
+							}
+						]
+					},
+					"audio": []
+				},
+				"bookmarks": [],
+				"createdAt": "2026-10-13T00:00:00Z",
+				"updatedAt": "2026-10-13T00:00:00Z"
+			},
+			"conflict": { "path": ["effect", "params", "radius"], "value": 8 },
+			"notFoundPayload": {
+				"payloadVersion": 1,
+				"elementId": "el-none",
+				"sourceTrackId": "main",
+				"action": "add",
+				"effect": {
+					"id": "fx-new",
+					"type": "blur",
+					"enabled": true,
+					"params": { "radius": 4 }
+				}
+			}
+		},
+		{
+			"kind": "timeline.edit-mask",
+			"setup": [
+				{
+					"kind": "timeline.set-animation",
+					"payload": {
+						"payloadVersion": 1,
+						"elementId": "el-1",
+						"propertyPath": "masks.mask-freeform.params.feather",
+						"keyframes": [
+							{
+								"id": "mask-feather-key",
+								"time": 0,
+								"value": 2,
+								"futureCurve": { "retained": true }
+							}
+						]
+					}
+				}
+			],
+			"setupState": [
+				{
+					"pointer": "/tracks/main/elements/0/animations/masks.mask-freeform.params.feather",
+					"equals": [
+						{
+							"id": "mask-feather-key",
+							"time": 0,
+							"value": 2,
+							"futureCurve": { "retained": true }
+						}
+					]
+				}
+			],
+			"apply": {
+				"payloadVersion": 1,
+				"elementId": "el-1",
+				"sourceTrackId": "main",
+				"action": "replace-list",
+				"masks": [
+					{
+						"id": "mask-freeform",
+						"type": "freeform",
+						"enabled": true,
+						"params": {
+							"path": [
+								{
+									"id": "point-1",
+									"x": 0,
+									"y": 1,
+									"inX": -0.1,
+									"inY": 0,
+									"outX": 0.1,
+									"outY": 0,
+									"pointVendor": { "retained": [null, true, 3] }
+								}
+							],
+							"closed": false,
+							"feather": 4,
+							"metadata": {
+								"nested": [null, true, 3, { "future": "retained" }]
+							}
+						},
+						"vendor": { "retained": { "array": [false, null, 7] } }
+					}
+				]
+			},
+			"businessState": [
+				{
+					"pointer": "/tracks/main/elements/0/masks",
+					"equals": [
+						{
+							"id": "mask-freeform",
+							"type": "freeform",
+							"enabled": true,
+							"params": {
+								"path": [
+									{
+										"id": "point-1",
+										"x": 0,
+										"y": 1,
+										"inX": -0.1,
+										"inY": 0,
+										"outX": 0.1,
+										"outY": 0,
+										"pointVendor": { "retained": [null, true, 3] }
+									}
+								],
+								"closed": false,
+								"feather": 4,
+								"metadata": {
+									"nested": [null, true, 3, { "future": "retained" }]
+								}
+							},
+							"vendor": { "retained": { "array": [false, null, 7] } }
+						}
+					]
+				},
+				{
+					"pointer": "/tracks/main/elements/0/animations",
+					"equals": {
+						"masks.mask-freeform.params.feather": [
+							{
+								"id": "mask-feather-key",
+								"time": 0,
+								"value": 2,
+								"futureCurve": { "retained": true }
+							}
+						]
+					}
+				},
+				{ "pointer": "/tracks/main/elements/0/name", "equals": "A" },
+				{ "pointer": "/tracks/main/elements/0/mediaId", "equals": "m1" },
+				{
+					"pointer": "/tracks/main/elements/1",
+					"equals": {
+						"type": "video",
+						"id": "el-2",
+						"name": "B",
+						"startTime": 120000,
+						"duration": 120000,
+						"trimStart": 0,
+						"trimEnd": 0,
+						"params": {},
+						"mediaId": "m1",
+						"sourceDuration": 2400000
+					}
+				}
+			],
+			"expectedScenePayload": {
+				"id": "scene-main",
+				"name": "main",
+				"isMain": true,
+				"order": 0,
+				"tracks": {
+					"overlay": [
+						{
+							"type": "video",
+							"id": "tr-extra",
+							"name": "Extra",
+							"muted": false,
+							"hidden": false,
+							"elements": []
+						}
+					],
+					"main": {
+						"type": "video",
+						"id": "main",
+						"name": "Main",
+						"muted": false,
+						"hidden": false,
+						"elements": [
+							{
+								"type": "video",
+								"id": "el-1",
+								"name": "A",
+								"startTime": 0,
+								"duration": 120000,
+								"trimStart": 0,
+								"trimEnd": 0,
+								"params": {},
+								"mediaId": "m1",
+								"sourceDuration": 2400000,
+								"animations": {
+									"masks.mask-freeform.params.feather": [
+										{
+											"id": "mask-feather-key",
+											"time": 0,
+											"value": 2,
+											"futureCurve": { "retained": true }
+										}
+									]
+								},
+								"masks": [
+									{
+										"id": "mask-freeform",
+										"type": "freeform",
+										"enabled": true,
+										"params": {
+											"path": [
+												{
+													"id": "point-1",
+													"x": 0,
+													"y": 1,
+													"inX": -0.1,
+													"inY": 0,
+													"outX": 0.1,
+													"outY": 0,
+													"pointVendor": { "retained": [null, true, 3] }
+												}
+											],
+											"closed": false,
+											"feather": 4,
+											"metadata": {
+												"nested": [null, true, 3, { "future": "retained" }]
+											}
+										},
+										"vendor": { "retained": { "array": [false, null, 7] } }
+									}
+								]
+							},
+							{
+								"type": "video",
+								"id": "el-2",
+								"name": "B",
+								"startTime": 120000,
+								"duration": 120000,
+								"trimStart": 0,
+								"trimEnd": 0,
+								"params": {},
+								"mediaId": "m1",
+								"sourceDuration": 2400000
+							}
+						]
+					},
+					"audio": []
+				},
+				"bookmarks": [],
+				"createdAt": "2026-10-13T00:00:00Z",
+				"updatedAt": "2026-10-13T00:00:00Z"
+			},
+			"conflict": { "path": ["elementId"], "value": "el-2" },
+			"notFoundPayload": {
+				"payloadVersion": 1,
+				"elementId": "el-none",
+				"sourceTrackId": "main",
+				"action": "replace-list",
+				"masks": [{ "id": "mask-freeform", "type": "freeform", "params": {} }]
+			}
+		},
+		{
+			"kind": "timeline.toggle-source-audio",
+			"setup": [
+				{
+					"kind": "timeline.set-element-state",
+					"payload": {
+						"payloadVersion": 1,
+						"elementId": "el-1",
+						"sourceTrackId": "main",
+						"isSourceAudioEnabled": false
+					}
+				}
+			],
+			"setupState": [
+				{
+					"pointer": "/tracks/main/elements/0/isSourceAudioEnabled",
+					"equals": false
+				},
+				{ "pointer": "/tracks/audio", "equals": [] }
+			],
+			"apply": {
+				"payloadVersion": 1,
+				"elementId": "el-1",
+				"sourceTrackId": "main",
+				"audioElementId": "unused-audio",
+				"newTrackId": "unused-audio-track",
+				"mediaAvailable": false,
+				"mediaHasAudio": false
+			},
+			"businessState": [
+				{
+					"pointer": "/tracks/main/elements/0/isSourceAudioEnabled",
+					"equals": true
+				},
+				{
+					"pointer": "/tracks/main/elements/1/isSourceAudioEnabled",
+					"absent": true
+				},
+				{ "pointer": "/tracks/audio", "equals": [] }
+			],
+			"expectedScenePayload": {
+				"id": "scene-main",
+				"name": "main",
+				"isMain": true,
+				"order": 0,
+				"tracks": {
+					"overlay": [
+						{
+							"type": "video",
+							"id": "tr-extra",
+							"name": "Extra",
+							"muted": false,
+							"hidden": false,
+							"elements": []
+						}
+					],
+					"main": {
+						"type": "video",
+						"id": "main",
+						"name": "Main",
+						"muted": false,
+						"hidden": false,
+						"elements": [
+							{
+								"type": "video",
+								"id": "el-1",
+								"name": "A",
+								"startTime": 0,
+								"duration": 120000,
+								"trimStart": 0,
+								"trimEnd": 0,
+								"params": {},
+								"mediaId": "m1",
+								"sourceDuration": 2400000,
+								"isSourceAudioEnabled": true
+							},
+							{
+								"type": "video",
+								"id": "el-2",
+								"name": "B",
+								"startTime": 120000,
+								"duration": 120000,
+								"trimStart": 0,
+								"trimEnd": 0,
+								"params": {},
+								"mediaId": "m1",
+								"sourceDuration": 2400000
+							}
+						]
+					},
+					"audio": []
+				},
+				"bookmarks": [],
+				"createdAt": "2026-10-13T00:00:00Z",
+				"updatedAt": "2026-10-13T00:00:00Z"
+			},
+			"conflict": { "path": ["audioElementId"], "value": "other-unused-audio" },
+			"notFoundPayload": {
+				"payloadVersion": 1,
+				"elementId": "el-none",
+				"sourceTrackId": "main",
+				"audioElementId": "unused-audio",
+				"newTrackId": "unused-audio-track",
+				"mediaAvailable": false
+			}
+		},
+		{
+			"kind": "timeline.edit-transition",
+			"apply": {
+				"payloadVersion": 1,
+				"action": "add",
+				"sourceTrackId": "main",
+				"elementAId": "el-1",
+				"elementBId": "el-2",
+				"transitionId": "tr-domain",
+				"type": "plugin:transition",
+				"params": {
+					"nested": { "metadata": [null, true, 3, { "future": "retained" }] }
+				},
+				"duration": 60000
+			},
+			"businessState": [
+				{ "pointer": "/tracks/main/transitions/0/id", "equals": "tr-domain" },
+				{
+					"pointer": "/tracks/main/transitions/0/type",
+					"equals": "plugin:transition"
+				},
+				{ "pointer": "/tracks/main/transitions/0/duration", "equals": 60000 },
+				{ "pointer": "/tracks/main/transitions/0/enabled", "equals": true },
+				{
+					"pointer": "/tracks/main/transitions/0/elementAId",
+					"equals": "el-1"
+				},
+				{
+					"pointer": "/tracks/main/transitions/0/elementBId",
+					"equals": "el-2"
+				},
+				{
+					"pointer": "/tracks/main/transitions/0/params/nested/metadata/3/future",
+					"equals": "retained"
+				}
+			],
+			"expectedScenePayload": {
+				"id": "scene-main",
+				"name": "main",
+				"isMain": true,
+				"order": 0,
+				"tracks": {
+					"overlay": [
+						{
+							"type": "video",
+							"id": "tr-extra",
+							"name": "Extra",
+							"muted": false,
+							"hidden": false,
+							"elements": []
+						}
+					],
+					"main": {
+						"type": "video",
+						"id": "main",
+						"name": "Main",
+						"muted": false,
+						"hidden": false,
+						"elements": [
+							{
+								"type": "video",
+								"id": "el-1",
+								"name": "A",
+								"startTime": 0,
+								"duration": 120000,
+								"trimStart": 0,
+								"trimEnd": 0,
+								"params": {},
+								"mediaId": "m1",
+								"sourceDuration": 2400000
+							},
+							{
+								"type": "video",
+								"id": "el-2",
+								"name": "B",
+								"startTime": 120000,
+								"duration": 120000,
+								"trimStart": 0,
+								"trimEnd": 0,
+								"params": {},
+								"mediaId": "m1",
+								"sourceDuration": 2400000
+							}
+						],
+						"transitions": [
+							{
+								"id": "tr-domain",
+								"type": "plugin:transition",
+								"params": {
+									"nested": {
+										"metadata": [null, true, 3, { "future": "retained" }]
+									}
+								},
+								"duration": 60000,
+								"enabled": true,
+								"elementAId": "el-1",
+								"elementBId": "el-2"
+							}
+						]
+					},
+					"audio": []
+				},
+				"bookmarks": [],
+				"createdAt": "2026-10-13T00:00:00Z",
+				"updatedAt": "2026-10-13T00:00:00Z"
+			},
+			"conflict": { "path": ["type"], "value": "other:transition" },
+			"notFoundPayload": {
+				"payloadVersion": 1,
+				"action": "add",
+				"sourceTrackId": "missing",
+				"elementAId": "el-1",
+				"elementBId": "el-2",
+				"transitionId": "tr-missing",
+				"type": "plugin:transition",
+				"params": {},
+				"duration": 60000
+			}
+		}
+	]
+}

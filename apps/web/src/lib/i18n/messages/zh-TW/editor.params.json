@@ -1,0 +1,91 @@
+{
+	"_meta": {
+		"namespace": "editor.params",
+		"description": "元素參數標籤（變形、不透明度、混合模式、音訊、文字）。"
+	},
+	"element": {
+		"transform": {
+			"position_x": "位置 X",
+			"position_y": "位置 Y",
+			"scale_x": "縮放 X",
+			"scale_y": "縮放 Y",
+			"rotate": "旋轉"
+		},
+		"opacity": "不透明度",
+		"blend_mode": "混合模式",
+		"volume": "音量",
+		"muted": "靜音"
+	},
+	"text": {
+		"content": "內容",
+		"content_default": "預設文字",
+		"font_family": "字型",
+		"font_size": "字級",
+		"color": "顏色",
+		"text_align": "對齊",
+		"align_left": "靠左",
+		"align_center": "置中",
+		"align_right": "靠右",
+		"font_weight": "字重",
+		"weight_normal": "一般",
+		"weight_bold": "粗體",
+		"font_style": "字形",
+		"style_normal": "一般",
+		"style_italic": "斜體",
+		"text_decoration": "文字裝飾",
+		"decoration_none": "無",
+		"decoration_underline": "底線",
+		"decoration_line_through": "刪除線",
+		"letter_spacing": "字距",
+		"line_height": "行高",
+		"background_enabled": "啟用背景",
+		"background_color": "背景顏色",
+		"background_radius": "背景圓角",
+		"background_padding_x": "背景內距 X",
+		"background_padding_y": "背景內距 Y",
+		"background_offset_x": "背景位移 X",
+		"background_offset_y": "背景位移 Y"
+	},
+	"mask": {
+		"position_x": "X",
+		"position_y": "Y",
+		"width": "寬度",
+		"height": "高度",
+		"rotation": "旋轉",
+		"scale": "縮放",
+		"feather": "羽化",
+		"stroke_width": "描邊寬度",
+		"stroke_color": "描邊顏色",
+		"stroke_alignment": "描邊對齊",
+		"stroke_inside": "內側",
+		"stroke_center": "置中",
+		"stroke_outside": "外側",
+		"font_size": "字級",
+		"letter_spacing": "字距",
+		"line_height": "行高",
+		"content": "內容",
+		"font": "字型"
+	},
+	"blend_mode_option": {
+		"normal": "正常",
+		"darken": "變暗",
+		"multiply": "色彩增值",
+		"color_burn": "加深顏色",
+		"lighten": "變亮",
+		"screen": "濾色",
+		"plus_lighter": "加亮",
+		"color_dodge": "加亮顏色",
+		"overlay": "覆蓋",
+		"soft_light": "柔光",
+		"hard_light": "實光",
+		"difference": "差異化",
+		"exclusion": "排除",
+		"hue": "色相",
+		"saturation": "飽和度",
+		"color": "顏色",
+		"luminosity": "明度"
+	},
+	"keyframe": {
+		"toggle_hint": "切換「{label}」關鍵影格"
+	}
+}

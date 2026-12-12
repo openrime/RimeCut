@@ -1,0 +1,17 @@
+{
+	"compilerOptions": {
+		"target": "ES2022",
+		"module": "ESNext",
+		"moduleResolution": "bundler",
+		"strict": true,
+		"esModuleInterop": true,
+		"skipLibCheck": true,
+		"types": ["@wdio/globals/types", "@wdio/mocha-framework", "node"]
+	},
+	"include": [
+		"specs/**/*.ts",
+		"windows-specs/**/*.ts",
+		"helpers/**/*.ts",
+		"wdio.conf.ts"
+	]
+}

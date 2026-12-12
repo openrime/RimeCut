@@ -1,0 +1,91 @@
+{
+	"_meta": {
+		"namespace": "editor.params",
+		"description": "Etichette dei parametri (trasformazione, opacità, fusione, audio, testo)."
+	},
+	"element": {
+		"transform": {
+			"position_x": "Posizione X",
+			"position_y": "Posizione Y",
+			"scale_x": "Scala X",
+			"scale_y": "Scala Y",
+			"rotate": "Rotazione"
+		},
+		"opacity": "Opacità",
+		"blend_mode": "Metodo di fusione",
+		"volume": "Volume",
+		"muted": "Muto"
+	},
+	"text": {
+		"content": "Contenuto",
+		"content_default": "Testo predefinito",
+		"font_family": "Carattere",
+		"font_size": "Dimensione",
+		"color": "Colore",
+		"text_align": "Allineamento",
+		"align_left": "Sinistra",
+		"align_center": "Centro",
+		"align_right": "Destra",
+		"font_weight": "Peso",
+		"weight_normal": "Normale",
+		"weight_bold": "Grassetto",
+		"font_style": "Stile",
+		"style_normal": "Normale",
+		"style_italic": "Corsivo",
+		"text_decoration": "Decorazione",
+		"decoration_none": "Nessuna",
+		"decoration_underline": "Sottolineato",
+		"decoration_line_through": "Barrato",
+		"letter_spacing": "Spaziatura",
+		"line_height": "Altezza riga",
+		"background_enabled": "Sfondo attivo",
+		"background_color": "Colore sfondo",
+		"background_radius": "Raggio sfondo",
+		"background_padding_x": "Margine interno X",
+		"background_padding_y": "Margine interno Y",
+		"background_offset_x": "Offset X",
+		"background_offset_y": "Offset Y"
+	},
+	"mask": {
+		"position_x": "X",
+		"position_y": "Y",
+		"width": "Larghezza",
+		"height": "Altezza",
+		"rotation": "Rotazione",
+		"scale": "Scala",
+		"feather": "Sfumatura",
+		"stroke_width": "Spessore del contorno",
+		"stroke_color": "Colore del contorno",
+		"stroke_alignment": "Allineamento del contorno",
+		"stroke_inside": "Interno",
+		"stroke_center": "Centro",
+		"stroke_outside": "Esterno",
+		"font_size": "Dimensione",
+		"letter_spacing": "Spaziatura",
+		"line_height": "Altezza riga",
+		"content": "Contenuto",
+		"font": "Carattere"
+	},
+	"blend_mode_option": {
+		"normal": "Normale",
+		"darken": "Scurisci",
+		"multiply": "Moltiplica",
+		"color_burn": "Brucia colore",
+		"lighten": "Schiarisci",
+		"screen": "Scolora",
+		"plus_lighter": "Somma più chiara",
+		"color_dodge": "Scherma colore",
+		"overlay": "Sovrapponi",
+		"soft_light": "Luce soffusa",
+		"hard_light": "Luce intensa",
+		"difference": "Differenza",
+		"exclusion": "Esclusione",
+		"hue": "Tonalità",
+		"saturation": "Saturazione",
+		"color": "Colore",
+		"luminosity": "Luminosità"
+	},
+	"keyframe": {
+		"toggle_hint": "Attiva/disattiva il fotogramma chiave «{label}»"
+	}
+}

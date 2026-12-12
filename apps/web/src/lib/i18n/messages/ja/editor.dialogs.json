@@ -1,0 +1,46 @@
+{
+	"_meta": {
+		"namespace": "editor.dialogs",
+		"description": "エディターのモーダル（名称変更、削除、プロジェクト情報、謝辞、ストレージ、アップグレード）。"
+	},
+	"rename": {
+		"title": "プロジェクト名を変更",
+		"new_name_label": "新しい名前",
+		"placeholder": "新しい名前を入力",
+		"confirm": "変更"
+	},
+	"delete": {
+		"title_single": "「{name}」を削除しますか？",
+		"title_many": "{count} 個のプロジェクトを削除しますか？",
+		"warning_heading": "警告",
+		"warning_body_single": "「{name}」と関連するすべてのファイルが完全に削除されます。",
+		"warning_body_many": "{count} 個のプロジェクトと関連するすべてのファイルが完全に削除されます。",
+		"confirm_label": "確認のため「DELETE」と入力してください",
+		"confirm_placeholder": "DELETE",
+		"confirm": "プロジェクトを削除"
+	},
+	"project_info": {
+		"duration": "長さ",
+		"created": "作成日",
+		"modified": "更新日",
+		"project_id": "プロジェクト ID",
+		"done": "完了"
+	},
+	"open_source": {
+		"title": "謝辞",
+		"intro": "RimeCut は以下のオープンソースプロジェクトの上に成り立っています。作者・メンテナの皆様に感謝いたします。"
+	},
+	"storage": {
+		"title": "プロジェクトを失わないために",
+		"body1": "ストレージが不足すると、ブラウザが自動的にプロジェクトを削除することがあります。",
+		"body2": "RimeCut に保護を許可しますか？",
+		"not_now": "後で",
+		"allow": "許可"
+	},
+	"migration": {
+		"title_single": "プロジェクトを更新中",
+		"title_many": "プロジェクトを更新中",
+		"description_single": "「{name}」を v{from} から v{to} にアップグレード中",
+		"description_many": "プロジェクトを v{from} から v{to} にアップグレード中"
+	}
+}

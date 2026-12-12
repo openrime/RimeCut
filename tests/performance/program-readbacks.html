@@ -1,0 +1,16 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>WebGPU compositor readback regression</title>
+<pre id="result">Running</pre>
+<script type="module">
+  import { verifyProgramReadbacks } from "./program-readbacks.mjs";
+  import * as compositor from "rimecut-wasm";
+
+  try {
+    const result = await verifyProgramReadbacks(compositor);
+    document.querySelector("#result").textContent = JSON.stringify(result);
+  } catch (error) {
+    document.querySelector("#result").textContent = String(error.stack ?? error);
+    throw error;
+  }
+</script>

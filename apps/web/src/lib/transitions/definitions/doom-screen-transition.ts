@@ -1,0 +1,65 @@
+import type { TransitionDefinition } from "../types";
+
+export const doomScreenTransitionTransitionDefinition: TransitionDefinition = {
+	type: "transition-doom-screen-transition",
+	name: "Doom Screen Transition",
+	category: "gl-transitions",
+	keywords: ["doom", "screen", "transition"],
+	params: [
+		{
+			key: "amplitude",
+			label: "amplitude",
+			type: "number",
+			default: 2.0,
+			min: -10,
+			max: 10,
+			step: 0.01,
+		},
+		{
+			key: "bars",
+			label: "bars",
+			type: "number",
+			default: 30.0,
+			min: -10,
+			max: 10,
+			step: 0.01,
+		},
+		{
+			key: "dripScale",
+			label: "dripScale",
+			type: "number",
+			default: 0.5,
+			min: -10,
+			max: 10,
+			step: 0.01,
+		},
+		{
+			key: "frequency",
+			label: "frequency",
+			type: "number",
+			default: 0.5,
+			min: -10,
+			max: 10,
+			step: 0.01,
+		},
+		{
+			key: "noise",
+			label: "noise",
+			type: "number",
+			default: 0.1,
+			min: -10,
+			max: 10,
+			step: 0.01,
+		},
+	],
+	renderer: {
+		shader: "transition-doom-screen-transition",
+		buildUniforms: ({ transitionParams }) => ({
+			amplitude: transitionParams.amplitude as number,
+			bars: transitionParams.bars as number,
+			dripScale: transitionParams.dripScale as number,
+			frequency: transitionParams.frequency as number,
+			noise: transitionParams.noise as number,
+		}),
+	},
+};

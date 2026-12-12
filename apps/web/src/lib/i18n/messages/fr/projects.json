@@ -1,0 +1,64 @@
+{
+	"_meta": {
+		"namespace": "projects",
+		"description": "Page des projets : en-tête, barre d’outils, tri, état vide, dialogues."
+	},
+	"meta": {
+		"title": "Projets — RimeCut",
+		"description": "Parcourez et gérez vos projets vidéo RimeCut."
+	},
+	"breadcrumb": {
+		"home": "Accueil",
+		"all_projects": "Tous les projets"
+	},
+	"view_mode": {
+		"grid": "Vue grille",
+		"list": "Vue liste"
+	},
+	"toolbar": {
+		"select_all": "Tout sélectionner",
+		"sort_ascending": "Tri croissant",
+		"sort_descending": "Tri décroissant",
+		"project_menu": "Menu du projet",
+		"search_placeholder": "Rechercher…"
+	},
+	"sort": {
+		"created": "Créé",
+		"modified": "Modifié",
+		"name": "Nom",
+		"duration": "Durée"
+	},
+	"actions": {
+		"duplicate": "Dupliquer",
+		"delete": "Supprimer",
+		"rename": "Renommer",
+		"info": "Infos",
+		"new_project": "Nouveau projet",
+		"new_project_short": "Nouveau",
+		"clear_search": "Effacer la recherche",
+		"create_first_project": "Créer votre premier projet"
+	},
+	"defaults": {
+		"new_project_name": "Nouveau projet"
+	},
+	"card": {
+		"created_at": "Créé le {date}",
+		"no_duration": "—"
+	},
+	"migration": {
+		"title_single": "Mise à jour du projet",
+		"title_many": "Mise à jour des projets",
+		"description_single": "Mise à jour de « {name} » de v{from} vers v{to}",
+		"description_many": "Mise à jour des projets de v{from} vers v{to}"
+	},
+	"empty": {
+		"no_results_heading": "Aucun résultat",
+		"no_results_body": "Votre recherche « {query} » n’a donné aucun résultat.",
+		"no_projects_heading": "Aucun projet pour l’instant",
+		"no_projects_body": "Commencez par créer votre premier projet. Importez des médias, éditez et exportez vos vidéos. En toute confidentialité."
+	},
+	"errors": {
+		"create_failed_title": "Échec de la création du projet",
+		"generic_retry": "Veuillez réessayer."
+	}
+}

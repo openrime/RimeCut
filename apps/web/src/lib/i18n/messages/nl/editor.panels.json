@@ -1,0 +1,611 @@
+{
+	"_meta": {
+		"namespace": "editor.panels",
+		"description": "Editorpanelen: assets-tabbalk + gedeeld panelframe + eigenschappenpaneel-tabs + assets/sounds/genai/text-tabinhoud."
+	},
+	"mediaInspector": {
+		"sphere": "Panoramabol",
+		"label": "Media-inspector",
+		"canvas": "Panoramabol. Sleep om het voorbeeld te richten. Scrol of knijp om het gezichtsveld aan te passen.",
+		"hint": "Sleep om rond te kijken · Scrol of knijp om te zoomen",
+		"reset": "Weergave herstellen",
+		"resize": "Grootte van de panoramabol wijzigen",
+		"direct": "Direct",
+		"missing": "De geselecteerde clip is niet beschikbaar.",
+		"outOfRange": "Verplaats de afspeelkop naar een positie binnen deze clip om het panorama te bekijken.",
+		"busy": "Het voorbeeld is tijdelijk bezig.",
+		"sourceUnavailable": "De panoramabron is niet beschikbaar."
+	},
+	"assets": {
+		"tab": {
+			"templates": "Sjablonen",
+			"media": "Media",
+			"sounds": "Geluiden",
+			"genai": "GenAI",
+			"text": "Tekst",
+			"stickers": "Stickers",
+			"effects": "Effecten",
+			"lut": "LUT",
+			"transitions": "Overgangen",
+			"captions": "Ondertitels",
+			"settings": "Instellingen"
+		},
+		"header": {
+			"title": "Assets",
+			"aria": "Assets"
+		},
+		"actions": {
+			"import": "Importeren",
+			"delete_selected_tooltip": "{count, plural, one {# item verwijderen} other {# items verwijderen}}",
+			"switch_to_list": "Overschakelen naar lijstweergave",
+			"switch_to_grid": "Overschakelen naar rasterweergave",
+			"sort_by": "Sorteren op {key} ({order})"
+		},
+		"sort_key": {
+			"name": "Naam",
+			"type": "Type",
+			"duration": "Duur",
+			"size": "Bestandsgrootte"
+		},
+		"sort_order": {
+			"asc": "oplopend",
+			"desc": "aflopend"
+		},
+		"context_menu": {
+			"export_clips": "Clips exporteren",
+			"delete_one": "Verwijderen",
+			"delete_many": "{count} items verwijderen"
+		},
+		"media": {
+			"type": {
+				"video": "Video",
+				"audio": "Audio",
+				"unknown": "Onbekend"
+			},
+			"freesound_label": "Freesound",
+			"toast_no_active_project": "Geen actief project",
+			"drag": {
+				"processing": "Processing your files ({progress}%)",
+				"hint": "Drag and drop videos, photos, and audio files here"
+			}
+		},
+		"sounds": {
+			"tabs": {
+				"effects": "Geluidseffecten",
+				"saved": "Opgeslagen"
+			},
+			"effects": {
+				"search_placeholder": "Zoek naar geluidseffecten",
+				"filter_commercial_only": "Alleen commercieel gelicentieerde tonen",
+				"filter_commercial_desc": "Alleen geluiden met commerciële licentie worden getoond",
+				"filter_all_desc": "Alle geluiden worden getoond, ongeacht licentie",
+				"empty_no_search": "Geen geluiden beschikbaar",
+				"empty_search": "Geen geluiden gevonden",
+				"loading": "Geluiden laden...",
+				"searching": "Zoeken...",
+				"loading_more": "Meer geluiden laden..."
+			},
+			"api_key": {
+				"required_title": "Freesound API-sleutel vereist",
+				"required_body_prefix": "RimeCut communiceert rechtstreeks vanuit je browser met Freesound (BYOK). Open het instellingentandwiel aan de rechterkant om je sleutel te plakken. ",
+				"required_body_link": "Haal er hier een",
+				"required_body_suffix": ".",
+				"popover_title": "Freesound API-sleutel",
+				"popover_description": "RimeCut roept Freesound rechtstreeks vanaf dit apparaat aan. Je sleutel wordt lokaal opgeslagen en nooit naar een RimeCut-server verstuurd.",
+				"popover_label": "API-sleutel",
+				"popover_placeholder": "Plak je Freesound API-sleutel",
+				"popover_get_prefix": "Haal een gratis sleutel op via ",
+				"popover_get_link": "freesound.org/apiv2/apply",
+				"popover_clear": "Wissen",
+				"popover_cancel": "Annuleren",
+				"popover_save": "Opslaan",
+				"tooltip": "Freesound API-sleutel"
+			},
+			"saved": {
+				"loading": "Opgeslagen geluiden laden...",
+				"error_prefix": "Fout: {message}",
+				"empty_title": "Geen opgeslagen geluiden",
+				"empty_hint": "Klik op het hartje bij een geluid om het hier op te slaan",
+				"count": "{count, plural, one {# opgeslagen geluid} other {# opgeslagen geluiden}}",
+				"clear_all_button": "Alles wissen",
+				"clear_all_title": "Alle opgeslagen geluiden wissen?",
+				"clear_all_description": "Dit verwijdert permanent alle {count, plural, one {# opgeslagen geluid} other {# opgeslagen geluiden}} uit je verzameling. Deze actie kan niet ongedaan gemaakt worden.",
+				"clear_all_cancel": "Annuleren",
+				"clear_all_confirm": "Alle geluiden wissen"
+			},
+			"item": {
+				"downloading_tooltip": "Downloaden…",
+				"add_tooltip": "Toevoegen aan tijdlijn",
+				"save_tooltip": "Geluid opslaan",
+				"unsave_tooltip": "Verwijderen uit opgeslagen"
+			}
+		},
+		"genai": {
+			"header_title": "GenAI · Seedance 2.0",
+			"header_subtitle": "Prompt → referenties → video, alles landt in dit project.",
+			"empty": {
+				"title": "Configureer een provider om te starten",
+				"byok": "BYOK — niets verlaat dit apparaat behalve de API-aanroepen zelf.",
+				"ark_line": "Ark (vereist voor video): ",
+				"openai_line": "OpenAI (optioneel voor afbeeldingsgeneratie): "
+			},
+			"refs": {
+				"label": "Referenties",
+				"count": "{count} / {max}",
+				"role_reference": "Referentie",
+				"role_first_frame": "Eerste frame",
+				"role_last_frame": "Laatste frame",
+				"remove_tooltip": "Verwijderen",
+				"upload": "Uploaden",
+				"generate_image_button": "Afbeelding genereren"
+			},
+			"image_gen": {
+				"title": "Afbeelding genereren met gpt-image-1",
+				"placeholder": "bijv. door de zon geblakerde woestijnruïnes, cinematisch beeld",
+				"enhance": "Verbeteren",
+				"cancel": "Annuleren",
+				"generate": "Genereren",
+				"no_key_hint": "Geen OpenAI-sleutel. Voeg deze toe in het GenAI-instellingentandwiel."
+			},
+			"prompt": {
+				"label": "Prompt",
+				"char_count": "{count} tekens",
+				"placeholder": "Plak of typ een Seedance-prompt. Gebruik @1 / @2 om te verwijzen naar de slots hierboven.\n\nOf schrijf een oneliner en klik op Verbeteren.",
+				"enhance": "Verbeteren met LLM"
+			},
+			"cta": {
+				"generate": "Video genereren ({duration}s · {ratio})",
+				"no_key_hint": "Voeg je Ark API-sleutel toe in Instellingen om generatie in te schakelen.",
+				"busy_hint": "Wacht tot een lopende taak klaar is (max. {max} tegelijk)."
+			},
+			"tasks": {
+				"label": "Taken",
+				"reinsert_tooltip": "Invoegen in tijdlijn",
+				"open_tooltip": "Openen in Assets",
+				"remove_tooltip": "Verwijderen"
+			},
+			"settings": {
+				"tooltip": "GenAI-instellingen",
+				"title": "GenAI-providers",
+				"subtitle": "BYOK — sleutels blijven op dit apparaat en worden alleen gebruikt om de provider-API's aan te roepen.",
+				"ark_label": "Volcengine Ark (Seedance 2.0 · vereist)",
+				"ark_key_placeholder": "Ark API-sleutel",
+				"ark_base_placeholder": "Basis-URL",
+				"ark_model_placeholder": "Videomodel",
+				"ark_get_prefix": "Haal een sleutel op via ",
+				"openai_label": "OpenAI (gpt-image-1 · optioneel)",
+				"openai_key_placeholder": "OpenAI API token",
+				"openai_base_placeholder": "OpenAI base URL",
+				"openai_model_placeholder": "Image model",
+				"openai_get_prefix": "Haal een sleutel op via ",
+				"close": "Sluiten",
+				"minimax_label": "MiniMax H3",
+				"minimax_key_placeholder": "MiniMax API token",
+				"minimax_base_placeholder": "https://api.minimax.io",
+				"minimax_model_placeholder": "MiniMax-H3",
+				"openai_image_label": "OpenAI image generation"
+			},
+			"toast": {
+				"enhance_failed": "Verbeteren mislukt",
+				"image_only_or_video": "{name}: alleen afbeeldings- of videobestanden worden geaccepteerd",
+				"add_failed": "Kon {name} niet toevoegen",
+				"openai_key_missing": "Voeg je OpenAI API-sleutel toe in de GenAI-instellingen (tandwielpictogram).",
+				"images_generated": "{count, plural, one {# afbeelding} other {# afbeeldingen}} gegenereerd → Assets + Referenties.",
+				"image_gen_failed": "Afbeeldingsgeneratie mislukt",
+				"ark_key_missing": "Voeg eerst je Ark API-sleutel toe in de GenAI-instellingen.",
+				"seedance_prefix": "Seedance: {message}",
+				"seedance_missing_url": "Seedance-antwoord mist video_url",
+				"reinsert_failed": "Opnieuw invoegen mislukt",
+				"video_added": "\"{name}\" toegevoegd aan tijdlijn op {seconds}s.",
+				"seedance_failed": "Seedance-generatie mislukt"
+			}
+		},
+		"text": {
+			"header_title": "Tekst",
+			"default_label": "Standaardtekst"
+		},
+		"stickers": {
+			"search_placeholder": "Search stickers...",
+			"categories_label": "Sticker categories",
+			"categories": {
+				"all": "All",
+				"flags": "Flags",
+				"shapes": "Shapes",
+				"gauges": "Gauges"
+			},
+			"empty_title": "No stickers found",
+			"empty_search": "No stickers found for \"{query}\"",
+			"empty_available": "No stickers available yet.",
+			"empty_category": "No stickers available in {category} yet.",
+			"results_count": "{count} results"
+		},
+		"effects": {
+			"title": "Effects",
+			"search_placeholder": "Search...",
+			"category_all": "All",
+			"categories": {
+				"color": "Color",
+				"filter": "Filter",
+				"stylize": "Stylize",
+				"distort": "Distort",
+				"halftone": "Halftone",
+				"glitch": "Glitch",
+				"film": "Film",
+				"generate": "Generate"
+			},
+			"empty": "No effects found"
+		},
+		"luts": {
+			"title": "LUT",
+			"search_placeholder": "Search...",
+			"import": "Import",
+			"category_all": "All",
+			"categories": {
+				"apple": "Apple",
+				"uncategorized": "Uncategorized",
+				"custom": "Custom"
+			},
+			"empty": "No LUTs found",
+			"add_title": "Add {name} LUT",
+			"delete_custom": "Delete custom LUT"
+		},
+		"transitions": {
+			"title": "Transitions",
+			"search_placeholder": "Search...",
+			"category_all": "All",
+			"categories": {
+				"fade": "Fade",
+				"wipe": "Wipe",
+				"slide": "Slide",
+				"zoom": "Zoom",
+				"distort": "Distort",
+				"blur": "Blur",
+				"stylize": "Stylize",
+				"3d": "3D",
+				"gl-transitions": "GL Transitions"
+			},
+			"empty": "No transitions found",
+			"no_target": "No adjacent clips found. Place the playhead near a clip cut or select a clip to add a transition.",
+			"add_title": "Add {name} transition"
+		},
+		"captions": {
+			"title": "Captions",
+			"import": "Import",
+			"language": "Language",
+			"language_placeholder": "Select a language",
+			"auto_detect": "Auto detect",
+			"generate": "Generate transcript",
+			"loading_model": "Loading model {progress}%",
+			"transcribing": "Transcribing...",
+			"extracting_audio": "Extracting audio...",
+			"preparing_audio": "Preparing audio...",
+			"generating_captions": "Generating captions...",
+			"reading_file": "Reading subtitle file...",
+			"importing": "Importing subtitles...",
+			"no_captions": "No captions were generated",
+			"no_valid_cues": "No valid subtitle cues were found in the subtitle file",
+			"unexpected_error": "An unexpected error occurred",
+			"import_warning": "Imported {count} subtitle cue(s) and skipped {skipped} malformed cue(s)."
+		},
+		"templates": {
+			"title": "Templates",
+			"search_placeholder": "Search...",
+			"import_title": "Import .rimt",
+			"source_all": "All",
+			"source_builtin": "Built-in",
+			"source_user": "My Templates",
+			"category_all": "All",
+			"categories": {
+				"intro": "Intro",
+				"outro": "Outro",
+				"lower-third": "Lower Third",
+				"title-card": "Title Card",
+				"text-animation": "Text Animation",
+				"logo-reveal": "Logo Reveal",
+				"photo-slideshow": "Slideshow",
+				"social-story": "Social Story",
+				"social-post": "Social Post",
+				"background": "Background",
+				"overlay": "Overlay"
+			},
+			"empty_user": "No user templates yet. Save a scene as a template or import one.",
+			"empty": "No templates found",
+			"media_missing": "Template media not found: {media}. Re-link these clips manually."
+		},
+		"settings": {
+			"tabs": {
+				"project_info": "Project info",
+				"background": "Background",
+				"codecs": "Codecs",
+				"providers": "Providers"
+			},
+			"name": "Name",
+			"frame_rate": "Frame rate",
+			"frame_rate_placeholder": "Select a frame rate",
+			"aspect_ratio": "Aspect ratio",
+			"custom": "Custom",
+			"canvas_width": "Canvas width",
+			"canvas_height": "Canvas height",
+			"background": {
+				"blur": "Blur",
+				"sections": {
+					"colors": "Colors",
+					"pattern-craft": "Pattern craft",
+					"syntax-ui": "Syntax UI"
+				},
+				"blur_select": "Select {label} blur",
+				"select": "Select background {background}",
+				"custom_color": "Pick a custom background color"
+			},
+			"codecs": {
+				"description": "Backend selection is explicit. If the requested backend is unavailable, the operation stops and reports the terminal error below; it never starts the other backend automatically.",
+				"saved": "Saved to {path}",
+				"active": "Active: {value}",
+				"native": "Native",
+				"web": "WebCodecs",
+				"path": "Path",
+				"unspecified": "Unspecified",
+				"codecs": "Codecs",
+				"none_reported": "None reported",
+				"gpu_interop": "GPU interop",
+				"sources": "Sources",
+				"dual_track": "Dual track",
+				"audio_mux": "Audio mux",
+				"gpu_input": "GPU input",
+				"yes": "yes",
+				"no": "no",
+				"retry": "Retry",
+				"fallback_count": "Automatic fallback count: {count}",
+				"save_diagnostics": "Save sanitized diagnostics"
+			},
+			"providers": {
+				"none": "No capability providers are registered.",
+				"description": "Project locks override profile choices. Auto uses the first official provider registered for the capability.",
+				"reset_profile": "Reset profile",
+				"active": "Active: {value}",
+				"unavailable": "unavailable",
+				"profile": "Profile",
+				"auto": "Auto",
+				"project": "Project",
+				"use_profile": "Use profile"
+			}
+		}
+	},
+	"properties": {
+		"masks": {
+			"title": "Maskers",
+			"single_mask_hint": "Momenteel wordt slechts één masker ondersteund. Als je er meer nodig hebt, dupliceer dan de clip en pas op elke kopie een ander masker toe.",
+			"toggle_inversion": "Inversie van masker „{name}” in-/uitschakelen",
+			"remove": "Masker „{name}” verwijderen",
+			"types": {
+				"split": "Splitsing",
+				"cinematic-bars": "Filmbalken",
+				"rectangle": "Rechthoek",
+				"ellipse": "Ellips",
+				"heart": "Hart",
+				"diamond": "Ruit",
+				"star": "Ster",
+				"text": "Tekst",
+				"freeform": "Vrije vorm"
+			}
+		},
+		"speed": {
+			"maintain_pitch": "Toonhoogte behouden"
+		},
+		"tab": {
+			"transform": "Transformeren",
+			"blending": "Mengen",
+			"audio": "Audio",
+			"speed": "Snelheid",
+			"masks": "Maskers",
+			"effects": "Effecten",
+			"lut": "LUT",
+			"text": "Tekst",
+			"text_animation": "Animatie",
+			"media": "Media",
+			"graphic": "Grafisch",
+			"template": "Sjabloon",
+			"motion": "Bewegingshouding"
+		}
+	},
+	"gauge": {
+		"slot": {
+			"value": "Waarde",
+			"fix": "Fix-status"
+		},
+		"channel": {
+			"speed": "Snelheid",
+			"altitude": "Hoogte",
+			"gradient": "Helling",
+			"temperature": "Temperatuur",
+			"heading": "Koers",
+			"datetime": "Datum/Tijd",
+			"gps-fix": "GPS-status",
+			"view-pan": "Kijkrichting pan",
+			"view-tilt": "Kijkrichting kanteling",
+			"view-roll": "Kijkrichting rol",
+			"view-fov": "Gezichtsveld"
+		},
+		"widget": {
+			"speed": "Snelheidsmeter",
+			"compass": "Kompas",
+			"grade": "Hellingsbalk",
+			"metric-big": "Grote waarde",
+			"datetime": "Datum/Tijd",
+			"motion-attitude": "Bewegingshouding",
+			"motion-relative": "Beweging relatief aan stabilisatie",
+			"globe": "Panoramaglobe"
+		},
+		"motion": {
+			"title": "Bewegingshouding",
+			"relativeTitle": "Beweging relatief aan het stabilisatiedoel",
+			"source": "Bronvideoclip",
+			"noSource": "Kies een bronvideoclip",
+			"missingSource": "De gekoppelde bronvideo of media ontbreekt",
+			"outOfRange": "De bronclip is niet actief bij de afspeelkop",
+			"noData": "Geen houdingsgegevens in de bron; GPS is niet vereist",
+			"unavailable": "Bewegingshoudingsservice niet beschikbaar; er wordt geen houding getoond",
+			"unknownFrame": "Bronquaternionstelsel onbekend; geen FRD-houding getoond. Kies ruwe IMU-fusie indien beschikbaar.",
+			"stabilizationDisabled": "Schakel stabilisatie voor de bronclip in om relatieve beweging te tonen",
+			"missingCorrection": "Geen geldige stabilisatiecorrectie voor dit frame",
+			"loading": "Bronbewegingshouding voorbereiden…",
+			"ready": "Bronbewegingshouding wordt getoond",
+			"relativeReady": "Beweging relatief aan het stabilisatiedoel wordt getoond",
+			"referenceFrame": "Lichaams-FRD: X vooruit / rol, Y rechts / pitch, Z omlaag / yaw. Op zwaartekracht uitgelijnd; relatieve richting, niet geografisch noorden. Onafhankelijk van panoramabeeld en stabilisatiedoel.",
+			"relativeReferenceFrame": "Toont doel⁻¹ × huidige pose, omgerekend naar bronlichaam-FRD (X roll, Y pitch, Z yaw). Dit is de stabilisatiecorrectie, niet uitsluitend hoofd- of voertuigbeweging.",
+			"observer": "Waarnemersbeeld",
+			"reset": "Weergave herstellen",
+			"dragHint": "Slepen om te draaien · Scrollen/knijpen om te zoomen · Pijltjestoetsen om te draaien · + / − om te zoomen. Bekijk het resultaat in het editorvoorbeeld.",
+			"observerYaw": "Gieren",
+			"observerPitch": "Kikken",
+			"observerZoom": "Zoom",
+			"appearance": "Weergave",
+			"showX": "X · Vooruit / Rol",
+			"showY": "Y · Rechts / Pitch",
+			"showZ": "Z · Omlaag / Yaw",
+			"axisXColor": "Kleur X-as",
+			"axisYColor": "Kleur Y-as",
+			"axisZColor": "Kleur Z-as",
+			"showLabels": "Aslabels",
+			"centerShape": "Middenvorm",
+			"sphere": "Bol",
+			"cube": "Kubus",
+			"helmet": "Helm",
+			"showOutputDirection": "Uitvoerrichting tonen",
+			"legacyNotice": "Deze panoramaglobe blijft bewaard, maar wordt niet meer gerenderd. Vervang hem door bewegingshouding om timing, 2D-positie en bronclip te behouden, of verwijder hem. Beide acties zijn ongedaan te maken. De vervanging vereist bewegingsgegevens en is geen panoramaglobe.",
+			"replace": "Vervangen door bewegingshouding",
+			"delete": "Bewaarde globe verwijderen"
+		},
+		"unitSystem": "Eenhedensysteem",
+		"unavailable": "niet beschikbaar",
+		"requirementsHint": "Snelheid en helling vereisen GPS. Het kompas gebruikt GPS of koersgegevens. De bewegingshouding gebruikt houdingsgegevens van de video. Relatieve beweging vereist ook stabilisatie.",
+		"noSensorData": "Het geselecteerde sensorkanaal bevat geen meetwaarden",
+		"group": {
+			"sensor": "A · Sensor",
+			"view": "B · Weergave"
+		},
+		"addToTimelineFailed": "Meter toevoegen aan tijdlijn mislukt"
+	},
+	"timeline": {
+		"split_element": "Clip splitsen",
+		"split_left": "Links splitsen",
+		"split_right": "Rechts splitsen",
+		"extract_audio": "Audio extraheren",
+		"recover_audio": "Audio herstellen",
+		"duplicate_element": "Clip dupliceren",
+		"freeze_frame_coming_soon": "Stilstaand beeld (binnenkort)",
+		"delete_element": "Clip verwijderen",
+		"add_bookmark": "Bladwijzer toevoegen",
+		"remove_bookmark": "Bladwijzer verwijderen",
+		"open_graph_editor": "Curve-editor openen",
+		"auto_snapping": "Automatisch uitlijnen",
+		"ripple_editing": "Ripple-bewerking",
+		"open_scenes": "Scènes openen",
+		"mute_track": "Spoor dempen",
+		"unmute_track": "Dempen van spoor opheffen",
+		"hide_track": "Spoor verbergen",
+		"show_track": "Spoor tonen",
+		"select_keyframe": "Keyframe selecteren",
+		"open_effects": "Effecten openen",
+		"open_lut": "LUT openen",
+		"reset_bookmark_color": "Standaardkleur herstellen",
+		"zoom_out": "Tijdlijn uitzoomen",
+		"zoom_in": "Tijdlijn inzoomen",
+		"shortcut_or": "of",
+		"graph_unavailable": {
+			"no-keyframe-selected": "Selecteer een keyframe om de curve te bewerken.",
+			"multiple-keyframes-selected": "Selecteer per eigenschap maximaal twee aangrenzende keyframes.",
+			"selected-keyframes-span-multiple-elements": "De geselecteerde keyframes moeten bij dezelfde clip horen.",
+			"selected-keyframes-are-not-adjacent": "De geselecteerde keyframes moeten per eigenschap aangrenzend zijn.",
+			"selected-properties-have-no-shared-component": "De geselecteerde eigenschappen delen geen bewerkbaar curvekanaal.",
+			"selected-element-missing": "Het geselecteerde keyframe kon niet worden gevonden.",
+			"selected-element-has-no-animations": "Het geselecteerde keyframe heeft geen bewerkbare curve.",
+			"selected-keyframe-has-no-scalar-channel": "Het geselecteerde keyframe heeft geen bewerkbaar curvekanaal.",
+			"selected-keyframe-missing-on-channel": "Het geselecteerde keyframe kan niet als curvesegment worden bewerkt.",
+			"selected-keyframe-has-no-next-segment": "Selecteer een keyframe met een uitgaand segment.",
+			"selected-segment-is-hold": "Vasthoudsegmenten hebben een vaste waarde; easing heeft hier geen effect.",
+			"selected-segment-is-flat": "Een segment waarvan beide keyframes op hetzelfde tijdstip staan, kan niet worden bewerkt."
+		}
+	},
+	"agent": {
+		"empty_state": "Stel de AI-assistent alles over je videoproject.",
+		"chat": {
+			"undo": "Ongedaan maken",
+			"undo_turn": "Alle bewerkingen vanaf deze beurt ongedaan maken",
+			"thinking": "Denkt na",
+			"show_thinking": "Denken tonen",
+			"hide_thinking": "Denken verbergen"
+		},
+		"input": {
+			"api_key_hint": "Configureer je API-sleutel in de instellingen om te chatten.",
+			"api_key_required": "API-sleutel vereist…",
+			"placeholder": "Vraag maar raak…",
+			"cancel": "Annuleren",
+			"send": "Verzenden"
+		},
+		"header": {
+			"clear": "Chat wissen",
+			"settings": "AI-instellingen"
+		},
+		"settings": {
+			"default_configuration": "Standaardconfiguratie",
+			"director_auto": "Director (automatisch)",
+			"per_role_configuration": "Configuratie per rol",
+			"per_role_hint": "Gebruik een andere LLM voor specifieke rollen",
+			"reset_defaults": "Alles terugzetten naar standaard",
+			"provider": "Provider",
+			"base_url": "Basis-URL",
+			"api_key": "API-sleutel",
+			"model": "Model",
+			"using_default": "Standaardconfiguratie wordt gebruikt",
+			"provider_placeholder": "https://api.openai.com/v1",
+			"model_placeholder": "gpt-4.1",
+			"show_api_key": "API-sleutel tonen",
+			"hide_api_key": "API-sleutel verbergen"
+		},
+		"roles": {
+			"general": {
+				"name": "Algemene assistent",
+				"description": "Hulp bij alle onderdelen van videobewerking"
+			},
+			"design": {
+				"name": "Designadviseur",
+				"description": "Visuele compositie, kleurtheorie en typografie"
+			},
+			"audio": {
+				"name": "Audio-editor",
+				"description": "Audiomix, ondertitels, voice-over en sounddesign"
+			},
+			"editing": {
+				"name": "Montageadviseur",
+				"description": "Tempo, overgangen en tijdlijnstructuur"
+			},
+			"story": {
+				"name": "Storydirector",
+				"description": "Verhaallijn, emotionele boog en creatieve richting"
+			},
+			"director": {
+				"name": "Director (automatisch)",
+				"description": "Coördineert de workflow en wisselt tussen experts"
+			},
+			"packaging": {
+				"name": "Packagingdesigner",
+				"description": "Intros, outros, lower thirds, titelkaarten en motion graphics"
+			}
+		},
+		"approval": {
+			"pending": "Goedkeuring vereist",
+			"tool": "Tool",
+			"parameters": "Parameters",
+			"approve": "Goedkeuren",
+			"deny": "Weigeren",
+			"waiting": "Wacht op je beslissing — de run is gepauzeerd.",
+			"digest": "Voorstel-digest"
+		},
+		"continue_run": {
+			"hint": "De laatste run is onderbroken. Hervat hem om af te ronden.",
+			"resume": "Run hervatten",
+			"discard": "Verwijder en start nieuw"
+		}
+	}
+}

@@ -1,0 +1,331 @@
+{
+	"$schema": "https://rimecut.dev/schemas/cli-serve-parity.v1.json",
+	"commands": [
+		{
+			"commandId": "cli-1",
+			"expectedRevision": 0,
+			"kind": "timeline.add-track",
+			"payload": {
+				"name": "Video B",
+				"payloadVersion": 1,
+				"trackId": "vid-b",
+				"type": "video"
+			},
+			"sceneId": "scene-1"
+		},
+		{
+			"commandId": "cli-2",
+			"expectedRevision": 1,
+			"kind": "timeline.insert",
+			"payload": {
+				"element": {
+					"duration": 1200000,
+					"id": "vid-1",
+					"mediaId": "m-clip",
+					"name": "Clip",
+					"params": {
+						"opacity": 1.0,
+						"volume": 0.0
+					},
+					"sourceDuration": 1200000,
+					"startTime": 0,
+					"trimEnd": 0,
+					"trimStart": 0,
+					"type": "video"
+				},
+				"payloadVersion": 1,
+				"trackId": "main"
+			},
+			"sceneId": "scene-1"
+		},
+		{
+			"commandId": "cli-3",
+			"expectedRevision": 2,
+			"kind": "timeline.insert",
+			"payload": {
+				"element": {
+					"duration": 600000,
+					"id": "vid-2",
+					"mediaId": "m-clip",
+					"name": "Clip B",
+					"params": {
+						"opacity": 0.8
+					},
+					"sourceDuration": 600000,
+					"startTime": 1200000,
+					"trimEnd": 0,
+					"trimStart": 0,
+					"type": "video"
+				},
+				"payloadVersion": 1,
+				"trackId": "main"
+			},
+			"sceneId": "scene-1"
+		},
+		{
+			"commandId": "cli-4",
+			"expectedRevision": 3,
+			"kind": "timeline.trim",
+			"payload": {
+				"duration": 600000,
+				"elementId": "vid-1",
+				"payloadVersion": 1
+			},
+			"sceneId": "scene-1"
+		},
+		{
+			"commandId": "cli-5",
+			"expectedRevision": 4,
+			"kind": "timeline.set-params",
+			"payload": {
+				"elementId": "vid-1",
+				"params": {
+					"opacity": 0.5,
+					"volume": 1.0
+				},
+				"payloadVersion": 1
+			},
+			"sceneId": "scene-1"
+		},
+		{
+			"commandId": "cli-6",
+			"expectedRevision": 5,
+			"kind": "timeline.set-transition",
+			"payload": {
+				"elementAId": "vid-1",
+				"elementBId": "vid-2",
+				"payloadVersion": 1,
+				"transition": {
+					"duration": 240000,
+					"enabled": true,
+					"id": "tr-1",
+					"params": {},
+					"type": "dissolve"
+				}
+			},
+			"sceneId": "scene-1"
+		},
+		{
+			"commandId": "cli-7",
+			"expectedRevision": 6,
+			"kind": "timeline.add-bookmark",
+			"payload": {
+				"label": "intro",
+				"payloadVersion": 1,
+				"time": 100000
+			},
+			"sceneId": "scene-1"
+		},
+		{
+			"commandId": "cli-8",
+			"expectedRevision": 7,
+			"kind": "timeline.move",
+			"payload": {
+				"elementId": "vid-2",
+				"payloadVersion": 1,
+				"toTrackId": "vid-b"
+			},
+			"sceneId": "scene-1"
+		},
+		{
+			"commandId": "cli-9",
+			"expectedRevision": 8,
+			"kind": "timeline.delete",
+			"payload": {
+				"elementId": "vid-1",
+				"payloadVersion": 1
+			},
+			"sceneId": "scene-1"
+		}
+	],
+	"description": "Phase 4 parity golden (docs/rimecut-cli-for-agent.md §4 D5): the same fine-grained edit sequence driven through the CLI serve NDJSON surface and replayed as headless contract commands through the TypeScript and Rust reference engines. All paths must produce identical revision counters, identical revision hashes (SHA-256 of the canonical JSON of each command envelope), and a byte-identical canonical-JSON final document. TS consumes `commands` via @rimecut/api/headless createInMemoryEngine; Rust replays them through rimecut_headless::InMemoryHeadlessEngine and additionally drives the serve dispatch surface with `serveScript`. `project.restore`/`project.checkpoint` are serve-session-level: the pinned `commands` cover the journal through the last contract command before restore.",
+	"document": {
+		"currentSceneId": "scene-1",
+		"media": [],
+		"metadata": {
+			"createdAtMs": 0,
+			"host": {
+				"appVersion": "0",
+				"platform": "test"
+			},
+			"title": "CLI serve parity",
+			"updatedAtMs": 0
+		},
+		"projectId": "prj-parity",
+		"providers": {},
+		"revision": {
+			"counter": 0,
+			"hash": "0000000000000000000000000000000000000000000000000000000000000000"
+		},
+		"scenes": [
+			{
+				"ownerFeatureId": "rimecut.timeline",
+				"payload": {
+					"bookmarks": [],
+					"createdAt": "1970-01-01T00:00:00.000Z",
+					"id": "scene-1",
+					"isMain": true,
+					"name": "Scene 1",
+					"tracks": {
+						"audio": [],
+						"effect": [],
+						"graphic": [],
+						"main": {
+							"elements": [],
+							"hidden": false,
+							"id": "main",
+							"muted": false,
+							"name": "Main",
+							"type": "video"
+						},
+						"text": [],
+						"video": []
+					},
+					"updatedAt": "1970-01-01T00:00:00.000Z"
+				},
+				"payloadHash": "REGENERATED",
+				"payloadSchemaVersion": 1,
+				"sceneId": "scene-1"
+			}
+		],
+		"schemaVersion": 2,
+		"timeline": {
+			"channels": 2,
+			"durationMicroseconds": 1000000,
+			"frameRateDenominator": 1,
+			"frameRateNumerator": 30,
+			"sampleRate": 48000
+		}
+	},
+	"expected": {
+		"finalDocumentCanonical": "{\"currentSceneId\":\"scene-1\",\"media\":[],\"metadata\":{\"createdAtMs\":0,\"host\":{\"appVersion\":\"0\",\"platform\":\"test\"},\"title\":\"CLI serve parity\",\"updatedAtMs\":0},\"projectId\":\"prj-parity\",\"providers\":{},\"revision\":{\"counter\":9,\"hash\":\"26f9bcc672214f414f519b9c54c6f29313473642d2bba515ee8957aa2efa8fae\"},\"scenes\":[{\"ownerFeatureId\":\"rimecut.timeline\",\"payload\":{\"bookmarks\":[{\"note\":\"intro\",\"time\":100000}],\"createdAt\":\"1970-01-01T00:00:00.000Z\",\"id\":\"scene-1\",\"isMain\":true,\"name\":\"Scene 1\",\"tracks\":{\"audio\":[],\"effect\":[],\"graphic\":[],\"main\":{\"elements\":[],\"hidden\":false,\"id\":\"main\",\"muted\":false,\"name\":\"Main\",\"transitions\":[{\"duration\":240000,\"elementAId\":\"vid-1\",\"elementBId\":\"vid-2\",\"enabled\":true,\"id\":\"tr-1\",\"params\":{},\"type\":\"dissolve\"}],\"type\":\"video\"},\"overlay\":[{\"elements\":[{\"duration\":600000,\"id\":\"vid-2\",\"mediaId\":\"m-clip\",\"name\":\"Clip B\",\"params\":{\"opacity\":0.8},\"sourceDuration\":600000,\"startTime\":1200000,\"trimEnd\":0,\"trimStart\":0,\"type\":\"video\"}],\"hidden\":false,\"id\":\"vid-b\",\"muted\":false,\"name\":\"Video B\",\"type\":\"video\"}],\"text\":[],\"video\":[]},\"updatedAt\":\"1970-01-01T00:00:00.000Z\"},\"payloadHash\":\"REGENERATED\",\"payloadSchemaVersion\":1,\"sceneId\":\"scene-1\"}],\"schemaVersion\":2,\"timeline\":{\"channels\":2,\"durationMicroseconds\":15000000,\"frameRateDenominator\":1,\"frameRateNumerator\":30,\"sampleRate\":48000}}",
+		"revisionHashes": [
+			"234c2d092c3bb48fcd6f446d616d9f2fcb303cc73743ed3a6f709591ec33c604",
+			"61985d7448d0e818340db45c4faa7b77267a650f78d799cb6412ffda88a9de78",
+			"8b40c852809896b985223ef3462cda5eb8f47724bc61d08c8f2711ee30562f37",
+			"8a88c6efadf50ebb88bbe672b0ef55ea42c3419be7b8d9a3b3c8f68375ac3327",
+			"45cd826d8264893bb2737db7ffaf663b23f9504e0b14e4c73b50f2cebeedb0bb",
+			"08986c38e89e340fbdd0aa2497ab86ef89ede13e05432252928f2c11f67aa7bd",
+			"1acbe641e6214af38f3f1a26a9c94a467f6632870f4f85fe2235e0865f955ee5",
+			"29bc04219ccdf7934dda6c66cff76a6690062ea1026a8dd2ece3b7c779b1f13c",
+			"26f9bcc672214f414f519b9c54c6f29313473642d2bba515ee8957aa2efa8fae"
+		]
+	},
+	"serveScript": [
+		{
+			"method": "track.add",
+			"params": {
+				"track": {
+					"elements": [],
+					"id": "vid-b",
+					"name": "Video B",
+					"type": "video"
+				}
+			}
+		},
+		{
+			"method": "element.add",
+			"params": {
+				"element": {
+					"animations": {},
+					"duration": 1200000,
+					"id": "vid-1",
+					"mediaId": "m-clip",
+					"name": "Clip",
+					"params": {
+						"opacity": 1.0,
+						"volume": 0.0
+					},
+					"sourceDuration": 1200000,
+					"startTime": 0,
+					"trimEnd": 0,
+					"trimStart": 0,
+					"type": "video"
+				},
+				"trackId": "main"
+			}
+		},
+		{
+			"method": "element.add",
+			"params": {
+				"element": {
+					"animations": {},
+					"duration": 600000,
+					"id": "vid-2",
+					"mediaId": "m-clip",
+					"name": "Clip B",
+					"params": {
+						"opacity": 0.8
+					},
+					"sourceDuration": 600000,
+					"startTime": 1200000,
+					"trimEnd": 0,
+					"trimStart": 0,
+					"type": "video"
+				},
+				"trackId": "main"
+			}
+		},
+		{
+			"method": "element.trim",
+			"params": {
+				"durationTicks": 600000,
+				"elementId": "vid-1"
+			}
+		},
+		{
+			"method": "element.set-param",
+			"params": {
+				"elementId": "vid-1",
+				"params": {
+					"opacity": 0.5,
+					"volume": 1.0
+				}
+			}
+		},
+		{
+			"method": "transition.set",
+			"params": {
+				"elementAId": "vid-1",
+				"elementBId": "vid-2",
+				"transition": {
+					"duration": 240000,
+					"elementAId": "vid-1",
+					"elementBId": "vid-2",
+					"enabled": true,
+					"id": "tr-1",
+					"type": "dissolve"
+				}
+			}
+		},
+		{
+			"method": "bookmark.add",
+			"params": {
+				"bookmark": {
+					"id": "bm-1",
+					"label": "intro",
+					"time": 100000
+				}
+			}
+		},
+		{
+			"method": "element.move",
+			"params": {
+				"elementId": "vid-2",
+				"trackId": "vid-b"
+			}
+		},
+		{
+			"method": "project.checkpoint",
+			"params": {
+				"label": "cp-parity"
+			}
+		},
+		{
+			"method": "element.remove",
+			"params": {
+				"elementId": "vid-1"
+			}
+		}
+	]
+}

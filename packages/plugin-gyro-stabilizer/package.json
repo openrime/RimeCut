@@ -1,0 +1,73 @@
+{
+	"name": "@rimecut/plugin-gyro-stabilizer",
+	"version": "0.1.17",
+	"private": false,
+	"description": "Gyroscope video stabilization plugin for RimeCut",
+	"type": "module",
+	"rimecut-plugin": {
+		"id": "gyro-stabilizer",
+		"type": "composite",
+		"apiVersion": "^0.5.0",
+		"provides": [
+			{ "capability": "feature.video.stabilization/v1" }
+		],
+		"platforms": [
+			"web",
+			"macos",
+			"windows",
+			"linux",
+			"ios",
+			"android"
+		],
+		"requiresCapabilities": [
+			"compute.gyro.fusion/v1",
+			"compute.gyro.filter/v1"
+		],
+		"wasm": [
+			{
+				"id": "compute",
+				"binary": "dist/gyro_stabilizer_bg.wasm",
+				"simd": true
+			}
+		]
+	},
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
+		},
+		"./runtime": {
+			"types": "./dist/runtime.d.ts",
+			"import": "./dist/runtime.js",
+			"default": "./dist/runtime.js"
+		}
+	},
+	"files": [
+		"dist"
+	],
+	"sideEffects": false,
+	"scripts": {
+		"build": "bun run --cwd ../gyro-engine-wasm build:wasm && tsup && node ../../scripts/stage-plugin-wasm.mjs ../gyro-engine-wasm/wasm/pkg gyro_stabilizer .",
+		"typecheck": "tsc --noEmit",
+		"prepack": "bun run build"
+	},
+	"dependencies": {
+		"@rimecut/gyro-engine-wasm": "workspace:*",
+		"@rimecut/gyro-contract": "workspace:*",
+		"@rimecut/media-telemetry": "^0.1.3",
+		"lucide-react": "^0.468.0"
+	},
+	"peerDependencies": {
+		"@rimecut/api": "^0.5.0",
+		"react": ">=18"
+	},
+	"devDependencies": {
+		"@rimecut/api": "^0.5.0",
+		"@types/react": "^19.0.0",
+		"tsup": "^8.5.1",
+		"typescript": "6.0.2"
+	}
+}

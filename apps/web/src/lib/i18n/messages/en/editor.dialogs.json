@@ -1,0 +1,69 @@
+{
+	"_meta": {
+		"namespace": "editor.dialogs",
+		"description": "Editor modal dialogs (rename, delete, project-info, open-source, storage, migration)."
+	},
+	"rename": {
+		"title": "Rename project",
+		"new_name_label": "New name",
+		"placeholder": "Enter a new name",
+		"confirm": "Rename"
+	},
+	"delete": {
+		"title_single": "Delete '{name}'?",
+		"title_many": "Delete {count} projects?",
+		"warning_heading": "Warning",
+		"warning_body_single": "This will permanently delete \"{name}\" and all associated files.",
+		"warning_body_many": "This will permanently delete {count} projects and all associated files.",
+		"confirm_label": "Type \"DELETE\" to confirm",
+		"confirm_placeholder": "DELETE",
+		"confirm": "Delete project"
+	},
+	"project_info": {
+		"duration": "Duration",
+		"created": "Created",
+		"modified": "Modified",
+		"project_id": "Project ID",
+		"done": "Done"
+	},
+	"open_source": {
+		"title": "Acknowledgement",
+		"intro": "RimeCut is built on the shoulders of the following open source projects. We are grateful to their authors and maintainers."
+	},
+	"storage": {
+		"title": "Don't lose your projects",
+		"body1": "Your browser can automatically delete your projects when storage runs low.",
+		"body2": "Allow RimeCut to protect them?",
+		"not_now": "Not now",
+		"allow": "Allow"
+	},
+	"migration": {
+		"title_single": "Updating project",
+		"title_many": "Updating projects",
+		"description_single": "Upgrading \"{name}\" from v{from} to v{to}",
+		"description_many": "Upgrading projects from v{from} to v{to}"
+	},
+	"media_admission": {
+		"title": "Media Import Transfer Required",
+		"description": "The following files cannot be imported directly. RimeCut runtime requires supported media formats.",
+		"status_transfer_required": "Transfer Required",
+		"status_invalid": "Invalid Format",
+		"detected_version_label": "Detected Version:",
+		"supported_version_label": "Supported Version:",
+		"unknown_version": "Unknown",
+		"transfer_command_label": "Conversion Command:",
+		"copy_command": "Copy Command",
+		"copied": "Copied",
+		"copy_failed": "Failed to copy to clipboard",
+		"web_notice": "In browser environments, the full local filesystem path cannot be accessed for security reasons. Open your terminal in the directory containing the file (or replace the filename with the full path) and run this command to convert it without re-encoding.",
+		"native_notice": "Run this command in your terminal to convert the file without re-encoding.",
+		"content_uri_notice": "This file is stored in an Android content provider. Export or copy the file to a standard local folder on your computer to run the conversion command.",
+		"docs_help_button": "Conversion Instructions",
+		"conversion_help": "Run the displayed command in your terminal, then import the new output file. Conversion does not re-encode media or change the input. Existing output files are refused unless you explicitly pass --force.",
+		"close": "Close",
+		"convert_and_import": "Convert and Import",
+		"converting": "Converting...",
+		"retry": "Retry",
+		"diagnostics": "Diagnostics"
+	}
+}

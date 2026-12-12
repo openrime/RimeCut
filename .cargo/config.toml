@@ -1,0 +1,11 @@
+# The host workspace's Cargo target directory: the root workspace, the
+# `apps/tauri` shell and the root `wasm-pack` build all resolve here, so a
+# dependency is compiled once instead of once per entry point. `target-dir` is
+# relative to this file, so the setting holds whatever directory the command
+# runs from; `CARGO_TARGET_DIR` still wins when a caller needs an isolated
+# directory.
+#
+# Premium is a separate repository with its own Cargo.lock and target graph;
+# its per-worktree target directory is configured independently.
+[build]
+target-dir = ".cargo-targets"

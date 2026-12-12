@@ -1,0 +1,46 @@
+{
+	"_meta": {
+		"namespace": "editor.dialogs",
+		"description": "Editor-Dialoge (Umbenennen, Löschen, Projektinfo, Danksagung, Speicher, Migration)."
+	},
+	"rename": {
+		"title": "Projekt umbenennen",
+		"new_name_label": "Neuer Name",
+		"placeholder": "Neuen Namen eingeben",
+		"confirm": "Umbenennen"
+	},
+	"delete": {
+		"title_single": "„{name}“ löschen?",
+		"title_many": "{count} Projekte löschen?",
+		"warning_heading": "Warnung",
+		"warning_body_single": "„{name}“ und alle zugehörigen Dateien werden dauerhaft gelöscht.",
+		"warning_body_many": "{count} Projekte und alle zugehörigen Dateien werden dauerhaft gelöscht.",
+		"confirm_label": "Zur Bestätigung „DELETE“ eingeben",
+		"confirm_placeholder": "DELETE",
+		"confirm": "Projekt löschen"
+	},
+	"project_info": {
+		"duration": "Dauer",
+		"created": "Erstellt",
+		"modified": "Geändert",
+		"project_id": "Projekt-ID",
+		"done": "Fertig"
+	},
+	"open_source": {
+		"title": "Danksagung",
+		"intro": "RimeCut baut auf den folgenden Open-Source-Projekten auf. Wir danken ihren Autoren und Maintainern."
+	},
+	"storage": {
+		"title": "Verliere deine Projekte nicht",
+		"body1": "Bei knappem Speicherplatz kann der Browser deine Projekte automatisch löschen.",
+		"body2": "Darf RimeCut sie schützen?",
+		"not_now": "Nicht jetzt",
+		"allow": "Erlauben"
+	},
+	"migration": {
+		"title_single": "Projekt wird aktualisiert",
+		"title_many": "Projekte werden aktualisiert",
+		"description_single": "„{name}“ wird von v{from} auf v{to} aktualisiert",
+		"description_many": "Projekte werden von v{from} auf v{to} aktualisiert"
+	}
+}

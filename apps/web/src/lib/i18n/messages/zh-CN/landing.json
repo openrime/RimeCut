@@ -1,0 +1,29 @@
+{
+	"_meta": {
+		"namespace": "landing",
+		"description": "公开首页：Hero、导航、页脚。"
+	},
+	"meta": {
+		"title": "RimeCut —— 开源视频编辑器",
+		"description": "一款简洁而强大的视频编辑器，浏览器里就能完成剪辑工作。"
+	},
+	"nav": {
+		"privacy": "隐私",
+		"terms": "条款",
+		"terms_of_use": "使用条款",
+		"projects_cta": "项目",
+		"open_menu": "打开菜单",
+		"close_menu": "关闭菜单"
+	},
+	"hero": {
+		"tagline_open_source": "开源的",
+		"tagline_video_editor": "视频编辑器",
+		"subtitle": "一款简洁而强大的视频编辑器，专注把活儿干完。跨平台可用。",
+		"cta": "试用抢先版"
+	},
+	"footer": {
+		"tagline": "一款简洁而强大的视频编辑器。",
+		"links_heading": "链接",
+		"copyright": "© {year} RimeCut。保留所有权利。"
+	}
+}

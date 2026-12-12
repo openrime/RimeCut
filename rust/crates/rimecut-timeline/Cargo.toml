@@ -1,0 +1,25 @@
+[package]
+name = "rimecut-timeline"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "L1 editing SDK: typed TScene schema mirroring apps/web timeline types, fine-grained edit operations, timeline evaluation to FrameDescriptor, and project history — shared by the CLI transport and in-process hosts (docs/rimecut-cli-for-agent.md §2, L1)."
+repository = "https://gitlab.com/rimecut/rimecut"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+
+compositor = { workspace = true }
+effects = { workspace = true }
+time = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+sha2 = { workspace = true }
+cssparser = "=0.36.0"
+libm = { version = "=0.2.16", default-features = false }
+
+[dev-dependencies]
+serde_json = { workspace = true }
