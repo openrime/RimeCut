@@ -111,6 +111,8 @@ module tests are unverified locally (remote CI only).
 
 ## Worker Provider Lifecycle Bridge
 
+Direct desktop Vite builds resolve a concrete host platform when TAURI_ENV_PLATFORM is absent or empty, while explicit Tauri cross-compilation targets remain authoritative. The same platform reaches main and Worker factories, preserving exact runtime descriptor identity with the native catalog. Mismatched descriptors still fail with provider/platform diagnostics; no compatibility check is weakened.
+
 Worker tracking factories publish their complete data-only ProviderDefinitionDescriptor
 (capabilityVersion, priority and platforms included) before initialization. The same
 native ProviderCatalog performs resolution and the same ProviderLease protocol awaits

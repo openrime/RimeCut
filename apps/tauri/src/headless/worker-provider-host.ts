@@ -183,6 +183,13 @@ export function createWorkerProviderHost(
 					throw {
 						code: "host-message-invalid",
 						message: "Worker provider descriptor is not registered",
+						detail: {
+							providerId: descriptor?.providerId,
+							capability: descriptor?.capability,
+							cause: factory
+								? `registered platforms: ${factory.descriptor.platforms.join(",")}; requested platforms: ${descriptor.platforms.join(",")}`
+								: "factory unavailable on this platform",
+						},
 					};
 				await enqueue(state, async () => {
 					const slot = state.slots.get(leaseId);

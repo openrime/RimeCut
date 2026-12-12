@@ -11,6 +11,7 @@ references: [rimecut-architecture]
 
 ## Product Goals
 
+
 RimeCut is an independent, multi-platform, desktop/mobile-first nonlinear video editor and a community-facing capability platform. It lets users organize media, arrange timelines, preview, apply effects and export their work in a shared editor; platform differences must not change project or editing semantics.
 
 One public Rust core owns platform-neutral project, editing, media, time and rendering/export semantics. Web consumes the core through WASM and browser providers; native hosts consume the same contract through the corresponding builds and adapters. This describes product and architecture goals, not a claim that this specification has verified every platform or execution path.
@@ -29,6 +30,9 @@ One public Rust core owns platform-neutral project, editing, media, time and ren
 - AI assistance uses user-selected models and keys; only agent messages are sent by default, and adding a tool or provider must not implicitly upload media.
 
 ## Product Boundaries
+
+
+Direct desktop Vite builds resolve a concrete host platform when TAURI_ENV_PLATFORM is absent or empty, while explicit Tauri cross-compilation targets remain authoritative. The same platform reaches main and Worker factories, preserving exact runtime descriptor identity with the native catalog. Mismatched descriptors still fail with provider/platform diagnostics; no compatibility check is weakened.
 
 The product surfaces are Next.js Web and Tauri desktop/mobile hosts; they share product UI and domain contracts, without a second platform-specific editor. The current Web UI is based on and modified from OpenCut, with OpenCut's MIT license obligations retained alongside RimeCut's own source and provenance requirements. README documentation presents the root RimeCut icon and the `docs/images/screenshots-1.jpg` Chat Cut panorama editing screenshot as illustrative product imagery; these assets document the shared Web UI and do not define a separate implementation. The documented technology stack spans React/Next.js/TypeScript/Tailwind on the Web surface, Tauri and Rust native hosts, the Rust/WASM core, WebCodecs/WebGPU browser execution, ONNX Runtime Web/Transformers.js/MediaBunny media and inference services, and Bun/Turbo/Cargo/wasm-pack build tooling. WebCodecs, WebGPU, onnxruntime-web and Rust/WASM form the public executable baseline and fallback direction; native optimizations must preserve semantics, compatibility and resource release.
 

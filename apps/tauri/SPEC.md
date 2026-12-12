@@ -11,11 +11,14 @@ depends-on: [web-app, package-api, rust-rimecut-headless, rust-compositor, rust-
 
 ## Responsibilities
 
+
 This module is the desktop/mobile host for the shared editor. It owns WebView startup, the routing shell, build aliases, browser API shims, native IPC, plugin dynamic libraries, and host resource wiring. It does not own a second editor UI or platform-specific project/timeline semantics; `rimecut-architecture` owns the global boundaries.
 
 The frontend uses `vite.config.ts` to map `@/` to the Web sources and precisely map API sub-entry points, Next.js substitutes, media input, export destinations, and Headless transport; `App.tsx` provides projects/editor routes and loading/error boundaries. The native side assembles RenderState, HeadlessRuntime, NativePluginRegistry, and command dispatch in `src-tauri/src/lib.rs`.
 
 ## Platform and Resource Boundaries
+
+Direct desktop Vite builds resolve a concrete host platform when TAURI_ENV_PLATFORM is absent or empty, while explicit Tauri cross-compilation targets remain authoritative. The same platform reaches main and Worker factories, preserving exact runtime descriptor identity with the native catalog. Mismatched descriptors still fail with provider/platform diagnostics; no compatibility check is weakened.
 
 Media input shims adapt native paths and authorized content sources to public media contracts. Codec, GPU, and ML availability is still determined by their respective capability probes and compatible sets; neither the operating system nor the presence of a codec can substitute for selection. Generic Provider identity and native module identity are not the same concept.
 

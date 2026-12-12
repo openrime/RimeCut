@@ -6,12 +6,13 @@ import { aiProxyPlugin } from "./src/plugins/vite-plugin-ai-proxy";
 import { ortWasmPlugin } from "./src/plugins/vite-plugin-ort-wasm";
 import { externalPluginAssetsPlugin } from "./src/plugins/vite-plugin-external-plugin-assets";
 import { generateRotatedSeam } from "../../scripts/generate-rotated-seam.mjs";
+import { resolveTauriBuildPlatform } from "./build-platform";
 generateRotatedSeam();
 
 const host = process.env.TAURI_DEV_HOST;
 
 // TAURI_ENV_PLATFORM: "darwin" (macOS), "ios", "windows", "linux", "android"
-const platform = process.env.TAURI_ENV_PLATFORM ?? "";
+const platform = resolveTauriBuildPlatform(process.env, process.platform);
 const pluginCandidatesModule =
 	process.env.RIMECUT_PLUGIN_CANDIDATES ??
 	path.resolve(__dirname, "../web/src/lib/plugins/plugin-candidates.ts");
