@@ -1,4 +1,4 @@
-name: Windows encoder probe
+name: macOS Apple Silicon encoder probe
 
 on:
   workflow_dispatch:
@@ -12,11 +12,7 @@ permissions:
 
 jobs:
   probe:
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [windows-2022, windows-2025]
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-14
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -28,11 +24,11 @@ jobs:
         with:
           chrome-version: '152.0.7977.75'
           install-chromedriver: true
-      - name: Record display adapters
-        shell: pwsh
+      - name: Record Apple Silicon hardware
+        shell: bash
         run: |
-          New-Item -ItemType Directory -Force encoder-probe-results | Out-Null
-          Get-CimInstance Win32_VideoController | Select-Object Name,AdapterCompatibility,DriverVersion,VideoProcessor,Status | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 encoder-probe-results/display-adapters.json
+          mkdir -p encoder-probe-results
+          system_profiler SPHardwareDataType SPDisplaysDataType > encoder-probe-results/apple-hardware.txt
       - name: Probe and encode H.264 and HEVC
         env:
           RIMECUT_CHROME_BINARY: ${{ steps.chrome.outputs.chrome-path }}
@@ -41,7 +37,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: encoder-probe-${{ matrix.runner }}
+          name: encoder-probe-macos-apple-silicon
           path: encoder-probe-results/
           if-no-files-found: error
           retention-days: 7
