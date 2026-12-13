@@ -21,7 +21,7 @@ export class PlaybackScheduler<T> extends Array<T> {
 	}
 
 	get scrubbing(): boolean {
-		return this.scrub;
+		return this.scrub || this.scrubLeases > 0;
 	}
 
 	get seekRevision(): number {
@@ -76,11 +76,10 @@ export class PlaybackScheduler<T> extends Array<T> {
 		sought: boolean;
 		exact?: boolean;
 	}): PlaybackDecodeDemand {
-		const sequential =
-			this.active && !this.scrub && this.scrubLeases === 0 && !sought && !exact;
+		const scrubbing = this.scrubbing;
+		const sequential = this.active && !scrubbing && !sought && !exact;
 		return {
-			exact:
-				exact || !this.active || this.scrub || this.scrubLeases > 0 || sought,
+			exact: exact || !this.active || scrubbing || sought,
 			sequential,
 		};
 	}
@@ -102,9 +101,9 @@ export class PlaybackScheduler<T> extends Array<T> {
 			return { accepted: true, evicted: [] };
 		}
 		if (overflow === "reject") return { accepted: false, evicted: [] };
-		const evicted = this.dequeue();
+		const evicted = this.discard(Math.max(1, this.length - capacity + 1));
 		this.enqueue(output);
-		return { accepted: true, evicted: evicted === undefined ? [] : [evicted] };
+		return { accepted: true, evicted };
 	}
 
 	dequeue(): T | undefined {

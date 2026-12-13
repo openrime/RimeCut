@@ -512,7 +512,6 @@ export class NativeVideoCache {
 		// A completed frame becomes visible synchronously, while the independent
 		// decode pump keeps up to three later stereo outputs buffered. Queue
 		// consumption is render-demand driven; queue production never is.
-		const cached = this.frameCache.get(sessionKey);
 		const queue =
 			this.decodedQueues.get(sessionKey) ??
 			new PlaybackScheduler<CachedFrame>();
@@ -548,6 +547,7 @@ export class NativeVideoCache {
 			this.syncPrefetchedHead(sessionKey);
 			this.pumpNativeDecodeQueue(sessionKey, info);
 		}
+		const cached = this.frameCache.get(sessionKey);
 		if (cached && this.isFrameValid({ frame: cached, time, info })) {
 			if (!prefetch) this.pumpNativeDecodeQueue(sessionKey, info);
 			return cached;

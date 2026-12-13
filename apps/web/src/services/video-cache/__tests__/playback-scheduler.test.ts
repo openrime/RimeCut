@@ -45,6 +45,17 @@ test("applies bounded admission with backend-selected overflow handling", () => 
 	expect([...queue]).toEqual([3]);
 });
 
+test("drops enough oldest outputs when the shared capacity shrinks", () => {
+	const queue = new PlaybackScheduler<number>();
+	for (const value of [1, 2, 3, 4]) queue.enqueue(value);
+
+	expect(queue.enqueueBounded(5, 2, "drop-oldest")).toEqual({
+		accepted: true,
+		evicted: [1, 2, 3],
+	});
+	expect([...queue]).toEqual([4, 5]);
+});
+
 test("shares play, scrub, seek, and output-generation state", () => {
 	const scheduler = new PlaybackScheduler<number>();
 	const initialDemand = scheduler.decodeDemand({ sought: false });
@@ -64,12 +75,14 @@ test("shares play, scrub, seek, and output-generation state", () => {
 	scheduler.setScrubbing(false);
 	const releaseScrub = scheduler.beginScrubbing();
 	const releaseNestedScrub = scheduler.beginScrubbing();
+	expect(scheduler.scrubbing).toBe(true);
 	releaseScrub();
 	expect(scheduler.decodeDemand({ sought: false })).toEqual({
 		exact: true,
 		sequential: false,
 	});
 	releaseNestedScrub();
+	expect(scheduler.scrubbing).toBe(false);
 	expect(scheduler.decodeDemand({ sought: true })).toEqual({
 		exact: true,
 		sequential: false,

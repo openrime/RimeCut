@@ -1024,6 +1024,12 @@ test("sequential stereo lookahead retains the next ordinal even when PTS repeats
 		);
 		expect(next?.front.sampleIndex).toBe(1);
 		expect(next?.rear.sampleIndex).toBe(1);
+		const displayed = await cache.getFrameAt({
+			mediaId: "equal-pts",
+			source: SOURCE,
+			time: 0,
+		});
+		expect(displayed?.sampleIndex).toBe(1);
 	} finally {
 		await cache.releaseAll();
 	}

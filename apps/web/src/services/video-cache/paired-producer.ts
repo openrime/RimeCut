@@ -1549,7 +1549,6 @@ export class PairedProducer {
 				if (old !== undefined) this.closePair(old.frame0, old.frame1);
 			}
 		}
-		const wasEmpty = this.fifo.length === 0;
 		const { accepted, evicted } = this.fifo.enqueueBounded(
 			{
 				frame0,
@@ -1569,6 +1568,7 @@ export class PairedProducer {
 			this.closePair(frame0, frame1);
 			return;
 		}
+		const wasEmpty = this.fifo.length === 1;
 		if (wasEmpty) this.stallCount++;
 		this.lastPushWallTime = performance.now();
 
