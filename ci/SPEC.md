@@ -11,7 +11,7 @@ depends-on: [build-tooling, test-surfaces]
 
 ## Ownership and Boundaries
 
-GitHub PR/main CI runs the existing public browser E2E suite against a production Web build with verified generated WASM/plugins, Chrome/ChromeDriver 152.0.7977.75, FFmpeg-generated public H.264/AAC fixtures and software WebGPU in headless Chrome. The existing capability preflight must still succeed; unavailable GPU/WebCodecs is a failure. Evidence includes run identity, JUnit, diagnostics and screenshots even on failure. The performance-test job is explicitly disabled until the user uploads the required artifacts and requests enablement; software-rendered functional E2E is not a performance baseline or native hardware acceptance.
+Linux browser E2E is disabled at the job level by explicit user request. Export retains its existing prefer-hardware policy; no software-encoding fallback or reduced media oracle is introduced to accommodate standard hosted runners. Windows E2E is not newly enabled on a standard runner: hardware H.264/HEVC availability must be established on an explicitly provisioned GPU runner through the actual Chrome/WebView2 encoder probes. The existing Linux harness remains available for an explicit future decision. performance-test remains separately disabled pending user artifacts and enablement.
 
 This public repository owns its GitHub Actions workflow at .github/workflows/ci.yml and the portable scripts invoked by it. The workflow uses GitHub-hosted Ubuntu runners with read-only repository permissions. It does not contain private GitLab runner configuration, internal registry endpoints, credentials, or hardware-pool routing. Premium maintains private native codec, performance and release lanes in its separate repository.
 

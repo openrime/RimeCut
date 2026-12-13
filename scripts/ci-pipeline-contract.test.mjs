@@ -127,10 +127,11 @@ test("Tauri builds retain the WebDriver feature environment wrapper", () => {
 	);
 });
 
-test("ordinary E2E runs in PR/main CI and retains evidence while performance waits for artifacts", () => {
+test("Linux E2E is disabled by request and performance still waits for artifacts", () => {
 	const e2e = workflow.jobs["e2e-web"];
 	assert.deepEqual(e2e.needs, ["build-wasm", "build-plugins"]);
-	assert.equal(e2e.if, undefined);
+	// biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression.
+	assert.equal(e2e.if, "${{ false }}");
 	assert.equal(e2e["runs-on"], "ubuntu-24.04");
 	assert.equal(e2e.env.RIMECUT_E2E_SOFTWARE_GPU, "1");
 	assert.ok(
