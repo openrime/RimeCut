@@ -16,6 +16,10 @@ The initial GitHub import retains application version **0.1.15**. Public API pac
 
 The screenshot above shows Chat Cut editing a panoramic video as an example of the editor's current Web UI.
 
+![RimeCut editing with map trajectory, telemetry gauges and video scopes](docs/images/screenshot-2.jpg)
+
+The screenshot above shows map trajectory visualization, telemetry gauges and video scopes alongside the video preview.
+
 ## Get started
 
 Install Node.js, the Bun version in package.json, Rust stable and wasm-pack. Desktop builds also need the platform's Tauri prerequisites (MSVC/WebView2 on Windows, Xcode on macOS, WebKitGTK on Linux).
