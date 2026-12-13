@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { EditorCore } from "../../../apps/web/src/core";
+import { dismissExportDialog } from "../helpers/export-dialog";
 import {
 	clearAppState,
 	clickTestId,
@@ -542,6 +543,7 @@ if (process.env.RIMECUT_E2E_NATIVE_EXPORT === "1") {
 }
 
 describe("Timeline gauge presentation", () => {
+	afterEach(dismissExportDialog);
 	it("renders motion and relative stabilization through the shared editor", async () => {
 		await openFixture("imu");
 		await openGaugeCards();

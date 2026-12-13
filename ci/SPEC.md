@@ -11,7 +11,12 @@ depends-on: [build-tooling, test-surfaces]
 
 ## Ownership and Boundaries
 
-GitHub PR/main CI runs the existing public browser E2E suite against a production Web build with verified generated WASM/plugins, Chrome/ChromeDriver 152.0.7977.75, FFmpeg-generated public H.264/AAC fixtures and software WebGPU in headless Chrome. The existing capability preflight must still succeed; unavailable GPU/WebCodecs is a failure. Evidence includes run identity, JUnit, diagnostics and screenshots even on failure. The performance-test job is explicitly disabled until the user uploads the required artifacts and requests enablement; software-rendered functional E2E is not a performance baseline or native hardware acceptance.
+Desktop updates are a release advisory: one startup check and a manual About check compare the distributor version, build time and supported platform. A status-bar chip opens About; Open release downloads opens the distributor-owned Releases page in the default browser. Users download and run the ordinary installer themselves. The application does not download, unpack, execute or restart for an update. There is no updater plugin, signature/key requirement or in-place OTA feed. Metadata contains only version, pub_date, validated tag and platform names; release URLs are composed from build-owned configuration rather than remote response URLs. Public GitHub and downstream channels remain independent; lower base versions and stale same-base builds are ignored.
+
+
+All macOS CI and desktop release jobs use Apple Silicon only. The release matrix builds Windows x86_64 and macOS aarch64 on macos-15, verifies the macOS host is arm64, and rejects Intel macOS assets from the complete Public updater manifest.
+
+Ordinary E2E remains disabled on all platforms by explicit user request due to execution cost. performance-test also remains disabled. Build, lint, type, unit and Rust-logic checks stay enabled. The completed hardware diagnostic is manual-only (workflow_dispatch), with no PR/push trigger; its source and previous evidence remain available. Re-enabling E2E requires a new user instruction and does not imply a change to the prefer-hardware export policy.
 
 This public repository owns its GitHub Actions workflow at .github/workflows/ci.yml and the portable scripts invoked by it. The workflow uses GitHub-hosted Ubuntu runners with read-only repository permissions. It does not contain private GitLab runner configuration, internal registry endpoints, credentials, or hardware-pool routing. Premium maintains private native codec, performance and release lanes in its separate repository.
 
@@ -20,6 +25,14 @@ The workflow builds core WASM before dependency installation. The plugin produce
 The Linux Android Cargo fetch contract verifies mirror fallback from the recorded fetch attempts, separately from the final offline cache verification, which deliberately runs with global Git rewrites disabled. GitHub CI does not claim equivalence with private hardware, internal media, native packaging, signing or release acceptance. Those tests require their separately configured runner and asset infrastructure. Public baseline builds do not require Premium packages or assets.
 
 ## Toolchain and Artifact Evidence
+
+The Apple Silicon-only encoder probe uses macos-15 and asserts uname -m is arm64 before Chrome starts, so Intel runners cannot enter the evidence set. GitHub retired macos-14 on 2026-11-02.
+
+A standalone Apple Silicon encoder diagnostic runs on the standard `macos-15` runner with pinned Chrome/ChromeDriver 152.0.7977.75. It records Apple hardware, OS/browser versions and headed/headless VideoEncoder results for baseline/high H.264 and HEVC at 1080p/4K. Each hardware/software/no-preference case must emit real synthetic-frame chunks and flush; configuration support alone is not counted as successful encoding. Unsupported results are diagnostic outcomes, not job failures. Browser startup/transport failures fail the job. A successful prefer-hardware request is browser API evidence, not proof of WebKit/WebView2 support. Linux E2E and performance-test remain disabled.
+
+Browser E2E records actual H.264 1080p hardware-preferred, software-preferred and no-preference probe results in preflight evidence. Failed export assertions cancel any active export and dismiss the settings dialog in afterEach, so an unavailable encoder cannot leave an overlay that blocks independent history or gauge assertions. This cleanup preserves the original failure and does not waive export availability or content checks.
+
+On Ubuntu 24.04 the GitHub browser job loads a user-namespace AppArmor allowance scoped to the exact pinned Chrome executable, preserving the Chrome sandbox and leaving global namespace restrictions unchanged. A bounded headless about:blank startup probe runs before the suite and retains its diagnostics; ChromeDriver verbose output and the failing WDIO tail remain available when session creation fails.
 
 Build commands and dependency versions belong to package.json, lockfiles and scripts/with-bun.mjs. GitHub pins the script-test runtime where Bun.YAML is required, while frozen dependency installation uses the repository's lockfile-compatible wrapper. Cargo's default target layout is shared by wasm-pack and the repository Cargo configuration; the workflow must not override CARGO_TARGET_DIR with a divergent path.
 

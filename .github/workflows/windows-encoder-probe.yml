@@ -1,0 +1,42 @@
+name: macOS Apple Silicon encoder probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    # macos-14 retired on 2026-11-02; macos-15 is the standard M1/arm64 label.
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: browser-actions/setup-chrome@v2
+        id: chrome
+        with:
+          chrome-version: '152.0.7977.75'
+          install-chromedriver: true
+      - name: Record Apple Silicon hardware
+        shell: bash
+        run: |
+          mkdir -p encoder-probe-results
+          test "$(uname -m)" = arm64
+          uname -a > encoder-probe-results/runner.txt
+          system_profiler SPHardwareDataType SPDisplaysDataType > encoder-probe-results/apple-hardware.txt
+      - name: Probe and encode H.264 and HEVC
+        env:
+          RIMECUT_CHROME_BINARY: ${{ steps.chrome.outputs.chrome-path }}
+          RIMECUT_CHROMEDRIVER_BINARY: ${{ steps.chrome.outputs.chromedriver-path }}
+        run: node scripts/windows-encoder-probe.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: encoder-probe-macos-apple-silicon
+          path: encoder-probe-results/
+          if-no-files-found: error
+          retention-days: 7

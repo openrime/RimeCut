@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
+import { dismissExportDialog } from "../helpers/export-dialog";
 import {
 	clearAppState,
 	clickTestId,
@@ -92,6 +93,7 @@ async function exportState() {
 }
 
 describe("Public Web preview and export content", () => {
+	afterEach(dismissExportDialog);
 	before(async () => {
 		if (process.env.RIMECUT_E2E_PLATFORM !== "web")
 			throw new Error(

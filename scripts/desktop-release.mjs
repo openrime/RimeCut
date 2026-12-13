@@ -1,44 +1,39 @@
-import { readFile, writeFile, readdir, mkdir, rename } from "node:fs/promises";
+import { readFile, writeFile, readdir, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+
+export const PUBLIC_RELEASE_TARGETS = ["windows-x86_64", "darwin-aarch64"];
 
 export function releaseConfiguration({
 	baseVersion,
 	builtAt,
 	suffix,
 	endpoint,
-	publicKey,
-	allowHttp = false,
+	releaseBaseUrl,
 }) {
-	if (!/^\d+\.\d+\.\d+$/.test(baseVersion))
-		throw new Error("expected a base x.y.z version");
-	if (!Number.isSafeInteger(builtAt) || builtAt <= 0)
-		throw new Error("invalid build timestamp");
 	if (
+		!/^\d+\.\d+\.\d+$/.test(baseVersion) ||
+		!Number.isSafeInteger(builtAt) ||
+		builtAt <= 0 ||
 		!/^[0-9A-Za-z-]+$/.test(suffix) ||
-		(/^\d+$/.test(suffix) && suffix.startsWith("0"))
+		/^0\d+$/.test(suffix)
 	)
-		throw new Error("invalid release suffix");
-	const url = new URL(endpoint);
-	if (
-		url.username ||
-		url.password ||
-		url.search ||
-		url.hash ||
-		(url.protocol !== "https:" && !(allowHttp && url.protocol === "http:"))
-	)
-		throw new Error("invalid update endpoint");
-	if (!publicKey?.trim()) throw new Error("missing updater public key");
+		throw new Error("invalid release identity");
+	for (const value of [endpoint, releaseBaseUrl]) {
+		const url = new URL(value);
+		if (
+			!["https:", "http:"].includes(url.protocol) ||
+			url.username ||
+			url.password ||
+			url.search ||
+			url.hash
+		)
+			throw new Error("invalid release advisory URL");
+	}
 	return {
 		version: `${baseVersion}-${suffix}`,
-		bundle: { createUpdaterArtifacts: true },
-		plugins: {
-			updater: {
-				pubkey: publicKey.trim(),
-				endpoints: [url.href],
-				...(allowHttp && { dangerousInsecureTransportProtocol: true }),
-			},
-		},
+		bundle: { createUpdaterArtifacts: false },
+		plugins: { "release-advisory": { endpoint, releaseBaseUrl } },
 	};
 }
 
@@ -46,53 +41,35 @@ export function publicVersionSuffix(builtAt) {
 	return new Date(builtAt * 1000).toISOString().slice(0, 13).replace("T", "-");
 }
 
-export async function updaterManifest({
-	directory,
-	version,
-	builtAt,
-	assetBaseUrl,
-	expectedTargets,
-}) {
-	const platforms = {};
+export async function releaseManifest({ directory, version, builtAt, tag }) {
+	const platforms = [];
 	for (const entry of await readdir(directory, {
 		recursive: true,
 		withFileTypes: true,
 	})) {
-		if (!entry.isFile() || !entry.name.endsWith(".sig")) continue;
-		const file = entry.name.slice(0, -4);
-		let target;
-		if (file.endsWith("-setup.exe") && file.includes("_x64"))
-			target = "windows-x86_64";
-		if (file.endsWith(".app.tar.gz")) {
-			// Tauri's .app archive has no architecture in its filename. CI
-			// preserves the target in its containing artifact directory.
-			const parent = file + (entry.parentPath ?? entry.path);
-			target = parent.includes("aarch64")
-				? "darwin-aarch64"
-				: parent.includes("x86_64")
-					? "darwin-x86_64"
-					: undefined;
-		}
-		if (!target) throw new Error(`unsupported updater artifact: ${file}`);
-		if (platforms[target])
-			throw new Error(`duplicate updater target: ${target}`);
-		const source = path.join(entry.parentPath ?? entry.path, entry.name);
-		const bytes = await readFile(source.slice(0, -4));
-		const signature = (await readFile(source, "utf8")).trim();
-		if (!bytes.length || !signature)
-			throw new Error(`empty updater artifact: ${file}`);
-		platforms[target] = {
-			url: `${assetBaseUrl.replace(/\/$/, "")}/${encodeURIComponent(file)}`,
-			signature,
-		};
+		if (!entry.isFile()) continue;
+		const target =
+			entry.name.endsWith("-setup.exe") && entry.name.includes("_x64")
+				? "windows-x86_64"
+				: entry.name.endsWith(".dmg") && entry.name.includes("_aarch64")
+					? "darwin-aarch64"
+					: null;
+		if (!target) throw new Error(`unexpected release artifact: ${entry.name}`);
+		if (platforms.includes(target))
+			throw new Error("duplicate release platform");
+		if (
+			!(await readFile(path.join(entry.parentPath ?? entry.path, entry.name)))
+				.length
+		)
+			throw new Error("empty installer");
+		platforms.push(target);
 	}
-	if (
-		Object.keys(platforms).sort().join() !== [...expectedTargets].sort().join()
-	)
-		throw new Error("incomplete updater platform matrix");
+	if (platforms.sort().join() !== [...PUBLIC_RELEASE_TARGETS].sort().join())
+		throw new Error("incomplete release platform matrix");
 	return {
 		version,
 		pub_date: new Date(builtAt * 1000).toISOString(),
+		tag,
 		platforms,
 	};
 }
@@ -111,34 +88,16 @@ async function main() {
 			suffix,
 			endpoint:
 				"https://github.com/openrime/rimecut/releases/latest/download/latest.json",
-			publicKey: process.env.RIMECUT_UPDATE_PUBLIC_KEY,
+			releaseBaseUrl: "https://github.com/openrime/rimecut/releases/tag",
 		});
 		await mkdir(".stage", { recursive: true });
 		await writeFile(".stage/desktop-release.json", JSON.stringify(config));
 	} else if (process.argv[2] === "manifest") {
-		for (const entry of await readdir("artifacts", {
-			recursive: true,
-			withFileTypes: true,
-		})) {
-			if (!entry.isFile() || !entry.name.endsWith(".app.tar.gz")) continue;
-			const parent = entry.parentPath ?? entry.path;
-			const arch = parent.includes("aarch64")
-				? "aarch64"
-				: parent.includes("x86_64")
-					? "x86_64"
-					: null;
-			if (!arch) throw new Error("missing archive architecture");
-			const source = path.join(parent, entry.name);
-			const target = path.join(parent, `RimeCut-${arch}.app.tar.gz`);
-			await rename(source, target);
-			await rename(`${source}.sig`, `${target}.sig`);
-		}
-		const manifest = await updaterManifest({
+		const manifest = await releaseManifest({
 			directory: "artifacts",
 			version,
 			builtAt,
-			assetBaseUrl: `https://github.com/openrime/rimecut/releases/download/v${version}`,
-			expectedTargets: ["windows-x86_64", "darwin-aarch64", "darwin-x86_64"],
+			tag: `v${version}`,
 		});
 		await writeFile("artifacts/latest.json", JSON.stringify(manifest, null, 2));
 	} else throw new Error("expected prepare or manifest");

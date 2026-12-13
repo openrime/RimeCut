@@ -20,7 +20,17 @@ Pipeline scheduling belongs to `../ci/SPEC.md`; test surfaces and acceptance sco
 
 ## Builds and Artifacts
 
-desktop-release.mjs creates a release-only Tauri override and a complete signed Windows x86_64/macOS aarch64+x86_64 updater manifest. The manual GitHub Desktop release workflow builds Public main with UTC x.y.z-YYYY-MM-DD-HH identity, packages each target, validates all signed artifacts, uploads to a draft release, then publishes it as latest. Workflow concurrency serializes publication; existing-hour tags fail rather than silently overwriting. RIMECUT_UPDATE_PUBLIC_KEY is a repository variable, TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD are release secrets. No signing material is generated or committed here. GitHub unsigned development and Web builds retain their existing configuration.
+Desktop release builds ordinary Windows NSIS and Apple Silicon DMG installers with a shared UTC version/build identity. It validates the complete installer matrix before publishing lightweight latest.json advisory metadata and installer assets in a GitHub Release. No signing variables, updater archives or .sig files are required. macOS remains Apple Silicon-only; existing E2E/performance disablement remains in force.
+
+
+Ordinary E2E remains disabled on all platforms by explicit user request due to execution cost. performance-test also remains disabled. Build, lint, type, unit and Rust-logic checks stay enabled. The completed hardware diagnostic is manual-only (workflow_dispatch), with no PR/push trigger; its source and previous evidence remain available. Re-enabling E2E requires a new user instruction and does not imply a change to the prefer-hardware export policy.
+
+All macOS CI and desktop release jobs use Apple Silicon only. The release matrix builds Windows x86_64 and macOS aarch64 on macos-15, verifies the macOS host is arm64, and rejects Intel macOS assets from the complete Public updater manifest.
+
+The Apple Silicon-only encoder probe uses macos-15 and asserts uname -m is arm64 before Chrome starts, so Intel runners cannot enter the evidence set. GitHub retired macos-14 on 2026-11-02.
+
+The manual-only Apple Silicon encoder diagnostic retains its recorded Windows/Apple VM observations without participating in PR or release checks. It uses the same actual-frame probe; unsupported results are diagnostic outcomes, and browser startup/transport failures fail the job.
+
 
 On a fresh checkout, `build:wasm` creates `rust/wasm/pkg` before frontend installation can resolve its `file:` dependencies. A failed install caused by missing generated WASM is repaired by building the real package and repeating installation; no placeholder bindings or lock regeneration are part of setup.
 

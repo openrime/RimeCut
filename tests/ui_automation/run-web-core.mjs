@@ -126,7 +126,12 @@ try {
 	);
 	const webdriver = start(
 		driver,
-		[`--port=${driverPort}`, "--allowed-ips=127.0.0.1"],
+		[
+			`--port=${driverPort}`,
+			"--allowed-ips=127.0.0.1",
+			"--verbose",
+			`--log-path=${resolve(results, "chromedriver-verbose.log")}`,
+		],
 		"chromedriver",
 	);
 	await Promise.all([
@@ -157,10 +162,13 @@ try {
 			2,
 		)}\n`,
 	);
-	if (result.code !== 0)
+	if (result.code !== 0) {
+		const diagnostics = await readFile(resolve(results, "wdio.log"), "utf8");
+		console.error(diagnostics.split(/\r?\n/).slice(-100).join("\n"));
 		throw new Error(
 			`Web core E2E failed: ${JSON.stringify(result)}; inspect ${results}/wdio.log`,
 		);
+	}
 	console.log(`Web core E2E passed; evidence: ${results}`);
 } finally {
 	for (const child of children.reverse()) stop(child);

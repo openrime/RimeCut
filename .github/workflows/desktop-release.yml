@@ -18,6 +18,9 @@ jobs:
       version: ${{ steps.identity.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - id: identity
         shell: bash
         run: |
@@ -32,23 +35,20 @@ jobs:
           - runner: windows-latest
             target: x86_64-pc-windows-msvc
             bundles: nsis
-          - runner: macos-latest
+          - runner: macos-15
             target: aarch64-apple-darwin
-            bundles: app,dmg
-          - runner: macos-15-intel
-            target: x86_64-apple-darwin
-            bundles: app,dmg
+            bundles: dmg
     runs-on: ${{ matrix.runner }}
     env:
       RIMECUT_UPDATE_BUILT_AT: ${{ needs.identity.outputs.built-at }}
-      RIMECUT_UPDATE_PUBLIC_KEY: ${{ vars.RIMECUT_UPDATE_PUBLIC_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verify Apple Silicon release host
+        if: runner.os == 'macOS'
+        run: test "$(uname -m)" = arm64
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: package.json
@@ -59,8 +59,6 @@ jobs:
       - run: node scripts/build-wasm.mjs
       - run: node scripts/with-bun.mjs bun install --frozen-lockfile
       - run: node scripts/desktop-release.mjs prepare
-      - shell: bash
-        run: test -n "$TAURI_SIGNING_PRIVATE_KEY"
       - run: node scripts/with-bun.mjs bun run build:tauri -- --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config ../../.stage/desktop-release.json
       - uses: actions/upload-artifact@v4
         with:
@@ -68,9 +66,6 @@ jobs:
           include-hidden-files: true
           path: |
             .cargo-targets/**/bundle/nsis/*.exe
-            .cargo-targets/**/bundle/nsis/*.sig
-            .cargo-targets/**/bundle/macos/*.app.tar.gz
-            .cargo-targets/**/bundle/macos/*.sig
             .cargo-targets/**/bundle/dmg/*.dmg
           if-no-files-found: error
   publish:
@@ -93,5 +88,5 @@ jobs:
         run: |
           set -euo pipefail
           gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "RimeCut $VERSION" --notes "Desktop update $VERSION"
-          find artifacts -type f \( -name '*.exe' -o -name '*.sig' -o -name '*.app.tar.gz' -o -name '*.dmg' -o -name latest.json \) -print0 | xargs -0 gh release upload "v$VERSION"
+          find artifacts -type f \( -name '*.exe' -o -name '*.dmg' -o -name latest.json \) -print0 | xargs -0 gh release upload "v$VERSION"
           gh release edit "v$VERSION" --draft=false --prerelease=false --latest

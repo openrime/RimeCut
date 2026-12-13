@@ -127,10 +127,11 @@ test("Tauri builds retain the WebDriver feature environment wrapper", () => {
 	);
 });
 
-test("ordinary E2E runs in PR/main CI and retains evidence while performance waits for artifacts", () => {
+test("ordinary E2E and performance remain disabled by request", () => {
 	const e2e = workflow.jobs["e2e-web"];
 	assert.deepEqual(e2e.needs, ["build-wasm", "build-plugins"]);
-	assert.equal(e2e.if, undefined);
+	// biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression.
+	assert.equal(e2e.if, "${{ false }}");
 	assert.equal(e2e["runs-on"], "ubuntu-24.04");
 	assert.equal(e2e.env.RIMECUT_E2E_SOFTWARE_GPU, "1");
 	assert.ok(
@@ -141,6 +142,16 @@ test("ordinary E2E runs in PR/main CI and retains evidence while performance wai
 	const browser = e2e.steps.find((step) => step.id === "chrome");
 	assert.equal(browser.with["chrome-version"], "152.0.7977.75");
 	assert.equal(browser.with["install-chromedriver"], true);
+	const sandbox = e2e.steps.find(
+		(step) => step.name === "Allow the pinned Chrome sandbox on Ubuntu",
+	);
+	assert.ok(
+		sandbox.run.includes('"$RIMECUT_CHROME_BINARY" flags=(unconfined)'),
+	);
+	assert.ok(sandbox.run.includes("userns,"));
+	assert.ok(sandbox.run.includes("chrome-startup.log"));
+	assert.ok(!sandbox.run.includes("--no-sandbox"));
+	assert.ok(!sandbox.run.includes("sysctl"));
 	const evidence = e2e.steps.find(
 		(step) => step.uses === "actions/upload-artifact@v4",
 	);
@@ -148,4 +159,47 @@ test("ordinary E2E runs in PR/main CI and retains evidence while performance wai
 	assert.equal(evidence.with.path, "e2e-results/web/");
 	// biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression.
 	assert.equal(workflow.jobs["performance-test"].if, "${{ false }}");
+});
+
+test("encoder probe is restricted to Apple Silicon macOS", () => {
+	const probe = Bun.YAML.parse(
+		readFileSync(
+			resolve(repositoryRoot, ".github/workflows/windows-encoder-probe.yml"),
+			"utf8",
+		),
+	);
+	assert.equal(probe.jobs.probe["runs-on"], "macos-15");
+	assert.deepEqual(Object.keys(probe.on), ["workflow_dispatch"]);
+	assert.ok(
+		probe.jobs.probe.steps.some(
+			(step) =>
+				step.name === "Record Apple Silicon hardware" &&
+				step.run.includes('test "$(uname -m)" = arm64'),
+		),
+	);
+});
+
+test("desktop release builds macOS only on Apple Silicon", () => {
+	const release = Bun.YAML.parse(
+		readFileSync(
+			resolve(repositoryRoot, ".github/workflows/desktop-release.yml"),
+			"utf8",
+		),
+	);
+	const mac = release.jobs.build.strategy.matrix.include.filter((entry) =>
+		entry.runner.startsWith("macos"),
+	);
+	assert.deepEqual(mac, [
+		{ runner: "macos-15", target: "aarch64-apple-darwin", bundles: "dmg" },
+	]);
+	assert.equal(release.jobs.build.needs, "identity");
+	assert.equal(release.jobs.identity.env, undefined);
+	assert.equal(release.jobs.build.env.TAURI_SIGNING_PRIVATE_KEY, undefined);
+	assert.ok(
+		release.jobs.build.steps.some(
+			(step) =>
+				step.name === "Verify Apple Silicon release host" &&
+				step.run.includes('test "$(uname -m)" = arm64'),
+		),
+	);
 });
