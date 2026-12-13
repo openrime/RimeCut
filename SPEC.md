@@ -44,6 +44,8 @@ Browser E2E records actual H.264 1080p hardware-preferred, software-preferred an
 
 On Ubuntu 24.04 the GitHub browser job loads a user-namespace AppArmor allowance scoped to the exact pinned Chrome executable, preserving the Chrome sandbox and leaving global namespace restrictions unchanged. A bounded headless about:blank startup probe runs before the suite and retains its diagnostics; ChromeDriver verbose output and the failing WDIO tail remain available when session creation fails.
 
+Ubuntu CI installs ffmpeg for media tests by refreshing only the runner's `ubuntu.sources` archive before apt installation. Unrelated third-party apt feeds do not gate that dependency setup; ffmpeg and its package integrity remain supplied by the configured Ubuntu archive.
+
 Ordinary E2E remains disabled on all platforms by explicit user request due to execution cost. performance-test also remains disabled. Build, lint, type, unit and Rust-logic checks stay enabled. The completed hardware diagnostic is manual-only (workflow_dispatch), with no PR/push trigger; its source and previous evidence remain available. Re-enabling E2E requires a new user instruction and does not imply a change to the prefer-hardware export policy.
 
 Direct desktop Vite builds resolve a concrete host platform when TAURI_ENV_PLATFORM is absent or empty, while explicit Tauri cross-compilation targets remain authoritative. The same platform reaches main and Worker factories, preserving exact runtime descriptor identity with the native catalog. Mismatched descriptors still fail with provider/platform diagnostics; no compatibility check is weakened.

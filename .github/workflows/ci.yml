@@ -124,7 +124,10 @@ jobs:
           version: v0.13.1
       - run: node scripts/with-bun.mjs bun install --frozen-lockfile
       - if: matrix.task == 'test-ts'
-        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y ffmpeg
+        # Only refresh Ubuntu's archive. Third-party runner apt sources can be
+        # unavailable (for example Microsoft package feeds) without affecting
+        # the Ubuntu ffmpeg package required by media tests.
+        run: sudo apt-get update -o Dir::Etc::sourcelist="sources.list.d/ubuntu.sources" -o Dir::Etc::sourceparts="-" && sudo apt-get install --no-install-recommends -y ffmpeg
       - if: matrix.task == 'lint'
         run: |
           node scripts/with-bun.mjs bun x biome check --files-ignore-unknown=true scripts/lint-changed.mjs scripts/lint-changed.test.mjs scripts/verify-api-package.mjs scripts/ci-pipeline-contract.test.mjs
@@ -175,7 +178,7 @@ jobs:
         with:
           name: public-plugins
           path: packages/
-      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y ffmpeg
+      - run: sudo apt-get update -o Dir::Etc::sourcelist="sources.list.d/ubuntu.sources" -o Dir::Etc::sourceparts="-" && sudo apt-get install --no-install-recommends -y ffmpeg
       - uses: browser-actions/setup-chrome@v2
         id: chrome
         with:
