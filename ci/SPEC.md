@@ -11,6 +11,8 @@ depends-on: [build-tooling, test-surfaces]
 
 ## Ownership and Boundaries
 
+Desktop release identity validates both RIMECUT_UPDATE_PUBLIC_KEY (Actions variable) and TAURI_SIGNING_PRIVATE_KEY (Actions secret) before any platform build is scheduled. Missing signing inputs fail closed with configuration names only, without logging values or publishing unsigned updates. prepare repeats this validation for direct invocation. TAURI_SIGNING_PRIVATE_KEY_PASSWORD remains optional for an unencrypted key; encrypted keys require their matching secret. The same verification/signing pair must persist across releases so installed clients can authenticate future artifacts.
+
 All macOS CI and desktop release jobs use Apple Silicon only. The release matrix builds Windows x86_64 and macOS aarch64 on macos-15, verifies the macOS host is arm64, and rejects Intel macOS assets from the complete Public updater manifest.
 
 Ordinary E2E remains disabled on all platforms by explicit user request due to execution cost. performance-test also remains disabled. Build, lint, type, unit and Rust-logic checks stay enabled. The completed hardware diagnostic is manual-only (workflow_dispatch), with no PR/push trigger; its source and previous evidence remain available. Re-enabling E2E requires a new user instruction and does not imply a change to the prefer-hardware export policy.

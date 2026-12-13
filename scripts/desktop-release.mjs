@@ -4,6 +4,16 @@ import { fileURLToPath } from "node:url";
 
 export const PUBLIC_RELEASE_TARGETS = ["windows-x86_64", "darwin-aarch64"];
 
+export function validateReleaseSigningInputs(environment) {
+	const required = ["RIMECUT_UPDATE_PUBLIC_KEY", "TAURI_SIGNING_PRIVATE_KEY"];
+	const missing = required.filter((key) => !environment[key]?.trim());
+	if (missing.length) {
+		throw new Error(
+			`Desktop OTA signing is not configured: ${missing.join(", ")}. Set the verification key as an Actions variable and the signing key as an Actions secret; keep this key pair stable across releases.`,
+		);
+	}
+}
+
 export function releaseConfiguration({
 	baseVersion,
 	builtAt,
@@ -100,6 +110,11 @@ export async function updaterManifest({
 }
 
 async function main() {
+	if (process.argv[2] === "preflight") {
+		validateReleaseSigningInputs(process.env);
+		console.log("Desktop OTA signing inputs are configured.");
+		return;
+	}
 	const builtAt = Number(process.env.RIMECUT_UPDATE_BUILT_AT);
 	const pkg = JSON.parse(
 		await readFile(new URL("../package.json", import.meta.url), "utf8"),
@@ -107,6 +122,7 @@ async function main() {
 	const suffix = publicVersionSuffix(builtAt);
 	const version = `${pkg.version}-${suffix}`;
 	if (process.argv[2] === "prepare") {
+		validateReleaseSigningInputs(process.env);
 		const config = releaseConfiguration({
 			baseVersion: pkg.version,
 			builtAt,

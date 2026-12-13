@@ -4,10 +4,36 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
 	PUBLIC_RELEASE_TARGETS,
+	validateReleaseSigningInputs,
 	releaseConfiguration,
 	updaterManifest,
 	publicVersionSuffix,
 } from "./desktop-release.mjs";
+
+test("signing preflight reports missing names before a build without exposing key values", () => {
+	expect(() => validateReleaseSigningInputs({})).toThrow(
+		"RIMECUT_UPDATE_PUBLIC_KEY, TAURI_SIGNING_PRIVATE_KEY",
+	);
+	expect(() =>
+		validateReleaseSigningInputs({
+			RIMECUT_UPDATE_PUBLIC_KEY: "fixture-public",
+		}),
+	).toThrow("TAURI_SIGNING_PRIVATE_KEY");
+	expect(() =>
+		validateReleaseSigningInputs({
+			RIMECUT_UPDATE_PUBLIC_KEY: "fixture-public",
+			TAURI_SIGNING_PRIVATE_KEY: "fixture-private",
+		}),
+	).not.toThrow();
+	try {
+		validateReleaseSigningInputs({
+			RIMECUT_UPDATE_PUBLIC_KEY: "fixture-public",
+			TAURI_SIGNING_PRIVATE_KEY: " ",
+		});
+	} catch (error) {
+		expect(error.message).not.toContain("fixture-public");
+	}
+});
 
 test("release configuration requires key, secure endpoint and shared base version", () => {
 	const input = {

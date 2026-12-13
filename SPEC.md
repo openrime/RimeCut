@@ -32,6 +32,8 @@ One public Rust core owns platform-neutral project, editing, media, time and ren
 
 ## Product Boundaries
 
+Desktop release identity validates both RIMECUT_UPDATE_PUBLIC_KEY (Actions variable) and TAURI_SIGNING_PRIVATE_KEY (Actions secret) before any platform build is scheduled. Missing signing inputs fail closed with configuration names only, without logging values or publishing unsigned updates. prepare repeats this validation for direct invocation. TAURI_SIGNING_PRIVATE_KEY_PASSWORD remains optional for an unencrypted key; encrypted keys require their matching secret. The same verification/signing pair must persist across releases so installed clients can authenticate future artifacts.
+
 All macOS CI and desktop release jobs use Apple Silicon only. The release matrix builds Windows x86_64 and macOS aarch64 on macos-15, verifies the macOS host is arm64, and rejects Intel macOS assets from the complete Public updater manifest.
 
 The Apple Silicon-only encoder probe uses macos-15 and asserts uname -m is arm64 before Chrome starts, so Intel runners cannot enter the evidence set. GitHub retired macos-14 on 2026-11-02.

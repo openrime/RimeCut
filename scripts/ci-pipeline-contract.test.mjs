@@ -192,6 +192,12 @@ test("desktop release builds macOS only on Apple Silicon", () => {
 	assert.deepEqual(mac, [
 		{ runner: "macos-15", target: "aarch64-apple-darwin", bundles: "app,dmg" },
 	]);
+	assert.equal(release.jobs.build.needs, "identity");
+	assert.ok(
+		release.jobs.identity.steps.some(
+			(step) => step.run === "node scripts/desktop-release.mjs preflight",
+		),
+	);
 	assert.ok(
 		release.jobs.build.steps.some(
 			(step) =>

@@ -13,11 +13,19 @@ concurrency:
 jobs:
   identity:
     runs-on: ubuntu-24.04
+    env:
+      RIMECUT_UPDATE_PUBLIC_KEY: ${{ vars.RIMECUT_UPDATE_PUBLIC_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
     outputs:
       built-at: ${{ steps.identity.outputs.built-at }}
       version: ${{ steps.identity.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate OTA signing configuration before builds
+        run: node scripts/desktop-release.mjs preflight
       - id: identity
         shell: bash
         run: |
@@ -59,8 +67,6 @@ jobs:
       - run: node scripts/build-wasm.mjs
       - run: node scripts/with-bun.mjs bun install --frozen-lockfile
       - run: node scripts/desktop-release.mjs prepare
-      - shell: bash
-        run: test -n "$TAURI_SIGNING_PRIVATE_KEY"
       - run: node scripts/with-bun.mjs bun run build:tauri -- --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config ../../.stage/desktop-release.json
       - uses: actions/upload-artifact@v4
         with:
