@@ -1,0 +1,47 @@
+name: Windows encoder probe
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/windows-encoder-probe.yml'
+      - 'scripts/windows-encoder-probe*'
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: browser-actions/setup-chrome@v2
+        id: chrome
+        with:
+          chrome-version: '152.0.7977.75'
+          install-chromedriver: true
+      - name: Record display adapters
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force encoder-probe-results | Out-Null
+          Get-CimInstance Win32_VideoController | Select-Object Name,AdapterCompatibility,DriverVersion,VideoProcessor,Status | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 encoder-probe-results/display-adapters.json
+      - name: Probe and encode H.264 and HEVC
+        env:
+          RIMECUT_CHROME_BINARY: ${{ steps.chrome.outputs.chrome-path }}
+          RIMECUT_CHROMEDRIVER_BINARY: ${{ steps.chrome.outputs.chromedriver-path }}
+        run: node scripts/windows-encoder-probe.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: encoder-probe-${{ matrix.runner }}
+          path: encoder-probe-results/
+          if-no-files-found: error
+          retention-days: 7
