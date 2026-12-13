@@ -44,7 +44,7 @@ Feed EOS and FIFO exhaustion differ; trailing frames may still be playable after
 
 Web uniformly uses `paired-demuxer-backend.ts`/`paired-producer.ts`, staging dual tracks by sampleIndex before paired commit.
 `init-pipeline.ts` checks the paired invariant for decodable dual tracks; degraded throws without falling back to two independent producers.
-WebCodecs and Tauri native preview use the shared generic `AtomicOutputQueue` to enqueue, consume and retire one complete decoded output at a time; a stereo pair remains one opaque queue item. Each backend retains its own capacity calculation, decode admission, generation checks and resource release callback, so the shared queue does not convert native leases into `VideoFrame` objects or impose Web's NV12 budget on native textures.
+WebCodecs and Tauri native preview use the shared generic `PlaybackScheduler` for playback-active/scrubbing intent, seek and operation revisions, decode-demand classification, bounded output admission, and target-based queue consumption. Each queue item is one complete logical output, so a stereo pair remains atomic. Web's producer owns a scheduler per occurrence; the Tauri cache uses the same state contract for native demand and one scheduler queue per owner. Each backend retains its own capacity calculation, seek serialization, and resource release callback, so the shared contract does not convert native leases into `VideoFrame` objects or impose Web's NV12 budget on native textures.
 FIFOs fairly share GPU budgets, with separate caps on pending decode; discard/reset/dispose close or retire held outputs through the owning backend.
 The cache returns borrowed producer views, without transferring VideoFrame ownership; consumers retaining pixels across frames must create their own snapshots.
 When paused and not scrubbing/seeking, look-ahead and decoder are released while held remains; advancing next time rebuilds the stream.
@@ -53,7 +53,7 @@ Seek times out after 8000 ms, diagnosing and unblocking awaiters without guarant
 Initialization failure records a failed key and returns missing frames; only clearing the pipeline/replacing the source permits another initialization attempt.
 Fatal decoder errors clear only the current-generation pipeline, preventing old decoders from killing new sessions.
 For native-path, an available bridge and no explicit web selection can create `native-producer.ts`, passing texture IDs and real decode times.
-Native `cancelPendingSeeks()` clears staged decode publications; session generations and pending-promise identity prevent stale completion from publishing. `releaseAll()` drains outstanding work before closing native sessions. Web and native share atomic queue storage while retaining backend-specific seek, cancellation and resource lifecycles.
+Native `cancelPendingSeeks()` advances the shared seek revision and clears staged decode publications; session generations and pending-promise identity prevent stale completion from publishing. `releaseAll()` drains outstanding work before closing native sessions. Web and native use the same playback intent and invalidation contract while their adapters serialize seeks and retire backend-owned resources.
 
 ## Decoder Reconstruction and Error Recovery
 

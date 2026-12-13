@@ -23,7 +23,7 @@ import { writeToTemp } from "./native-file-source";
 import { decodingSampler } from "@/lib/status-bar/raf-sampler";
 import type { NativePreviewClock } from "@/services/video-cache/service";
 import { getGpuMemoryBudget } from "@/services/video-cache/gpu-budget";
-import { AtomicOutputQueue } from "@/services/video-cache/atomic-output-queue";
+import { PlaybackScheduler } from "@/services/video-cache/playback-scheduler";
 
 type NativeDecodedFrame = Extract<
 	DecodedFrame,
@@ -175,7 +175,7 @@ export class NativeVideoCache {
 	private prefetchedFrames = new Map<string, CachedFrame>();
 	private readonly decodedQueues = new Map<
 		string,
-		AtomicOutputQueue<CachedFrame>
+		PlaybackScheduler<CachedFrame>
 	>();
 	private pendingDecodes = new Map<string, Promise<void>>();
 	private playbackQueueDepths = new Map<string, number>();
@@ -186,8 +186,13 @@ export class NativeVideoCache {
 		string,
 		{ sampleIndex: number; timestamp: number }
 	>();
-	private seekRevision = 0;
-	private playbackRevision = 0;
+	private readonly playbackSchedule = new PlaybackScheduler<void>();
+	private get seekRevision(): number {
+		return this.playbackSchedule.seekRevision;
+	}
+	private get playbackRevision(): number {
+		return this.playbackSchedule.playbackRevision;
+	}
 	private readonly soughtOwners = new Set<string>();
 	private readonly orderedPairs = new Map<
 		string,
@@ -201,8 +206,12 @@ export class NativeVideoCache {
 	private sessionGenerations = new Map<string, number>();
 	private fileSourceIds = new WeakMap<File, number>();
 	private nextFileSourceId = 0;
-	private playbackActive = false;
-	private scrubbing = false;
+	private get playbackActive(): boolean {
+		return this.playbackSchedule.playbackActive;
+	}
+	private get scrubbing(): boolean {
+		return this.playbackSchedule.scrubbing;
+	}
 	/** Every `media_close` this cache has issued and not yet seen settle. */
 	private closePromises = new Set<Promise<void>>();
 	/** Decode/thumbnail reads in flight, so a session release can await them. */
@@ -440,7 +449,7 @@ export class NativeVideoCache {
 			return;
 		const queue =
 			this.decodedQueues.get(sessionKey) ??
-			new AtomicOutputQueue<CachedFrame>();
+			new PlaybackScheduler<CachedFrame>();
 		const trackCount = this.pairedTracks.has(sessionKey) ? 2 : 1;
 		const bytesPerPair = info.width * info.height * 4 * trackCount;
 		const budgetOwner = `${this.cacheIdentity}:${sessionKey}`;
@@ -506,7 +515,7 @@ export class NativeVideoCache {
 		const cached = this.frameCache.get(sessionKey);
 		const queue =
 			this.decodedQueues.get(sessionKey) ??
-			new AtomicOutputQueue<CachedFrame>();
+			new PlaybackScheduler<CachedFrame>();
 		if (!prefetch && queue.length) {
 			const skipped = queue.discardUntil(
 				(frame) => this.isFrameValid({ frame, time, info }),
@@ -552,15 +561,11 @@ export class NativeVideoCache {
 			// Playback consumes the next output from each decoder. A slower eye
 			// retains its pending request while the other result waits, just as
 			// WebCodecs stages two outputs before committing one pair.
-			const sequential =
-				this.playbackActive &&
-				!this.scrubbing &&
-				!this.soughtOwners.has(sessionKey) &&
-				cached !== undefined;
-			const exact =
-				!this.playbackActive ||
-				this.scrubbing ||
-				this.soughtOwners.has(sessionKey);
+			const demand = this.playbackSchedule.decodeDemand({
+				sought: this.soughtOwners.has(sessionKey),
+			});
+			const sequential = demand.sequential && cached !== undefined;
+			const exact = demand.exact;
 			const decode = async (
 				media: OpenedMedia,
 				decodeTime = nativeTime,
@@ -694,7 +699,7 @@ export class NativeVideoCache {
 						const publication = this.publishPlaybackPair(frame, info);
 						const queue =
 							this.decodedQueues.get(sessionKey) ??
-							new AtomicOutputQueue<CachedFrame>();
+							new PlaybackScheduler<CachedFrame>();
 						const tail = queue.at(-1) ?? this.frameCache.get(sessionKey);
 						const nextTime = frame.timestamp + frame.duration;
 						if (
@@ -729,7 +734,7 @@ export class NativeVideoCache {
 					);
 					const queue =
 						this.decodedQueues.get(sessionKey) ??
-						new AtomicOutputQueue<CachedFrame>();
+						new PlaybackScheduler<CachedFrame>();
 					const tail = queue.at(-1) ?? this.frameCache.get(sessionKey);
 					if (
 						sequential
@@ -1111,7 +1116,7 @@ export class NativeVideoCache {
 
 	setPlaybackActive(active: boolean): void {
 		if (this.playbackActive && !active) {
-			this.playbackRevision++;
+			this.playbackSchedule.setPlaybackActive(false);
 			for (const [owner, frames] of this.decodedQueues) {
 				const pending = this.pendingDecodes.get(owner);
 				const ids = new Set<string>();
@@ -1137,16 +1142,16 @@ export class NativeVideoCache {
 				nativePlaybackOwners.delete(`${this.cacheIdentity}:${owner}`);
 			this.playbackQueueDepths.clear();
 		}
-		this.playbackActive = active;
+		this.playbackSchedule.setPlaybackActive(active);
 	}
 
 	setScrubbing(active: boolean): void {
-		this.scrubbing = active;
+		this.playbackSchedule.setScrubbing(active);
 	}
 
 	/** Invalidate staged publications before a discontinuous timeline seek. */
 	cancelPendingSeeks(): void {
-		this.seekRevision++;
+		this.playbackSchedule.invalidateSeek();
 		this.orderedPairs.clear();
 		this.lastDecodedFrames.clear();
 		for (const owner of this.opened.keys()) this.soughtOwners.add(owner);

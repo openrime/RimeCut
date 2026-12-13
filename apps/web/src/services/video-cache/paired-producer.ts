@@ -1,5 +1,5 @@
 import { createPromiseResolvers } from "@/utils/promise";
-import { AtomicOutputQueue } from "./atomic-output-queue";
+import { PlaybackScheduler } from "./playback-scheduler";
 /**
  * PairedProducer — F0.3-0.5 unified dual-track decode + sync + gate.
  *
@@ -226,7 +226,10 @@ export class PairedProducer {
 	private iterator1: AsyncGenerator<EncodedVideoChunk, void, unknown> | null =
 		null;
 
-	private fifo = new AtomicOutputQueue<PairFifoEntry>();
+	private readonly playbackSchedule = new PlaybackScheduler<PairFifoEntry>();
+	private get fifo(): PlaybackScheduler<PairFifoEntry> {
+		return this.playbackSchedule;
+	}
 	/**
 	 * Half-arrived pairs waiting for their mate. Keyed by sampleIndex, in
 	 * insertion (== presentation) order so `keys().next()` yields the oldest.
@@ -267,7 +270,9 @@ export class PairedProducer {
 	 * - "seeking": pulls return the held frame; no advance; no pump.
 	 * This replaces the former SyncBufferState field.
 	 */
-	private state: PairedProducerState = "paused";
+	private get state(): PairedProducerState {
+		return this.playbackSchedule.playbackActive ? "playing" : "paused";
+	}
 
 	/**
 	 * Presentation-index cursor. Advances one past the last dequeued frame's
@@ -290,7 +295,9 @@ export class PairedProducer {
 	private firstFrameResolve: (() => void) | null = null;
 
 	/** §3.7.7 #8: furthest decoded index seen by EITHER decoder. */
-	private workGeneration = 0;
+	private get workGeneration(): number {
+		return this.playbackSchedule.workGeneration;
+	}
 	private lastDecodedIndex = -1;
 	private decoderGeneration = 0;
 	/** Paused look-ahead was released; the next forward request must re-anchor. */
@@ -521,7 +528,7 @@ export class PairedProducer {
 	): Promise<void> {
 		if (this.disposed || (this.decoder0 === null && !this.buffersReleased))
 			return;
-		const workGeneration = ++this.workGeneration;
+		const workGeneration = this.playbackSchedule.beginWork();
 		this.decoderGeneration++;
 		this.abort = true;
 		if (this.iterator0 !== null) {
@@ -628,7 +635,7 @@ export class PairedProducer {
 	// ── High-level pull API (replaces SyncBuffer.pull*/advanceTo/peekCurrent) ──
 
 	setState(state: PairedProducerState): void {
-		this.state = state;
+		this.playbackSchedule.setPlaybackActive(state === "playing");
 	}
 
 	get currentState(): PairedProducerState {
@@ -817,17 +824,29 @@ export class PairedProducer {
 
 	/**
 	 * Timeline-scrub seek. Combines the former SyncBuffer.scrubSeek two-phase
-	 * flow with PairedProducer.seekTo. `state` is set to "seeking" for the
-	 * whole call so that pullAtTime returns the held frame; the finally block
-	 * restores it.
+	 * flow with PairedProducer.seekTo. Shared scheduler intent marks the call
+	 * as scrubbing while the externally owned play/pause state stays intact.
 	 */
 	async scrubSeek(
 		timeSecs: number,
 		seekDepth?: number,
 		onPreview?: () => void,
 	): Promise<PairedFrameOutput | null> {
-		// scrubSeek does NOT mutate `this.state` — that field is owned by the
-		// external PlaybackManager (play/pause). Internally, `seekTo` toggles
+		const releaseScrub = this.playbackSchedule.beginScrubbing();
+		try {
+			return await this.scrubSeekInternal(timeSecs, seekDepth, onPreview);
+		} finally {
+			releaseScrub();
+		}
+	}
+
+	private async scrubSeekInternal(
+		timeSecs: number,
+		seekDepth?: number,
+		onPreview?: () => void,
+	): Promise<PairedFrameOutput | null> {
+		// scrubSeek does NOT mutate the externally owned play/pause state.
+		// Internally, `seekTo` toggles
 		// `this.seeking`; every `pullAtTime` / `advanceTo` / `pump` gate keys
 		// off that flag. Pre-Rev-8.2 code wrote `state = "seeking"` here and
 		// restored `prevState` in `finally`; if PlaybackManager ran
@@ -1070,7 +1089,7 @@ export class PairedProducer {
 		this.unsubscribeBudget();
 		unregisterPipeline(this.pipelineBudgetId);
 		this.disposed = true;
-		this.workGeneration++;
+		this.playbackSchedule.invalidateWork();
 		this.decoderGeneration++;
 		this.abort = true;
 		this.seeking = false;
@@ -1124,7 +1143,7 @@ export class PairedProducer {
 
 	/** Cancel staged decode without publishing any in-flight seek result. */
 	cancelPendingDecode(): void {
-		this.workGeneration++;
+		this.playbackSchedule.invalidateWork();
 		this.abort = true;
 		this.seeking = false;
 		this.clearFirstFrame(true);
