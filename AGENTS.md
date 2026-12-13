@@ -43,7 +43,8 @@ The domain-neutral engine is maintained in the public openrime/rimeagent reposit
 
 ## Builds and verification
 
-Desktop update UI and lifecycle belong to Public. Downstream distributors inject endpoint/public-key configuration and sign their own packages; Public must not name or import a private release source. Release builds require the signing key and verification key. Display versions retain the shared x.y.z base with UTC build-hour or downstream build-identity suffix; never order hash suffixes lexically. Startup checks once, downloads require a click and survive dialog closure, and installation/restart requires an explicit user action. Verify channel/variant/platform separation and signature rejection before shipping.
+Desktop updates are a release advisory: one startup check and a manual About check compare the distributor version, build time and supported platform. A status-bar chip opens About; Open release downloads opens the distributor-owned Releases page in the default browser. Users download and run the ordinary installer themselves. The application does not download, unpack, execute or restart for an update. There is no updater plugin, signature/key requirement or in-place OTA feed. Metadata contains only version, pub_date, validated tag and platform names; release URLs are composed from build-owned configuration rather than remote response URLs. Public GitHub and downstream channels remain independent; lower base versions and stale same-base builds are ignored.
+
 
 Use the pinned Bun through node scripts/with-bun.mjs. Fresh trees build real WASM before frontend installation:
 

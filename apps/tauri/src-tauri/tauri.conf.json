@@ -3,9 +3,6 @@
 	"productName": "RimeCut",
 	"version": "0.1.15",
 	"identifier": "com.rimecut.app",
-	"plugins": {
-		"updater": { "pubkey": "", "endpoints": [] }
-	},
 	"build": {
 		"beforeDevCommand": "bun run dev",
 		"beforeBuildCommand": "bun run build",

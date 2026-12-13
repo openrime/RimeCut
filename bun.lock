@@ -71,7 +71,6 @@
         "@tauri-apps/plugin-fs": "^2.2.0",
         "@tauri-apps/plugin-http": "2.7.0",
         "@tauri-apps/plugin-shell": "^2.2.0",
-        "@tauri-apps/plugin-updater": "^2.10.0",
         "@types/culori": "^4.0.1",
         "acorn": "^8.16.0",
         "ai": "^5.0.0",
@@ -512,10 +511,6 @@
     "@tailwindcss/oxide",
   ],
   "packages": {
-    "@tauri-apps/plugin-updater/@tauri-apps/api": ["@tauri-apps/api@2.12.4", "https://registry.npmmirror.com/@tauri-apps/api/-/api-2.12.4.tgz", {}, "sha512-pVmfis+4zT8H0Qhp3xPZx9Ju7kpzvA6rr/PSJPyuwfvucTQ8sVt61NYU9KMkK703UFlYadFmjKA4HhybOtN0gg=="],
-
-    "@tauri-apps/plugin-updater": ["@tauri-apps/plugin-updater@2.14.1", "", { "dependencies": { "@tauri-apps/api": "^2.12.0" } }, "sha512-Hr7nlBm1wT6xbwzjZ/S36YULazu8MNlj5vvOwMl47fXI7HTa5Bjl1PbDEwVHaZTAKzE1VZsUy35UqnbrQxmYQw=="],
-
     "@ai-sdk/anthropic": ["@ai-sdk/anthropic@2.0.112", "https://registry.npmmirror.com/@ai-sdk/anthropic/-/anthropic-2.0.112.tgz", { "dependencies": { "@ai-sdk/provider": "2.0.5", "@ai-sdk/provider-utils": "3.0.44" }, "peerDependencies": { "zod": "^3.25.76 || ^4.1.8" } }, "sha512-D3I+qAyfV7c0G3k1evt8unmdVPyME82TFgULECmxrjFkEB7gcgpMD8zHMDsiaYRtbpVc5ag4nTCftt4ytfEV0Q=="],
 
     "@ai-sdk/gateway": ["@ai-sdk/gateway@2.0.164", "https://registry.npmmirror.com/@ai-sdk/gateway/-/gateway-2.0.164.tgz", { "dependencies": { "@ai-sdk/provider": "2.0.5", "@ai-sdk/provider-utils": "3.0.41", "@vercel/oidc": "3.1.0" }, "peerDependencies": { "zod": "^3.25.76 || ^4.1.8" } }, "sha512-pol4Klaj4v1sO7s5P3L5NXfNPVLBBwseRzUGjs7gge4TMTK3Xdsu7CqiVzLVCFU7bCbm+mMy7TTxiL1Qkmw/6Q=="],

@@ -20,7 +20,8 @@ Pipeline scheduling belongs to `../ci/SPEC.md`; test surfaces and acceptance sco
 
 ## Builds and Artifacts
 
-Desktop release identity validates both RIMECUT_UPDATE_PUBLIC_KEY (Actions variable) and TAURI_SIGNING_PRIVATE_KEY (Actions secret) before any platform build is scheduled. Missing signing inputs fail closed with configuration names only, without logging values or publishing unsigned updates. prepare repeats this validation for direct invocation. TAURI_SIGNING_PRIVATE_KEY_PASSWORD remains optional for an unencrypted key; encrypted keys require their matching secret. The same verification/signing pair must persist across releases so installed clients can authenticate future artifacts.
+Desktop release builds ordinary Windows NSIS and Apple Silicon DMG installers with a shared UTC version/build identity. It validates the complete installer matrix before publishing lightweight latest.json advisory metadata and installer assets in a GitHub Release. No signing variables, updater archives or .sig files are required. macOS remains Apple Silicon-only; existing E2E/performance disablement remains in force.
+
 
 Ordinary E2E remains disabled on all platforms by explicit user request due to execution cost. performance-test also remains disabled. Build, lint, type, unit and Rust-logic checks stay enabled. The completed hardware diagnostic is manual-only (workflow_dispatch), with no PR/push trigger; its source and previous evidence remain available. Re-enabling E2E requires a new user instruction and does not imply a change to the prefer-hardware export policy.
 
@@ -28,9 +29,8 @@ All macOS CI and desktop release jobs use Apple Silicon only. The release matrix
 
 The Apple Silicon-only encoder probe uses macos-15 and asserts uname -m is arm64 before Chrome starts, so Intel runners cannot enter the evidence set. GitHub retired macos-14 on 2026-11-02.
 
-A standalone Windows encoder diagnostic runs on standard windows-2022 and windows-2025 runners with pinned Chrome/ChromeDriver 152.0.7977.75, independently of application builds. It records display adapters, OS image/browser versions and headed/headless VideoEncoder results for baseline/high H.264 and HEVC at 1080p/4K. Each hardware/software/no-preference case must emit real synthetic-frame chunks and flush; configuration support alone is not counted as successful encoding. Unsupported results are diagnostic outcomes, not job failures. Browser startup/transport failures fail the job. A successful prefer-hardware request is browser API evidence, not proof of a physical hardware encoder or Tauri/WebView2 support. Linux E2E and performance-test remain disabled.
+The manual-only Apple Silicon encoder diagnostic retains its recorded Windows/Apple VM observations without participating in PR or release checks. It uses the same actual-frame probe; unsupported results are diagnostic outcomes, and browser startup/transport failures fail the job.
 
-desktop-release.mjs creates a release-only Tauri override and a complete signed Windows x86_64/macOS aarch64 updater manifest. The manual GitHub Desktop release workflow builds Public main with UTC x.y.z-YYYY-MM-DD-HH identity, packages each target, validates all signed artifacts, uploads to a draft release, then publishes it as latest. Workflow concurrency serializes publication; existing-hour tags fail rather than silently overwriting. RIMECUT_UPDATE_PUBLIC_KEY is a repository variable, TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD are release secrets. No signing material is generated or committed here. GitHub unsigned development and Web builds retain their existing configuration.
 
 On a fresh checkout, `build:wasm` creates `rust/wasm/pkg` before frontend installation can resolve its `file:` dependencies. A failed install caused by missing generated WASM is repaired by building the real package and repeating installation; no placeholder bindings or lock regeneration are part of setup.
 

@@ -11,7 +11,8 @@ references: [rimecut-architecture]
 
 ## Product Goals
 
-Desktop OTA uses the shared application-owned update service and About dialog: one startup check, a left status-bar entry for available/downloading/ready updates, manual background download, retained progress across dialog closure, and explicit install/restart after the save reminder. Web and mobile remain unsupported and perform no update requests. Failures remain retryable without logging remote credentials. Signed Tauri packages are verified before installation. Distribution builds inject an endpoint and verification key; unsigned development builds do not check. Public and downstream distributions have independent signing keys and endpoints; Public never imports downstream source or credentials. Base x.y.z comes from the Public host configuration. Display suffixes identify builds, while same-base update ordering uses build/publication time; hashes are never lexically ordered.
+Desktop updates are a release advisory: one startup check and a manual About check compare the distributor version, build time and supported platform. A status-bar chip opens About; Open release downloads opens the distributor-owned Releases page in the default browser. Users download and run the ordinary installer themselves. The application does not download, unpack, execute or restart for an update. There is no updater plugin, signature/key requirement or in-place OTA feed. Metadata contains only version, pub_date, validated tag and platform names; release URLs are composed from build-owned configuration rather than remote response URLs. Public GitHub and downstream channels remain independent; lower base versions and stale same-base builds are ignored.
+
 
 RimeCut is an independent, multi-platform, desktop/mobile-first nonlinear video editor and a community-facing capability platform. It lets users organize media, arrange timelines, preview, apply effects and export their work in a shared editor; platform differences must not change project or editing semantics.
 
@@ -32,7 +33,6 @@ One public Rust core owns platform-neutral project, editing, media, time and ren
 
 ## Product Boundaries
 
-Desktop release identity validates both RIMECUT_UPDATE_PUBLIC_KEY (Actions variable) and TAURI_SIGNING_PRIVATE_KEY (Actions secret) before any platform build is scheduled. Missing signing inputs fail closed with configuration names only, without logging values or publishing unsigned updates. prepare repeats this validation for direct invocation. TAURI_SIGNING_PRIVATE_KEY_PASSWORD remains optional for an unencrypted key; encrypted keys require their matching secret. The same verification/signing pair must persist across releases so installed clients can authenticate future artifacts.
 
 All macOS CI and desktop release jobs use Apple Silicon only. The release matrix builds Windows x86_64 and macOS aarch64 on macos-15, verifies the macOS host is arm64, and rejects Intel macOS assets from the complete Public updater manifest.
 

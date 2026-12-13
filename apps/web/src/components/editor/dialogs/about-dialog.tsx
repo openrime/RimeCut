@@ -23,7 +23,7 @@ export function useDesktopUpdate() {
 export function AboutDialog() {
 	const state = useDesktopUpdate();
 	const t = useT("common");
-	const busy = ["checking", "downloading", "installing"].includes(state.phase);
+	const busy = state.phase === "checking";
 	return (
 		<Dialog open={state.aboutOpen} onOpenChange={desktopUpdater.setAboutOpen}>
 			<DialogContent data-testid="about-dialog">
@@ -35,44 +35,22 @@ export function AboutDialog() {
 					<p role="status">
 						{t(`updater.${state.phase}`)} {state.version}
 					</p>
-					{state.phase === "downloading" && (
-						<>
-							<progress
-								aria-label={t("updater.downloading")}
-								className="w-full"
-								value={state.total ? state.received : undefined}
-								max={state.total || undefined}
-							/>
-							<p>
-								{(state.received / 1048576).toFixed(1)} MiB
-								{state.total
-									? ` / ${(state.total / 1048576).toFixed(1)} MiB`
-									: ""}
-							</p>
-						</>
-					)}
 					{state.error && <p role="alert">{t("updater.update_failed")}</p>}
 					<Button
-						disabled={
-							busy || state.phase === "unsupported" || state.phase === "ready"
-						}
+						disabled={busy || state.phase === "unsupported"}
 						onClick={() => void desktopUpdater.check()}
 					>
 						{t("updater.check")}
 					</Button>
-					{state.version && ["available", "error"].includes(state.phase) && (
-						<Button onClick={() => void desktopUpdater.download()}>
+					{state.version && state.phase === "available" && (
+						<Button
+							data-testid="open-release-page"
+							onClick={() => void desktopUpdater.openRelease()}
+						>
 							{t("updater.download")}
 						</Button>
 					)}
-					{state.phase === "ready" && (
-						<>
-							<p>{t("updater.save_before_install")}</p>
-							<Button onClick={() => void desktopUpdater.install()}>
-								{t("updater.install")}
-							</Button>
-						</>
-					)}
+					<p>{t("updater.manual_install")}</p>
 				</div>
 			</DialogContent>
 		</Dialog>

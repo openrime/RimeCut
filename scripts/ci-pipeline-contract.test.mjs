@@ -190,14 +190,11 @@ test("desktop release builds macOS only on Apple Silicon", () => {
 		entry.runner.startsWith("macos"),
 	);
 	assert.deepEqual(mac, [
-		{ runner: "macos-15", target: "aarch64-apple-darwin", bundles: "app,dmg" },
+		{ runner: "macos-15", target: "aarch64-apple-darwin", bundles: "dmg" },
 	]);
 	assert.equal(release.jobs.build.needs, "identity");
-	assert.ok(
-		release.jobs.identity.steps.some(
-			(step) => step.run === "node scripts/desktop-release.mjs preflight",
-		),
-	);
+	assert.equal(release.jobs.identity.env, undefined);
+	assert.equal(release.jobs.build.env.TAURI_SIGNING_PRIVATE_KEY, undefined);
 	assert.ok(
 		release.jobs.build.steps.some(
 			(step) =>

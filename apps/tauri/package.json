@@ -54,7 +54,6 @@
 		"@rimecut/provider-web-codec": "workspace:*",
 		"@rimecut/tracking-contract": "workspace:*",
 		"@tauri-apps/api": "2.11.1",
-		"@tauri-apps/plugin-updater": "^2.10.0",
 		"@tauri-apps/plugin-dialog": "^2.2.0",
 		"@tauri-apps/plugin-fs": "^2.2.0",
 		"@tauri-apps/plugin-http": "2.7.0",

@@ -11,7 +11,8 @@ depends-on: [build-tooling, test-surfaces]
 
 ## Ownership and Boundaries
 
-Desktop release identity validates both RIMECUT_UPDATE_PUBLIC_KEY (Actions variable) and TAURI_SIGNING_PRIVATE_KEY (Actions secret) before any platform build is scheduled. Missing signing inputs fail closed with configuration names only, without logging values or publishing unsigned updates. prepare repeats this validation for direct invocation. TAURI_SIGNING_PRIVATE_KEY_PASSWORD remains optional for an unencrypted key; encrypted keys require their matching secret. The same verification/signing pair must persist across releases so installed clients can authenticate future artifacts.
+Desktop updates are a release advisory: one startup check and a manual About check compare the distributor version, build time and supported platform. A status-bar chip opens About; Open release downloads opens the distributor-owned Releases page in the default browser. Users download and run the ordinary installer themselves. The application does not download, unpack, execute or restart for an update. There is no updater plugin, signature/key requirement or in-place OTA feed. Metadata contains only version, pub_date, validated tag and platform names; release URLs are composed from build-owned configuration rather than remote response URLs. Public GitHub and downstream channels remain independent; lower base versions and stale same-base builds are ignored.
+
 
 All macOS CI and desktop release jobs use Apple Silicon only. The release matrix builds Windows x86_64 and macOS aarch64 on macos-15, verifies the macOS host is arm64, and rejects Intel macOS assets from the complete Public updater manifest.
 

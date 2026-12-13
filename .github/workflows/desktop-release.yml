@@ -13,9 +13,6 @@ concurrency:
 jobs:
   identity:
     runs-on: ubuntu-24.04
-    env:
-      RIMECUT_UPDATE_PUBLIC_KEY: ${{ vars.RIMECUT_UPDATE_PUBLIC_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
     outputs:
       built-at: ${{ steps.identity.outputs.built-at }}
       version: ${{ steps.identity.outputs.version }}
@@ -24,8 +21,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Validate OTA signing configuration before builds
-        run: node scripts/desktop-release.mjs preflight
       - id: identity
         shell: bash
         run: |
@@ -42,13 +37,10 @@ jobs:
             bundles: nsis
           - runner: macos-15
             target: aarch64-apple-darwin
-            bundles: app,dmg
+            bundles: dmg
     runs-on: ${{ matrix.runner }}
     env:
       RIMECUT_UPDATE_BUILT_AT: ${{ needs.identity.outputs.built-at }}
-      RIMECUT_UPDATE_PUBLIC_KEY: ${{ vars.RIMECUT_UPDATE_PUBLIC_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -74,9 +66,6 @@ jobs:
           include-hidden-files: true
           path: |
             .cargo-targets/**/bundle/nsis/*.exe
-            .cargo-targets/**/bundle/nsis/*.sig
-            .cargo-targets/**/bundle/macos/*.app.tar.gz
-            .cargo-targets/**/bundle/macos/*.sig
             .cargo-targets/**/bundle/dmg/*.dmg
           if-no-files-found: error
   publish:
@@ -99,5 +88,5 @@ jobs:
         run: |
           set -euo pipefail
           gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "RimeCut $VERSION" --notes "Desktop update $VERSION"
-          find artifacts -type f \( -name '*.exe' -o -name '*.sig' -o -name '*.app.tar.gz' -o -name '*.dmg' -o -name latest.json \) -print0 | xargs -0 gh release upload "v$VERSION"
+          find artifacts -type f \( -name '*.exe' -o -name '*.dmg' -o -name latest.json \) -print0 | xargs -0 gh release upload "v$VERSION"
           gh release edit "v$VERSION" --draft=false --prerelease=false --latest
