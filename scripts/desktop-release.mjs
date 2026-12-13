@@ -2,6 +2,8 @@ import { readFile, writeFile, readdir, mkdir, rename } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+export const PUBLIC_RELEASE_TARGETS = ["windows-x86_64", "darwin-aarch64"];
+
 export function releaseConfiguration({
 	baseVersion,
 	builtAt,
@@ -138,7 +140,7 @@ async function main() {
 			version,
 			builtAt,
 			assetBaseUrl: `https://github.com/openrime/rimecut/releases/download/v${version}`,
-			expectedTargets: ["windows-x86_64", "darwin-aarch64", "darwin-x86_64"],
+			expectedTargets: PUBLIC_RELEASE_TARGETS,
 		});
 		await writeFile("artifacts/latest.json", JSON.stringify(manifest, null, 2));
 	} else throw new Error("expected prepare or manifest");

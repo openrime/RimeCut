@@ -11,6 +11,8 @@ depends-on: [build-tooling, test-surfaces]
 
 ## Ownership and Boundaries
 
+All macOS CI and desktop release jobs use Apple Silicon only. The release matrix builds Windows x86_64 and macOS aarch64 on macos-15, verifies the macOS host is arm64, and rejects Intel macOS assets from the complete Public updater manifest.
+
 Linux browser E2E is disabled at the job level by explicit user request. Export retains its existing prefer-hardware policy; no software-encoding fallback or reduced media oracle is introduced to accommodate standard hosted runners. Windows E2E is not newly enabled on a standard runner: hardware H.264/HEVC availability must be established on an explicitly provisioned GPU runner through the actual Chrome/WebView2 encoder probes. The existing Linux harness remains available for an explicit future decision. performance-test remains separately disabled pending user artifacts and enablement.
 
 This public repository owns its GitHub Actions workflow at .github/workflows/ci.yml and the portable scripts invoked by it. The workflow uses GitHub-hosted Ubuntu runners with read-only repository permissions. It does not contain private GitLab runner configuration, internal registry endpoints, credentials, or hardware-pool routing. Premium maintains private native codec, performance and release lanes in its separate repository.

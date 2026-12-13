@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+	PUBLIC_RELEASE_TARGETS,
 	releaseConfiguration,
 	updaterManifest,
 	publicVersionSuffix,
@@ -40,7 +41,7 @@ test("manifest requires complete, unambiguous signed artifact matrix", async () 
 		version: "0.1.15-2026-12-12-12",
 		builtAt: 1797076800,
 		assetBaseUrl: "https://example.test/assets",
-		expectedTargets: ["windows-x86_64", "darwin-aarch64"],
+		expectedTargets: PUBLIC_RELEASE_TARGETS,
 	};
 	try {
 		await mkdir(path.join(directory, "aarch64"));
@@ -53,6 +54,13 @@ test("manifest requires complete, unambiguous signed artifact matrix", async () 
 		}
 		const manifest = await updaterManifest(input);
 		expect(manifest.platforms["darwin-aarch64"].signature).toBe("signature");
+		await mkdir(path.join(directory, "x86_64"));
+		const intel = path.join(directory, "x86_64/RimeCut-x86_64.app.tar.gz");
+		await writeFile(intel, "unexpected Intel artifact");
+		await writeFile(`${intel}.sig`, "signature");
+		await expect(updaterManifest(input)).rejects.toThrow("incomplete");
+		await rm(intel);
+		await rm(`${intel}.sig`);
 		await rm(path.join(directory, "RimeCut_0.1.15_x64-setup.exe.sig"));
 		await expect(updaterManifest(input)).rejects.toThrow("incomplete");
 	} finally {

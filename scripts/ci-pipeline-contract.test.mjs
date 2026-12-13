@@ -177,3 +177,25 @@ test("encoder probe is restricted to Apple Silicon macOS", () => {
 		),
 	);
 });
+
+test("desktop release builds macOS only on Apple Silicon", () => {
+	const release = Bun.YAML.parse(
+		readFileSync(
+			resolve(repositoryRoot, ".github/workflows/desktop-release.yml"),
+			"utf8",
+		),
+	);
+	const mac = release.jobs.build.strategy.matrix.include.filter((entry) =>
+		entry.runner.startsWith("macos"),
+	);
+	assert.deepEqual(mac, [
+		{ runner: "macos-15", target: "aarch64-apple-darwin", bundles: "app,dmg" },
+	]);
+	assert.ok(
+		release.jobs.build.steps.some(
+			(step) =>
+				step.name === "Verify Apple Silicon release host" &&
+				step.run.includes('test "$(uname -m)" = arm64'),
+		),
+	);
+});
