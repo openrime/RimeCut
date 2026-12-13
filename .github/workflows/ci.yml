@@ -145,7 +145,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: cargo test --locked -p time -p bridge
 
-  # Linux E2E is disabled by request; export retains hardware-only probing.
+  # All ordinary E2E remains disabled by request; preserve the export policy.
   e2e-web:
     if: ${{ false }}
     needs: [build-wasm, build-plugins]

@@ -127,7 +127,7 @@ test("Tauri builds retain the WebDriver feature environment wrapper", () => {
 	);
 });
 
-test("Linux E2E is disabled by request and performance still waits for artifacts", () => {
+test("ordinary E2E and performance remain disabled by request", () => {
 	const e2e = workflow.jobs["e2e-web"];
 	assert.deepEqual(e2e.needs, ["build-wasm", "build-plugins"]);
 	// biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression.
@@ -169,6 +169,7 @@ test("encoder probe is restricted to Apple Silicon macOS", () => {
 		),
 	);
 	assert.equal(probe.jobs.probe["runs-on"], "macos-15");
+	assert.deepEqual(Object.keys(probe.on), ["workflow_dispatch"]);
 	assert.ok(
 		probe.jobs.probe.steps.some(
 			(step) =>
