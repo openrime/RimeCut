@@ -32,7 +32,9 @@ One public Rust core owns platform-neutral project, editing, media, time and ren
 
 ## Product Boundaries
 
-A standalone Apple Silicon encoder diagnostic runs on standard `macos-14` with pinned Chrome/ChromeDriver 152.0.7977.75, independently of application builds. It records Apple hardware, OS/browser versions and headed/headless VideoEncoder results for baseline/high H.264 and HEVC at 1080p/4K. Each hardware/software/no-preference case must emit real synthetic-frame chunks and flush; configuration support alone is not counted as successful encoding. Unsupported results are diagnostic outcomes, not job failures. Browser startup/transport failures fail the job. A successful prefer-hardware request is browser API evidence, not proof of WebKit/WebView2 support. Linux E2E and performance-test remain disabled.
+The Apple Silicon-only encoder probe uses macos-15 and asserts uname -m is arm64 before Chrome starts, so Intel runners cannot enter the evidence set. GitHub retired macos-14 on 2026-11-02.
+
+A standalone Apple Silicon encoder diagnostic runs on standard `macos-15` with pinned Chrome/ChromeDriver 152.0.7977.75, independently of application builds. It records Apple hardware, OS/browser versions and headed/headless VideoEncoder results for baseline/high H.264 and HEVC at 1080p/4K. Each hardware/software/no-preference case must emit real synthetic-frame chunks and flush; configuration support alone is not counted as successful encoding. Unsupported results are diagnostic outcomes, not job failures. Browser startup/transport failures fail the job. A successful prefer-hardware request is browser API evidence, not proof of WebKit/WebView2 support. Linux E2E and performance-test remain disabled.
 
 Browser E2E records actual H.264 1080p hardware-preferred, software-preferred and no-preference probe results in preflight evidence. Failed export assertions cancel any active export and dismiss the settings dialog in afterEach, so an unavailable encoder cannot leave an overlay that blocks independent history or gauge assertions. This cleanup preserves the original failure and does not waive export availability or content checks.
 

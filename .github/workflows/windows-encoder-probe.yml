@@ -12,7 +12,8 @@ permissions:
 
 jobs:
   probe:
-    runs-on: macos-14
+    # macos-14 retired on 2026-11-02; macos-15 is the standard M1/arm64 label.
+    runs-on: macos-15
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -28,6 +29,8 @@ jobs:
         shell: bash
         run: |
           mkdir -p encoder-probe-results
+          test "$(uname -m)" = arm64
+          uname -a > encoder-probe-results/runner.txt
           system_profiler SPHardwareDataType SPDisplaysDataType > encoder-probe-results/apple-hardware.txt
       - name: Probe and encode H.264 and HEVC
         env:

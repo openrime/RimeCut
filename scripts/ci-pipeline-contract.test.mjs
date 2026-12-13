@@ -162,7 +162,18 @@ test("Linux E2E is disabled by request and performance still waits for artifacts
 });
 
 test("encoder probe is restricted to Apple Silicon macOS", () => {
-	const probe = Bun.YAML.parse(readFileSync(resolve(repositoryRoot, ".github/workflows/windows-encoder-probe.yml"), "utf8"));
-	assert.equal(probe.jobs.probe["runs-on"], "macos-14");
-	assert.ok(probe.jobs.probe.steps.some((step) => step.name === "Record Apple Silicon hardware"));
+	const probe = Bun.YAML.parse(
+		readFileSync(
+			resolve(repositoryRoot, ".github/workflows/windows-encoder-probe.yml"),
+			"utf8",
+		),
+	);
+	assert.equal(probe.jobs.probe["runs-on"], "macos-15");
+	assert.ok(
+		probe.jobs.probe.steps.some(
+			(step) =>
+				step.name === "Record Apple Silicon hardware" &&
+				step.run.includes('test "$(uname -m)" = arm64'),
+		),
+	);
 });
