@@ -23,6 +23,7 @@ import { writeToTemp } from "./native-file-source";
 import { decodingSampler } from "@/lib/status-bar/raf-sampler";
 import type { NativePreviewClock } from "@/services/video-cache/service";
 import { getGpuMemoryBudget } from "@/services/video-cache/gpu-budget";
+import { AtomicOutputQueue } from "@/services/video-cache/atomic-output-queue";
 
 type NativeDecodedFrame = Extract<
 	DecodedFrame,
@@ -172,7 +173,10 @@ export class NativeVideoCache {
 	>();
 	private frameCache = new Map<string, CachedFrame>();
 	private prefetchedFrames = new Map<string, CachedFrame>();
-	private readonly decodedQueues = new Map<string, CachedFrame[]>();
+	private readonly decodedQueues = new Map<
+		string,
+		AtomicOutputQueue<CachedFrame>
+	>();
 	private pendingDecodes = new Map<string, Promise<void>>();
 	private playbackQueueDepths = new Map<string, number>();
 	private readonly playbackSeeds = new Map<string, Set<string>>();
@@ -434,7 +438,9 @@ export class NativeVideoCache {
 			this.pendingDecodes.has(sessionKey)
 		)
 			return;
-		const queue = this.decodedQueues.get(sessionKey) ?? [];
+		const queue =
+			this.decodedQueues.get(sessionKey) ??
+			new AtomicOutputQueue<CachedFrame>();
 		const trackCount = this.pairedTracks.has(sessionKey) ? 2 : 1;
 		const bytesPerPair = info.width * info.height * 4 * trackCount;
 		const budgetOwner = `${this.cacheIdentity}:${sessionKey}`;
@@ -497,42 +503,42 @@ export class NativeVideoCache {
 		// A completed frame becomes visible synchronously, while the independent
 		// decode pump keeps up to three later stereo outputs buffered. Queue
 		// consumption is render-demand driven; queue production never is.
-		const queue = this.decodedQueues.get(sessionKey) ?? [];
+		const cached = this.frameCache.get(sessionKey);
+		const queue =
+			this.decodedQueues.get(sessionKey) ??
+			new AtomicOutputQueue<CachedFrame>();
 		if (!prefetch && queue.length) {
-			let selected = -1;
-			for (let index = 0; index < queue.length; index++) {
-				if (this.isFrameValid({ frame: queue[index], time, info })) {
-					selected = index;
-					break;
-				}
-			}
-			if (selected >= 0) {
-				const skipped = queue.splice(0, selected);
-				const [next] = queue.splice(0, 1);
-				this.frameCache.set(sessionKey, next);
-				this.commitDecodedPrimary(sessionKey, next);
-				if (next.pairedRear)
-					this.rearFrameCache.set(sessionKey, next.pairedRear as CachedFrame);
-				const tail = queue.at(-1) ?? next;
-				this.playbackSeeds.set(
-					sessionKey,
-					new Set([this.playbackFrameIdentity(tail)]),
-				);
-				if (skipped.length)
-					void Promise.all(
-						skipped.flatMap((frame) =>
-							[frame, frame.pairedRear].flatMap((picture) =>
-								picture?.kind === "native-texture"
-									? [this.releaseNativeTexture(picture.textureId, true)]
-									: [],
-							),
-						),
+			const skipped = queue.discardUntil(
+				(frame) => this.isFrameValid({ frame, time, info }),
+				true,
+			);
+			if (skipped !== null) {
+				const next = queue.dequeue();
+				if (next) {
+					this.frameCache.set(sessionKey, next);
+					this.commitDecodedPrimary(sessionKey, next);
+					if (next.pairedRear)
+						this.rearFrameCache.set(sessionKey, next.pairedRear as CachedFrame);
+					const tail = queue.at(-1) ?? next;
+					this.playbackSeeds.set(
+						sessionKey,
+						new Set([this.playbackFrameIdentity(tail)]),
 					);
+					if (skipped.length)
+						void Promise.all(
+							skipped.flatMap((frame) =>
+								[frame, frame.pairedRear].flatMap((picture) =>
+									picture?.kind === "native-texture"
+										? [this.releaseNativeTexture(picture.textureId, true)]
+										: [],
+								),
+							),
+						);
+				}
 			}
 			this.syncPrefetchedHead(sessionKey);
 			this.pumpNativeDecodeQueue(sessionKey, info);
 		}
-		const cached = this.frameCache.get(sessionKey);
 		if (cached && this.isFrameValid({ frame: cached, time, info })) {
 			if (!prefetch) this.pumpNativeDecodeQueue(sessionKey, info);
 			return cached;
@@ -686,7 +692,9 @@ export class NativeVideoCache {
 					// both the publishing pair and successor in the existing FIFO cap.
 					try {
 						const publication = this.publishPlaybackPair(frame, info);
-						const queue = this.decodedQueues.get(sessionKey) ?? [];
+						const queue =
+							this.decodedQueues.get(sessionKey) ??
+							new AtomicOutputQueue<CachedFrame>();
 						const tail = queue.at(-1) ?? this.frameCache.get(sessionKey);
 						const nextTime = frame.timestamp + frame.duration;
 						if (
@@ -719,17 +727,21 @@ export class NativeVideoCache {
 						sessionKey,
 						new Set([this.playbackFrameIdentity(frame)]),
 					);
-					const queue = this.decodedQueues.get(sessionKey) ?? [];
+					const queue =
+						this.decodedQueues.get(sessionKey) ??
+						new AtomicOutputQueue<CachedFrame>();
 					const tail = queue.at(-1) ?? this.frameCache.get(sessionKey);
 					if (
 						sequential
 							? frame.sampleIndex !== tail?.sampleIndex
 							: frame.timestamp > (tail?.timestamp ?? -1)
 					) {
-						if (
-							queue.length < (this.playbackQueueDepths.get(sessionKey) ?? 1)
-						) {
-							queue.push(frame);
+						const admission = queue.enqueueBounded(
+							frame,
+							this.playbackQueueDepths.get(sessionKey) ?? 1,
+							"reject",
+						);
+						if (admission.accepted) {
 							this.recordDecodedPrimary(sessionKey, frame);
 							produced = true;
 						} else {

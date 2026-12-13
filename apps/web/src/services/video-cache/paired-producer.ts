@@ -1,4 +1,5 @@
 import { createPromiseResolvers } from "@/utils/promise";
+import { AtomicOutputQueue } from "./atomic-output-queue";
 /**
  * PairedProducer — F0.3-0.5 unified dual-track decode + sync + gate.
  *
@@ -225,7 +226,7 @@ export class PairedProducer {
 	private iterator1: AsyncGenerator<EncodedVideoChunk, void, unknown> | null =
 		null;
 
-	private fifo: PairFifoEntry[] = [];
+	private fifo = new AtomicOutputQueue<PairFifoEntry>();
 	/**
 	 * Half-arrived pairs waiting for their mate. Keyed by sampleIndex, in
 	 * insertion (== presentation) order so `keys().next()` yields the oldest.
@@ -488,7 +489,7 @@ export class PairedProducer {
 						this.fifo.length > 0 &&
 						this.fifo[0].sampleIndex < targetIndex
 					) {
-						const old = this.fifo.shift();
+						const old = this.fifo.dequeue();
 						if (old !== undefined) this.closePair(old.frame0, old.frame1);
 					}
 					this.dropStagingBelow(targetIndex);
@@ -615,7 +616,7 @@ export class PairedProducer {
 			await this.waitForTarget(targetIndex, seekDepth);
 			if (this.workGeneration !== workGeneration) return;
 			while (this.fifo.length > 0 && this.fifo[0].sampleIndex < targetIndex) {
-				const old = this.fifo.shift();
+				const old = this.fifo.dequeue();
 				if (old !== undefined) this.closePair(old.frame0, old.frame1);
 			}
 		} finally {
@@ -892,7 +893,7 @@ export class PairedProducer {
 	}
 
 	private dequeueEntry(): PairFifoEntry | null {
-		return this.fifo.length > 0 ? (this.fifo.shift() ?? null) : null;
+		return this.fifo.length > 0 ? (this.fifo.dequeue() ?? null) : null;
 	}
 
 	/**
@@ -900,10 +901,10 @@ export class PairedProducer {
 	 * the head is exactly at targetIndex (ready to dequeue). Does NOT dequeue.
 	 */
 	private prepareHead(targetIndex: number): boolean {
-		while (this.fifo.length > 0 && this.fifo[0].sampleIndex < targetIndex) {
-			const old = this.fifo.shift();
-			if (old !== undefined) this.closePair(old.frame0, old.frame1);
-		}
+		for (const old of this.fifo.discardUntil(
+			(entry) => entry.sampleIndex >= targetIndex,
+		))
+			this.closePair(old.frame0, old.frame1);
 		return this.fifo.length > 0 && this.fifo[0].sampleIndex >= targetIndex;
 	}
 
@@ -917,10 +918,10 @@ export class PairedProducer {
 		if (targetIndex > this.fifo[this.fifo.length - 1].sampleIndex) {
 			return false;
 		}
-		while (this.fifo.length > 0 && this.fifo[0].sampleIndex < targetIndex) {
-			const old = this.fifo.shift();
-			if (old !== undefined) this.closePair(old.frame0, old.frame1);
-		}
+		for (const old of this.fifo.discardUntil(
+			(entry) => entry.sampleIndex >= targetIndex,
+		))
+			this.closePair(old.frame0, old.frame1);
 		return this.fifo.length > 0;
 	}
 
@@ -1525,25 +1526,30 @@ export class PairedProducer {
 				this.fifo.length > 0 &&
 				this.fifo[0].sampleIndex < this.seekAwaitIndex
 			) {
-				const old = this.fifo.shift();
+				const old = this.fifo.dequeue();
 				if (old !== undefined) this.closePair(old.frame0, old.frame1);
 			}
 		}
-		while (this.fifo.length >= this.fifoCap) {
-			const old = this.fifo.shift();
-			if (old !== undefined) {
-				this.closePair(old.frame0, old.frame1);
-				this.evictCount++;
-			}
-		}
 		const wasEmpty = this.fifo.length === 0;
-		this.fifo.push({
-			frame0,
-			frame1,
-			sampleIndex: idx,
-			timestampUs: frame0.timestamp ?? 0,
-			durationUs: frame0.duration ?? 0,
-		});
+		const { accepted, evicted } = this.fifo.enqueueBounded(
+			{
+				frame0,
+				frame1,
+				sampleIndex: idx,
+				timestampUs: frame0.timestamp ?? 0,
+				durationUs: frame0.duration ?? 0,
+			},
+			this.fifoCap,
+			"drop-oldest",
+		);
+		for (const old of evicted) {
+			this.closePair(old.frame0, old.frame1);
+			this.evictCount++;
+		}
+		if (!accepted) {
+			this.closePair(frame0, frame1);
+			return;
+		}
 		if (wasEmpty) this.stallCount++;
 		this.lastPushWallTime = performance.now();
 
@@ -1602,8 +1608,8 @@ export class PairedProducer {
 	}
 
 	private flushFifoAndStaging(): void {
-		for (const entry of this.fifo) this.closePair(entry.frame0, entry.frame1);
-		this.fifo = [];
+		for (const entry of this.fifo.clear())
+			this.closePair(entry.frame0, entry.frame1);
 		this.flushStaging();
 	}
 
