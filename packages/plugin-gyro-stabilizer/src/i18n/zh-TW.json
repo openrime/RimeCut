@@ -1,4 +1,9 @@
 {
+	"field.fixed_view_outside": "目前視野下，候選增穩軌跡超出畫面邊界。",
+	"field.missing_rs": "已驗證有效影格，缺少 RS 樣本的影格數",
+	"field.fixed_view": "依固定視野最佳化",
+	"field.retained_view": "寬高保留比例",
+	"field.optimize_view": "最佳化增穩",
 	"auto_fov.cancel": "取消掃描",
 	"auto_fov.label": "自動 FOV",
 	"auto_fov.scanning": "正在檢查來源影格…",

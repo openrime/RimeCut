@@ -29,6 +29,7 @@ import {
 } from "../video-cache-resolver";
 import { compositorHost } from "../compositor/compositor-host";
 import { injectionDispatcher } from "@/lib/plugins/dispatcher";
+import { RenderFailure } from "@rimecut/api";
 import type {
 	FrameReadback,
 	ProgramPassSubmission,
@@ -752,6 +753,50 @@ test("missing media asset materializes a placeholder and reports a diagnostic in
 });
 
 describe("shared prepare stage", () => {
+	test("required preparation failure prevents the frame from resolving render passes", async () => {
+		const failure = new RenderFailure({
+			code: "frame-preparation-failed",
+			message: "Required GPU preparation is unavailable",
+		});
+		const errors = spyOn(console, "error").mockImplementation(() => {});
+		let throwRequired = true;
+		let resolved = 0;
+		injectionDispatcher.register({
+			featureId: "test-required-prepare",
+			point: "render.prepareFrame",
+			handle: async () => {
+				if (throwRequired) throw failure;
+				throw new Error("optional handler failed");
+			},
+		});
+		installVideoCache({
+			kind: "video-frame",
+			source: {} as VideoFrame,
+			width: 1920,
+			height: 1080,
+			timestamp: 0.5,
+		});
+		try {
+			const prepare = () =>
+				renderFrame(videoRequest(), [VIDEO_ASSET], {
+					frameContributions: [
+						() => {
+							resolved += 1;
+							return {};
+						},
+					],
+				});
+			await expect(prepare()).rejects.toBe(failure);
+			expect(resolved).toBe(0);
+			throwRequired = false;
+			await prepare();
+			expect(resolved).toBe(1);
+		} finally {
+			injectionDispatcher.unregisterFeature("test-required-prepare");
+			errors.mockRestore();
+		}
+	});
+
 	test("prepare and pass resolution share stereo A when readback draining advances the cache to B", async () => {
 		const rearA: RendererVideoFrame = {
 			kind: "native-texture",

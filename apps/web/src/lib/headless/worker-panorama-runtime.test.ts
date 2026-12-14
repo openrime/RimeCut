@@ -254,9 +254,8 @@ test("Worker renders legacy erp1 values through canonical stabilized ERP2", () =
 });
 
 test.each([
-	"adaptive",
-	"intelligent",
-	"disflow",
+	"nn-features",
+	"opflow",
 ])("Worker %s prepare registers the exact rear sample it solved on", async (mode) => {
 	const { createWorkerPanoramaPrepare } = await import(
 		"./worker-panorama-runtime"
@@ -268,6 +267,8 @@ test.each([
 		colorCorrectionEnabled?: boolean;
 		colorCorrectionMethod?: string;
 		softAlphaMaskEnabled?: boolean;
+		workerGpuPrograms?: boolean;
+		decodedStereoFrames?: PanoramaStitchPrepareContext["decodedStereoFrames"];
 	}> = [];
 	const runtime = {
 		stitchModes: [mode],
@@ -280,6 +281,8 @@ test.each([
 				colorCorrectionEnabled: ctx.frame?.colorCorrectionEnabled,
 				colorCorrectionMethod: ctx.frame?.colorCorrectionMethod,
 				softAlphaMaskEnabled: ctx.frame?.softAlphaMaskEnabled,
+				workerGpuPrograms: ctx.workerGpuPrograms,
+				decodedStereoFrames: ctx.decodedStereoFrames,
 			});
 			return Promise.resolve();
 		},
@@ -306,7 +309,10 @@ test.each([
 			resetRuntimes: () => Promise.resolve(),
 			dispose: () => Promise.resolve(),
 		},
-		runtime: { getRearFrame: () => rear },
+		runtime: {
+			getRearFrame: () => rear,
+			supportsGpuPrograms: () => true,
+		},
 		continuity: new PanoramaContinuity(),
 	});
 	await prepare({
@@ -322,9 +328,9 @@ test.each([
 			"panorama.stitchMode": mode,
 			"panorama.colorCorrection.enabled": true,
 			"panorama.colorCorrection.method": "disflow",
-			"panorama.disflow.colorCorrection.enabled": true,
-			"panorama.disflow.colorCorrection.method": "existing",
-			"panorama.adaptive.softAlphaMask.enabled": true,
+			"panorama.opflow.colorCorrection.enabled": true,
+			"panorama.opflow.colorCorrection.method": "existing",
+			"panorama.nn-features.softAlphaMask.enabled": true,
 		},
 		localTime: 1,
 		elementLocalTime: 1,
@@ -353,8 +359,10 @@ test.each([
 			mode,
 			previewSessionId: "worker-preview-attachment",
 			colorCorrectionEnabled: true,
-			colorCorrectionMethod: mode === "disflow" ? "existing" : "disflow",
-			softAlphaMaskEnabled: mode === "adaptive",
+			colorCorrectionMethod: mode === "opflow" ? "existing" : "disflow",
+			softAlphaMaskEnabled: mode === "nn-features",
+			workerGpuPrograms: true,
+			decodedStereoFrames: undefined,
 		},
 	]);
 });

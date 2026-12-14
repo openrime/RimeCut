@@ -1,7 +1,7 @@
 import { registerActualMediaCaptureSuite } from "../helpers/actual-media-capture";
 
 /**
- * Direct -> Adaptive -> Direct A/B capture against real dual-fisheye media.
+ * Direct -> Feature Points -> Direct A/B capture against real dual-fisheye media.
  *
  * Excluded by default through `DEFAULT_E2E_EXCLUDES` (`./specs/adaptive-*.test.ts`)
  * because it needs a native host, a real fixture, and several minutes of GPU
@@ -17,7 +17,7 @@ import { registerActualMediaCaptureSuite } from "../helpers/actual-media-capture
  * WebCodecs/WASM-compositor hosts.
  */
 registerActualMediaCaptureSuite({
-	suiteTitle: "Direct/Adaptive real-media A/B capture",
-	defaultModes: "direct,adaptive,direct",
+	suiteTitle: "Direct/Feature Points real-media A/B capture",
+	defaultModes: "direct,nn-features,direct",
 	defaultLabel: "adaptive-real-media-ab",
 });

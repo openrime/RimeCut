@@ -16,6 +16,8 @@ Desktop updates are a release advisory: one startup check and a manual About che
 
 RimeCut is an independent, multi-platform, desktop/mobile-first nonlinear video editor and a community-facing capability platform. It lets users organize media, arrange timelines, preview, apply effects and export their work in a shared editor; platform differences must not change project or editing semantics.
 
+The shared Web/Tauri Projects page presents project-file import as a compact square file-import icon button next to New Project. The existing localized `.rimp` import label remains available as its accessible name and hover title. Readiness and import-progress disabling, local file selection, project import and navigation continue through the shared project store.
+
 One public Rust core owns platform-neutral project, editing, media, time and rendering/export semantics. Web consumes the core through WASM and browser providers; native hosts consume the same contract through the corresponding builds and adapters. This describes product and architecture goals, not a claim that this specification has verified every platform or execution path.
 
 ## Capabilities and Audiences
@@ -57,6 +59,8 @@ The README displays `rimecut-icon.png` through an HTML image element with `alt="
 RimeCut is an independent product; other editors may serve only as visual interaction references, not architecture, implementation or dependency upstreams. The public repository must not require private source or assets for baseline operation. The domain-neutral engine is maintained separately in the public `openrime/rimeagent` repository with its MIT license and original upstream provenance. Web and Tauri consume the same full Git revision, pinned in both manifests and bun.lock; the initial extraction uses `d02c6744db72586b696a28ed93b7c6acda4edb34`. Its public TypeScript source exports require no checked-in dist or install-time engine build; Next.js explicitly transpiles the installed package and Tauri consumes the same public exports through its bundler. The standalone repository owns engine tests, sessions, model protocols and storage migration; RimeCut owns domain tools and host integration tests, preserving existing database identities, approval/recovery behavior and BYOK. No engine implementation remains embedded in the app.
 
 ## Quality Principles
+
+Windows native playback drains obsolete stereo lookahead when a render request reaches or passes the queued tail's exclusive coverage end. It holds the latest available pair and retires both eyes of skipped pairs, allowing the existing bounded decode pump to refill. A full queue of older pictures must not pin the source frontier behind the displayed picture. Coverage remains defined by the shared Rust timing policy; delayed display ticks do not require another decoder or an enlarged queue.
 
 Before Windows creates its WebView2 environment, the host merges `msWebView2TextureStream` and `PlatformHEVCEncoderSupport` into browser feature arguments without dropping existing flags or duplicating required features. This enables the TextureStream API used by native preview; runtime probing and complete Web fallback remain necessary on hosts where transport initialization is unavailable.
 

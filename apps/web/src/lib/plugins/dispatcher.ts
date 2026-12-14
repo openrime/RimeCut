@@ -1,3 +1,4 @@
+import { normalizeRenderError } from "@rimecut/api";
 import type {
 	AnyInjectionHandler,
 	InjectionHandler,
@@ -108,6 +109,12 @@ export class InjectionDispatcher {
 			try {
 				results.push(await handler.handle(ctx));
 			} catch (error) {
+				if (
+					point === "render.prepareFrame" &&
+					normalizeRenderError(error).code === "frame-preparation-failed"
+				) {
+					throw error;
+				}
 				console.error(
 					`[InjectionDispatcher] async handler error at "${point}" from "${handler.featureId}":`,
 					error,

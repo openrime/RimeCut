@@ -27,7 +27,7 @@ import {
 	type SessionSubscription,
 } from "@rimecut/api/headless";
 import { getActiveProviderLease } from "@rimecut/api/headless/host";
-import type { CompositorService } from "@rimecut/api";
+import { type CompositorService, normalizeRenderError } from "@rimecut/api";
 import {
 	reportPanoramaRuntimeTelemetry,
 	type PanoramaRuntimeTelemetry,
@@ -2019,7 +2019,13 @@ export function createHeadlessWorkerHandler(
 			);
 		} catch (error) {
 			sphereBitmap?.close();
-			scope.postMessage({ kind: "response", id: request.id, ok: false, error });
+			const failure = normalizeRenderError(error);
+			scope.postMessage({
+				kind: "response",
+				id: request.id,
+				ok: false,
+				error: failure.code === "frame-preparation-failed" ? failure : error,
+			});
 		}
 	};
 	// WKWebView cannot statically evaluate the retime module (rimecut-wasm

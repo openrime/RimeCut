@@ -40,7 +40,7 @@ test("renders Worker runtime telemetry as center and edge EMA values", async () 
 		frameIndex: 42,
 		ptsUs: 1_400_000,
 		values: {
-			mode: "intelligent",
+			mode: "nn-features",
 			emaApplied: true,
 			activity: 0.25,
 			dtMs: 33.333,
@@ -84,7 +84,7 @@ test("does not render a sample from another instance, surface, or frame", async 
 		surfaceId: "thumbnail",
 		frameIndex: 2,
 		ptsUs: 1_400_000,
-		values: { mode: "intelligent", decision: "Candidate" },
+		values: { mode: "nn-features", decision: "Candidate" },
 	} as const;
 	const worker = {
 		onmessage: null as ((event: MessageEvent) => void) | null,
@@ -130,7 +130,7 @@ function currentTelemetry() {
 		surfaceId: currentFrame.surfaceId,
 		frameIndex: currentFrame.frameIndex,
 		ptsUs: currentFrame.sourcePtsUs,
-		values: { mode: "intelligent", decision: "Current" },
+		values: { mode: "nn-features", decision: "Current" },
 	};
 }
 
@@ -157,7 +157,7 @@ test("matches the real scoped surface and clears only the retired preview", () =
 	reportPanoramaRuntimeTelemetry({
 		...currentTelemetry(),
 		previewSessionId: "old-preview",
-		values: { mode: "intelligent", decision: "Old" },
+		values: { mode: "nn-features", decision: "Old" },
 	});
 	const markup = () =>
 		renderToStaticMarkup(

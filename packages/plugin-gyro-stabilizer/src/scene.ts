@@ -25,7 +25,7 @@ const frameCache = new Map<
 >();
 
 function runtimeParamFingerprint(params: GyroStabilizerRuntimeParams): string {
-	return `${params.mode}|${params.fusionMethod}|${params.gravityAssist}|${params.smoothingMethod}|${params.smoothness}|${params.perAxis}|${params.smoothnessPitch}|${params.smoothnessYaw}|${params.smoothnessRoll}|${params.horizonLock}|${params.horizonRoll}|${params.fixedRoll}|${params.fixedPitch}|${params.fixedYaw}|${params.fov}|${params.lensCorrectionAmount}|${params.rollingShutterEnabled}|${params.frameReadoutTime}|${params.frameReadoutDirection}|${params.syncOffset}|${params.syncDriftPpm}|${params.dumpDebug}|${params.liveviewLimitPitch}|${params.liveviewLimitYaw}|${params.liveviewLimitRoll}|${params.panoramic}|${params.width}|${params.height}|${params.fps}|${params.duration}`;
+	return `${params.mode}|${params.fusionMethod}|${params.gravityAssist}|${params.smoothingMethod}|${params.smoothness}|${params.perAxis}|${params.smoothnessPitch}|${params.smoothnessYaw}|${params.smoothnessRoll}|${params.horizonLock}|${params.horizonRoll}|${params.fixedRoll}|${params.fixedPitch}|${params.fixedYaw}|${params.fov}|${params.fixedView}|${params.framingPreview}|${params.lensCorrectionAmount}|${params.rollingShutterEnabled}|${params.frameReadoutTime}|${params.frameReadoutDirection}|${params.syncOffset}|${params.syncDriftPpm}|${params.dumpDebug}|${params.liveviewLimitPitch}|${params.liveviewLimitYaw}|${params.liveviewLimitRoll}|${params.panoramic}|${params.width}|${params.height}|${params.fps}|${params.duration}`;
 }
 
 export function gyroParamFingerprint(
@@ -65,6 +65,18 @@ export function buildParams(
 	if (!fusion || !smoothing) {
 		throw new Error("gyro provider catalog defaults are invalid");
 	}
+	const fixedView =
+		selection.mode === "offline" &&
+		!mediaAsset.panoramic &&
+		params["gyro.fixedView"] === true &&
+		gyro?.lensProfile &&
+		smoothing.fixedViewMethod
+			? catalog.smoothing.find(
+					(method) =>
+						method.id === smoothing.fixedViewMethod &&
+						method.modes.includes("offline"),
+				)
+			: undefined;
 	const smoothness =
 		(causal
 			? (params["gyro.onlineSmoothness"] as number | undefined)
@@ -92,7 +104,9 @@ export function buildParams(
 				? (params["gyro.onlineGravityAssist"] as boolean | undefined)
 				: (params["gyro.gravityAssist"] as boolean | undefined)) ??
 				true),
-		smoothingMethod: smoothing.wasmMethod,
+		smoothingMethod: (fixedView ?? smoothing).wasmMethod,
+		fixedView: Boolean(fixedView),
+		framingPreview: !causal && params["gyro.framingPreview"] === true,
 		panoramic: !!mediaAsset.panoramic,
 		smoothness,
 		perAxis: (params["gyro.perAxis"] as boolean) ?? false,
@@ -112,7 +126,8 @@ export function buildParams(
 		fixedYaw: (params["gyro.fixedYaw"] as number) ?? 0,
 		fov: (params["gyro.fov"] as number) ?? 1.0,
 		lensCorrectionAmount:
-			(params["gyro.lensCorrectionAmount"] as number) ?? 1.0,
+			(params["gyro.lensCorrectionAmount"] as number | undefined) ??
+			(fixedView ? 0 : 1),
 		width: mediaAsset.width as number,
 		height: mediaAsset.height as number,
 		fps: (mediaAsset.fps as number) ?? 30,
@@ -168,7 +183,11 @@ export function buildStabilizationPass(ctx: {
 			void Promise.resolve(
 				providers.fusion.updateParams(session, stabilizerParams, isPanoramic),
 			)
-				.then(notifyStabilizationUpdated)
+				.then(() => {
+					if (paramFingerprints.get(assetId) === fingerprint)
+						frameCache.delete(assetId);
+					notifyStabilizationUpdated();
+				})
 				.catch((error: unknown) => {
 					console.warn("[gyro-stabilizer] Parameter update failed:", error);
 				});

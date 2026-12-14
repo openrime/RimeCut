@@ -34,7 +34,7 @@ function fixture() {
 		retime: { rate: 2 },
 		params: {
 			"panorama.mode": "erp",
-			"panorama.stitchMode": "adaptive",
+			"panorama.stitchMode": "nn-features",
 			"panorama.pan": 33,
 			"panorama.tilt": 17,
 			"panorama.roll": 9,

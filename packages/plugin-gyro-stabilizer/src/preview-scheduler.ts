@@ -4,13 +4,12 @@ export interface LatestPreviewScheduler {
 	cancel(): void;
 }
 
-const PREVIEW_DEBOUNCE_MS = 80;
-
 export function createLatestPreviewScheduler(
 	onPreview: (value: number) => void,
 	scheduleFrame: (callback: () => void) => number = (callback) =>
-		window.setTimeout(callback, PREVIEW_DEBOUNCE_MS),
-	cancelFrame: (id: number) => void = (id) => window.clearTimeout(id),
+		window.requestAnimationFrame(callback),
+	cancelFrame: (id: number) => void = (id) => window.cancelAnimationFrame(id),
+	restartOnInput = false,
 ): LatestPreviewScheduler {
 	let frameId: number | null = null;
 	let pendingValue: number | null = null;
@@ -30,7 +29,10 @@ export function createLatestPreviewScheduler(
 	return {
 		schedule(value) {
 			pendingValue = value;
-			if (frameId !== null) cancelFrame(frameId);
+			if (frameId !== null) {
+				if (!restartOnInput) return;
+				cancelFrame(frameId);
+			}
 			const token = ++generation;
 			frameId = scheduleFrame(() => {
 				if (token !== generation) return;

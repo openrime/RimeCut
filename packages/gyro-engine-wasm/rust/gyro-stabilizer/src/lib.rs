@@ -74,6 +74,42 @@ struct DeviceFrameCenter {
 
 #[cfg(test)]
 #[test]
+fn physical_row_corrections_select_source_line_lookup() {
+    let mut engine = StabilizerEngine::from_quaternions(&[0.0, 1.0, 0.0, 0.0, 0.0], 1);
+    engine.compute_transforms(30.0, 100.0, 4, 3, 4, 3, 1.0, 10.0, 1.0);
+    let rows = [1.0, 0.0, 0.0, 0.0].repeat(3);
+    let mut expected = engine.get_frame_transform_from_corrections(&rows, false, None);
+    assert_eq!(expected[13], 0.0);
+    expected[13] = 4.0;
+    assert_eq!(
+        engine.get_source_line_frame_transform_from_corrections(&rows),
+        expected
+    );
+    assert!(engine
+        .get_source_line_frame_transform_from_corrections(&rows[..8])
+        .is_empty());
+}
+
+#[cfg(test)]
+#[test]
+fn covered_offline_transform_uses_the_output_camera_and_requires_full_readout() {
+    let poses = [0.0, 1.0, 0.0, 0.0, 0.0, 80_000.0, 1.0, 0.0, 0.0, 0.0];
+    let mut engine = StabilizerEngine::from_quaternions(&poses, 2);
+    engine.set_lens(3.0, 3.0, 2.2, 1.1, 0.04, 0.0, 0.0, 0.0, 4, 3);
+    engine.replace_smoothed_targets(&poses).unwrap();
+    engine.compute_transforms(30.0, 80.0, 4, 3, 4, 3, 0.85, 20.0, 1.0);
+    for strength in [0.0, 0.5, 1.0] {
+        engine.compute_transforms(30.0, 80.0, 4, 3, 4, 3, 0.85, 20.0, strength);
+        assert_eq!(
+            engine.get_covered_frame_transform(40_000.0),
+            engine.get_frame_transform(40_000.0, 0.0)
+        );
+        assert!(engine.get_covered_frame_transform(5_000.0).is_empty());
+    }
+}
+
+#[cfg(test)]
+#[test]
 fn device_frame_transform_uses_one_recorded_target_for_all_rows() {
     let mut engine = StabilizerEngine::from_quaternions(
         &[-10_000.0, 1.0, 0.0, 0.0, 0.0, 40_000.0, 1.0, 0.0, 0.0, 0.0],
@@ -83,7 +119,7 @@ fn device_frame_transform_uses_one_recorded_target_for_all_rows() {
     engine.set_stabilization_targets(&[0.0, 1.0, 0.0, 0.0, 0.0, 33_293.0, c, 0.0, s, 0.0], 2);
     engine.compute_transforms(30.0, 100.0, 4, 3, 4, 3, 0.7, 10.0, 1.0);
     let input = [c as f32, 0.0, -s as f32, 0.0].repeat(3);
-    let expected = engine.get_frame_transform_from_corrections(&input, false);
+    let expected = engine.get_frame_transform_from_corrections(&input, false, None);
     let actual = engine.get_device_frame_transform(33_333.0, None);
     assert_eq!(actual.len(), 16 + 3 * 9);
     for (got, want) in actual.iter().zip(&expected) {
@@ -91,9 +127,24 @@ fn device_frame_transform_uses_one_recorded_target_for_all_rows() {
     }
     assert!(engine.get_device_frame_transform(30_000.0, None).is_empty());
 
+    engine.set_lens(3.0, 3.0, 2.2, 1.1, 0.04, 0.0, 0.0, 0.0, 4, 3);
+    for (readout, horizontal, count) in [(0.0, false, 1), (10.0, false, 4), (-10_010.0, true, 5)] {
+        engine.compute_transforms(30.0, 100.0, 4, 3, 4, 3, 0.85, readout, 1.0);
+        let input = [c as f32, 0.0, -s as f32, 0.0].repeat(count);
+        let expected = engine.get_device_frame_transform(33_333.0, None);
+        let actual = engine.get_frame_transform_from_corrections(&input, horizontal, Some(true));
+        assert_eq!(actual.len(), expected.len());
+        assert_eq!(actual[13] as u8 & 2, 2);
+        assert!(actual
+            .iter()
+            .zip(expected)
+            .all(|(got, want)| (got - want).abs() < 1e-6));
+    }
+    engine.lens = None;
+
     engine.set_device_frame_center_orientations(&[33_293.0, c, 0.0, s, 0.0], 1);
     engine.compute_transforms(30.0, 100.0, 4, 3, 4, 3, 0.7, 0.0, 1.0);
-    let expected = engine.get_frame_transform_from_corrections(&[1.0, 0.0, 0.0, 0.0], false);
+    let expected = engine.get_frame_transform_from_corrections(&[1.0, 0.0, 0.0, 0.0], false, None);
     assert_eq!(engine.get_device_frame_transform(33_333.0, None), expected);
 }
 
@@ -643,6 +694,25 @@ impl StabilizerEngine {
         self.frame_transform_at(timestamp_us, false, None)
     }
 
+    /// Use the ordinary offline output camera and reject incomplete source-line coverage.
+    #[wasm_bindgen(js_name = getCoveredFrameTransform)]
+    pub fn get_covered_frame_transform(&self, timestamp_us: f64) -> Vec<f32> {
+        let end = self.motion_time_us(timestamp_us);
+        let span = self.motion_readout_us(self.render_frame_readout_time);
+        if self
+            .quaternions
+            .first_key_value()
+            .is_none_or(|(&t, _)| t as f64 > end - span)
+            || self
+                .quaternions
+                .last_key_value()
+                .is_none_or(|(&t, _)| (t as f64) < end)
+        {
+            return Vec::new();
+        }
+        self.get_frame_transform(timestamp_us, 0.0)
+    }
+
     /// Source PTS selects TarQ. An explicit center is on the CurQ timebase.
     #[wasm_bindgen(js_name = getDeviceFrameTransform)]
     pub fn get_device_frame_transform(
@@ -794,15 +864,56 @@ impl StabilizerEngine {
         result
     }
 
+    /// One rectilinear correction per physical sensor row, in top-to-bottom row order.
+    #[wasm_bindgen(js_name = getSourceLineFrameTransformFromCorrections)]
+    pub fn get_source_line_frame_transform_from_corrections(
+        &self,
+        corrections: &[f32],
+    ) -> Vec<f32> {
+        if self.render_height < 2 || corrections.len() != self.render_height as usize * 4 {
+            return Vec::new();
+        }
+        self.pack_frame_corrections(corrections, false, false, true)
+    }
+
     /// Build a frame transform from provider-generated correction quaternions.
     /// The render/lens parameters come from `compute_transforms` and `set_lens`.
+    /// Fisheye payloads have a center correction followed by one per source line when RS is active.
     #[wasm_bindgen(js_name = getFrameTransformFromCorrections)]
     pub fn get_frame_transform_from_corrections(
         &self,
         corrections: &[f32],
         horizontal: bool,
+        preserve_fisheye: Option<bool>,
+    ) -> Vec<f32> {
+        self.pack_frame_corrections(
+            corrections,
+            horizontal,
+            preserve_fisheye.unwrap_or(false),
+            false,
+        )
+    }
+
+    fn pack_frame_corrections(
+        &self,
+        corrections: &[f32],
+        horizontal: bool,
+        preserve_fisheye: bool,
+        source_line_rs: bool,
     ) -> Vec<f32> {
         if self.render_width == 0 || corrections.len() < 4 {
+            return Vec::new();
+        }
+
+        let lines = if horizontal {
+            self.render_width
+        } else {
+            self.render_height
+        } as usize;
+        if preserve_fisheye
+            && (self.lens.is_none()
+                || (corrections.len() != 4 && corrections.len() != 4 * (lines + 1)))
+        {
             return Vec::new();
         }
 
@@ -855,6 +966,7 @@ impl StabilizerEngine {
             self.render_fov,
             self.render_lens_correction,
             horizontal,
+            preserve_fisheye,
         );
         let params = &transform.kernel_params;
         let mut result = Vec::with_capacity(16 + transform.matrices.len() * 9);
@@ -872,7 +984,7 @@ impl StabilizerEngine {
             params.k[2],
             params.k[3],
             params.fov,
-            params.r_limit,
+            params.r_limit + if source_line_rs { 4.0 } else { 0.0 },
             params.lens_correction,
             params.matrix_count as f32,
         ]);

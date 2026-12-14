@@ -23,21 +23,21 @@ import {
  * and material pixel differences between Direct and Adaptive frames.
  */
 
-export type StitchModeName = "direct" | "adaptive" | "intelligent";
+export type StitchModeName = "direct" | "nn-features" | "opflow";
 
 const STITCH_LABELS: Record<StitchModeName, string> = {
 	direct: "Direct",
-	adaptive: "Adaptive",
-	intelligent: "AI Stitching",
+	"nn-features": "Adaptive Stitching - Feature Points",
+	opflow: "Adaptive Stitching - Optical Flow",
 };
 
 const ALLOWED_MODES: readonly StitchModeName[] = [
 	"direct",
-	"adaptive",
-	"intelligent",
+	"nn-features",
+	"opflow",
 ];
 
-const DEFAULT_MODES = "direct,adaptive,direct";
+const DEFAULT_MODES = "direct,nn-features,direct";
 const GRID_COLS = 32;
 const GRID_ROWS = 16;
 const MAX_UNIQUE_COLORS = 8192;
@@ -995,11 +995,11 @@ export function registerActualMediaCaptureSuite(
 		it("captures the requested stitch-mode sequence from real media", async function () {
 			this.timeout(3_600_000);
 
-			const adaptiveModeSelected = plan.modes.includes("adaptive");
+			const adaptiveModeSelected = plan.modes.includes("nn-features");
 			adaptiveEvidenceAtStart = await readRuntimeEvidence();
 			for (const mode of plan.modes) {
 				await selectStitchMode(mode);
-				if (mode === "adaptive") {
+				if (mode === "nn-features") {
 					const ready = await waitForAdaptiveSolverEvidence();
 					if (!ready) {
 						// Keep capturing; the evidence assertion below reports the miss
@@ -1012,7 +1012,7 @@ export function registerActualMediaCaptureSuite(
 				for (const index of plan.indices) {
 					captured.push(await captureFrame(plan, mode, index));
 				}
-				if (mode === "adaptive") {
+				if (mode === "nn-features") {
 					adaptiveEvidence = await readRuntimeEvidence();
 				}
 			}
@@ -1101,7 +1101,7 @@ export function registerActualMediaCaptureSuite(
 			};
 
 			const adaptiveFrames = captured.filter(
-				(frame) => frame.mode === "adaptive",
+				(frame) => frame.mode === "nn-features",
 			);
 			const directFrames = captured.filter((frame) => frame.mode === "direct");
 			const firstDirect = directFrames.filter(
@@ -1215,7 +1215,7 @@ export function registerActualMediaCaptureSuite(
 
 			for (const frame of captured) assertFrameIsReal(frame);
 
-			if (plan.modes.includes("adaptive") && plan.requireAdaptiveEvidence) {
+			if (plan.modes.includes("nn-features") && plan.requireAdaptiveEvidence) {
 				assert(
 					adaptiveEventCount > 0,
 					"Adaptive mode produced no solver or frame-pass runtime evidence",

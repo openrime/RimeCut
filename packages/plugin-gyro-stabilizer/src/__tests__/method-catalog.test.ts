@@ -8,6 +8,7 @@ import {
 	setActiveGyroMethodCatalog,
 } from "../method-catalog";
 import { createGyroStabilizerSkill } from "../skill";
+import { buildParams } from "../scene";
 import { buildStabilizationParams } from "../params";
 
 const publicCatalog: GyroMethodCatalog = {
@@ -53,6 +54,51 @@ const publicCatalog: GyroMethodCatalog = {
 };
 
 describe("active gyro provider method catalog", () => {
+	test("fixed-view rendering always uses the constrained solver even for a legacy draft", () => {
+		setActiveGyroMethodCatalog({
+			...publicCatalog,
+			smoothing: publicCatalog.smoothing.map((m) =>
+				m.id === "default" ? { ...m, fixedViewMethod: "plain" } : m,
+			),
+		});
+		try {
+			const asset = {
+				width: 960,
+				height: 720,
+				gyro: {
+					hasImu: true,
+					lensProfile: { cameraMatrix: [320, 320, 480, 360] },
+				},
+			};
+			const settings = {
+				"gyro.smoothingMethod": "default",
+				"gyro.fixedView": true,
+				"gyro.fov": 0.83,
+			};
+			expect(buildParams(settings, asset)).toMatchObject({
+				smoothingMethod: 0,
+				fixedView: true,
+				lensCorrectionAmount: 0,
+				fov: 0.83,
+			});
+			expect(
+				buildParams({ ...settings, "gyro.lensCorrectionAmount": 0.53 }, asset)
+					.lensCorrectionAmount,
+			).toBe(0.53);
+			expect(
+				buildParams({ ...settings, "gyro.fixedViewPreview": true }, asset),
+			).toMatchObject({ smoothingMethod: 0, fixedView: true });
+			expect(
+				buildParams(settings, { ...asset, panoramic: true }).fixedView,
+			).toBe(false);
+			expect(
+				buildParams(settings, { ...asset, gyro: { hasImu: true } }).fixedView,
+			).toBe(false);
+		} finally {
+			setActiveGyroMethodCatalog(null);
+		}
+	});
+
 	test("drives Public UI options from the selected provider", () => {
 		setActiveGyroMethodCatalog(publicCatalog);
 		expect(getAvailableGyroModes()).toEqual(["offline"]);

@@ -21,6 +21,8 @@ Components/hooks and managers connect product interactions; domain adaptation in
 
 Server-side responsibilities of site routes and APIs are not the editing core. Tauri avoids Next.js service dependencies through shims. Public API packages, feature frameworks, Providers, and model packages are consumed through workspace exports; current Provider combinations are assembled through explicit registration/catalogs rather than spreading vendor imports into product UI.
 
+The shared Projects header exposes `.rimp` import through a square outline file-import icon button beside New Project. Its localized import label supplies the accessible name and hover title; the decorative icon is hidden from assistive technology. The control stays disabled while project data initializes or an import runs, and opens the existing `.rimp` file input and store import flow before navigating to the imported editor.
+
 ## Sub-boundaries and Dependency Wiring
 
 Shared components/hooks/UI stores in `web-interaction-state` submit business intent through `web-editor-core`, without owning another project. Timeline gestures, snapping, and animation-channel entry points belong to `web-timeline-interaction`, with core evaluation still in Rust; template archives, bindings, and asset remapping belong to `web-template-assets`.

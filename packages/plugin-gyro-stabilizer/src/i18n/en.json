@@ -1,4 +1,9 @@
 {
+	"field.fixed_view_outside": "The stabilized path crosses the image edge at this view.",
+	"field.missing_rs": "Verified covered frames. Frames missing RS samples:",
+	"field.fixed_view": "Optimize for a fixed source view",
+	"field.retained_view": "Width and height retained",
+	"field.optimize_view": "Optimize stabilization",
 	"auto_fov.cancel": "Cancel scan",
 	"auto_fov.label": "Auto FOV",
 	"auto_fov.scanning": "Checking source frames…",

@@ -56,6 +56,7 @@ import type {
 } from "@rimecut/panorama-contract";
 import {
 	getEffectivePanoramaCalibration,
+	needsFrameCenterCorrections,
 	readPanoramaStitchSettings,
 } from "@rimecut/panorama-contract";
 import { PanoramaContinuity } from "./continuity";
@@ -597,9 +598,7 @@ const panoramaFeature: RimeCutFeatureModule = {
 						const frameCenterCorrections =
 							assetId !== undefined &&
 							rsCorrections &&
-							(requestedStitchMode === "adaptive" ||
-								requestedStitchMode === "intelligent" ||
-								requestedStitchMode === "disflow")
+							needsFrameCenterCorrections(requestedStitchMode)
 								? host.stabilizer.getRollingShutterCorrections(
 										assetId,
 										timestampUs,
@@ -1048,9 +1047,7 @@ const panoramaFeature: RimeCutFeatureModule = {
 								: undefined;
 						const frameCenterCorrections =
 							runtimeSupportsMode &&
-							(requestedStitchMode === "adaptive" ||
-								requestedStitchMode === "intelligent" ||
-								requestedStitchMode === "disflow") &&
+							needsFrameCenterCorrections(requestedStitchMode) &&
 							assetId !== undefined &&
 							rsCorrections
 								? host.stabilizer.getRollingShutterCorrections(

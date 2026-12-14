@@ -117,7 +117,7 @@ const setPanoramaParams: PluginToolFactory = {
 		"All fields optional — only provided fields are updated. " +
 		"Auto-pauses playback if running. " +
 		"Sphere fov is horizontal coverage H, within 1–359° and the distortion domain; AVM fov: 1–180°. AVM follow distance: 1–8 metres. Distortion: 0 to 1. Pan/Tilt/Roll: unbounded (multi-turn allowed for keyframed camera moves). " +
-		"Stitch modes: direct, adaptive, intelligent (AI stitching with static-scene enhancement), and disflow (optical flow stitching), subject to runtime availability.",
+		"Stitch modes: direct, nn-features (adaptive feature points), and opflow (adaptive optical flow), subject to runtime availability.",
 	parameters: {
 		type: "object",
 		properties: {
@@ -158,7 +158,7 @@ const setPanoramaParams: PluginToolFactory = {
 			},
 			stitchMode: {
 				type: "string",
-				enum: ["direct", "adaptive", "intelligent", "disflow"],
+				enum: ["direct", "nn-features", "opflow"],
 				description: "Stitch algorithm",
 			},
 		},
@@ -246,15 +246,13 @@ const setPanoramaParams: PluginToolFactory = {
 			) {
 				return {
 					success: false,
-					message: `Unavailable panorama stitch mode. Available: ${getAvailableStitchModes()
-						.map((mode) => (mode === "intelligent" ? "AI拼接" : mode))
-						.join(", ")}.`,
+					message: `Unavailable panorama stitch mode. Available: ${getAvailableStitchModes().join(
+						", ",
+					)}.`,
 				};
 			}
 			paramUpdates["panorama.stitchMode"] = args.stitchMode;
-			changes.push(
-				`stitch=${args.stitchMode === "intelligent" ? "AI拼接" : args.stitchMode}`,
-			);
+			changes.push(`stitch=${args.stitchMode}`);
 		}
 
 		if (
@@ -367,7 +365,7 @@ const getPanoramaStatus: PluginToolFactory = {
 			PANORAMA_MODE_OPTIONS.find((o) => o.value === mode)?.label ?? mode;
 		return {
 			success: true,
-			message: `Panorama: ${label}, view angle ${data.fov}°${mode === "avm" ? `, distance ${data.avmDistance}m` : ""}, stitch=${data.stitchMode === "intelligent" ? "AI拼接" : data.stitchMode}, pan=${data.pan}° tilt=${data.tilt}° roll=${data.roll}°.`,
+			message: `Panorama: ${label}, view angle ${data.fov}°${mode === "avm" ? `, distance ${data.avmDistance}m` : ""}, stitch=${data.stitchMode}, pan=${data.pan}° tilt=${data.tilt}° roll=${data.roll}°.`,
 			data,
 		};
 	},
@@ -393,9 +391,7 @@ export const panoramaSkill: PluginAgentSkill = {
 - "AVM" is a rider-behind bowl reprojection, with default tilt=+30°, horizontal FOV=100° and avmDistance=4 metres. The source camera is assumed 1.5m above ground, and the virtual eye 2.5m high and 1–8m behind the source (panorama.avmDistance). The approximate bowl has a 4m flat radius and bend 0.08 beyond it. All source lenses share one optical center, with no lens translations. This is not measured depth: objects above the bowl and uneven terrain can distort. Distortion is inert; existing pan/tilt/roll and stabilization still apply.
 - Use set_panorama_params to fine-tune FOV, avmDistance, distortion, pan/tilt/roll, stitch mode; use batch_keyframes on panorama.avmDistance for an independent animated follow distance.
 - For clip-bound camera movements use the panorama-movement-design skill and its canonical templates; calibrated tiny-planet presets use tilt=+90° for the verified ground-centered start. Do not infer orientation from the legacy static mode default.
-- Stitch mode "adaptive" blends dual-lens seams more smoothly than "direct".
-- AI拼接 uses the stitch mode ID "intelligent" and shares the seam brightness and color correction setting with Adaptive.
-- AI stitching uses "intelligent" and applies the static-scene EMA enhancement in its temporal filter.
+- Adaptive stitching uses "nn-features" for feature points with static-scene enhancement or "opflow" for optical flow.
 - Sphere fov is actual HFOV H (1–359° within its reachable distortion domain). Distortion e: 0 pinhole, 1 stereographic. H/e are the only authored lens channels; V is derived internally. Automatic zoom follows an anchored reversible path; playback evaluates stored H/e directly.
 - Clip-bound movements are edited in the movement lane (duration, FOV retuning and Bézier easing). Do not write batch_keyframes onto channels already owned by a movement range. Use batch_keyframes only for independent manual animation; set_panorama_params edits base params, not movement curves.
 - If the transport is playing when set_panorama_mode or set_panorama_params runs, playback is paused automatically before the write; the returned message spells this out so the user is not surprised.`,

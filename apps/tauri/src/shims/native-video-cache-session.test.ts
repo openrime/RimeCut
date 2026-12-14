@@ -396,6 +396,73 @@ test("playback fills a bounded stereo queue without presentation feedback", asyn
 	await cache.releaseAll();
 });
 
+test.each([
+	[30, 0],
+	[60, 0],
+	[100, 0],
+	[120, 0],
+	[100, 2],
+])("playback drains expired stereo lookahead at %i fps from sample %i", async (frameRate, firstSample) => {
+	const samples = new Map<string, number>();
+	const retired: string[] = [];
+	const invoke: typeof invokeNative = async (_plugin, command, ...args) => {
+		if (command === "media_open")
+			return { ...VIDEO_INFO, frameRate, videoTrackCount: 2 } as never;
+		if (command === "media_decode_frame") {
+			const payload = args[0] as {
+				mediaId: string;
+				timeSecs: number;
+				sequential?: boolean;
+			};
+			const sample = payload.sequential
+				? (samples.get(payload.mediaId) ?? 0) + 1
+				: Math.round(payload.timeSecs * frameRate);
+			samples.set(payload.mediaId, sample);
+			return {
+				textureId: `${payload.mediaId}:sample-${sample}`,
+				timestampSecs: sample / frameRate,
+				durationSecs: 1 / frameRate,
+				sampleIndex: sample,
+			} as never;
+		}
+		return undefined as never;
+	};
+	const cache = new NativeVideoCache(invoke, "windows", async (id, retain) => {
+		if (retain) retired.push(id);
+	});
+	const request = { mediaId: "expired-stereo", source: SOURCE };
+	try {
+		await cache.getFrameAt({ ...request, time: firstSample / frameRate });
+		cache.setPlaybackActive(true);
+		await cache.getFrameAt({ ...request, time: firstSample / frameRate });
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		let frontier = cache.getHeldFrameSourceSeconds(request.mediaId);
+		expect(frontier).toBeCloseTo((firstSample + 4) / frameRate, 6);
+		// A delayed display tick can land exactly beyond all three queued
+		// intervals. Repeating that frontier must not pin a full stale FIFO.
+		for (let iteration = 0; iteration < 4; iteration++) {
+			if (frontier === null) throw new Error("missing playback frontier");
+			// Playback transports the frontier through integer Rust ticks.
+			await cache.getFrameAt({
+				...request,
+				time: Math.round(frontier * 120_000) / 120_000,
+			});
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			const next = cache.getHeldFrameSourceSeconds(request.mediaId);
+			expect(next).not.toBeNull();
+			expect(next ?? 0).toBeGreaterThan(frontier);
+			frontier = next;
+		}
+		// Both eyes of skipped outputs retire together.
+		for (const sample of [firstSample + 1, firstSample + 2])
+			expect(
+				retired.filter((id) => id.endsWith(`:sample-${sample}`)),
+			).toHaveLength(2);
+	} finally {
+		await cache.releaseAll();
+	}
+});
+
 test("native decode overlaps publication with one bounded successor pair", async () => {
 	const requests: number[] = [];
 	let conversions = 0;
