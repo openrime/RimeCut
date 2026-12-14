@@ -65,6 +65,7 @@ const ASPECT_RATIO_OPTIONS: { label: string; value: AspectRatio }[] = [
 	{ label: "16:9", value: "16:9" },
 	{ label: "9:16", value: "9:16" },
 	{ label: "1:1", value: "1:1" },
+	{ label: "3:4", value: "3:4" },
 	{ label: "4:5", value: "4:5" },
 ];
 

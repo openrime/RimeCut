@@ -71,6 +71,17 @@ import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { injectionDispatcher } from "@/lib/plugins/dispatcher";
 import { exportImageAsset } from "@/lib/media/export-image-asset";
 import { isExportSaveTargetPickerSupported } from "@/lib/export/save-target";
+import {
+	MEDIA_ORGANIZATION_EXTENSION,
+	MEDIA_ROOT_FOLDER_ID,
+	createMediaFolder,
+	folderChildren,
+	readMediaOrganization,
+	removeMediaFolder,
+	updateMediaFolder,
+	type MediaFolder,
+	type MediaOrganization,
+} from "@/lib/media/folders";
 
 export function MediaView() {
 	const t = useT("editor.panels");
@@ -91,6 +102,60 @@ export function MediaView() {
 	const [isProcessing, setIsProcessing] = useState(false);
 	const [progress, setProgress] = useState(0);
 	const [selectedIds, setSelectedIds] = useState<string[]>([]);
+	const [currentFolderId, setCurrentFolderId] = useState(MEDIA_ROOT_FOLDER_ID);
+	const organization = useMemo(
+		() => readMediaOrganization(activeProject?.settings),
+		[activeProject?.settings],
+	);
+	const currentFolder = organization.folders.find(
+		(folder) => folder.id === currentFolderId,
+	) ??
+		organization.folders[0] ?? {
+			id: MEDIA_ROOT_FOLDER_ID,
+			name: "Media",
+			parentId: MEDIA_ROOT_FOLDER_ID,
+		};
+	const childFolders = folderChildren(organization, currentFolder.id);
+	const persistOrganization = useCallback(
+		(value: MediaOrganization) => {
+			void editor.project
+				.updateSettingsExtension({
+					key: MEDIA_ORGANIZATION_EXTENSION,
+					value,
+				})
+				.catch((error) =>
+					toast.error(
+						error instanceof Error
+							? error.message
+							: "Failed to update media folders",
+					),
+				);
+		},
+		[editor.project],
+	);
+	const handleCreateFolder = useCallback(() => {
+		const name = window.prompt(t("assets.folders.create_prompt"));
+		if (name)
+			persistOrganization(
+				createMediaFolder(organization, name, currentFolder.id),
+			);
+	}, [currentFolder.id, organization, persistOrganization, t]);
+	const handleDeleteFolder = useCallback(() => {
+		if (currentFolder.id === MEDIA_ROOT_FOLDER_ID) return;
+		persistOrganization(removeMediaFolder(organization, currentFolder.id));
+		setCurrentFolderId(currentFolder.parentId);
+	}, [currentFolder, organization, persistOrganization]);
+	const handleRenameFolder = useCallback(() => {
+		if (currentFolder.id === MEDIA_ROOT_FOLDER_ID) return;
+		const name = window.prompt(
+			t("assets.folders.rename_prompt"),
+			currentFolder.name,
+		);
+		if (name)
+			persistOrganization(
+				updateMediaFolder(organization, currentFolder.id, { name }),
+			);
+	}, [currentFolder, organization, persistOrganization, t]);
 
 	const handleSelectionChange = useCallback(
 		(state: { selectedIds: string[] }) => setSelectedIds(state.selectedIds),
@@ -122,6 +187,15 @@ export function MediaView() {
 							asset,
 						});
 						if (saved) savedAssets.push(saved);
+					}
+					if (
+						savedAssets.length > 0 &&
+						currentFolder.id !== MEDIA_ROOT_FOLDER_ID
+					) {
+						const assetFolderIds = { ...organization.assetFolderIds };
+						for (const asset of savedAssets)
+							assetFolderIds[asset.id] = currentFolder.id;
+						persistOrganization({ ...organization, assetFolderIds });
 					}
 					return {
 						uploadedCount: savedAssets.length,
@@ -200,7 +274,12 @@ export function MediaView() {
 	};
 
 	const filteredMediaItems = useMemo(() => {
-		const filtered = mediaFiles.filter((item) => !item.ephemeral);
+		const filtered = mediaFiles.filter(
+			(item) =>
+				!item.ephemeral &&
+				(organization.assetFolderIds[item.id] ?? MEDIA_ROOT_FOLDER_ID) ===
+					currentFolder.id,
+		);
 
 		filtered.sort((a, b) => {
 			let valueA: string | number;
@@ -233,7 +312,13 @@ export function MediaView() {
 		});
 
 		return filtered;
-	}, [mediaFiles, mediaSortBy, mediaSortOrder]);
+	}, [
+		currentFolder.id,
+		mediaFiles,
+		mediaSortBy,
+		mediaSortOrder,
+		organization.assetFolderIds,
+	]);
 	const orderedMediaIds = useMemo(() => {
 		return filteredMediaItems.map((item) => item.id);
 	}, [filteredMediaItems]);
@@ -255,19 +340,38 @@ export function MediaView() {
 						onImport={openFilePicker}
 						selectedCount={selectedIds.length}
 						onDeleteSelected={handleRemoveSelected}
+						onCreateFolder={handleCreateFolder}
+						onDeleteFolder={handleDeleteFolder}
+						onRenameFolder={handleRenameFolder}
+						folders={organization.folders}
+						currentFolderId={currentFolder.id}
+						onMoveSelected={(folderId) => {
+							const assetFolderIds = { ...organization.assetFolderIds };
+							for (const id of selectedIds) assetFolderIds[id] = folderId;
+							persistOrganization({ ...organization, assetFolderIds });
+						}}
 					/>
 				}
 				className={cn(isDragOver && "bg-accent/30")}
 				contentClassName="h-full"
 				{...dragProps}
 			>
+				<FolderNavigation
+					folders={childFolders}
+					currentFolder={currentFolder}
+					onOpen={(folder) => setCurrentFolderId(folder.id)}
+					onRoot={() => setCurrentFolderId(MEDIA_ROOT_FOLDER_ID)}
+					onParent={() => setCurrentFolderId(currentFolder.parentId)}
+				/>
 				{isDragOver || filteredMediaItems.length === 0 ? (
-					<MediaDragOverlay
-						isVisible={true}
-						isProcessing={isProcessing}
-						progress={progress}
-						onClick={openFilePicker}
-					/>
+					childFolders.length === 0 || isDragOver ? (
+						<MediaDragOverlay
+							isVisible={true}
+							isProcessing={isProcessing}
+							progress={progress}
+							onClick={openFilePicker}
+						/>
+					) : null
 				) : (
 					<SelectableSurface
 						ariaLabel={t("assets.header.aria")}
@@ -637,6 +741,12 @@ function MediaActions({
 	onImport,
 	selectedCount,
 	onDeleteSelected,
+	onCreateFolder,
+	onDeleteFolder,
+	onRenameFolder,
+	folders,
+	currentFolderId,
+	onMoveSelected,
 }: {
 	mediaViewMode: MediaViewMode;
 	setMediaViewMode: (mode: MediaViewMode) => void;
@@ -647,11 +757,45 @@ function MediaActions({
 	onImport: () => void;
 	selectedCount: number;
 	onDeleteSelected: (event: React.MouseEvent) => void;
+	onCreateFolder: () => void;
+	onDeleteFolder: () => void;
+	onRenameFolder: () => void;
+	folders: MediaFolder[];
+	currentFolderId: string;
+	onMoveSelected: (folderId: string) => void;
 }) {
 	const t = useT("editor.panels");
 	return (
 		<div className="flex flex-wrap items-center gap-1.5">
 			<TooltipProvider>
+				<Button
+					size="sm"
+					variant="ghost"
+					onClick={onCreateFolder}
+					disabled={isProcessing}
+				>
+					{t("assets.folders.new")}
+				</Button>
+				{currentFolderId !== MEDIA_ROOT_FOLDER_ID && (
+					<Button
+						size="sm"
+						variant="ghost"
+						onClick={onDeleteFolder}
+						disabled={isProcessing}
+					>
+						{t("assets.folders.delete")}
+					</Button>
+				)}
+				{currentFolderId !== MEDIA_ROOT_FOLDER_ID && (
+					<Button
+						size="sm"
+						variant="ghost"
+						onClick={onRenameFolder}
+						disabled={isProcessing}
+					>
+						{t("assets.folders.rename")}
+					</Button>
+				)}
 				{selectedCount > 0 && (
 					<Tooltip>
 						<TooltipTrigger asChild>
@@ -672,6 +816,25 @@ function MediaActions({
 							</p>
 						</TooltipContent>
 					</Tooltip>
+				)}
+				{selectedCount > 0 && folders.length > 1 && (
+					<DropdownMenu>
+						<DropdownMenuTrigger asChild>
+							<Button size="sm" variant="ghost">
+								{t("assets.folders.move")}
+							</Button>
+						</DropdownMenuTrigger>
+						<DropdownMenuContent align="end">
+							{folders.map((folder) => (
+								<DropdownMenuItem
+									key={folder.id}
+									onClick={() => onMoveSelected(folder.id)}
+								>
+									{folder.name}
+								</DropdownMenuItem>
+							))}
+						</DropdownMenuContent>
+					</DropdownMenu>
 				)}
 				<Tooltip>
 					<TooltipTrigger asChild>
@@ -764,6 +927,46 @@ function MediaActions({
 				<HugeiconsIcon icon={CloudUploadIcon} />
 				{t("assets.actions.import")}
 			</Button>
+		</div>
+	);
+}
+
+function FolderNavigation({
+	folders,
+	currentFolder,
+	onOpen,
+	onRoot,
+	onParent,
+}: {
+	folders: MediaFolder[];
+	currentFolder: MediaFolder;
+	onOpen: (folder: MediaFolder) => void;
+	onRoot: () => void;
+	onParent: () => void;
+}) {
+	const t = useT("editor.panels");
+	return (
+		<div className="mb-3 flex flex-wrap items-center gap-1.5 border-b pb-2">
+			<Button size="sm" variant="ghost" onClick={onRoot}>
+				{t("assets.folders.root")}
+			</Button>
+			{currentFolder.id !== MEDIA_ROOT_FOLDER_ID && (
+				<Button size="sm" variant="ghost" onClick={onParent}>
+					..
+				</Button>
+			)}
+			<span className="text-muted-foreground">/</span>
+			<span className="text-sm font-medium">{currentFolder.name}</span>
+			{folders.map((folder) => (
+				<Button
+					key={folder.id}
+					size="sm"
+					variant="ghost"
+					onClick={() => onOpen(folder)}
+				>
+					{folder.name}
+				</Button>
+			))}
 		</div>
 	);
 }

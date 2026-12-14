@@ -41,7 +41,7 @@ export type TemplateCategory =
 	| "frame"
 	| "watermark";
 
-export type AspectRatio = "16:9" | "9:16" | "1:1" | "4:5";
+export type AspectRatio = "16:9" | "9:16" | "1:1" | "3:4" | "4:5";
 
 // ---------------------------------------------------------------------------
 // Template Parameter System

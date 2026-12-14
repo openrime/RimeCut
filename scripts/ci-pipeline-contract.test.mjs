@@ -226,6 +226,16 @@ test("desktop release platforms build independently and publish one shared relea
 		"desktop-darwin-aarch64",
 	);
 	assert.ok(
+		macos.jobs.build.steps.some((step) =>
+			step.run?.includes("--target aarch64-apple-darwin --bundles dmg"),
+		),
+	);
+	assert.ok(
+		windows.jobs.build.steps.some((step) =>
+			step.run?.includes("--target x86_64-pc-windows-msvc --bundles nsis"),
+		),
+	);
+	assert.ok(
 		macos.jobs.build.steps.some(
 			(step) =>
 				step.name === "Verify Apple Silicon release host" &&
