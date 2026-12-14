@@ -1034,14 +1034,17 @@ export class NativeVideoCache {
 			);
 		}
 		if (!front) return null;
+		// Exact scene preparation consumes one atomic decoded sample, matching
+		// realtime playback without a second lookup into the mutable rear cache.
+		const sample: DecodedFrame = rear ? { ...front, pairedRear: rear } : front;
 		// Publish the pair synchronously: no reader observes a front from this
 		// tick beside a rear from the previous one, and a failed rear decode
 		// withdraws the old rear instead of resurrecting it.
-		this.frameCache.set(sessionKey, front as CachedFrame);
+		this.frameCache.set(sessionKey, sample as CachedFrame);
 		if (rear) this.rearFrameCache.set(sessionKey, rear as CachedFrame);
 		else this.rearFrameCache.delete(sessionKey);
 		if (videoTrack === 1) return rear;
-		return front;
+		return sample;
 	}
 
 	clearVideo({ mediaId }: { mediaId: string }): void {
