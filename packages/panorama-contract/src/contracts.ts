@@ -16,6 +16,7 @@
  * (the layout in `packDirectParams` is Direct's; Adaptive uses its own).
  */
 
+import type { NativeLumaPair } from "@rimecut/api";
 import type { DualLensCalibration } from "@rimecut/media-telemetry";
 
 // Resolve @rimecut/api so the module augmentation below can register
@@ -311,6 +312,7 @@ export interface PanoramaStitchPrepareContext {
 	readonly onCaptureReady?: (slot: 0 | 1, orderedPlayback?: boolean) => void;
 	/** Decoded primary and rear samples for this preparation. Borrowed until prepare returns. */
 	readonly decodedStereoFrames?: readonly [VideoFrame, VideoFrame];
+	readonly takeNativeLumaPair?: () => Promise<NativeLumaPair | undefined>;
 	readonly instanceKey: string;
 	/**
 	 * Host surface this frame belongs to (preview, project cover, export,

@@ -213,6 +213,8 @@ pub fn run() {
                 commands::gpu_upload_lut3d_texture,
                 commands::gpu_take_frame_readbacks,
                 commands::gpu_run_program_passes,
+                commands::gpu_arm_native_luma,
+                commands::gpu_take_native_luma,
                 commands::gpu_reset_program_resources,
                 commands::gpu_release_session_resources,
                 commands::gpu_has_surface,
