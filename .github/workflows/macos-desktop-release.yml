@@ -1,0 +1,112 @@
+name: macOS desktop release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release-hour:
+        description: Shared UTC release identity (YYYY-MM-DD-HH); use the same value for Windows
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release-${{ inputs['release-hour'] }}
+  cancel-in-progress: false
+
+jobs:
+  identity:
+    runs-on: ubuntu-24.04
+    outputs:
+      built-at: ${{ steps.identity.outputs.built-at }}
+      version: ${{ steps.identity.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - id: identity
+        env:
+          RELEASE_HOUR: ${{ inputs['release-hour'] }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const pkg = JSON.parse(fs.readFileSync('./package.json', 'utf8'));
+          const suffix = process.env.RELEASE_HOUR;
+          if (!/^\d{4}-\d{2}-\d{2}-\d{2}$/.test(suffix)) throw new Error('release-hour must be YYYY-MM-DD-HH in UTC');
+          const builtAt = Date.parse(`${suffix.slice(0, 10)}T${suffix.slice(11)}:00:00Z`) / 1000;
+          if (!Number.isSafeInteger(builtAt) || new Date(builtAt * 1000).toISOString().slice(0, 13).replace('T', '-') !== suffix) throw new Error('release-hour is not a valid UTC hour');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `built-at=${builtAt}\nversion=${pkg.version}-${suffix}\n`);
+          NODE
+  build:
+    needs: identity
+    runs-on: macos-15
+    env:
+      RIMECUT_UPDATE_BUILT_AT: ${{ needs.identity.outputs.built-at }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify Apple Silicon release host
+        run: test "$(uname -m)" = arm64
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: rustup target add wasm32-unknown-unknown aarch64-apple-darwin
+      - uses: jetli/wasm-pack-action@v0.4.0
+        with:
+          version: v0.13.1
+      - run: node scripts/build-wasm.mjs
+      - run: node scripts/with-bun.mjs bun install --frozen-lockfile
+      - run: node scripts/desktop-release.mjs prepare
+      - run: node scripts/with-bun.mjs bun run build:tauri -- --target aarch64-apple-darwin --bundles dmg --config ../../.stage/desktop-release.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-darwin-aarch64
+          include-hidden-files: true
+          path: .cargo-targets/**/bundle/dmg/*.dmg
+          if-no-files-found: error
+  publish:
+    needs: [identity, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RIMECUT_UPDATE_BUILT_AT: ${{ needs.identity.outputs.built-at }}
+      VERSION: ${{ needs.identity.outputs.version }}
+      TAG: v${{ needs.identity.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-darwin-aarch64
+          path: installer
+      - shell: bash
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "RimeCut $VERSION" --notes "Desktop release $VERSION"
+          else
+            release_target=$(gh release view "$TAG" --json targetCommitish --jq .targetCommitish)
+            if [[ "$release_target" != "$GITHUB_SHA" ]]; then
+              echo "Release $TAG targets $release_target, not this workflow commit $GITHUB_SHA" >&2
+              exit 1
+            fi
+          fi
+          gh release upload "$TAG" installer/*.dmg --clobber
+          mkdir -p artifacts
+          gh release download "$TAG" --dir artifacts --pattern '*.exe' --pattern '*.dmg' --clobber
+          assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          if grep -Eq '_x64-setup\.exe$' <<<"$assets" && grep -Eq '_aarch64\.dmg$' <<<"$assets"; then
+            node scripts/desktop-release.mjs manifest
+            gh release upload "$TAG" artifacts/latest.json --clobber
+            gh release edit "$TAG" --draft=false --prerelease=false --latest
+          else
+            echo "macOS installer uploaded to draft $TAG; run windows-desktop-release with the same release-hour to complete publication."
+          fi

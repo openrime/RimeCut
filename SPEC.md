@@ -11,6 +11,8 @@ references: [rimecut-architecture]
 
 ## Product Goals
 
+Project canvas settings offer a 3:4 portrait preset at 1080×1440. Saved templates also accept 3:4, and template preview and instantiation resolve that ratio to the same canvas dimensions.
+
 Desktop updates are a release advisory: one startup check and a manual About check compare the distributor version, build time and supported platform. A status-bar chip opens About; Open release downloads opens the distributor-owned Releases page in the default browser. Users download and run the ordinary installer themselves. The application does not download, unpack, execute or restart for an update. There is no updater plugin, signature/key requirement or in-place OTA feed. Metadata contains only version, pub_date, validated tag and platform names; release URLs are composed from build-owned configuration rather than remote response URLs. Public GitHub and downstream channels remain independent; lower base versions and stale same-base builds are ignored.
 
 
@@ -39,7 +41,7 @@ One public Rust core owns platform-neutral project, editing, media, time and ren
 ## Product Boundaries
 
 
-All macOS CI and desktop release jobs use Apple Silicon only. The release matrix builds Windows x86_64 and macOS aarch64 on macos-15, verifies the macOS host is arm64, and rejects Intel macOS assets from the complete Public updater manifest.
+All macOS CI and desktop release jobs use Apple Silicon only. Separate Windows and macOS release workflows build Windows x86_64 and macOS aarch64 on macos-15, verify the macOS host is arm64, and reject Intel macOS assets from the complete Public updater manifest.
 
 The Apple Silicon-only encoder probe uses macos-15 and asserts uname -m is arm64 before Chrome starts, so Intel runners cannot enter the evidence set. GitHub retired macos-14 on 2026-11-02.
 

@@ -52,6 +52,7 @@ The page-exit prompt reads save manager dirty state and calls project-exit prepa
 ## UI Stores and Command Entry Points
 
 [editor-store](../stores/editor-store.ts) manages initialization flags and presets; [timeline-store](../stores/timeline-store.ts) manages snapping, ripple-edit toggle, and expanded state.
+The shared project settings panel includes the 3:4 portrait canvas preset (1080×1440) alongside the existing canvas presets.
 [preview-store](../stores/preview-store.ts) persists guides, grid, bookmark overlays, and scope visibility, and migrates old display settings.
 Persistence scope is determined by each store's partialize/migration; display preferences are not project schema or an entry for persisting resource handles.
 [actions/types](../lib/actions/types.ts) defines command parameters and trigger source; [registry](../lib/actions/registry.ts) provides bind/unbind/invoke.

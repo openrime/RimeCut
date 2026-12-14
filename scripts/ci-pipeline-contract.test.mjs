@@ -188,24 +188,37 @@ test("encoder probe is restricted to Apple Silicon macOS", () => {
 	);
 });
 
-test("desktop release builds macOS only on Apple Silicon", () => {
-	const release = Bun.YAML.parse(
+test("desktop release workflows keep Windows and Apple Silicon builds separate", () => {
+	const macRelease = Bun.YAML.parse(
 		readFileSync(
-			resolve(repositoryRoot, ".github/workflows/desktop-release.yml"),
+			resolve(repositoryRoot, ".github/workflows/macos-desktop-release.yml"),
 			"utf8",
 		),
 	);
-	const mac = release.jobs.build.strategy.matrix.include.filter((entry) =>
-		entry.runner.startsWith("macos"),
+	const windowsRelease = Bun.YAML.parse(
+		readFileSync(
+			resolve(repositoryRoot, ".github/workflows/windows-desktop-release.yml"),
+			"utf8",
+		),
 	);
-	assert.deepEqual(mac, [
-		{ runner: "macos-15", target: "aarch64-apple-darwin", bundles: "dmg" },
-	]);
-	assert.equal(release.jobs.build.needs, "identity");
-	assert.equal(release.jobs.identity.env, undefined);
-	assert.equal(release.jobs.build.env.TAURI_SIGNING_PRIVATE_KEY, undefined);
+	assert.equal(macRelease.jobs.build["runs-on"], "macos-15");
+	assert.equal(windowsRelease.jobs.build["runs-on"], "windows-latest");
+	assert.equal(macRelease.jobs.build.needs, "identity");
+	assert.equal(windowsRelease.jobs.build.needs, "identity");
+	assert.equal(macRelease.jobs.identity.env, undefined);
+	assert.equal(macRelease.jobs.build.env.TAURI_SIGNING_PRIVATE_KEY, undefined);
 	assert.ok(
-		release.jobs.build.steps.some(
+		macRelease.jobs.build.steps.some((step) =>
+			step.run?.includes("--target aarch64-apple-darwin --bundles dmg"),
+		),
+	);
+	assert.ok(
+		windowsRelease.jobs.build.steps.some((step) =>
+			step.run?.includes("--target x86_64-pc-windows-msvc --bundles nsis"),
+		),
+	);
+	assert.ok(
+		macRelease.jobs.build.steps.some(
 			(step) =>
 				step.name === "Verify Apple Silicon release host" &&
 				step.run.includes('test "$(uname -m)" = arm64'),
