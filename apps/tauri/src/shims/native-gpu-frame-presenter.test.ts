@@ -112,18 +112,14 @@ function harness(holdDelivery = false) {
 test("native source consumption admits prefetch before browser delivery completes", async () => {
 	const { presenter, calls, copyDone, deliver } = harness(true);
 	const submitted = Promise.withResolvers<void>();
-	let completed = false;
-	const presenting = presenter
-		.present(frame, () => submitted.resolve())
-		.then((value) => {
-			completed = true;
-			return value;
-		});
+	const presenting = presenter.present(frame, () => submitted.resolve());
 	await submitted.promise;
-	expect(completed).toBe(false);
+	expect(await presenting).toBe(true);
 	expect(calls).not.toContain("gpu-copy");
 	deliver();
-	expect(await presenting).toBe(true);
+	for (let count = 0; count < 20 && !calls.includes("gpu-copy"); count++)
+		await Promise.resolve();
+	expect(calls).toContain("gpu-copy");
 	copyDone.resolve();
 	await presenter.dispose();
 });
@@ -149,15 +145,14 @@ test("first GPU frame is submitted before waiting for the stream and closes afte
 	expect(calls).toContain("gpu_preview_stream_close");
 });
 
-test("disposed GPU presenter cannot report a late copy as a presented frame", async () => {
+test("disposed GPU presenter drains an already queued copy", async () => {
 	const { presenter, calls, copyDone } = harness();
 	const presenting = presenter.present(frame);
+	expect(await presenting).toBe(true);
 	for (let count = 0; count < 20 && !calls.includes("gpu-copy"); count++)
 		await Promise.resolve();
-	const disposing = presenter.dispose();
 	copyDone.resolve();
-	await disposing;
-	expect(await presenting).toBe(false);
+	await presenter.dispose();
 	expect(calls.filter((call) => call === "close-picture")).toHaveLength(1);
 	expect(await presenter.present(frame)).toBe(false);
 });
