@@ -20,7 +20,7 @@ const EXPECTED_PATH_SET_SHA256 =
 	"a9604af4e9e6dfc680913e6a3d6fdeffa0263864f930a0c18617e5343514250b";
 const EXPECTED_DOMAIN_COUNTS = new Map([
 	["plugin-api", 2],
-	["panorama-controlpts-ts", 22],
+	["panorama-ts", 22],
 	["controlpts-rust-dll", 39],
 	["web-renderer", 14],
 	["preview-media-storage", 15],
