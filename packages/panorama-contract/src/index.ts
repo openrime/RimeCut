@@ -17,6 +17,7 @@ export {
 	PANORAMA_INTERMEDIATE_ERP_OUTPUT_TAP_ID,
 	PANORAMA_SPHERE_SOURCE_PREFIX,
 	PANORAMA_OUTPUT_CAMERA_CONTRACT,
+	needsFrameCenterCorrections,
 	readPanoramaStitchSettings,
 } from "./contracts";
 

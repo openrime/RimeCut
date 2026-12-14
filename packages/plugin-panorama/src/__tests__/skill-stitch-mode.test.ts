@@ -5,7 +5,7 @@ import { setAvailableStitchModes } from "../stitch-mode-availability";
 
 afterEach(() => setAvailableStitchModes(["direct"]));
 
-test("stitch tool accepts available AI mode, preserves params and rejects unavailable modes", async () => {
+test("stitch tool accepts available feature-point mode, preserves params and rejects unavailable modes", async () => {
 	const updates: Parameters<PluginToolHost["updateElements"]>[0][] = [];
 	let pauses = 0;
 	const host: PluginToolHost = {
@@ -31,22 +31,24 @@ test("stitch tool accepts available AI mode, preserves params and rejects unavai
 		(tool) => tool.name === "set_panorama_params",
 	);
 	if (!tool) throw new Error("Missing panorama parameter tool");
-	setAvailableStitchModes(["direct", "intelligent"]);
+	setAvailableStitchModes(["direct", "nn-features"]);
 	expect(
-		(await tool.execute({ elementId: "clip", stitchMode: "intelligent" }, host))
+		(await tool.execute({ elementId: "clip", stitchMode: "nn-features" }, host))
 			.success,
 	).toBe(true);
 	expect(updates[0]?.updates[0]?.patch.params).toEqual({
 		"panorama.fov": 100,
-		"panorama.stitchMode": "intelligent",
+		"panorama.stitchMode": "nn-features",
 	});
 	setAvailableStitchModes(["direct"]);
 	for (const mode of [
-		"intelligent",
+		"nn-features",
 		"intelligent-temporal-c",
 		"intelligent-temporal-a1",
 		"intelligent-static-ema",
 		"intelligent-temporal",
+		"intelligent",
+		"surf-features",
 		"adaptive",
 		"unknown",
 	]) {

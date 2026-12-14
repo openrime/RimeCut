@@ -253,7 +253,7 @@ export interface PanoramaStitchFrameContext {
  * shared async preparation, and `reset`/`dispose` release provider state.
  */
 export interface PanoramaStitchRuntime {
-	/** Stitch-mode literals this runtime accepts (e.g. `"adaptive"`). */
+	/** Stitch-mode literals this runtime accepts (e.g. `"nn-features"`). */
 	readonly stitchModes: readonly string[];
 	isAvailable(): boolean;
 	/**
@@ -535,6 +535,10 @@ export type PanoramaProviderSetting = PanoramaProviderSettingBase &
 		  }
 	);
 
+export function needsFrameCenterCorrections(mode: string): boolean {
+	return mode === "nn-features" || mode === "opflow";
+}
+
 /** Keep the frame inputs identical for the main-thread preview and Worker. */
 export function readPanoramaStitchSettings(
 	params: Readonly<Record<string, unknown>>,
@@ -544,8 +548,8 @@ export function readPanoramaStitchSettings(
 	"colorCorrectionEnabled" | "colorCorrectionMethod" | "softAlphaMaskEnabled"
 > {
 	const colorPrefix =
-		mode === "disflow"
-			? "panorama.disflow.colorCorrection"
+		mode === "opflow"
+			? "panorama.opflow.colorCorrection"
 			: "panorama.colorCorrection";
 	const method = params[`${colorPrefix}.method`];
 	return {

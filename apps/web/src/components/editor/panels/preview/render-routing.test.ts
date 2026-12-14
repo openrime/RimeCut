@@ -81,7 +81,7 @@ test("routes pano clips by the placement of the provider serving their mode", ()
 		},
 	];
 	expect(
-		hasWorkerIncompatibleVisuals(track("adaptive"), workerOnlyDirect),
+		hasWorkerIncompatibleVisuals(track("nn-features"), workerOnlyDirect),
 	).toBe(true);
 	expect(
 		hasWorkerIncompatibleVisuals(track("custom-mode"), workerOnlyDirect),
@@ -90,16 +90,15 @@ test("routes pano clips by the placement of the provider serving their mode", ()
 		false,
 	);
 
-	// A provider that declares Worker support keeps adaptive on the Worker.
 	expect(
-		hasWorkerIncompatibleVisuals(track("adaptive"), {
+		hasWorkerIncompatibleVisuals(track("nn-features"), {
 			panoramaSupportsWorkerPreview: () => true,
 		}),
 	).toBe(false);
 
 	// No declaration at all: conservative main-thread placement.
 	expect(
-		hasWorkerIncompatibleVisuals(track("adaptive"), {
+		hasWorkerIncompatibleVisuals(track("nn-features"), {
 			panoramaSupportsWorkerPreview: () => false,
 		}),
 	).toBe(true);
@@ -146,8 +145,8 @@ test("routes causal gyro modes by active provider Worker compatibility", () => {
 	}
 });
 
-test("transitions the preview surface back to main thread for adaptive mode", () => {
-	const route = (stitchMode: "direct" | "adaptive") =>
+test("transitions the preview surface back to main thread for a main-only feature-point provider", () => {
+	const route = (stitchMode: "direct" | "nn-features") =>
 		shouldUseWorkerPreviewForScene({
 			isWorkerSurfaceSession: true,
 			decodeBackend: "web",
@@ -169,7 +168,7 @@ test("transitions the preview surface back to main thread for adaptive mode", ()
 	// Direct remains on the Worker surface; selecting Adaptive detaches that
 	// surface so the main-thread provider can contribute its backend descriptor.
 	expect(route("direct")).toBe(true);
-	expect(route("adaptive")).toBe(false);
+	expect(route("nn-features")).toBe(false);
 	expect(route("direct")).toBe(true);
 });
 

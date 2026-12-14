@@ -88,7 +88,7 @@ test("Worker presentation finalizes the prepared surface's provider and awaits i
 	const finalized: string[] = [];
 	const readback = Promise.withResolvers<readonly []>();
 	const runtime: PanoramaStitchRuntime = {
-		stitchModes: ["adaptive", "intelligent"],
+		stitchModes: ["opflow", "nn-features"],
 		isAvailable: () => true,
 		async dispose() {},
 		async prepareFrame(ctx) {
@@ -113,8 +113,8 @@ test("Worker presentation finalizes the prepared surface's provider and awaits i
 		{
 			panoramaProviderModule: {
 				modes: new Map([
-					["adaptive", { provider: directPanoramaStitchProvider, runtime }],
-					["intelligent", { provider: directPanoramaStitchProvider, runtime }],
+					["opflow", { provider: directPanoramaStitchProvider, runtime }],
+					["nn-features", { provider: directPanoramaStitchProvider, runtime }],
 				]),
 				providers: [directPanoramaStitchProvider],
 				shaders: [],
@@ -138,7 +138,7 @@ test("Worker presentation finalizes the prepared surface's provider and awaits i
 					trackCount: 2,
 				},
 			},
-			params: { "panorama.stitchMode": "intelligent" },
+			params: { "panorama.stitchMode": "nn-features" },
 			localTime: 0,
 			elementLocalTime: 0,
 			sourceTextureId: "front",
@@ -154,9 +154,9 @@ test("Worker presentation finalizes the prepared surface's provider and awaits i
 		await injectionDispatcher.dispatchAsync("render.prepareFrame", {
 			...prepare,
 			surfaceId: "export",
-			params: { "panorama.stitchMode": "adaptive" },
+			params: { "panorama.stitchMode": "opflow" },
 		});
-		expect(prepared).toEqual(["preview:intelligent", "export:adaptive"]);
+		expect(prepared).toEqual(["preview:nn-features", "export:opflow"]);
 		let submitted = 0;
 		const feedback = {
 			instanceKey: "clip",
@@ -185,7 +185,7 @@ test("Worker presentation finalizes the prepared surface's provider and awaits i
 			...feedback,
 			surfaceId: "export",
 		});
-		expect(finalized).toEqual(["preview:intelligent", "export:adaptive"]);
+		expect(finalized).toEqual(["preview:nn-features", "export:opflow"]);
 		await injectionDispatcher.dispatchAsync("render.framePresented", {
 			...feedback,
 			presented: false,
@@ -937,7 +937,7 @@ test("worker panorama telemetry reaches the main-thread diagnostics store", asyn
 		surfaceId: "preview",
 		frameIndex: 42,
 		ptsUs: 1_400_000,
-		values: { mode: "intelligent", seamAlpha: 0.05 },
+		values: { mode: "nn-features", seamAlpha: 0.05 },
 	} as const;
 
 	await createWorkerHeadlessEngine(worker);

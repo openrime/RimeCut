@@ -18,6 +18,7 @@ import type {
 } from "@rimecut/panorama-contract";
 import {
 	getEffectivePanoramaCalibration,
+	needsFrameCenterCorrections,
 	readPanoramaStitchSettings,
 } from "@rimecut/panorama-contract";
 import type { EffectPass } from "@/lib/effects/types";
@@ -269,9 +270,7 @@ export function buildWorkerPanoramaFrame({
 				})
 			: undefined;
 	const frameCenterCorrections =
-		(lookup.mode === "adaptive" ||
-			lookup.mode === "intelligent" ||
-			lookup.mode === "disflow") &&
+		needsFrameCenterCorrections(lookup.mode) &&
 		rollingShutterCorrections &&
 		mediaId
 			? runtime.getRollingShutterCorrections?.(mediaId, timestampUs, {

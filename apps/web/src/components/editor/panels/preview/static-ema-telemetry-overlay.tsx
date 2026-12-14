@@ -53,7 +53,7 @@ export function StaticEmaTelemetryOverlay({
 	const telemetry = samples.findLast(
 		(sample) =>
 			sample.channel === "temporal-ema" &&
-			sample.values.mode === "intelligent" &&
+			sample.values.mode === "nn-features" &&
 			sample.previewSessionId === previewSessionId &&
 			frameIdentity.has(
 				JSON.stringify([
