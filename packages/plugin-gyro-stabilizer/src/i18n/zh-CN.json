@@ -1,4 +1,9 @@
 {
+	"field.fixed_view_outside": "当前视野下，候选增稳轨迹超出画面边界。",
+	"field.missing_rs": "已验证有效帧，缺少 RS 样本的帧数",
+	"field.fixed_view": "按固定视野优化",
+	"field.retained_view": "宽高保留比例",
+	"field.optimize_view": "优化增稳",
 	"auto_fov.cancel": "取消扫描",
 	"auto_fov.label": "自动 FOV",
 	"auto_fov.scanning": "正在检查源视频帧…",

@@ -1,4 +1,9 @@
 {
+	"field.fixed_view_outside": "La trayectoria estabilizada supera el borde de la imagen con este encuadre.",
+	"field.missing_rs": "Fotogramas verificados. Fotogramas sin datos RS",
+	"field.fixed_view": "Optimizar con campo de visión fijo",
+	"field.retained_view": "Ancho y alto conservados",
+	"field.optimize_view": "Optimizar estabilización",
 	"tab.label": "Estabilizador",
 	"section.fusion": "Fusión de sensores",
 	"section.smoothing": "Suavizado",

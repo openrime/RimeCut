@@ -1,4 +1,9 @@
 {
+	"field.fixed_view_outside": "この画角では補正後の映像が画像の端を越えます。",
+	"field.missing_rs": "有効フレームを確認済み。RS サンプル不足のフレーム数",
+	"field.fixed_view": "固定画角で最適化",
+	"field.retained_view": "幅と高さの保持率",
+	"field.optimize_view": "手ぶれ補正を最適化",
 	"tab.label": "スタビライザー",
 	"section.fusion": "センサーフュージョン",
 	"section.smoothing": "スムージング",

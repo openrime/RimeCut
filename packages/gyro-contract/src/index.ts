@@ -43,6 +43,12 @@ export interface GyroFusionMethodDescriptor {
 }
 
 export interface GyroSmoothingMethodDescriptor {
+	readonly fixedViewMethod?: string;
+	/** Provider-selected retained-view ratios for this asset, in UI order. */
+	readonly fixedViewFraming?: {
+		readonly defaultFov: number;
+		readonly presets: readonly number[];
+	};
 	readonly id: string;
 	readonly label: string;
 	readonly wasmMethod: number;
@@ -345,6 +351,8 @@ export interface GyroStabilizerRuntimeParams {
 	readonly fixedYaw: number;
 	readonly fov: number;
 	readonly lensCorrectionAmount: number;
+	readonly fixedView?: boolean;
+	readonly framingPreview?: boolean;
 	readonly width: number;
 	readonly height: number;
 	readonly fps: number;
@@ -450,7 +458,11 @@ export interface GyroFilterProvider {
 }
 
 export type GyroFovResult =
-	| { readonly status: "applied"; readonly fov: number }
+	| {
+			readonly status: "applied";
+			readonly fov: number;
+			readonly missingFrames?: number;
+	  }
 	| { readonly status: "missing_timing" | "no_fit" | "no_smoothing" };
 
 export interface GyroFovProvider {
