@@ -369,6 +369,15 @@
 				"project": "Project",
 				"use_profile": "Use profile"
 			}
+		},
+		"folders": {
+			"new": "Nieuwe map",
+			"delete": "Map verwijderen",
+			"move": "Verplaatsen naar",
+			"root": "Media",
+			"create_prompt": "Mapnaam",
+			"rename": "Hernoemen",
+			"rename_prompt": "Nieuwe mapnaam"
 		}
 	},
 	"properties": {

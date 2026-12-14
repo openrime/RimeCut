@@ -955,6 +955,21 @@ export class ProjectManager {
 		);
 	}
 
+	async updateSettingsExtension({
+		key,
+		value,
+	}: {
+		key: string;
+		value: unknown;
+	}): Promise<void> {
+		const settings = this.active?.settings;
+		if (!settings) return;
+		const extensions = { ...(settings.extensions ?? {}) };
+		if (value === undefined) delete extensions[key];
+		else extensions[key] = value;
+		await this.updateSettings({ settings: { extensions } });
+	}
+
 	beginSettingsDraft(): void {
 		if (!this.active) throw new Error("No active project");
 		if (this.settingsDraft)
