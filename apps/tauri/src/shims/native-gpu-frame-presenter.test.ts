@@ -25,7 +25,7 @@ const frame: FrameDescriptor = {
 	items: [],
 };
 
-function harness(holdDelivery = false) {
+function harness(holdDelivery = false, ringUnavailable = false) {
 	const calls: string[] = [];
 	const delivered = Promise.withResolvers<MediaStream>();
 	const copyDone = Promise.withResolvers<void>();
@@ -97,6 +97,7 @@ function harness(holdDelivery = false) {
 		if (command === "gpu_preview_stream_open")
 			return { streamId: "stream", epoch: 3 };
 		if (command === "gpu_preview_stream_present") {
+			if (ringUnavailable) return { ready: false, epoch: 3 };
 			if (!holdDelivery) deliver();
 			return { ready: true, epoch: 3, sequence: 1 };
 		}
@@ -108,6 +109,14 @@ function harness(holdDelivery = false) {
 		presenter: new NativeGpuFramePresenter(canvas, device, invokeCommand),
 	};
 }
+
+test("native ring backpressure fails over instead of waiting indefinitely", async () => {
+	const { presenter } = harness(false, true);
+	await expect(presenter.present(frame)).rejects.toThrow(
+		"native preview ring remained unavailable",
+	);
+	await presenter.dispose();
+});
 
 test("native source consumption admits prefetch before browser delivery completes", async () => {
 	const { presenter, calls, copyDone, deliver } = harness(true);

@@ -19,6 +19,8 @@ interface OpenStream {
 	epoch: number;
 }
 
+const PRESENT_BACKPRESSURE_TIMEOUT_MS = 250;
+
 interface PendingPresentation {
 	stream: OpenStream;
 	streamReady: Promise<void>;
@@ -147,7 +149,10 @@ export class NativeGpuFramePresenter {
 		const streamReady = this.streamReady;
 		if (!stream || !streamReady || this.disposed) return false;
 		const sequence = ++this.sequence;
-		const deadline = performance.now() + 5000;
+		// WebCodecs keeps decode and presentation decoupled. A native TextureStream
+		// ring that cannot admit a slot must therefore fail over promptly instead
+		// of holding the render queue behind an unbounded browser/GPU wait.
+		const deadline = performance.now() + PRESENT_BACKPRESSURE_TIMEOUT_MS;
 		while (!this.disposed && this.stream === stream) {
 			const result = await this.invokeCommand<{
 				ready: boolean;
@@ -166,8 +171,11 @@ export class NativeGpuFramePresenter {
 				this.startDeliveryPump();
 				return true;
 			}
-			if (performance.now() >= deadline)
-				throw new Error("native preview ring remained unavailable");
+			if (performance.now() >= deadline) {
+				throw new Error(
+					`native preview ring remained unavailable for ${PRESENT_BACKPRESSURE_TIMEOUT_MS}ms`,
+				);
+			}
 			await new Promise<void>((resolve) => setTimeout(resolve, 1));
 		}
 		return false;
