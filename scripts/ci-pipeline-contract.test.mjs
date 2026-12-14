@@ -188,27 +188,70 @@ test("encoder probe is restricted to Apple Silicon macOS", () => {
 	);
 });
 
-test("desktop release builds macOS only on Apple Silicon", () => {
-	const release = Bun.YAML.parse(
+test("desktop release platforms build independently and publish one shared release", () => {
+	const windows = Bun.YAML.parse(
 		readFileSync(
-			resolve(repositoryRoot, ".github/workflows/desktop-release.yml"),
+			resolve(repositoryRoot, ".github/workflows/windows-desktop-release.yml"),
 			"utf8",
 		),
 	);
-	const mac = release.jobs.build.strategy.matrix.include.filter((entry) =>
-		entry.runner.startsWith("macos"),
+	const macos = Bun.YAML.parse(
+		readFileSync(
+			resolve(repositoryRoot, ".github/workflows/macos-desktop-release.yml"),
+			"utf8",
+		),
 	);
-	assert.deepEqual(mac, [
-		{ runner: "macos-15", target: "aarch64-apple-darwin", bundles: "dmg" },
-	]);
-	assert.equal(release.jobs.build.needs, "identity");
-	assert.equal(release.jobs.identity.env, undefined);
-	assert.equal(release.jobs.build.env.TAURI_SIGNING_PRIVATE_KEY, undefined);
+	assert.deepEqual(Object.keys(windows.on), ["workflow_dispatch"]);
+	assert.deepEqual(Object.keys(macos.on), ["workflow_dispatch"]);
+	assert.equal(
+		windows.on.workflow_dispatch.inputs["release-hour"].required,
+		true,
+	);
+	assert.equal(
+		macos.on.workflow_dispatch.inputs["release-hour"].required,
+		true,
+	);
+	assert.equal(windows.jobs.build["runs-on"], "windows-latest");
+	assert.equal(macos.jobs.build["runs-on"], "macos-15");
+	assert.equal(windows.jobs.build.needs, "identity");
+	assert.equal(macos.jobs.build.needs, "identity");
+	assert.equal(windows.jobs.build.env.TAURI_SIGNING_PRIVATE_KEY, undefined);
+	assert.equal(macos.jobs.build.env.TAURI_SIGNING_PRIVATE_KEY, undefined);
+	assert.equal(
+		windows.jobs.build.steps.at(-1).with.name,
+		"desktop-windows-x86_64",
+	);
+	assert.equal(
+		macos.jobs.build.steps.at(-1).with.name,
+		"desktop-darwin-aarch64",
+	);
 	assert.ok(
-		release.jobs.build.steps.some(
+		macos.jobs.build.steps.some(
 			(step) =>
 				step.name === "Verify Apple Silicon release host" &&
 				step.run.includes('test "$(uname -m)" = arm64'),
 		),
 	);
+	for (const workflow of [windows, macos]) {
+		assert.equal(workflow.concurrency["cancel-in-progress"], false);
+		assert.ok(workflow.concurrency.group.includes("release-hour"));
+		assert.deepEqual(workflow.jobs.publish.needs, ["identity", "build"]);
+		assert.ok(
+			workflow.jobs.publish.steps.some((step) =>
+				step.run?.includes("gh release download"),
+			),
+		);
+		assert.ok(
+			workflow.jobs.publish.steps.some((step) =>
+				step.run?.includes('--draft --target "$GITHUB_SHA"'),
+			),
+		);
+		assert.ok(
+			workflow.jobs.publish.steps.some((step) =>
+				step.run?.includes("desktop-release.mjs manifest"),
+			),
+		);
+	}
+	assert.ok(!Object.hasOwn(windows.jobs.build, "strategy"));
+	assert.ok(!Object.hasOwn(macos.jobs.build, "strategy"));
 });
