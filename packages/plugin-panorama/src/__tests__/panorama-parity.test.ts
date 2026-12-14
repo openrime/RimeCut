@@ -127,7 +127,7 @@ function resolvePanoramaPasses({
 	// Both consumers see the same inputs while the inspector takes the Direct route.
 	const statefulProvider = {
 		...directPanoramaStitchProvider,
-		stitchModes: ["adaptive"] as const,
+		stitchModes: ["nn-features"] as const,
 		buildRenderFrame: () => ({ passes: [] }),
 	};
 	const registeredProviders = spherePreview
@@ -244,7 +244,7 @@ describe("Panorama Feature Module render.frame", () => {
 			),
 			params: {
 				"panorama.mode": "avm",
-				"panorama.stitchMode": "adaptive",
+				"panorama.stitchMode": "nn-features",
 				"panorama.pan": 90,
 				"panorama.tilt": 30,
 				"gyro.enabled": true,

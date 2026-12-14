@@ -4,7 +4,7 @@
  * Resolution key is `(capability, stitchMode)`: the framework never picks a
  * single winning provider and never owns a mode list. A build exposes exactly
  * the modes its registered providers implement — the Public build ships
- * `direct`, a Premium build adds `adaptive` / `intelligent`.
+ * `direct`, a Premium build adds `nn-features` / `opflow`.
  */
 import type {
 	PanoramaStitchProvider,
@@ -97,7 +97,7 @@ export function hasStitchProviders(): boolean {
  * Normalise a stored `panorama.stitchMode` value.
  *
  * An explicit stored mode is returned unchanged even when this build does not
- * serve it: silently switching a project from `direct` to `adaptive` (or the
+ * serve it: silently switching a project from `direct` to `nn-features` (or the
  * reverse) would change the picture behind the user's back. Callers resolve
  * the provider for the returned mode and fall back to the stateless base when
  * there is none. `null` means the project has no mode and no provider exists.

@@ -1,7 +1,7 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-  Run the real-media Direct -> Adaptive -> Direct actual-frame capture against a
+  Run the real-media Direct -> Feature Points -> Direct actual-frame capture against a
   running (or newly launched) RimeCut host.
 
 .DESCRIPTION
@@ -51,7 +51,7 @@ param(
 	[int]$Port = 4445,
 	[int]$DevPort = 5173,
 	[int]$FrameCount = 10,
-	[string]$Modes = "direct,adaptive,direct",
+	[string]$Modes = "direct,nn-features,direct",
 	[int[]]$Indices = @(),
 	[string]$DurationSeconds,
 	[string]$Fps,

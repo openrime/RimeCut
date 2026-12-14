@@ -16,19 +16,28 @@ import { StorageService } from "../service";
 import { IndexedDBAdapter } from "../indexeddb-adapter";
 import matrix from "../../../../../../packages/api/__tests__/fixtures/document-preservation-matrix.json";
 
-test("actual host serialization retains a versioned canonical checkpoint and reopening preserves all unknown envelopes", async () => {
+test.each([
+	"direct",
+	"nn-features",
+	"opflow",
+])("actual host serialization of %s retains a versioned canonical checkpoint and reopening preserves all unknown envelopes", async (mode) => {
 	const document = structuredClone(matrix.seed) as ProjectDocument;
 	const reference = document.scenes[0];
 	const scene = (reference.payload.scenePayload ?? reference.payload) as TScene;
 	const stitchSettings = {
-		"panorama.stitchMode": "intelligent",
+		"panorama.stitchMode": mode,
 		"panorama.colorCorrection.enabled": true,
 		"panorama.colorCorrection.method": "disflow",
-		"panorama.intelligent.softAlphaMask.enabled": true,
-		"panorama.adaptive.softAlphaMask.enabled": false,
+		"panorama.opflow.colorCorrection.enabled": true,
+		"panorama.opflow.colorCorrection.method": "existing",
+		"panorama.nn-features.softAlphaMask.enabled": true,
 	};
 	Object.assign(scene.tracks.main.elements[0].params, stitchSettings);
 	let stored: unknown;
+	const all = spyOn(IndexedDBAdapter.prototype, "getAll").mockResolvedValue([]);
+	const get = spyOn(IndexedDBAdapter.prototype, "get").mockImplementation(
+		async () => structuredClone(stored),
+	);
 	const write = spyOn(IndexedDBAdapter.prototype, "set").mockImplementation(
 		async (_id, value) => {
 			stored = structuredClone(value);
@@ -72,16 +81,11 @@ test("actual host serialization retains a versioned canonical checkpoint and reo
 			!("document" in saved)
 		)
 			throw new Error("invalid stored checkpoint");
-		const reopened = await projectToHeadlessDocument(
-			{
-				...project,
-				headlessDocumentBundle: {
-					bundleVersion: 1,
-					document: saved.document as ProjectDocument,
-				},
-			},
-			"web",
-		);
+		const restored = await new StorageService().loadProject({
+			id: document.projectId,
+		});
+		if (!restored) throw new Error("could not reopen saved project");
+		const reopened = await projectToHeadlessDocument(restored.project, "web");
 		expect(reopened).toEqual(document);
 		const reopenedReference = reopened.scenes[0];
 		const reopenedScene = (reopenedReference.payload.scenePayload ??
@@ -113,6 +117,8 @@ test("actual host serialization retains a versioned canonical checkpoint and reo
 			await session.dispose();
 		}
 	} finally {
+		all.mockRestore();
+		get.mockRestore();
 		write.mockRestore();
 	}
 });

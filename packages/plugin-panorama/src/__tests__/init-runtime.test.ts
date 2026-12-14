@@ -48,8 +48,8 @@ function adaptiveProvider(overrides: Record<string, unknown> = {}) {
 	return {
 		...directPanoramaStitchProvider,
 		id: "org.example.adaptive",
-		label: "adaptive",
-		stitchModes: ["direct", "adaptive"],
+		label: "nn-features",
+		stitchModes: ["direct", "nn-features"],
 		...overrides,
 	};
 }
@@ -91,7 +91,7 @@ function prepareContext({
 	instanceKey = "clip",
 	sourceInstanceKey = instanceKey,
 	surfaceId,
-	mode = "adaptive",
+	mode = "nn-features",
 	params = {},
 	sourcePtsUs = 1_000_000,
 	frameIndex = 3,
@@ -148,7 +148,7 @@ test("old output-camera providers are rejected before runtime init and Direct re
 	try {
 		await panoramaFeature.init?.(services);
 		expect(initialized).toBe(false);
-		expect(getStitchProviderForMode("adaptive")).toBeNull();
+		expect(getStitchProviderForMode("nn-features")).toBeNull();
 		expect(getStitchProviderForMode("direct")).toBe(
 			directPanoramaStitchProvider,
 		);
@@ -218,8 +218,8 @@ test("runtime init receives the shared readback and resource seams", async () =>
 			runtimeContext?.resetProgramResources as (
 				namespace?: string,
 			) => Promise<void>
-		)("adaptive");
-		expect(resets).toEqual(["adaptive"]);
+		)("nn-features");
+		expect(resets).toEqual(["nn-features"]);
 	} finally {
 		await panoramaFeature.dispose?.();
 	}
@@ -228,7 +228,7 @@ test("runtime init receives the shared readback and resource seams", async () =>
 test("prepareFrame receives readbacks and exact frame identity", async () => {
 	const calls: unknown[] = [];
 	const runtime: PanoramaStitchRuntime = {
-		stitchModes: ["direct", "adaptive"],
+		stitchModes: ["direct", "nn-features"],
 		isAvailable: () => true,
 		prepareFrame: (ctx) => {
 			calls.push(ctx);
@@ -264,7 +264,7 @@ test("prepareFrame receives readbacks and exact frame identity", async () => {
 				sourcePtsUs: 2_000_000,
 				sourceWidth: 1280,
 				sourceHeight: 720,
-				requestedStitchMode: "adaptive",
+				requestedStitchMode: "nn-features",
 				frameIndex: 13,
 				readbacks,
 			},
@@ -278,7 +278,7 @@ test("prepare frame carries the host output size and this frame's rear sample", 
 	const calls: PanoramaStitchPrepareContext[] = [];
 	const registrations: PrepareTextureRegistration[] = [];
 	const runtime: PanoramaStitchRuntime = {
-		stitchModes: ["direct", "adaptive"],
+		stitchModes: ["direct", "nn-features"],
 		isAvailable: () => true,
 		prepareFrame: (ctx) => {
 			calls.push(ctx);
@@ -328,7 +328,7 @@ test("prepare frame carries the host output size and this frame's rear sample", 
 	try {
 		await prepareHandler().handle({
 			...prepareContext({
-				mode: "adaptive",
+				mode: "nn-features",
 				instanceKey: "main/clip",
 				sourceInstanceKey: "__scene:4:|main/clip",
 			}),
@@ -396,7 +396,7 @@ test("prepare and projection consume stereo snapshot A after the current cache a
 	const registrations: PrepareTextureRegistration[] = [];
 	const provider = adaptiveProvider({
 		initRuntime: async () => ({
-			stitchModes: ["adaptive"],
+			stitchModes: ["nn-features"],
 			isAvailable: () => true,
 			prepareFrame: (ctx: PanoramaStitchPrepareContext) => {
 				frames.push(ctx.frame);
@@ -428,7 +428,7 @@ test("prepare and projection consume stereo snapshot A after the current cache a
 				id: "pano-asset",
 				panoramic: { projection: "fisheye", needsStitching: true },
 			},
-			params: { "panorama.mode": "erp", "panorama.stitchMode": "adaptive" },
+			params: { "panorama.mode": "erp", "panorama.stitchMode": "nn-features" },
 			resolveParam: (_key: string, _time: number, fallback: number) => fallback,
 			resolveDiscreteParam: (
 				_key: string,
@@ -472,7 +472,7 @@ test("prepare and projection consume stereo snapshot A after the current cache a
 test("seek and mode switch reset provider state before preparing", async () => {
 	const events: string[] = [];
 	const runtime: PanoramaStitchRuntime = {
-		stitchModes: ["adaptive"],
+		stitchModes: ["nn-features"],
 		isAvailable: () => true,
 		prepareFrame: (ctx) => {
 			events.push(`prepare:${ctx.requestedStitchMode}:${ctx.sourcePtsUs}`);
@@ -486,7 +486,7 @@ test("seek and mode switch reset provider state before preparing", async () => {
 		dispose: () => {},
 	};
 	const provider = adaptiveProvider({
-		stitchModes: ["adaptive"],
+		stitchModes: ["nn-features"],
 		async initRuntime() {
 			return runtime;
 		},
@@ -510,10 +510,10 @@ test("seek and mode switch reset provider state before preparing", async () => {
 			prepareContext({ mode: "direct", sourcePtsUs: 1_040_000 }),
 		);
 		expect(events).toEqual([
-			"prepare:adaptive:5000000",
-			"prepare:adaptive:5040000",
+			"prepare:nn-features:5000000",
+			"prepare:nn-features:5040000",
 			"reset:clip",
-			"prepare:adaptive:1000000",
+			"prepare:nn-features:1000000",
 			"reset:clip",
 		]);
 	} finally {
@@ -524,7 +524,7 @@ test("seek and mode switch reset provider state before preparing", async () => {
 test("a capture surface preparing the same occurrence never clears the preview state", async () => {
 	const events: string[] = [];
 	const runtime: PanoramaStitchRuntime = {
-		stitchModes: ["adaptive"],
+		stitchModes: ["nn-features"],
 		isAvailable: () => true,
 		prepareFrame: (ctx) => {
 			events.push(`prepare:${ctx.surfaceId ?? ""}:${ctx.sourcePtsUs}`);
@@ -538,7 +538,7 @@ test("a capture surface preparing the same occurrence never clears the preview s
 		dispose: () => {},
 	};
 	const provider = adaptiveProvider({
-		stitchModes: ["adaptive"],
+		stitchModes: ["nn-features"],
 		async initRuntime() {
 			return runtime;
 		},
@@ -589,7 +589,7 @@ test("a capture surface preparing the same occurrence never clears the preview s
 test("instance continuity reset leaves sibling instances prepared", async () => {
 	const events: string[] = [];
 	const runtime: PanoramaStitchRuntime = {
-		stitchModes: ["direct", "adaptive"],
+		stitchModes: ["direct", "nn-features"],
 		isAvailable: () => true,
 		prepareFrame: (ctx) => {
 			events.push(`prepare:${ctx.instanceKey}:${ctx.sourcePtsUs}`);
@@ -641,7 +641,7 @@ test("instance continuity reset leaves sibling instances prepared", async () => 
 test("prepare skips preparation when the runtime does not serve the mode", async () => {
 	let prepared = 0;
 	const runtime: PanoramaStitchRuntime = {
-		stitchModes: ["adaptive"],
+		stitchModes: ["nn-features"],
 		isAvailable: () => true,
 		prepareFrame: () => {
 			prepared += 1;
@@ -667,9 +667,17 @@ test("prepare skips preparation when the runtime does not serve the mode", async
 		} as never,
 	});
 	try {
-		await prepareHandler().handle(prepareContext({ mode: "direct" }));
+		for (const mode of [
+			"direct",
+			"intelligent",
+			"adaptive",
+			"surf-features",
+			"unknown",
+		]) {
+			await prepareHandler().handle(prepareContext({ mode }));
+		}
 		expect(prepared).toBe(0);
-		await prepareHandler().handle(prepareContext({ mode: "adaptive" }));
+		await prepareHandler().handle(prepareContext({ mode: "nn-features" }));
 		expect(prepared).toBe(1);
 	} finally {
 		await panoramaFeature.dispose?.();
@@ -745,7 +753,7 @@ test("Direct registration keeps the legacy aux and calibration layout", () => {
 
 test("preserves every stitch mode advertised by the active provider", async () => {
 	const premiumProvider = adaptiveProvider({
-		stitchModes: ["direct", "adaptive", "intelligent"],
+		stitchModes: ["direct", "nn-features", "opflow"],
 	});
 	await panoramaFeature.init?.({
 		...hostServices(),
@@ -759,15 +767,23 @@ test("preserves every stitch mode advertised by the active provider", async () =
 	);
 	expect(getAvailableStitchModes()).toEqual([
 		"direct",
-		"adaptive",
-		"intelligent",
+		"nn-features",
+		"opflow",
 	]);
+	const { resolveSelectableStitchMode } = await import(
+		"../stitch-mode-availability"
+	);
+	expect(resolveSelectableStitchMode("nn-features")).toBe("nn-features");
+	expect(resolveSelectableStitchMode("adaptive")).toBe(
+		resolveSelectableStitchMode("unknown"),
+	);
+	expect(getStitchProviderForMode("surf-features")).toBeNull();
 	await panoramaFeature.dispose?.();
 });
 
 test("a runtime-dependent provider without a runtime advertises no modes of its own", async () => {
 	const premiumProvider = adaptiveProvider({
-		stitchModes: ["adaptive", "intelligent"],
+		stitchModes: ["nn-features", "opflow"],
 		async initRuntime() {
 			return null;
 		},
@@ -841,13 +857,13 @@ test("provider-owned settings disappear when the provider is disposed", async ()
 	);
 });
 
-test("saved Adaptive and AI modes fall back to Direct without a matching runtime", async () => {
+test("saved unsupported modes fall back to Direct without a matching runtime", async () => {
 	await panoramaFeature.init?.(hostServices());
 	try {
 		const handler = frameHandler();
 		const params = {
 			"panorama.mode": "erp",
-			"panorama.stitchMode": "intelligent",
+			"panorama.stitchMode": "nn-features",
 		};
 		const context = {
 			params,
@@ -890,7 +906,13 @@ test("saved Adaptive and AI modes fall back to Direct without a matching runtime
 			sourceHeight: 720,
 			exact: false,
 		};
-		for (const mode of ["direct", "adaptive", "intelligent"]) {
+		for (const mode of [
+			"direct",
+			"nn-features",
+			"opflow",
+			"adaptive",
+			"unknown",
+		]) {
 			const savedParams = { ...params, "panorama.stitchMode": mode };
 			const saved = handler.handle({
 				...context,
@@ -909,7 +931,7 @@ test("saved Adaptive and AI modes fall back to Direct without a matching runtime
 test("surface teardown clears continuity and releases provider sessions", async () => {
 	const events: string[] = [];
 	const runtime: PanoramaStitchRuntime = {
-		stitchModes: ["direct", "adaptive"],
+		stitchModes: ["direct", "nn-features"],
 		isAvailable: () => true,
 		prepareFrame: (ctx) => {
 			events.push(`prepare:${ctx.surfaceId ?? ""}:${ctx.sourcePtsUs}`);
