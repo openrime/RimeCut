@@ -74,6 +74,24 @@ struct DeviceFrameCenter {
 
 #[cfg(test)]
 #[test]
+fn covered_offline_transform_uses_the_output_camera_and_requires_full_readout() {
+    let poses = [0.0, 1.0, 0.0, 0.0, 0.0, 80_000.0, 1.0, 0.0, 0.0, 0.0];
+    let mut engine = StabilizerEngine::from_quaternions(&poses, 2);
+    engine.set_lens(3.0, 3.0, 2.2, 1.1, 0.04, 0.0, 0.0, 0.0, 4, 3);
+    engine.replace_smoothed_targets(&poses).unwrap();
+    engine.compute_transforms(30.0, 80.0, 4, 3, 4, 3, 0.85, 20.0, 1.0);
+    for strength in [0.0, 0.5, 1.0] {
+        engine.compute_transforms(30.0, 80.0, 4, 3, 4, 3, 0.85, 20.0, strength);
+        assert_eq!(
+            engine.get_covered_frame_transform(40_000.0),
+            engine.get_frame_transform(40_000.0, 0.0)
+        );
+        assert!(engine.get_covered_frame_transform(5_000.0).is_empty());
+    }
+}
+
+#[cfg(test)]
+#[test]
 fn device_frame_transform_uses_one_recorded_target_for_all_rows() {
     let mut engine = StabilizerEngine::from_quaternions(
         &[-10_000.0, 1.0, 0.0, 0.0, 0.0, 40_000.0, 1.0, 0.0, 0.0, 0.0],
@@ -656,6 +674,25 @@ impl StabilizerEngine {
     /// 对齐 gyroflow at_timestamp：按精确时间戳实时计算帧变换，不使用预计算表。
     pub fn get_frame_transform(&self, timestamp_us: f64, _exposure_time_ms: f64) -> Vec<f32> {
         self.frame_transform_at(timestamp_us, false, None)
+    }
+
+    /// Use the ordinary offline output camera and reject incomplete source-line coverage.
+    #[wasm_bindgen(js_name = getCoveredFrameTransform)]
+    pub fn get_covered_frame_transform(&self, timestamp_us: f64) -> Vec<f32> {
+        let end = self.motion_time_us(timestamp_us);
+        let span = self.motion_readout_us(self.render_frame_readout_time);
+        if self
+            .quaternions
+            .first_key_value()
+            .is_none_or(|(&t, _)| t as f64 > end - span)
+            || self
+                .quaternions
+                .last_key_value()
+                .is_none_or(|(&t, _)| (t as f64) < end)
+        {
+            return Vec::new();
+        }
+        self.get_frame_transform(timestamp_us, 0.0)
     }
 
     /// Source PTS selects TarQ. An explicit center is on the CurQ timebase.
