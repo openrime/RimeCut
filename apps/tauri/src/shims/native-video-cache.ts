@@ -516,12 +516,27 @@ export class NativeVideoCache {
 			this.decodedQueues.get(sessionKey) ??
 			new PlaybackScheduler<CachedFrame>();
 		if (!prefetch && queue.length) {
-			const skipped = queue.discardUntil(
-				(frame) => this.isFrameValid({ frame, time, info }),
-				true,
-			);
-			if (skipped !== null) {
-				const next = queue.dequeue();
+			let selected = -1;
+			for (let index = 0; index < queue.length; index++) {
+				if (this.isFrameValid({ frame: queue[index], time, info })) {
+					selected = index;
+					break;
+				}
+			}
+			if (selected < 0) {
+				const tail = queue[queue.length - 1];
+				const policy = nativeFramePolicy({
+					time,
+					frameRate: info.frameRate,
+					cachedFrameTimestampSeconds: tail.timestamp,
+					cachedFrameDurationSeconds: tail.duration,
+				});
+				if (policy && !policy.valid && time >= tail.timestamp)
+					selected = queue.length - 1;
+			}
+			if (selected >= 0) {
+				const skipped = queue.splice(0, selected);
+				const next = queue.shift();
 				if (next) {
 					this.frameCache.set(sessionKey, next);
 					this.commitDecodedPrimary(sessionKey, next);
