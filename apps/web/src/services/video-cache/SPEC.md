@@ -25,6 +25,7 @@ An empty inventory with existing/initializing pipelines is treated as a loading 
 sourceToken is allocated by MediaSource object reference; generation and token jointly block stale initialization/sampling/notifications.
 Backend epoch changes clear pipelines; cancelPendingSeeks increments generation and seek token, discarding old scheduled results. The cache does not expose a producer identity descriptor; producer selection may vary within the cache.
 Owner|occurrence-scoped sessions remain alive through their owning occurrence; releaseSourceOwner() clears only that owner.
+The occurrence rear-frame cache is tagged with the current session generation and is invalidated when a pipeline is cleared or a source/session is replaced. `getDualFrameAtSync()` may use the cached rear only for that generation; after a seek cancellation or rebuild it must wait for a newly published front/rear pair instead of handing panorama preparation a stale or already-closed rear frame.
 Web warmUp() uses reference-counted pins across membership propagation; its pin remains for 2000 ms on a timer. Native warmUp accepts target media seconds (default 0), reads through the owner-scoped frame path even for an already open session, and returns true only for a current cached frame valid at that target. Invalid targets or stale/missing frames return false; native open/transport errors propagate.
 
 ## Frame and Time Policy

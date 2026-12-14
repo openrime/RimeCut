@@ -74,4 +74,59 @@ describe("Dual-frame acquisition & pairing for overlapping clips (same media)", 
 		expect(frame1_t5.closed).toBe(false);
 		expect(frame1_t10.closed).toBe(false);
 	});
+
+	test("clearing an occurrence invalidates its cached rear sample", () => {
+		const cache = new VideoCache();
+		const mediaId = "pano-media-stale-rear";
+		const rear = new MockVideoFrame(4_960_000);
+		const front = new MockVideoFrame(5_000_000);
+		const mockProducer = {
+			currentRear: rear as unknown as VideoFrame,
+			cancelPendingDecode: () => {},
+			dispose: () => {},
+			peekCurrent: () => ({
+				frame0: front as unknown as VideoFrame,
+				frame1: rear as unknown as VideoFrame,
+				timestamp: 5,
+				duration: 1 / 30,
+				sampleIndex: 150,
+			}),
+			getRearPairAtTime: () => null,
+		};
+		const internal = cache as unknown as {
+			pipelines: Map<string, unknown>;
+			instanceRearFrames: Map<string, unknown>;
+		};
+		const instanceKey = "owner|occurrence";
+		internal.pipelines.set(`${mediaId}::${instanceKey}`, {
+			isDualTrack: true,
+			producer: mockProducer,
+		});
+		internal.instanceRearFrames.set(instanceKey, {
+			generation: 0,
+			rear: {
+				kind: "video-frame",
+				source: rear as unknown as VideoFrame,
+				width: rear.displayWidth,
+				height: rear.displayHeight,
+				timestamp: 4.96,
+			},
+		});
+
+		expect(
+			cache.getDualFrameAtSync({
+				mediaId,
+				time: 5,
+				instanceKey,
+			}),
+		).not.toBeNull();
+		cache.clearVideo({ mediaId });
+		expect(
+			cache.getDualFrameAtSync({
+				mediaId,
+				time: 5,
+				instanceKey,
+			}),
+		).toBeNull();
+	});
 });
