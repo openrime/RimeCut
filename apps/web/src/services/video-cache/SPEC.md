@@ -29,6 +29,8 @@ Web warmUp() uses reference-counted pins across membership propagation; its pin 
 
 ## Frame and Time Policy
 
+The Windows native cache consumes a matching queued pair when available. If the requested time reaches or passes the entire queue's exclusive coverage end, it advances to the latest queued pair and retires both eyes of earlier pairs. This frees capacity for the bounded sequential pump instead of decoding past an untouched full queue and leaving the playback clock pinned to an older tail. The shared Rust policy supplies coverage; future pairs and exact paused sampling retain their existing behavior. Regressions exercise repeated frontier requests at 30, 60, 100 and 120 fps and stereo retirement.
+
 Requested time, WrappedVideoFrame timestamp/duration, and held source seconds are all seconds.
 PairFIFO timestampUs/durationUs and VideoFrame.timestamp are microseconds; sampleIndex is presentation order.
 The synchronous paused path tries held coverage, FIFO advance, then asynchronous scrubSeek; it may return the old held frame while waiting.
