@@ -54,7 +54,7 @@ Seek times out after 8000 ms, diagnosing and unblocking awaiters without guarant
 Initialization failure records a failed key and returns missing frames; only clearing the pipeline/replacing the source permits another initialization attempt.
 Fatal decoder errors clear only the current-generation pipeline, preventing old decoders from killing new sessions.
 For native-path, an available bridge and no explicit web selection can create `native-producer.ts`, passing texture IDs and real decode times.
-Native `cancelPendingSeeks()` advances the shared seek revision and clears staged decode publications; session generations and pending-promise identity prevent stale completion from publishing. `releaseAll()` drains outstanding work before closing native sessions. Web and native use the same playback intent and invalidation contract while their adapters serialize seeks and retire backend-owned resources.
+Native `cancelPendingSeeks()` advances the shared seek revision and clears staged decode publications; session generations and pending-promise identity prevent stale completion from publishing. Web cancellation also returns an active demux iterator when its feed is blocked in `next()`, so a superseded discontinuous seek cannot strand the next seek behind an unwakeable packet read. `releaseAll()` drains outstanding work before closing native sessions. Web and native use the same playback intent and invalidation contract while their adapters serialize seeks and retire backend-owned resources.
 
 ## Decoder Reconstruction and Error Recovery
 
