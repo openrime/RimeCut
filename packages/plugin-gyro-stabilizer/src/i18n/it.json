@@ -1,4 +1,9 @@
 {
+	"field.fixed_view_outside": "La traiettoria stabilizzata supera il bordo dell’immagine con questa inquadratura.",
+	"field.missing_rs": "Fotogrammi verificati. Fotogrammi senza dati RS",
+	"field.fixed_view": "Ottimizza con campo visivo fisso",
+	"field.retained_view": "Larghezza e altezza mantenute",
+	"field.optimize_view": "Ottimizza stabilizzazione",
 	"tab.label": "Stabilizzatore",
 	"section.fusion": "Fusione sensori",
 	"section.smoothing": "Smoothing",

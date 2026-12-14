@@ -1,4 +1,9 @@
 {
+	"field.fixed_view_outside": "Die Bewegung überschreitet bei diesem Bildausschnitt den Bildrand.",
+	"field.missing_rs": "Geprüft. Frames ohne RS-Daten",
+	"field.fixed_view": "Festes Sichtfeld optimieren",
+	"field.retained_view": "Breite und Höhe beibehalten",
+	"field.optimize_view": "Stabilisierung optimieren",
 	"tab.label": "Stabilisator",
 	"section.fusion": "Sensorfusion",
 	"section.smoothing": "Glättung",

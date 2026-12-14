@@ -1,4 +1,9 @@
 {
+	"field.fixed_view_outside": "Het gestabiliseerde pad overschrijdt bij deze uitsnede de beeldrand.",
+	"field.missing_rs": "Frames gecontroleerd. Frames zonder RS-gegevens",
+	"field.fixed_view": "Optimaliseren voor vast beeldveld",
+	"field.retained_view": "Behouden breedte en hoogte",
+	"field.optimize_view": "Stabilisatie optimaliseren",
 	"tab.label": "Stabilisator",
 	"section.fusion": "Sensorfusie",
 	"section.smoothing": "Smoothing",

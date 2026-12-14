@@ -29,6 +29,12 @@ export const stabilizationParams: PluginParamDefinition[] = [
 	},
 
 	{
+		key: "gyro.fixedView",
+		type: "boolean",
+		default: false,
+		label: "plugin.gyro-stabilizer.field.fixed_view",
+	},
+	{
 		key: "gyro.smoothness",
 		type: "number",
 		default: 1.0,

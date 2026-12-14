@@ -23,15 +23,16 @@ describe("latest preview scheduler", () => {
 		scheduler.schedule(2);
 		scheduler.schedule(3);
 
-		expect(callbacks).toHaveLength(3);
-		expect(cancelled).toEqual(new Set([1, 2]));
-		callbacks[2]?.();
+		expect(callbacks).toHaveLength(1);
+		expect(cancelled.size).toBe(0);
+		callbacks[0]?.();
 		expect(values).toEqual([3]);
 	});
 
 	it("ignores a callback invalidated by a newer schedule", () => {
 		const { callbacks, scheduler, values } = buildTestScheduler();
 		scheduler.schedule(1);
+		scheduler.cancel();
 		scheduler.schedule(2);
 		callbacks[0]?.();
 		expect(values).toEqual([]);

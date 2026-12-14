@@ -1,4 +1,9 @@
 {
+	"field.fixed_view_outside": "La trajectoire stabilisée dépasse le bord de l’image avec ce cadrage.",
+	"field.missing_rs": "Images vérifiées. Images sans données RS",
+	"field.fixed_view": "Optimiser à champ fixe",
+	"field.retained_view": "Largeur et hauteur conservées",
+	"field.optimize_view": "Optimiser la stabilisation",
 	"tab.label": "Stabilisateur",
 	"section.fusion": "Fusion de capteurs",
 	"section.smoothing": "Lissage",

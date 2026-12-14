@@ -18,6 +18,7 @@ import {
 	snapToStep,
 } from "@rimecut/api/react";
 import { WavesIcon } from "lucide-react";
+import { FramingSlider } from "./framing-slider";
 import { AutoFovControl } from "./auto-fov-control";
 import { createLatestPreviewScheduler } from "./preview-scheduler";
 import type { LatestPreviewScheduler } from "./preview-scheduler";
@@ -238,6 +239,9 @@ function StabilizerSliderField({
 }) {
 	const { editor, ui } = usePluginHost();
 	const { SectionField, NumberField, Slider } = ui;
+	const framing =
+		paramKey === "gyro.fov" || paramKey === "gyro.lensCorrectionAmount";
+	const ValueSlider = framing ? FramingSlider : Slider;
 	const storedValue = getNum(element, paramKey, defaultValue);
 
 	const value =
@@ -262,16 +266,30 @@ function StabilizerSliderField({
 				{
 					trackId,
 					elementId: element.id,
-					updates: { params: { ...element.params, [paramKey]: clamped } },
+					updates: {
+						params: {
+							...element.params,
+							[paramKey]: clamped,
+							...(framing && {
+								"gyro.framingPreview": true,
+							}),
+						},
+					},
 				},
 			],
 		});
 	};
 	previewValueRef.current = applyPreview;
 	if (schedulerRef.current === null) {
-		schedulerRef.current = createLatestPreviewScheduler((nextValue) =>
-			previewValueRef.current(nextValue),
-		);
+		const update = (value: number) => previewValueRef.current(value);
+		schedulerRef.current = framing
+			? createLatestPreviewScheduler(update)
+			: createLatestPreviewScheduler(
+					update,
+					(callback) => window.setTimeout(callback, 80),
+					(id) => window.clearTimeout(id),
+					true,
+				);
 	}
 	useEffect(() => () => schedulerRef.current?.cancel(), []);
 
@@ -285,7 +303,15 @@ function StabilizerSliderField({
 				{
 					trackId,
 					elementId: element.id,
-					patch: { params: { ...element.params, [paramKey]: nextValue } },
+					patch: {
+						params: {
+							...element.params,
+							[paramKey]: nextValue,
+							...(element.params["gyro.framingPreview"] === true && {
+								"gyro.framingPreview": false,
+							}),
+						},
+					},
 				},
 			],
 		});
@@ -332,14 +358,14 @@ function StabilizerSliderField({
 					isDefault={storedValue === defaultValue}
 				/>
 				{showSlider && (
-					<Slider
+					<ValueSlider
 						disabled={disabled}
 						min={min}
 						max={max}
 						step={step}
 						value={[displayValue]}
 						onValueChange={([v]) => preview(v)}
-						onValueCommit={() => commit(pendingRef.current)}
+						onValueCommit={([v]) => queueMicrotask(() => commit(v))}
 					/>
 				)}
 			</div>
@@ -462,9 +488,26 @@ function StabilizerTabContent({
 		isPanoramic === true,
 		mediaAsset,
 	);
-	const controls = smoothingMethods.find(
+	const smoothing = smoothingMethods.find(
 		(method) => method.id === effectiveMethod,
-	)?.controls;
+	);
+	const controls = smoothing?.controls;
+	const defaultFixedFov =
+		smoothing?.fixedViewFraming?.defaultFov ?? getNum(element, "gyro.fov", 1);
+	const fixedViewAvailable =
+		!isPanoramic &&
+		selection.mode === "offline" &&
+		Boolean(
+			assetId &&
+				source &&
+				fovProvider &&
+				(mediaAsset?.gyro as GyroMetadata | undefined)?.lensProfile &&
+				smoothing?.fixedViewMethod,
+		);
+	const [choosingView, setChoosingView] = useState(false);
+	const fixedView =
+		fixedViewAvailable &&
+		(choosingView || getBool(element, "gyro.fixedView", false));
 	const perAxis = getBool(element, "gyro.perAxis", false);
 	const dumpDebug = getBool(element, "gyro.dumpDebug", false);
 	const rollingShutterEnabled = getBool(
@@ -788,6 +831,83 @@ function StabilizerTabContent({
 										</SelectContent>
 									</Select>
 								</SectionField>
+								{fixedViewAvailable && (
+									<SectionField
+										label={t("plugin.gyro-stabilizer.field.fixed_view")}
+									>
+										<Switch
+											checked={fixedView}
+											onCheckedChange={(checked) => {
+												setChoosingView(checked);
+												if (checked) return;
+												editor.timeline.discardPreviewForElement({
+													elementId: element.id,
+												});
+												editor.timeline.updateElements({
+													updates: [
+														{
+															trackId,
+															elementId: element.id,
+															patch: {
+																params: {
+																	...element.params,
+																	"gyro.fixedView": false,
+																},
+															},
+														},
+													],
+												});
+											}}
+										/>
+									</SectionField>
+								)}
+								{fixedView &&
+									mediaAsset &&
+									assetId &&
+									source &&
+									fovProvider && (
+										<SectionField
+											label={t("plugin.gyro-stabilizer.field.retained_view")}
+										>
+											<AutoFovControl
+												provider={fovProvider}
+												mediaAsset={mediaAsset}
+												assetId={assetId}
+												source={source}
+												timeRangeUs={timeRangeUs}
+												elementId={element.id}
+												key={JSON.stringify([
+													element.id,
+													assetId,
+													timeRangeUs,
+													Object.entries(element.params).filter(
+														([k]) =>
+															![
+																"gyro.fixedView",
+																"gyro.fov",
+																"gyro.lensCorrectionAmount",
+																"gyro.framingPreview",
+															].includes(k),
+													),
+												])}
+												fovPresets={smoothing?.fixedViewFraming?.presets}
+												fixedFov={
+													getBool(element, "gyro.fixedView", false)
+														? getNum(element, "gyro.fov", defaultFixedFov)
+														: defaultFixedFov
+												}
+												fixedLensAmount={getNum(
+													element,
+													"gyro.lensCorrectionAmount",
+													getBool(element, "gyro.fixedView", false) ? 0 : 1,
+												)}
+												elementParams={element.params}
+												optimizeOnOpen={choosingView}
+												onApplied={() => setChoosingView(false)}
+												trackId={trackId}
+											/>
+										</SectionField>
+									)}
 								{controls?.includes("perAxis") && (
 									<SectionField
 										label={t("plugin.gyro-stabilizer.field.per_axis")}
@@ -972,17 +1092,20 @@ function StabilizerTabContent({
 							</SectionHeader>
 							<SectionContent>
 								<SectionFields>
-									<StabilizerSliderField
-										element={element}
-										trackId={trackId}
-										paramKey="gyro.fov"
-										label={t("plugin.gyro-stabilizer.field.fov")}
-										min={0.1}
-										max={1.0}
-										step={0.01}
-										defaultValue={1.0}
-									/>
-									{fovProvider &&
+									{!fixedView && (
+										<StabilizerSliderField
+											element={element}
+											trackId={trackId}
+											paramKey="gyro.fov"
+											label={t("plugin.gyro-stabilizer.field.fov")}
+											min={0.1}
+											max={1.0}
+											step={0.01}
+											defaultValue={1.0}
+										/>
+									)}
+									{!fixedView &&
+										fovProvider &&
 										selection.mode === "offline" &&
 										assetId &&
 										mediaAsset &&
@@ -1002,16 +1125,18 @@ function StabilizerTabContent({
 												trackId={trackId}
 											/>
 										)}
-									<StabilizerSliderField
-										element={element}
-										trackId={trackId}
-										paramKey="gyro.lensCorrectionAmount"
-										label={t("plugin.gyro-stabilizer.field.lens_correction")}
-										min={0}
-										max={1.0}
-										step={0.01}
-										defaultValue={1.0}
-									/>
+									{!fixedView && (
+										<StabilizerSliderField
+											element={element}
+											trackId={trackId}
+											paramKey="gyro.lensCorrectionAmount"
+											label={t("plugin.gyro-stabilizer.field.lens_correction")}
+											min={0}
+											max={1.0}
+											step={0.01}
+											defaultValue={1.0}
+										/>
+									)}
 								</SectionFields>
 							</SectionContent>
 						</Section>
@@ -1252,6 +1377,7 @@ export function stabilizerTab(ctx: PropertyTabContext): PluginPropertyTab {
 		icon: <WavesIcon size={16} />,
 		content: ({ trackId }) => (
 			<StabilizerTabContent
+				key={element.id}
 				element={element}
 				trackId={trackId}
 				timeRangeUs={[Math.min(fromUs, endUs), Math.max(fromUs, endUs)]}
