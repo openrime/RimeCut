@@ -1145,17 +1145,6 @@ export class PairedProducer {
 	cancelPendingDecode(): void {
 		this.playbackSchedule.invalidateWork();
 		this.abort = true;
-		// Abort alone does not wake a feed suspended in iterator.next(). Return
-		// active iterators so a superseding discontinuous seek cannot wait behind
-		// an unwakeable packet read. A P0 seek with no active feed keeps its
-		// iterator and can still reuse the configured decoder.
-		if (this.feedLoop !== null) {
-			for (const iterator of [this.iterator0, this.iterator1]) {
-				if (iterator !== null) void iterator.return(undefined);
-			}
-			this.iterator0 = null;
-			this.iterator1 = null;
-		}
 		this.seeking = false;
 		this.clearFirstFrame(true);
 		const resolve = this.seekResolve;
