@@ -19,6 +19,14 @@ interface OpenStream {
 	epoch: number;
 }
 
+const PRESENT_BACKPRESSURE_TIMEOUT_MS = 250;
+
+interface PendingPresentation {
+	stream: OpenStream;
+	streamReady: Promise<void>;
+	frame: FrameDescriptor;
+}
+
 /** Adapts host GPU output to the existing canvas with one render-boundary copy.
  * No frame pixels are returned by a native command. Stream slots are returned
  * only after their VideoFrame consumer closes them.
@@ -35,8 +43,9 @@ export class NativeGpuFramePresenter {
 	private stream: OpenStream | null = null;
 	private streamReady: Promise<void> | null = null;
 	private readonly context: GPUCanvasContext;
-	private admission: Promise<void> = Promise.resolve();
 	private readonly pendingCopies = new Set<Promise<void>>();
+	private readonly pendingPresentations: PendingPresentation[] = [];
+	private deliveryPump: Promise<void> | null = null;
 	private configuredSize: string | null = null;
 	private failure: unknown = null;
 	private preparing: Promise<void> | null = null;
@@ -131,123 +140,134 @@ export class NativeGpuFramePresenter {
 	): Promise<boolean> {
 		if (this.disposed) return false;
 		if (this.failure) throw this.failure;
-		// Serialize only native admission. Browser delivery and GPU completion
-		// overlap in three fixed slots, without allocating a second scheduler.
-		const previous = this.admission;
-		let admitNext: (() => void) | undefined;
-		this.admission = new Promise<void>((resolve) => {
-			admitNext = resolve;
-		});
-		await previous;
-		let stream: OpenStream | null = null;
-		let streamReady: Promise<void> | null = null;
-		try {
-			if (this.disposed) return false;
-			while (this.pendingCopies.size >= 3)
-				await Promise.race(this.pendingCopies);
-			const size = `${frame.width}x${frame.height}`;
-			if (this.size !== null && this.size !== size) await this.closeStream();
-			this.size = size;
-			if (!this.streamReady) await this.open();
-			stream = this.stream;
-			streamReady = this.streamReady;
-			if (!stream || this.disposed) return false;
-			const sequence = ++this.sequence;
-			const deadline = performance.now() + 5000;
-			let submitted = false;
-			while (!this.disposed && this.stream === stream) {
-				const result = await this.invokeCommand<{
-					ready: boolean;
-					sequence?: number;
-					epoch?: number;
-				}>("gpu_preview_stream_present", {
-					streamId: stream.streamId,
-					frame,
-					sequence,
-				});
-				if (result.ready) {
-					if (result.sequence !== sequence || result.epoch !== stream.epoch)
-						throw new Error("native preview submission identity mismatch");
-					submitted = true;
-					onSubmitted?.();
-					break;
-				}
-				if (performance.now() >= deadline)
-					throw new Error("native preview ring remained unavailable");
-				await new Promise<void>((resolve) => setTimeout(resolve, 1));
+		if (this.disposed) return false;
+		const size = `${frame.width}x${frame.height}`;
+		if (this.size !== null && this.size !== size) await this.closeStream();
+		this.size = size;
+		if (!this.streamReady) await this.open();
+		const stream = this.stream;
+		const streamReady = this.streamReady;
+		if (!stream || !streamReady || this.disposed) return false;
+		const sequence = ++this.sequence;
+		// WebCodecs keeps decode and presentation decoupled. A native TextureStream
+		// ring that cannot admit a slot must therefore fail over promptly instead
+		// of holding the render queue behind an unbounded browser/GPU wait.
+		const deadline = performance.now() + PRESENT_BACKPRESSURE_TIMEOUT_MS;
+		while (!this.disposed && this.stream === stream) {
+			const result = await this.invokeCommand<{
+				ready: boolean;
+				sequence?: number;
+				epoch?: number;
+			}>("gpu_preview_stream_present", {
+				streamId: stream.streamId,
+				frame,
+				sequence,
+			});
+			if (result.ready) {
+				if (result.sequence !== sequence || result.epoch !== stream.epoch)
+					throw new Error("native preview submission identity mismatch");
+				onSubmitted?.();
+				this.pendingPresentations.push({ stream, streamReady, frame });
+				this.startDeliveryPump();
+				return true;
 			}
-			if (!submitted) return false;
-		} finally {
-			admitNext?.();
+			if (performance.now() >= deadline) {
+				throw new Error(
+					`native preview ring remained unavailable for ${PRESENT_BACKPRESSURE_TIMEOUT_MS}ms`,
+				);
+			}
+			await new Promise<void>((resolve) => setTimeout(resolve, 1));
 		}
-		if (!stream) return false;
-		let timeout: ReturnType<typeof setTimeout> | undefined;
+		return false;
+	}
+
+	private startDeliveryPump(): void {
+		if (this.deliveryPump !== null) return;
+		this.deliveryPump = this.drainPresentations().finally(() => {
+			this.deliveryPump = null;
+			if (this.pendingPresentations.length > 0) this.startDeliveryPump();
+		});
+	}
+
+	private async drainPresentations(): Promise<void> {
+		while (!this.disposed && this.pendingPresentations.length > 0) {
+			const pending = this.pendingPresentations.shift();
+			if (!pending) continue;
+			if (this.stream !== pending.stream) continue;
+			try {
+				await pending.streamReady;
+				if (this.disposed || this.stream !== pending.stream) continue;
+				const result = await this.reader?.read();
+				if (!result || result.done)
+					throw new Error("native preview stream ended");
+				this.copyPresentedPicture(result.value, pending.frame, pending.stream);
+			} catch (error) {
+				if (this.stream === pending.stream) {
+					this.failure = error;
+					void this.closeStream();
+				}
+				return;
+			}
+		}
+	}
+
+	private copyPresentedPicture(
+		picture: VideoFrame,
+		frame: FrameDescriptor,
+		stream: OpenStream,
+	): void {
+		let queued = false;
 		try {
-			await Promise.race([
-				(async () => {
-					await streamReady;
-					if (this.disposed || this.stream !== stream) return;
-					const result = await this.reader?.read();
-					if (!result || result.done)
-						throw new Error("native preview stream ended");
-					const picture = result.value;
-					let queued = false;
-					try {
-						if (this.disposed || this.stream !== stream) return;
-						if (this.canvas.width !== frame.width)
-							this.canvas.width = frame.width;
-						if (this.canvas.height !== frame.height)
-							this.canvas.height = frame.height;
-						const size = `${frame.width}x${frame.height}`;
-						if (this.configuredSize !== size)
-							this.context.configure({
-								device: this.device,
-								format: navigator.gpu.getPreferredCanvasFormat(),
-								usage:
-									GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST,
-								alphaMode: "premultiplied",
-							});
-						this.configuredSize = size;
-						this.device.queue.copyExternalImageToTexture(
-							{ source: picture },
-							{ texture: this.context.getCurrentTexture() },
-							{ width: frame.width, height: frame.height },
-						);
-						const completion = this.device.queue.onSubmittedWorkDone();
-						let retained: Promise<void>;
-						retained = completion
-							.catch((error) => {
-								this.failure = error;
-							})
-							.finally(() => {
-								picture.close();
-								this.pendingCopies.delete(retained);
-							});
-						this.pendingCopies.add(retained);
-						queued = true;
-					} finally {
-						if (!queued) picture.close();
-					}
-				})(),
-				new Promise<never>((_, reject) => {
-					timeout = setTimeout(
-						() => reject(new Error("native GPU frame delivery timed out")),
-						5000,
-					);
-				}),
-			]);
-			return !this.disposed && this.stream === stream;
-		} catch (error) {
-			if (this.stream === stream) await this.closeStream();
-			throw error;
+			if (this.disposed || this.stream !== stream) return;
+			if (this.canvas.width !== frame.width) this.canvas.width = frame.width;
+			if (this.canvas.height !== frame.height)
+				this.canvas.height = frame.height;
+			const size = `${frame.width}x${frame.height}`;
+			if (this.configuredSize !== size) {
+				this.context.configure({
+					device: this.device,
+					format: navigator.gpu.getPreferredCanvasFormat(),
+					usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST,
+					alphaMode: "premultiplied",
+				});
+				this.configuredSize = size;
+			}
+			if (this.pendingCopies.size >= 3) return;
+			this.device.queue.copyExternalImageToTexture(
+				{ source: picture },
+				{ texture: this.context.getCurrentTexture() },
+				{ width: frame.width, height: frame.height },
+			);
+			const completion = this.device.queue.onSubmittedWorkDone();
+			let retained: Promise<void>;
+			retained = completion
+				.catch((error) => {
+					this.failure = error;
+				})
+				.finally(() => {
+					picture.close();
+					this.pendingCopies.delete(retained);
+				});
+			this.pendingCopies.add(retained);
+			queued = true;
 		} finally {
-			if (timeout !== undefined) clearTimeout(timeout);
+			if (!queued) picture.close();
 		}
 	}
 
 	private async closeStream(): Promise<void> {
 		const stream = this.stream;
 		this.stream = null;
+		if (stream) {
+			for (
+				let index = this.pendingPresentations.length - 1;
+				index >= 0;
+				index--
+			) {
+				if (this.pendingPresentations[index]?.stream === stream)
+					this.pendingPresentations.splice(index, 1);
+			}
+		}
 		this.track?.stop();
 		this.track = null;
 		const reader = this.reader;

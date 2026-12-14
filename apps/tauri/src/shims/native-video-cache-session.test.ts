@@ -1091,6 +1091,12 @@ test("sequential stereo lookahead retains the next ordinal even when PTS repeats
 		);
 		expect(next?.front.sampleIndex).toBe(1);
 		expect(next?.rear.sampleIndex).toBe(1);
+		const displayed = await cache.getFrameAt({
+			mediaId: "equal-pts",
+			source: SOURCE,
+			time: 0,
+		});
+		expect(displayed?.sampleIndex).toBe(1);
 	} finally {
 		await cache.releaseAll();
 	}
@@ -1304,6 +1310,8 @@ test("exact capture publishes the owned front+rear pair at one tick", async () =
 		});
 		if (!front) throw new Error("exact front frame missing");
 		expect(front.timestamp).toBe(1.01);
+		expect(front.pairedRear?.timestamp).toBe(0.96);
+		expect(cache.getCurrentFrame("asset-1", capture)).toBe(front);
 		// Owned session only; the timeline decoder was never opened for this call.
 		expect(opens).toHaveLength(1);
 		expect(opens[0]).toContain("__scene:4:|main/clip");
@@ -1316,6 +1324,7 @@ test("exact capture publishes the owned front+rear pair at one tick", async () =
 			instanceKey: capture,
 		});
 		if (!rear) throw new Error("exact rear pair missing");
+		expect(front.pairedRear).toBe(rear);
 		expect(rear.timestamp).toBe(0.96);
 		// Representative geometry is the decoded thumbnail's own size.
 		expect(rear).toMatchObject({ kind: "external", width: 2, height: 1 });
@@ -1359,6 +1368,8 @@ test("a failed rear thumbnail withdraws the old pair instead of mixing ticks", a
 		});
 		if (!second) throw new Error("front must survive a failed rear decode");
 		expect(second.timestamp).toBe(2);
+		expect(second.pairedRear).toBeUndefined();
+		expect(first.pairedRear).toBe(firstRear);
 		// Front moved to tick 2; the rear must be absent, not tick 1's pair.
 		expect(cache.getCurrentFrame("asset-1", capture)?.timestamp).toBe(2);
 		expect(

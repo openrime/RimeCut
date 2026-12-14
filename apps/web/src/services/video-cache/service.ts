@@ -217,7 +217,10 @@ export class VideoCache {
 	private decodeBackendEpoch = 0;
 	private cloneOutputFrames = false;
 	private explicitSeek = false;
-	private readonly instanceRearFrames = new Map<string, SyncedRearFrame>();
+	private readonly instanceRearFrames = new Map<
+		string,
+		{ generation: number; rear: SyncedRearFrame }
+	>();
 	/**
 	 * True during playback. Drives the seek policy:
 	 * - playing  → strictly sequential, decoder-paced, NEVER seek.
@@ -530,7 +533,10 @@ export class VideoCache {
 		}
 
 		if (frame && instanceKey && frame.pairedRear) {
-			this.instanceRearFrames.set(instanceKey, frame.pairedRear);
+			this.instanceRearFrames.set(instanceKey, {
+				generation: this.sessionGenerations.get(key) ?? 0,
+				rear: frame.pairedRear,
+			});
 		}
 		recordPreviewFrameRequest({
 			mediaId,
@@ -666,7 +672,10 @@ export class VideoCache {
 		const videoFrame = selectPairedVideoFrame(output, videoTrack);
 		const frame = videoFrame ? wrapOutput(output, videoFrame) : null;
 		if (frame && instanceKey && frame.pairedRear) {
-			this.instanceRearFrames.set(instanceKey, frame.pairedRear);
+			this.instanceRearFrames.set(instanceKey, {
+				generation: this.sessionGenerations.get(key) ?? 0,
+				rear: frame.pairedRear,
+			});
 		}
 		recordPreviewFrameRequest({
 			mediaId,
@@ -729,7 +738,12 @@ export class VideoCache {
 		if (!pipeline || !pipeline.isDualTrack) return null;
 		if (instanceKey) {
 			const instanceRear = this.instanceRearFrames.get(instanceKey);
-			if (instanceRear) return instanceRear;
+			if (
+				instanceRear &&
+				instanceRear.generation === (this.sessionGenerations.get(key) ?? 0)
+			)
+				return instanceRear.rear;
+			this.instanceRearFrames.delete(instanceKey);
 		}
 
 		const paired =
@@ -947,6 +961,7 @@ export class VideoCache {
 	private clearPipeline(key: string): void {
 		this.nextSessionGeneration(key);
 		this.seekTokens.set(key, (this.seekTokens.get(key) ?? 0) + 1);
+		this.clearInstanceRearFrameForKey(key);
 		const pipeline = this.pipelines.get(key);
 		if (pipeline) {
 			pipeline.producer.cancelPendingDecode();
@@ -963,6 +978,13 @@ export class VideoCache {
 		this.sessionSources.delete(key);
 		this.seekInFlight.delete(key);
 		this.pendingSeekTime.delete(key);
+	}
+
+	private clearInstanceRearFrameForKey(key: string): void {
+		const separator = key.indexOf("::");
+		if (separator < 0) return;
+		const instanceKey = key.slice(separator + 2);
+		this.instanceRearFrames.delete(instanceKey);
 	}
 
 	private keysForMediaId(mediaId: string): string[] {

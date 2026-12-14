@@ -95,7 +95,9 @@ test("portable matrix retains separate lint, type, test and Web build gates", ()
 		portableSteps.some(
 			(step) =>
 				step.if === "matrix.task == 'test-ts'" &&
-				step.run?.includes("apt-get install --no-install-recommends -y ffmpeg"),
+				step.run?.includes(
+					'apt-get update -o Dir::Etc::sourcelist="sources.list.d/ubuntu.sources" -o Dir::Etc::sourceparts="-" && sudo apt-get install --no-install-recommends -y ffmpeg',
+				),
 		),
 	);
 	assert.ok(
@@ -142,6 +144,13 @@ test("ordinary E2E and performance remain disabled by request", () => {
 	const browser = e2e.steps.find((step) => step.id === "chrome");
 	assert.equal(browser.with["chrome-version"], "152.0.7977.75");
 	assert.equal(browser.with["install-chromedriver"], true);
+	assert.ok(
+		e2e.steps.some((step) =>
+			step.run?.includes(
+				'apt-get update -o Dir::Etc::sourcelist="sources.list.d/ubuntu.sources" -o Dir::Etc::sourceparts="-" && sudo apt-get install --no-install-recommends -y ffmpeg',
+			),
+		),
+	);
 	const sandbox = e2e.steps.find(
 		(step) => step.name === "Allow the pinned Chrome sandbox on Ubuntu",
 	);
