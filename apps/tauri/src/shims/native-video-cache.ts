@@ -506,6 +506,21 @@ export class NativeVideoCache {
 					break;
 				}
 			}
+			if (selected < 0) {
+				const tail = queue[queue.length - 1];
+				const policy = nativeFramePolicy({
+					time,
+					frameRate: info.frameRate,
+					cachedFrameTimestampSeconds: tail.timestamp,
+					cachedFrameDurationSeconds: tail.duration,
+				});
+				// A delayed render can reach the exclusive end of the entire FIFO.
+				// Consume its latest pair so stale entries cannot fill the queue
+				// while also pinning the playback clock to that same frontier.
+				// Reuse the policy's boundary tolerance after integer tick conversion.
+				if (policy && !policy.valid && time >= tail.timestamp)
+					selected = queue.length - 1;
+			}
 			if (selected >= 0) {
 				const skipped = queue.splice(0, selected);
 				const [next] = queue.splice(0, 1);
