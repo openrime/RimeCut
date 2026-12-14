@@ -15,6 +15,8 @@ Does not own private-format parsing/repair algorithms, host permissions, project
 Boundaries follow the [application spec](../../../SPEC.md) and [architecture](../../../../../ARCHITECTURE.md).
 [types.ts](types.ts) preserves asset identity through source; url is only a display URL, not a substitute for the source.
 
+The shared [media panel](../../components/editor/panels/assets/views/assets.tsx) supports project-scoped nested folders, folder navigation, and moving selected assets. Folder records and asset-to-folder assignments are stored in the `rimecut.mediaFolders` project settings extension, so empty folders persist and folder operations never alter media source identity, asset IDs, or timeline references. Legacy projects without this extension show all assets in the Media root. Removing a folder moves its children and assets to its parent.
+
 ## Public Entry Points and Sources
 
 Sources belong to [API pipelines](../../../../../packages/api/src/pipelines.ts): file, native-path, app-container-path, content-uri.

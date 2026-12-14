@@ -407,6 +407,15 @@
 				"project": "Project",
 				"use_profile": "Use profile"
 			}
+		},
+		"folders": {
+			"new": "New folder",
+			"delete": "Delete folder",
+			"move": "Move to",
+			"root": "Media",
+			"create_prompt": "Folder name",
+			"rename": "Rename",
+			"rename_prompt": "New folder name"
 		}
 	},
 	"properties": {
