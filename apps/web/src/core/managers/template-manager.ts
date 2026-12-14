@@ -22,6 +22,7 @@ import { extractAssets } from "@/lib/templates/extract-assets";
 import { evictTemplatePreview } from "@/lib/templates/preview-source";
 import { storageService } from "@/services/storage/service";
 import { generateUUID } from "@/utils/id";
+import { canvasSizeForAspectRatio } from "@/lib/canvas/sizes";
 import { type MediaTime, ZERO_MEDIA_TIME } from "@/lib/wasm";
 import {
 	buildEffectParamPath,
@@ -102,7 +103,7 @@ export class TemplateManager {
 			currentSceneId: scene.id,
 			settings: {
 				fps: 30 as unknown as import("rimecut-wasm").FrameRate,
-				canvasSize: aspectRatioToCanvasSize(template.aspectRatio),
+				canvasSize: canvasSizeForAspectRatio(template.aspectRatio),
 				background: { type: "color", color: "#000000" },
 			},
 			version: 1,
@@ -455,22 +456,6 @@ function _offsetElementTimes(
 ): void {
 	for (const element of elements) {
 		(element as { startTime: number }).startTime += offset;
-	}
-}
-
-function aspectRatioToCanvasSize(ratio: string): {
-	width: number;
-	height: number;
-} {
-	switch (ratio) {
-		case "9:16":
-			return { width: 1080, height: 1920 };
-		case "1:1":
-			return { width: 1080, height: 1080 };
-		case "4:5":
-			return { width: 1080, height: 1350 };
-		default:
-			return { width: 1920, height: 1080 };
 	}
 }
 

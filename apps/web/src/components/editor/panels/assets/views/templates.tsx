@@ -16,6 +16,7 @@ import type {
 	AspectRatio,
 	TemplateAsset,
 } from "@/lib/templates/types";
+import { canvasSizeForAspectRatio } from "@/lib/canvas/sizes";
 import type { MediaAsset } from "@/lib/media/types";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -350,16 +351,7 @@ function aspectRatioToCanvasSize(ratio: AspectRatio): {
 	width: number;
 	height: number;
 } {
-	switch (ratio) {
-		case "9:16":
-			return { width: 1080, height: 1920 };
-		case "1:1":
-			return { width: 1080, height: 1080 };
-		case "4:5":
-			return { width: 1080, height: 1350 };
-		default:
-			return { width: 1920, height: 1080 };
-	}
+	return canvasSizeForAspectRatio(ratio);
 }
 
 type PreviewState = {

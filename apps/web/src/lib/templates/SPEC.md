@@ -10,7 +10,7 @@ depends-on: [web-storage, web-media-ingest]
 # Template Archives, Bindings, and Media Assets
 ## Responsibilities and Boundaries
 This module owns template definitions, parameter bindings, asset source resolution, media ID remapping, usage-range packaging, and the `.rimt` ZIP byte format.
-[types.ts](types.ts) defines template/clip/preset, parameter targets, assets, and instance templateMeta; it is not an independent project schema or core scene evaluator.
+[types.ts](types.ts) defines template/clip/preset, parameter targets, assets, and instance templateMeta; template aspect ratios include 3:4. It is not an independent project schema or core scene evaluator. The shared canvas-size mapping keeps 3:4 template previews and instantiated project canvases at 1080×1440.
 Project transactions, scene editing/time semantics remain with the shared core; application managers and UI only instantiate and wire resources. See the [architecture](../../../../../ARCHITECTURE.md).
 [template-pack.ts](template-pack.ts) separates manifest from scene/thumbnail; fields such as minAppVersion are metadata and do not mean compatibility is checked during import.
 

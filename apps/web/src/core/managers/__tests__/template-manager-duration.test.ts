@@ -17,7 +17,10 @@ function editorStub(): EditorCore {
 // ticks/120000). The branded literal keeps assertions type-safe.
 const FOUR_SECONDS = mediaTimeFromSeconds({ seconds: 4 });
 
-function templateWithDuration(ticks: number): TemplateDefinition {
+function templateWithDuration(
+	ticks: number,
+	aspectRatio: TemplateDefinition["aspectRatio"] = "16:9",
+): TemplateDefinition {
 	return {
 		id: `tpl-${ticks}`,
 		version: 1,
@@ -28,7 +31,7 @@ function templateWithDuration(ticks: number): TemplateDefinition {
 		category: "intro",
 		level: "template",
 		duration: ticks,
-		aspectRatio: "16:9",
+		aspectRatio,
 		params: [],
 		scene: {
 			id: "tpl-scene",
@@ -80,6 +83,15 @@ describe("TemplateManager duration units", () => {
 
 		expect(project).not.toBeNull();
 		expect(project?.metadata.duration).toBe(FOUR_SECONDS);
+	});
+
+	test("createProjectFromTemplate uses the 3:4 canvas dimensions", () => {
+		const manager = new TemplateManager(editorStub());
+		manager.store.register(templateWithDuration(FOUR_SECONDS, "3:4"));
+
+		const project = manager.createProjectFromTemplate(`tpl-${FOUR_SECONDS}`);
+
+		expect(project?.settings.canvasSize).toEqual({ width: 1080, height: 1440 });
 	});
 
 	test("four-second template is 480000 ticks at the repo time base", () => {
