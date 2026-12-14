@@ -38,7 +38,7 @@ One public Rust core owns platform-neutral project, editing, media, time and ren
 ## Product Boundaries
 
 
-All macOS CI and desktop release jobs use Apple Silicon only. The release matrix builds Windows x86_64 and macOS aarch64 on macos-15, verifies the macOS host is arm64, and rejects Intel macOS assets from the complete Public updater manifest.
+All macOS CI and desktop release jobs use Apple Silicon only. Separate Windows and macOS release workflows build Windows x86_64 and macOS aarch64 on macos-15, verify the macOS host is arm64, and reject Intel macOS assets from the complete Public updater manifest.
 
 The Apple Silicon-only encoder probe uses macos-15 and asserts uname -m is arm64 before Chrome starts, so Intel runners cannot enter the evidence set. GitHub retired macos-14 on 2026-11-02.
 
