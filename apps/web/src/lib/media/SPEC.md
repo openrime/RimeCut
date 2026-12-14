@@ -15,7 +15,9 @@ Does not own private-format parsing/repair algorithms, host permissions, project
 Boundaries follow the [application spec](../../../SPEC.md) and [architecture](../../../../../ARCHITECTURE.md).
 [types.ts](types.ts) preserves asset identity through source; url is only a display URL, not a substitute for the source.
 
-The shared [media panel](../../components/editor/panels/assets/views/assets.tsx) supports project-scoped nested folders, folder navigation, and moving selected assets. Folder records and asset-to-folder assignments are stored in the `rimecut.mediaFolders` project settings extension, so empty folders persist and folder operations never alter media source identity, asset IDs, or timeline references. Legacy projects without this extension show all assets in the Media root. Removing a folder moves its children and assets to its parent.
+The shared [media panel](../../components/editor/panels/assets/views/assets.tsx) supports project-scoped nested folders. Users create folders under the current folder, browse only its direct child folders and directly assigned assets, rename or delete a non-root folder, move selected assets to any folder, and import into the open folder. Folder deletion reparents its direct child folders and assigned assets to the deleted folder's parent; the Media root cannot be renamed or deleted. Folder records and asset-ID assignments live in the `rimecut.mediaFolders` project settings extension, preserving empty folders without changing media source identity, asset IDs, or timeline references. Assets without an assignment and assets in legacy projects appear in the Media root.
+
+The extension is host-owned project metadata, not a media source descriptor or Rust timeline field. `ProjectManager.updateSettingsExtension` changes it through the existing project settings transaction, and the project's settings persistence carries it through save/load and project-document export. Folder UI actions use the shared Web implementation consumed by Tauri; this module does not provide a second host-specific panel or duplicate media storage.
 
 ## Public Entry Points and Sources
 
