@@ -83,7 +83,7 @@ fn device_frame_transform_uses_one_recorded_target_for_all_rows() {
     engine.set_stabilization_targets(&[0.0, 1.0, 0.0, 0.0, 0.0, 33_293.0, c, 0.0, s, 0.0], 2);
     engine.compute_transforms(30.0, 100.0, 4, 3, 4, 3, 0.7, 10.0, 1.0);
     let input = [c as f32, 0.0, -s as f32, 0.0].repeat(3);
-    let expected = engine.get_frame_transform_from_corrections(&input, false);
+    let expected = engine.get_frame_transform_from_corrections(&input, false, None);
     let actual = engine.get_device_frame_transform(33_333.0, None);
     assert_eq!(actual.len(), 16 + 3 * 9);
     for (got, want) in actual.iter().zip(&expected) {
@@ -91,9 +91,24 @@ fn device_frame_transform_uses_one_recorded_target_for_all_rows() {
     }
     assert!(engine.get_device_frame_transform(30_000.0, None).is_empty());
 
+    engine.set_lens(3.0, 3.0, 2.2, 1.1, 0.04, 0.0, 0.0, 0.0, 4, 3);
+    for (readout, horizontal, count) in [(0.0, false, 1), (10.0, false, 4), (-10_010.0, true, 5)] {
+        engine.compute_transforms(30.0, 100.0, 4, 3, 4, 3, 0.85, readout, 1.0);
+        let input = [c as f32, 0.0, -s as f32, 0.0].repeat(count);
+        let expected = engine.get_device_frame_transform(33_333.0, None);
+        let actual = engine.get_frame_transform_from_corrections(&input, horizontal, Some(true));
+        assert_eq!(actual.len(), expected.len());
+        assert_eq!(actual[13] as u8 & 2, 2);
+        assert!(actual
+            .iter()
+            .zip(expected)
+            .all(|(got, want)| (got - want).abs() < 1e-6));
+    }
+    engine.lens = None;
+
     engine.set_device_frame_center_orientations(&[33_293.0, c, 0.0, s, 0.0], 1);
     engine.compute_transforms(30.0, 100.0, 4, 3, 4, 3, 0.7, 0.0, 1.0);
-    let expected = engine.get_frame_transform_from_corrections(&[1.0, 0.0, 0.0, 0.0], false);
+    let expected = engine.get_frame_transform_from_corrections(&[1.0, 0.0, 0.0, 0.0], false, None);
     assert_eq!(engine.get_device_frame_transform(33_333.0, None), expected);
 }
 
@@ -796,13 +811,28 @@ impl StabilizerEngine {
 
     /// Build a frame transform from provider-generated correction quaternions.
     /// The render/lens parameters come from `compute_transforms` and `set_lens`.
+    /// Fisheye payloads have a center correction followed by one per source line when RS is active.
     #[wasm_bindgen(js_name = getFrameTransformFromCorrections)]
     pub fn get_frame_transform_from_corrections(
         &self,
         corrections: &[f32],
         horizontal: bool,
+        preserve_fisheye: Option<bool>,
     ) -> Vec<f32> {
+        let preserve_fisheye = preserve_fisheye.unwrap_or(false);
         if self.render_width == 0 || corrections.len() < 4 {
+            return Vec::new();
+        }
+
+        let lines = if horizontal {
+            self.render_width
+        } else {
+            self.render_height
+        } as usize;
+        if preserve_fisheye
+            && (self.lens.is_none()
+                || (corrections.len() != 4 && corrections.len() != 4 * (lines + 1)))
+        {
             return Vec::new();
         }
 
@@ -855,6 +885,7 @@ impl StabilizerEngine {
             self.render_fov,
             self.render_lens_correction,
             horizontal,
+            preserve_fisheye,
         );
         let params = &transform.kernel_params;
         let mut result = Vec::with_capacity(16 + transform.matrices.len() * 9);

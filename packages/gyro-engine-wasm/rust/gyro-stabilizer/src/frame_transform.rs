@@ -143,12 +143,16 @@ pub fn compute_frame_transform_from_corrections(
     fov: f64,
     lens_correction_amount: f64,
     horizontal: bool,
+    preserve_fisheye: bool,
 ) -> FrameTransform {
-    let inverse_intrinsics =
-        output_intrinsics_inverse(focal_length, fov, output_width, output_height);
+    let inverse_intrinsics = if preserve_fisheye {
+        None
+    } else {
+        output_intrinsics_inverse(focal_length, fov, output_width, output_height)
+    };
     let matrices = corrections
         .iter()
-        .map(|rotation| inverse_projection(rotation, inverse_intrinsics.as_ref(), false))
+        .map(|rotation| inverse_projection(rotation, inverse_intrinsics.as_ref(), preserve_fisheye))
         .collect();
 
     FrameTransform {
@@ -162,7 +166,7 @@ pub fn compute_frame_transform_from_corrections(
             c: [principal_point.0 as f32, principal_point.1 as f32],
             k: distortion_coeffs.map(|value| value as f32),
             fov: fov as f32,
-            r_limit: if horizontal { 1.0 } else { 0.0 },
+            r_limit: if horizontal { 1.0 } else { 0.0 } + if preserve_fisheye { 2.0 } else { 0.0 },
             lens_correction: lens_correction_amount as f32,
             matrix_count: corrections.len() as i32,
         },
@@ -318,6 +322,7 @@ mod tests {
             [0.0; 4],
             fov,
             1.0,
+            false,
             false,
         );
         assert_eq!(transform.kernel_params.matrix_count, 2);
