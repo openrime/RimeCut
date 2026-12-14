@@ -16,6 +16,8 @@ Desktop updates are a release advisory: one startup check and a manual About che
 
 RimeCut is an independent, multi-platform, desktop/mobile-first nonlinear video editor and a community-facing capability platform. It lets users organize media, arrange timelines, preview, apply effects and export their work in a shared editor; platform differences must not change project or editing semantics.
 
+The shared Web/Tauri Projects page presents project-file import as a compact square file-import icon button next to New Project. The existing localized `.rimp` import label remains available as its accessible name and hover title. Readiness and import-progress disabling, local file selection, project import and navigation continue through the shared project store.
+
 One public Rust core owns platform-neutral project, editing, media, time and rendering/export semantics. Web consumes the core through WASM and browser providers; native hosts consume the same contract through the corresponding builds and adapters. This describes product and architecture goals, not a claim that this specification has verified every platform or execution path.
 
 ## Capabilities and Audiences

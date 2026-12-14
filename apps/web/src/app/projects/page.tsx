@@ -47,6 +47,7 @@ import {
 	Edit03Icon,
 	ArrowDown02Icon,
 	InformationCircleIcon,
+	FileImportIcon,
 } from "@hugeicons/core-free-icons";
 import { OcVideoIcon } from "@/components/icons";
 import { Label } from "@/components/ui/label";
@@ -597,13 +598,16 @@ function ImportProjectButton() {
 	return (
 		<>
 			<Button
-				size="lg"
+				size="icon"
 				variant="outline"
+				className="size-10"
 				data-testid="import-project-button"
+				aria-label={t("project_file.import")}
+				title={t("project_file.import")}
 				disabled={!isReady || isImporting}
 				onClick={() => inputRef.current?.click()}
 			>
-				{t("project_file.import")}
+				<HugeiconsIcon icon={FileImportIcon} aria-hidden="true" />
 			</Button>
 			<input
 				ref={inputRef}
