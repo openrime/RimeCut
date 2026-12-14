@@ -22,6 +22,8 @@ The frontend uses `vite.config.ts` to map `@/` to the Web sources and precisely 
 
 Direct desktop Vite builds resolve a concrete host platform when TAURI_ENV_PLATFORM is absent or empty, while explicit Tauri cross-compilation targets remain authoritative. The same platform reaches main and Worker factories, preserving exact runtime descriptor identity with the native catalog. Mismatched descriptors still fail with provider/platform diagnostics; no compatibility check is weakened.
 
+Tauri development disables Vite React Fast Refresh because shared TSX modules are also evaluated in the headless Worker realm, where the HTML refresh preamble is absent. This keeps Worker bootstrap independent of `$RefreshSig$` globals and prevents project loading from failing as `host-init-failed`; production bundling is unaffected.
+
 Media input shims adapt native paths and authorized content sources to public media contracts. Codec, GPU, and ML availability is still determined by their respective capability probes and compatible sets; neither the operating system nor the presence of a codec can substitute for selection. Generic Provider identity and native module identity are not the same concept.
 
 When path-based video uses the public WebCodecs import path, video probing must finish and obtain dimensions before constructing telemetry-derived gyro metadata and lens presets. Do not construct stabilization source calibration with unprobed 0×0 dimensions; when dimensions are missing, retain the diagnostic boundary that omits this metadata rather than replacing non-finite values with zero in rendering output.

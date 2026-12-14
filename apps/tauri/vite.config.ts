@@ -301,6 +301,11 @@ export default defineConfig({
 		port: 5173,
 		strictPort: true,
 		host: host || "127.0.0.1",
+		// React SWC Fast Refresh injects `$RefreshSig$` wrappers into shared
+		// TSX modules. Tauri's headless Worker runs those modules in a separate
+		// realm without the HTML refresh preamble, so HMR turns Worker bootstrap
+		// failures into `host-init-failed: $RefreshSig$ is not defined`.
+		hmr: false,
 		fs: {
 			allow: [
 				searchForWorkspaceRoot(__dirname),
