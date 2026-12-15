@@ -12,6 +12,22 @@ use wasm_bindgen::{JsCast, JsValue, prelude::wasm_bindgen};
 #[wasm_bindgen(inline_js = r#"
 let capturedDevice = null;
 let originalRequestDevice = null;
+const namedProgramBuffers = new Map();
+const expiredProgramBuffers = new FinalizationRegistry(({key, ref}) => {
+    if (namedProgramBuffers.get(key) === ref) namedProgramBuffers.delete(key);
+});
+
+export function program_webgpu_interop() {
+    if (!capturedDevice) return undefined;
+    return {
+        device: capturedDevice,
+        buffer(namespace, id) {
+            if (!id.startsWith("webgpu/")) return undefined;
+            const key = !namespace || namespace === "default" ? id : namespace + "/" + id;
+            return namedProgramBuffers.get(key)?.deref();
+        },
+    };
+}
 
 export function capture_webgpu_device() {
     if (originalRequestDevice || typeof GPUAdapter === "undefined") return;
@@ -19,6 +35,18 @@ export function capture_webgpu_device() {
     GPUAdapter.prototype.requestDevice = async function(...args) {
         if (capturedDevice) return capturedDevice;
         const device = await originalRequestDevice.apply(this, args);
+        const createBuffer = device.createBuffer;
+        const prefix = "rimecut-program-webgpu:";
+        device.createBuffer = function(descriptor) {
+            const buffer = createBuffer.call(this, descriptor);
+            if (descriptor.label?.startsWith(prefix)) {
+                const key = descriptor.label.slice(prefix.length);
+                const ref = new WeakRef(buffer);
+                namedProgramBuffers.set(key, ref);
+                expiredProgramBuffers.register(buffer, {key, ref});
+            }
+            return buffer;
+        };
         capturedDevice = device;
         return device;
     };
@@ -26,6 +54,12 @@ export function capture_webgpu_device() {
 "#)]
 extern "C" {
     fn capture_webgpu_device();
+    fn program_webgpu_interop() -> JsValue;
+}
+
+#[wasm_bindgen(js_name = getProgramWebGpuInterop)]
+pub fn get_program_webgpu_interop() -> JsValue {
+    program_webgpu_interop()
 }
 
 pub(crate) struct GpuRuntime {
