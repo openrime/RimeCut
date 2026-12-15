@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
@@ -246,6 +252,11 @@ test("desktop release platforms build independently and publish one shared relea
 			"desktop-release-${{ github.sha }}",
 		);
 		assert.deepEqual(workflow.jobs.publish.needs, ["identity", "build"]);
+		assert.equal(
+			workflow.jobs.publish.steps[0].with.ref,
+			// biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression.
+			"${{ github.sha }}",
+		);
 		assert.ok(
 			workflow.jobs.publish.steps.some((step) =>
 				step.run?.includes("gh release download"),
@@ -324,5 +335,72 @@ test("desktop release identity uses the selected commit time across platforms an
 		}
 	} finally {
 		rmSync(directory, { recursive: true, force: true });
+	}
+});
+
+test("desktop publication uploads nested artifact paths and rejects missing or duplicate installers", () => {
+	const bash =
+		process.platform === "win32" ? "C:/Program Files/Git/bin/bash.exe" : "bash";
+	for (const [platform, extension] of [
+		["windows", "exe"],
+		["macos", "dmg"],
+	]) {
+		const release = Bun.YAML.parse(
+			readFileSync(
+				resolve(
+					repositoryRoot,
+					`.github/workflows/${platform}-desktop-release.yml`,
+				),
+				"utf8",
+			),
+		);
+		const publish = release.jobs.publish.steps.find(
+			(step) => step.shell === "bash",
+		).run;
+		for (const count of [1, 0, 2]) {
+			const directory = mkdtempSync(join(tmpdir(), "rimecut-publish-"));
+			try {
+				const nested = `installer/.cargo-targets/release build/bundle/${platform}`;
+				mkdirSync(join(directory, nested), { recursive: true });
+				for (let index = 0; index < count; index++)
+					writeFileSync(
+						join(directory, nested, `RimeCut ${index}.${extension}`),
+						"installer",
+					);
+				const mock = `gh() {
+				  case "$1 $2" in
+				    "release view") if [[ "$*" == *targetCommitish* ]]; then echo "$GITHUB_SHA"; else echo pending; fi ;;
+				    "release upload") test -f "$4" && printf '%s' "$4" > uploaded.txt ;;
+				    "release download") return 0 ;;
+				    *) return 99 ;;
+				  esac
+				}
+				`;
+				const run = () =>
+					execFileSync(bash, ["-s"], {
+						cwd: directory,
+						input: mock + publish,
+						encoding: "utf8",
+						stdio: ["pipe", "pipe", "pipe"],
+						env: {
+							...process.env,
+							TAG: "vtest",
+							VERSION: "test",
+							GITHUB_SHA: "test-commit",
+						},
+					});
+				if (count === 1) {
+					run();
+					assert.equal(
+						readFileSync(join(directory, "uploaded.txt"), "utf8"),
+						`${nested}/RimeCut 0.${extension}`,
+					);
+				} else {
+					assert.throws(run, /Expected exactly one .* installer/);
+				}
+			} finally {
+				rmSync(directory, { recursive: true, force: true });
+			}
+		}
 	}
 });

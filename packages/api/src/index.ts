@@ -108,6 +108,7 @@ export type {
 	AndroidGrantDisposition,
 	CompositorService,
 	DecodedFrame,
+	NativeLumaPair,
 	ExactFrameReader,
 	DecodeStrategy,
 	DualTrackFrame,

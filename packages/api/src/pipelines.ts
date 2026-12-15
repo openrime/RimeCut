@@ -67,6 +67,12 @@ export type DecodedFrame =
 			readonly textureId: string;
 	  });
 
+/** One-shot, full-range 8-bit Y references for the exact published stereo pair. */
+export interface NativeLumaPair {
+	readonly textures: readonly [front: string, rear: string];
+	release(): Promise<void>;
+}
+
 export interface DualTrackFrame {
 	readonly primary?: DecodedFrame;
 	readonly rear?: DecodedFrame;

@@ -574,6 +574,7 @@ fn import_and_convert(
         source,
         release_event,
     } = publication;
+    runtime.release_native_luma(&texture_id);
     if let PublicationSource::Planar {
         resource,
         layer,
@@ -606,12 +607,49 @@ fn import_and_convert(
             .context
             .device()
             .create_command_encoder(&gpu::wgpu::CommandEncoderDescriptor::default());
-        runtime.yuv_converter.encode_views_into(
+        let nv12 = texture.format() == gpu::wgpu::TextureFormat::NV12;
+        let full_range = nv12 && planes.reserved & 1 != 0;
+        let keep_luma = full_range
+            && runtime.native_luma.len() < 8
+            && super::state::native_publication_owner(&texture_id)
+                .and_then(|owner| runtime.native_luma_requests.get_mut(owner))
+                .is_some_and(|request| {
+                    if request.deadline <= std::time::Instant::now()
+                        || request.publications_left == 0
+                    {
+                        return false;
+                    }
+                    request.publications_left -= 1;
+                    true
+                });
+        let luma = keep_luma.then(|| {
+            runtime
+                .context
+                .device()
+                .create_texture(&gpu::wgpu::TextureDescriptor {
+                    label: Some("native-cold-luma"),
+                    size: gpu::wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: gpu::wgpu::TextureDimension::D2,
+                    format: gpu::wgpu::TextureFormat::R8Unorm,
+                    usage: gpu::wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | gpu::wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                })
+        });
+        runtime.yuv_converter.encode_publication(
             &runtime.context,
             &mut encoder,
             &imported.y,
             &imported.uv,
             &output,
+            full_range,
+            luma.as_ref(),
         );
         encoder.transition_resources(
             std::iter::empty(),
@@ -622,11 +660,18 @@ fn import_and_convert(
             }),
         );
         runtime.context.queue().submit([encoder.finish()]);
-        // The conversion is the last reader of the decoder allocation.
-        // Subsequent capture/composition reads the owned RGBA output. Queue
+        // Both outputs are owned by the host. No later pass borrows the
+        // decoder allocation. Queue
         // retirement here so preparing the next stereo pair never waits for
         // presentation of the current scene (which can itself await capture).
         drop(completion);
+        if let Some(luma) = luma {
+            let id = format!("native-luma:{}:{}", planes.generation, texture_id);
+            runtime
+                .compositor
+                .upsert_texture(id.clone(), luma, width, height);
+            runtime.native_luma.insert(texture_id.clone(), id);
+        }
         runtime
             .compositor
             .upsert_texture(texture_id, output, width, height);

@@ -8,7 +8,12 @@ import {
 	MEDIA_THUMBNAIL_HEADER_BYTES,
 	MEDIA_THUMBNAIL_MAX_DIMENSION,
 } from "../tauri/native-codec-protocol.generated";
-import type { DecodedFrame, MediaSource, RimeCutPlatform } from "@rimecut/api";
+import type {
+	DecodedFrame,
+	MediaSource,
+	NativeLumaPair,
+	RimeCutPlatform,
+} from "@rimecut/api";
 import { getCurrentPlatform } from "@/lib/plugins/platform";
 import { occurrenceOfSourceInstanceKey } from "@rimecut/api/plugin";
 import { sourceOwnerOfInstanceKey } from "@rimecut/api/plugin";
@@ -150,6 +155,7 @@ function saveNativePathRegistry(registry: Map<string, string>): void {
 export class NativeVideoCache {
 	private readonly invoke: typeof invokeNative;
 	private readonly cacheIdentity = ++nextNativeCacheIdentity;
+	private readonly requestedLuma = new WeakMap<OpenedMedia, Promise<boolean>>();
 
 	constructor(
 		invoke: typeof invokeNative = invokeNative,
@@ -162,6 +168,9 @@ export class NativeVideoCache {
 			frame: CachedFrame,
 			info: OpenedMedia,
 		) => Promise<void> = async () => {},
+		private readonly armLuma: (
+			mediaIds: readonly [string, string],
+		) => Promise<boolean> = async () => false,
 	) {
 		this.invoke = invoke;
 	}
@@ -304,11 +313,31 @@ export class NativeVideoCache {
 		reconcile();
 	}
 
+	async takeNativeLumaPair(
+		textureIds: readonly [string, string],
+	): Promise<NativeLumaPair | undefined> {
+		if (this.platform !== "windows") return undefined;
+		const textures = await invokeCommand<readonly [string, string] | null>(
+			"gpu_take_native_luma",
+			{ textureIds },
+		).catch(() => null);
+		if (!textures) return undefined;
+		return {
+			textures,
+			release: async () => {
+				await Promise.allSettled(
+					textures.map((id) => this.releaseNativeTexture(id)),
+				);
+			},
+		};
+	}
+
 	getFrameAt(request: {
 		mediaId: string;
 		source: MediaSource;
 		time: number;
 		instanceKey?: string;
+		retainLuma?: boolean;
 	}): Promise<CachedFrame | null> {
 		if (this.sessionsSuspended) return Promise.resolve(null);
 		return this.trackSessionRead(this.readFrameAt(request));
@@ -320,11 +349,13 @@ export class NativeVideoCache {
 			source,
 			time,
 			instanceKey,
+			retainLuma,
 		}: {
 			mediaId: string;
 			source: MediaSource;
 			time: number;
 			instanceKey?: string;
+			retainLuma?: boolean;
 		},
 		waitForFrame = false,
 	): Promise<CachedFrame | null> {
@@ -337,6 +368,24 @@ export class NativeVideoCache {
 		const nativeTime = framePolicy.quantizedTimeSeconds;
 
 		if (this.platform === "windows") {
+			if (retainLuma) {
+				let pending = this.requestedLuma.get(info);
+				if (!pending) {
+					const rearId = this.pairedTracks.get(sessionKey);
+					const rear = rearId ? this.opened.get(rearId) : undefined;
+					if (rear) {
+						pending = this.armLuma([info.nativeMediaId, rear.nativeMediaId])
+							.catch(() => false)
+							.then((armed) => {
+								if (!armed) this.requestedLuma.delete(info);
+								return armed;
+							});
+						this.requestedLuma.set(info, pending);
+					}
+				}
+				await pending;
+				if (this.opened.get(sessionKey) !== info) return null;
+			}
 			if (this.playbackActive && !this.scrubbing && !waitForFrame) {
 				// Realtime preparation consumes the held resource without awaiting
 				// a cold/newer decode. One pending request per owner keeps native
@@ -955,14 +1004,19 @@ export class NativeVideoCache {
 		source,
 		time = 0,
 		instanceKey,
+		retainLuma,
 	}: {
 		mediaId: string;
 		source: MediaSource;
 		time?: number;
 		instanceKey?: string;
+		retainLuma?: boolean;
 	}): Promise<boolean> {
 		const frame = await this.trackSessionRead(
-			this.readFrameAt({ mediaId, source, time, instanceKey }, true),
+			this.readFrameAt(
+				{ mediaId, source, time, instanceKey, retainLuma },
+				true,
+			),
 		);
 		const sessionKey = this.resolveSessionKey(mediaId, instanceKey);
 		const info = this.opened.get(sessionKey);
@@ -1866,4 +1920,5 @@ export const videoCache = new NativeVideoCache(
 				"native playback pair publication failed",
 			);
 	},
+	(mediaIds) => invokeCommand<boolean>("gpu_arm_native_luma", { mediaIds }),
 );

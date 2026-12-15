@@ -8,6 +8,12 @@
 		"available": "发现新版本",
 		"error": "更新失败",
 		"check": "检查更新",
+		"downloading": "正在下载更新…",
+		"ready": "更新已就绪",
+		"installing": "正在准备退出并安装…",
+		"download_install": "下载更新",
+		"install": "保存、退出并安装",
+		"install_hint": "RimeCut 将保存当前项目，退出程序并启动安装器。请先完成正在进行的导出。",
 		"download": "打开下载页面",
 		"update_failed": "更新失败。请检查网络或联系发布管理员，然后重试。",
 		"manual_install": "在发布页面下载安装包，保存项目后自行运行安装包完成更新。"

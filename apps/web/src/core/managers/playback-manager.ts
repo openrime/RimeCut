@@ -6,6 +6,7 @@ import {
 	type NativePreviewClock,
 } from "@/services/video-cache/service";
 import { getSceneVideoInstanceKey } from "@/services/renderer/scene-video-instances";
+import { canProbePanoramaLuma } from "@/services/renderer/video-cache-resolver";
 import { getClipTimeAtSourceTime, getSourceTimeAtClipTime } from "@/lib/retime";
 import type { RetimeConfig } from "@/lib/timeline";
 import {
@@ -599,6 +600,7 @@ export class PlaybackManager {
 				source: asset.source,
 				time: (current.trimStart as number) / TICKS_PER_SECOND,
 				instanceKey: current.instanceKey,
+				...(canProbePanoramaLuma(asset) ? { retainLuma: true } : {}),
 			});
 		} catch {
 			// The first render still owns the authoritative retry path.
@@ -728,6 +730,7 @@ export class PlaybackManager {
 						source: asset.source,
 						time: warmUpTime,
 						instanceKey,
+						...(canProbePanoramaLuma(asset) ? { retainLuma: true } : {}),
 					});
 			// warmUp resolves false when the pipeline could not be built
 			// (unreadable source, transient init failure). Clear the one-shot

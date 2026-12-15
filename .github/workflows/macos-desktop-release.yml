@@ -77,6 +77,8 @@ jobs:
       TAG: v${{ needs.identity.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
       - uses: actions/download-artifact@v4
         with:
           name: desktop-darwin-aarch64
@@ -93,7 +95,13 @@ jobs:
               exit 1
             fi
           fi
-          gh release upload "$TAG" installer/*.dmg --clobber
+          mapfile -d '' installer_files < <(find installer -type f -name '*.dmg' -print0)
+          if [[ "${#installer_files[@]}" -ne 1 ]]; then
+            echo "Expected exactly one macOS installer, found ${#installer_files[@]}" >&2
+            find installer -type f -print >&2
+            exit 1
+          fi
+          gh release upload "$TAG" "${installer_files[@]}" --clobber
           mkdir -p artifacts
           gh release download "$TAG" --dir artifacts --pattern '*.exe' --pattern '*.dmg' --clobber
           assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')

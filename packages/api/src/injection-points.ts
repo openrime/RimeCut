@@ -15,6 +15,7 @@ import type {
 	MediaFormatRegistration,
 	MediaProbeContext,
 	MediaSource,
+	NativeLumaPair,
 	PrepareTextureRegistration,
 	ProgramPassSubmission,
 } from "./pipelines";
@@ -254,6 +255,7 @@ export interface RenderPrepareContext {
 	readonly previewSessionId?: string;
 	/** Borrowed decoded sample used to create sourceTextureId, when available. */
 	readonly sourceVideoFrame?: VideoFrame;
+	readonly takeNativeLumaPair?: () => Promise<NativeLumaPair | undefined>;
 	/** Immutable sample selected for this preparation, including its paired rear.
 	 * Providers must use this pair across async preparation and pass resolution;
 	 * re-reading a mutable decoder cache can return a different output ordinal.

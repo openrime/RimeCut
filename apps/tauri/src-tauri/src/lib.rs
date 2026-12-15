@@ -172,6 +172,11 @@ pub fn run() {
         builder = builder.plugin(rimecut_android_activity_plugin::init());
     }
 
+    #[cfg(target_os = "windows")]
+    {
+        builder = builder.manage(desktop_updater::InstallerState::default());
+    }
+
     if should_install_webdriver_plugin(e2e_webdriver) {
         builder = builder.plugin(tauri_plugin_webdriver::init());
     }
@@ -182,6 +187,8 @@ pub fn run() {
         .invoke_handler({
             let commands: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
                 desktop_updater::desktop_release_advisory,
+                desktop_updater::desktop_download_update,
+                desktop_updater::desktop_install_update,
                 commands::media_persist_file,
                 commands::media_source_size,
                 commands::media_read_range,
@@ -213,6 +220,8 @@ pub fn run() {
                 commands::gpu_upload_lut3d_texture,
                 commands::gpu_take_frame_readbacks,
                 commands::gpu_run_program_passes,
+                commands::gpu_arm_native_luma,
+                commands::gpu_take_native_luma,
                 commands::gpu_reset_program_resources,
                 commands::gpu_release_session_resources,
                 commands::gpu_has_surface,

@@ -1219,6 +1219,37 @@ test("warmup reports a miss instead of accepting a stale decoded picture", async
 	await cache.releaseAll();
 });
 
+test("stereo warmup arms both native Y references before decoding", async () => {
+	const sequence: string[] = [];
+	const invoke: typeof invokeNative = async (_plugin, command, ...args) => {
+		if (command === "media_open")
+			return { ...VIDEO_INFO, videoTrackCount: 2 } as never;
+		if (command === "media_decode_frame") {
+			const request = args[0] as { mediaId: string; timeSecs: number };
+			sequence.push(request.mediaId);
+			return decodedFrame(request) as never;
+		}
+		return undefined as never;
+	};
+	const armLuma = mock(async (ids: readonly [string, string]) => {
+		sequence.push("arm", ...ids);
+		return true;
+	});
+	const cache = new NativeVideoCache(
+		invoke,
+		"windows",
+		undefined,
+		undefined,
+		armLuma,
+	);
+	const request = { mediaId: "x5", source: SOURCE, time: 0, retainLuma: true };
+	expect(await cache.warmUp(request)).toBe(true);
+	expect(await cache.getFrameAt(request)).not.toBeNull();
+	expect(sequence).toEqual(["arm", "x5@1", "x5@1:rear", "x5@1", "x5@1:rear"]);
+	expect(armLuma).toHaveBeenCalledTimes(1);
+	await cache.releaseAll();
+});
+
 test("a rear request decodes from the owner session the front sample used", async () => {
 	const { cache, decodes } = recordingCache({
 		...VIDEO_INFO,

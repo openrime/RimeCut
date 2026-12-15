@@ -1,7 +1,7 @@
 use parking_lot::Mutex;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use super::overlay::SurfaceOverlay;
 use super::texture_bridge::ReadbackRing;
@@ -119,6 +119,20 @@ impl RenderState {
     }
 }
 
+#[cfg(target_os = "windows")]
+pub(super) struct NativeLumaRequest {
+    pub deadline: std::time::Instant,
+    pub publications_left: u8,
+}
+
+#[cfg(target_os = "windows")]
+pub(super) fn native_publication_owner(texture_id: &str) -> Option<&str> {
+    texture_id
+        .strip_prefix("video:")?
+        .rsplit_once(":frame:")
+        .map(|(owner, _)| owner)
+}
+
 pub struct RenderRuntime {
     pub context: GpuContext,
     pub compositor: Compositor,
@@ -133,6 +147,10 @@ pub struct RenderRuntime {
     #[cfg(target_os = "windows")]
     pub planar_generations: HashMap<String, u64>,
     #[cfg(target_os = "windows")]
+    pub(super) native_luma_requests: HashMap<String, NativeLumaRequest>,
+    #[cfg(target_os = "windows")]
+    pub(super) native_luma: HashMap<String, String>,
+    #[cfg(target_os = "windows")]
     pub(super) planar_imports:
         HashMap<(usize, u32), super::windows_publication::ImportedPlanarTexture>,
     /// Imported Windows export-ring targets, owned by this GPU device.
@@ -143,9 +161,17 @@ pub struct RenderRuntime {
 #[cfg(target_os = "android")]
 use gpu::native_codec as native_gpu;
 impl RenderRuntime {
+    #[cfg(target_os = "windows")]
+    pub(super) fn release_native_luma(&mut self, texture_id: &str) {
+        if let Some(id) = self.native_luma.remove(texture_id) {
+            self.compositor.release_texture(&id);
+        }
+    }
+
     pub fn release_texture(&mut self, texture_id: &str) {
         #[cfg(target_os = "windows")]
         {
+            self.release_native_luma(texture_id);
             self.planar_imports
                 .retain(|_, imported| imported.owner != texture_id);
         }
@@ -211,6 +237,10 @@ impl RenderRuntime {
             video_device,
             #[cfg(target_os = "windows")]
             planar_generations: HashMap::new(),
+            #[cfg(target_os = "windows")]
+            native_luma_requests: HashMap::new(),
+            #[cfg(target_os = "windows")]
+            native_luma: HashMap::new(),
             #[cfg(target_os = "windows")]
             planar_imports: HashMap::new(),
             #[cfg(target_os = "windows")]

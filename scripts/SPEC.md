@@ -20,10 +20,14 @@ Pipeline scheduling belongs to `../ci/SPEC.md`; test surfaces and acceptance sco
 
 ## Builds and Artifacts
 
+The release manifest's optional `installers.windows-x86_64` object contains the exact versioned NSIS filename, byte size and SHA-256 calculated from the uploaded artifact. Manifest production streams the checksum and rejects a Windows filename that does not match the release version. `prepare` supplies the Public HTTPS `downloadBaseUrl` separately from the release-page base; downstream distributors must supply their own download base to enable installation. macOS still publishes its ordinary DMG and advertises manual installation. Both platform workflows continue to share publication gating and consume the same manifest generator.
+
 Desktop release uses separate manual Windows and macOS workflows without time inputs. Each reads the selected workflow commit's committer timestamp through `git show -s --format=%ct github.sha` and passes the exact Unix seconds through the installer build and advisory manifest. The shared `publicVersionSuffix` derives the existing UTC hour suffix from that timestamp; job start time, runner timezone and reruns do not change the identity. Publication concurrency is shared by commit SHA. Each workflow builds one ordinary installer and uploads it to the shared draft GitHub Release; it publishes the complete lightweight `latest.json` advisory only after both Windows x86_64 NSIS and Apple Silicon aarch64 DMG assets are present. This lets either platform build be retried for the same commit without rebuilding the other platform. No signing variables, updater archives or .sig files are required. macOS remains Apple Silicon-only; existing E2E/performance disablement remains in force.
 
 
 Ordinary E2E remains disabled on all platforms by explicit user request due to execution cost. performance-test also remains disabled. Build, lint, type, unit and Rust-logic checks stay enabled. The completed hardware diagnostic is manual-only (workflow_dispatch), with no PR/push trigger; its source and previous evidence remain available. Re-enabling E2E requires a new user instruction and does not imply a change to the prefer-hardware export policy.
+
+Publication checks out the exact workflow commit and locates its single installer recursively inside the downloaded artifact, preserving nested build directories and spaces in filenames. Missing or duplicate installers fail before upload; a draft remains pending when the other platform has not uploaded its installer.
 
 All macOS CI and desktop release jobs use Apple Silicon only. The independent platform workflows build Windows x86_64 and macOS aarch64 on macos-15, verify the macOS host is arm64, and reject Intel macOS assets from the complete Public updater manifest.
 

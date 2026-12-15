@@ -93,7 +93,10 @@ import {
 	sampleGaugeInputs,
 	type GaugeNodeParams,
 } from "./nodes/gauge-node";
-import { getRendererVideoCache } from "./video-cache-resolver";
+import {
+	canProbePanoramaLuma,
+	getRendererVideoCache,
+} from "./video-cache-resolver";
 import type { RendererVideoFrame } from "./video-cache-resolver";
 import { PreviewCaptureQueue } from "./preview-capture-queue";
 import {
@@ -376,7 +379,9 @@ async function acquireVideoSample({
 	sourceTime,
 	asset,
 	exact,
+	retainLuma,
 }: {
+	retainLuma?: boolean;
 	occurrenceId: string;
 	/** Surface that consumes these pixels; see `sourceInstanceKey`. */
 	sourceOwner: string;
@@ -400,6 +405,7 @@ async function acquireVideoSample({
 		// so an occurrence-only key lets a cover seek, or the preview's own
 		// playback, replace pixels an already-prepared frame still references.
 		instanceKey: sourceInstanceKey(sourceOwner, occurrenceId),
+		...(retainLuma ? { retainLuma } : {}),
 	};
 	// Playback/non-exact requests go through getFrameAt, which dispatches by
 	// playback state: sync while playing (NEVER seeks, returns null while the
@@ -474,6 +480,7 @@ async function acquireVideoSamples({
 					sourceTime: entry.sourceTime,
 					asset,
 					exact,
+					retainLuma: !exact && canProbePanoramaLuma(asset),
 				});
 				// null = "not decoded yet" on the non-exact path: skip this clip
 				// for the current frame; the materializer renders its default
@@ -1573,6 +1580,12 @@ async function buildContributions({
 			// registers no handler; a provider that needs readbacks or a CPU
 			// solve does its work here so `buildRenderFrame` stays data-only.
 			const sample = decodedSamples.get(entry.occurrenceId);
+			const rear =
+				sample && sample.kind !== "placeholder" ? sample.pairedRear : undefined;
+			const nativeLumaIds =
+				sample?.kind === "native-texture" && rear?.kind === "native-texture"
+					? ([sample.textureId, rear.textureId] as const)
+					: undefined;
 			const sampleSeconds =
 				sample && Number.isFinite(sample.timestamp)
 					? sample.timestamp
@@ -1605,6 +1618,12 @@ async function buildContributions({
 			}
 			await injectionDispatcher.dispatchAsync("render.prepareFrame", {
 				sourceFrame: sample?.kind === "placeholder" ? null : (sample ?? null),
+				...(nativeLumaIds
+					? {
+							takeNativeLumaPair: async () =>
+								getRendererVideoCache().takeNativeLumaPair?.(nativeLumaIds),
+						}
+					: {}),
 				...(sample?.kind === "video-frame" && sample.source
 					? { sourceVideoFrame: sample.source as VideoFrame }
 					: {}),
