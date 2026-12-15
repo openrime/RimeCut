@@ -1,6 +1,8 @@
-import { readFile, writeFile, readdir, mkdir } from "node:fs/promises";
+import { readFile, writeFile, readdir, mkdir, stat } from "node:fs/promises";
+import { createReadStream } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
 
 export const PUBLIC_RELEASE_TARGETS = ["windows-x86_64", "darwin-aarch64"];
 
@@ -10,6 +12,7 @@ export function releaseConfiguration({
 	suffix,
 	endpoint,
 	releaseBaseUrl,
+	downloadBaseUrl,
 }) {
 	if (
 		!/^\d+\.\d+\.\d+$/.test(baseVersion) ||
@@ -19,7 +22,9 @@ export function releaseConfiguration({
 		/^0\d+$/.test(suffix)
 	)
 		throw new Error("invalid release identity");
-	for (const value of [endpoint, releaseBaseUrl]) {
+	const urls = [endpoint, releaseBaseUrl];
+	if (downloadBaseUrl !== undefined) urls.push(downloadBaseUrl);
+	for (const value of urls) {
 		const url = new URL(value);
 		if (
 			!["https:", "http:"].includes(url.protocol) ||
@@ -33,7 +38,13 @@ export function releaseConfiguration({
 	return {
 		version: `${baseVersion}-${suffix}`,
 		bundle: { createUpdaterArtifacts: false },
-		plugins: { "release-advisory": { endpoint, releaseBaseUrl } },
+		plugins: {
+			"release-advisory": {
+				endpoint,
+				releaseBaseUrl,
+				...(downloadBaseUrl ? { downloadBaseUrl } : {}),
+			},
+		},
 	};
 }
 
@@ -43,6 +54,7 @@ export function publicVersionSuffix(builtAt) {
 
 export async function releaseManifest({ directory, version, builtAt, tag }) {
 	const platforms = [];
+	const installers = {};
 	for (const entry of await readdir(directory, {
 		recursive: true,
 		withFileTypes: true,
@@ -57,11 +69,21 @@ export async function releaseManifest({ directory, version, builtAt, tag }) {
 		if (!target) throw new Error(`unexpected release artifact: ${entry.name}`);
 		if (platforms.includes(target))
 			throw new Error("duplicate release platform");
-		if (
-			!(await readFile(path.join(entry.parentPath ?? entry.path, entry.name)))
-				.length
-		)
-			throw new Error("empty installer");
+		const installerPath = path.join(entry.parentPath ?? entry.path, entry.name);
+		const { size } = await stat(installerPath);
+		if (!size) throw new Error("empty installer");
+		if (target === "windows-x86_64") {
+			if (entry.name !== `RimeCut_${version}_x64-setup.exe`)
+				throw new Error("installer version does not match release");
+			const hash = createHash("sha256");
+			for await (const chunk of createReadStream(installerPath))
+				hash.update(chunk);
+			installers[target] = {
+				file: entry.name,
+				size,
+				sha256: hash.digest("hex"),
+			};
+		}
 		platforms.push(target);
 	}
 	if (platforms.sort().join() !== [...PUBLIC_RELEASE_TARGETS].sort().join())
@@ -71,6 +93,7 @@ export async function releaseManifest({ directory, version, builtAt, tag }) {
 		pub_date: new Date(builtAt * 1000).toISOString(),
 		tag,
 		platforms,
+		installers,
 	};
 }
 
@@ -89,6 +112,7 @@ async function main() {
 			endpoint:
 				"https://github.com/openrime/rimecut/releases/latest/download/latest.json",
 			releaseBaseUrl: "https://github.com/openrime/rimecut/releases/tag",
+			downloadBaseUrl: "https://github.com/openrime/rimecut/releases/download",
 		});
 		await mkdir(".stage", { recursive: true });
 		await writeFile(".stage/desktop-release.json", JSON.stringify(config));

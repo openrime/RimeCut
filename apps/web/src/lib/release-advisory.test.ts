@@ -49,3 +49,53 @@ test("release-page links are built from the distributor config; unsupported plat
 	])
 		expect(() => releaseOffer(bad, config, "0.1.14")).toThrow();
 });
+
+test("only configured Windows releases with complete installer metadata offer installation", () => {
+	const installConfig = {
+		...config,
+		downloadBaseUrl: "https://example.test/releases/download",
+	};
+	const ready = {
+		...notice,
+		tag: `v${notice.version}`,
+		installers: {
+			"windows-x86_64": {
+				file: `RimeCut_${notice.version}_x64-setup.exe`,
+				size: 1024,
+				sha256: "a".repeat(64),
+			},
+		},
+	};
+	expect(releaseOffer(ready, installConfig, "0.1.14")?.canInstall).toBe(true);
+	expect(releaseOffer(ready, config, "0.1.14")?.canInstall).toBe(false);
+	expect(releaseOffer(notice, installConfig, "0.1.14")?.canInstall).toBe(false);
+	expect(
+		releaseOffer(
+			ready,
+			{ ...installConfig, endpoint: "http://example.test/latest.json" },
+			"0.1.14",
+		)?.canInstall,
+	).toBe(false);
+	expect(
+		releaseOffer(
+			{ ...ready, platforms: ["darwin-aarch64"] },
+			{ ...installConfig, platform: "darwin-aarch64" },
+			"0.1.14",
+		)?.canInstall,
+	).toBe(false);
+	expect(
+		releaseOffer(
+			{
+				...ready,
+				installers: {
+					"windows-x86_64": {
+						...ready.installers["windows-x86_64"],
+						sha256: "invalid",
+					},
+				},
+			},
+			installConfig,
+			"0.1.14",
+		)?.canInstall,
+	).toBe(false);
+});

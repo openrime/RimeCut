@@ -23,7 +23,9 @@ export function useDesktopUpdate() {
 export function AboutDialog() {
 	const state = useDesktopUpdate();
 	const t = useT("common");
-	const busy = state.phase === "checking";
+	const busy = ["checking", "downloading", "installing", "ready"].includes(
+		state.phase,
+	);
 	return (
 		<Dialog open={state.aboutOpen} onOpenChange={desktopUpdater.setAboutOpen}>
 			<DialogContent data-testid="about-dialog">
@@ -36,21 +38,51 @@ export function AboutDialog() {
 						{t(`updater.${state.phase}`)} {state.version}
 					</p>
 					{state.error && <p role="alert">{t("updater.update_failed")}</p>}
+					{state.phase === "downloading" && state.progress && (
+						<progress
+							aria-label={t("updater.downloading")}
+							value={state.progress.received}
+							max={state.progress.total}
+							className="w-full"
+						/>
+					)}
 					<Button
 						disabled={busy || state.phase === "unsupported"}
 						onClick={() => void desktopUpdater.check()}
 					>
 						{t("updater.check")}
 					</Button>
-					{state.version && state.phase === "available" && (
+					{state.canInstall && state.phase === "available" && (
 						<Button
-							data-testid="open-release-page"
-							onClick={() => void desktopUpdater.openRelease()}
+							data-testid="download-update"
+							onClick={() => void desktopUpdater.download()}
 						>
-							{t("updater.download")}
+							{t("updater.download_install")}
 						</Button>
 					)}
-					<p>{t("updater.manual_install")}</p>
+					{state.phase === "ready" && (
+						<>
+							<p>{t("updater.install_hint")}</p>
+							<Button
+								data-testid="install-update"
+								onClick={() => void desktopUpdater.install()}
+							>
+								{t("updater.install")}
+							</Button>
+						</>
+					)}
+					{state.version &&
+						!["checking", "downloading", "installing"].includes(
+							state.phase,
+						) && (
+							<Button
+								data-testid="open-release-page"
+								onClick={() => void desktopUpdater.openRelease()}
+							>
+								{t("updater.download")}
+							</Button>
+						)}
+					{!state.canInstall && <p>{t("updater.manual_install")}</p>}
 				</div>
 			</DialogContent>
 		</Dialog>

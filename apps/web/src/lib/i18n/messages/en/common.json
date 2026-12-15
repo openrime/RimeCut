@@ -8,6 +8,12 @@
 		"available": "Update available",
 		"error": "Update failed",
 		"check": "Check for updates",
+		"downloading": "Downloading update…",
+		"ready": "Update ready to install",
+		"installing": "Preparing to exit and install…",
+		"download_install": "Download update",
+		"install": "Save, exit and install",
+		"install_hint": "RimeCut will save the current project, close, and launch the installer. Finish any exports before continuing.",
 		"download": "Open release downloads",
 		"update_failed": "The update failed. Check your connection or contact your release administrator, then retry.",
 		"manual_install": "Download the installer from the release page, save your project, then run it yourself to update RimeCut."

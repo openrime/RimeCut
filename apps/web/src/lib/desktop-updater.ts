@@ -4,10 +4,21 @@ export type UpdatePhase =
 	| "checking"
 	| "current"
 	| "available"
+	| "downloading"
+	| "ready"
+	| "installing"
 	| "error";
+export interface UpdateProgress {
+	received: number;
+	total: number;
+}
 export interface DesktopUpdate {
 	version: string;
 	openRelease(): Promise<void>;
+	installer?: {
+		download(onProgress: (progress: UpdateProgress) => void): Promise<void>;
+		install(): Promise<void>;
+	};
 }
 export interface UpdateBackend {
 	currentVersion: string;
@@ -19,9 +30,11 @@ export interface UpdateState {
 	version?: string;
 	error?: string;
 	aboutOpen: boolean;
+	canInstall: boolean;
+	progress?: UpdateProgress;
 }
 
-/** A release advisory owns checks, never installer bytes or installation. */
+/** Shared update lifecycle; the host owns installer bytes and process handoff. */
 export function createDesktopUpdater() {
 	let backend: UpdateBackend | undefined;
 	let update: DesktopUpdate | null = null;
@@ -31,17 +44,22 @@ export function createDesktopUpdater() {
 		phase: "unsupported",
 		currentVersion: "",
 		aboutOpen: false,
+		canInstall: false,
 	};
 	const listeners = new Set<() => void>();
 	const set = (patch: Partial<UpdateState>) => {
 		state = { ...state, ...patch };
 		for (const listener of listeners) listener();
 	};
-	const run = (operation: () => Promise<void>) => {
+	const run = (operation: () => Promise<void>, recovery?: UpdatePhase) => {
 		if (pending) return pending;
 		pending = operation()
 			.catch(() =>
-				set({ phase: update ? "available" : "error", error: "update_failed" }),
+				set({
+					phase: recovery ?? (update ? "available" : "error"),
+					error: "update_failed",
+					progress: undefined,
+				}),
 			)
 			.finally(() => {
 				pending = undefined;
@@ -51,12 +69,14 @@ export function createDesktopUpdater() {
 	const check = () =>
 		run(async () => {
 			if (!backend) return;
+			if (state.phase === "ready" || state.phase === "installing") return;
 			set({ phase: "checking", error: undefined });
 			const candidate = await backend.check();
 			update = candidate;
 			set({
 				phase: update ? "available" : "current",
 				version: update?.version,
+				canInstall: Boolean(update?.installer),
 			});
 		});
 	return {
@@ -81,12 +101,33 @@ export function createDesktopUpdater() {
 			}
 		},
 		check,
-		setAboutOpen: (aboutOpen: boolean) => set({ aboutOpen }),
+		download: () =>
+			run(async () => {
+				if (!update?.installer || state.phase !== "available") return;
+				set({ phase: "downloading", error: undefined, progress: undefined });
+				await update.installer.download((progress) => set({ progress }));
+				set({ phase: "ready", progress: undefined });
+			}),
+		install: () =>
+			run(async () => {
+				if (!update?.installer || state.phase !== "ready") return;
+				set({ phase: "installing", error: undefined });
+				await update.installer.install();
+			}, "ready"),
+		setAboutOpen: (aboutOpen: boolean) => {
+			if (!aboutOpen && state.phase === "installing") return;
+			set({ aboutOpen });
+		},
 		openRelease: () =>
 			run(async () => {
 				if (update) {
+					const phase = state.phase;
 					set({ error: undefined });
-					await update.openRelease();
+					try {
+						await update.openRelease();
+					} catch {
+						set({ phase, error: "update_failed" });
+					}
 				}
 			}),
 	};
