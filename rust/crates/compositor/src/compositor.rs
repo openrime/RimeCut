@@ -25,6 +25,7 @@ use crate::{
 const LAYER_SHADER_SOURCE: &str = include_str!("shaders/layer.wgsl");
 const BLEND_SHADER_SOURCE: &str = include_str!("shaders/blend.wgsl");
 const MASK_SHADER_SOURCE: &str = include_str!("shaders/mask.wgsl");
+const MASK_UNION_SHADER_SOURCE: &str = include_str!("shaders/mask_union.wgsl");
 const BLIT_SHADER_SOURCE: &str = include_str!("shaders/blit.wgsl");
 const GLOBE_SHADER_SOURCE: &str = include_str!("shaders/globe.wgsl");
 const MOTION_SHADER_SOURCE: &str = include_str!("shaders/motion.wgsl");
@@ -46,6 +47,7 @@ pub struct RenderFrameOptions<'a, 'surface> {
 /// # Format
 ///
 /// The buffer receives pixels in `GpuContext::texture_format()` order —
+/// either `Rgba8Unorm` (WebGL) or `Bgra8Unorm` (WebGPU on most platforms).
 /// either `Rgba8Unorm` (WebGL) or `Bgra8Unorm` (WebGPU on most platforms).
 /// Consumers that need canonical RGBA must swizzle on the CPU side (see
 /// `rust/wasm/src/compositor.rs`'s `renderIndependentFrame` for the pattern).
@@ -128,6 +130,7 @@ pub struct Compositor {
     mask_pipeline: wgpu::RenderPipeline,
     mask_uniform_layout: wgpu::BindGroupLayout,
     mask_uniforms: DrawUniforms,
+    mask_union_pipeline: wgpu::RenderPipeline,
     alpha_blend_pipeline: wgpu::RenderPipeline,
     blit_pipeline: wgpu::RenderPipeline,
     globe_pipeline: wgpu::RenderPipeline,
@@ -426,6 +429,10 @@ impl Compositor {
             label: Some("compositor-mask-shader"),
             source: wgpu::ShaderSource::Wgsl(MASK_SHADER_SOURCE.into()),
         });
+        let mask_union_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("compositor-mask-union-shader"),
+            source: wgpu::ShaderSource::Wgsl(MASK_UNION_SHADER_SOURCE.into()),
+        });
         let blit_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("compositor-blit-shader"),
             source: wgpu::ShaderSource::Wgsl(BLIT_SHADER_SOURCE.into()),
@@ -501,6 +508,15 @@ impl Compositor {
             ],
             immediate_size: 0,
         });
+        let mask_union_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("compositor-mask-union-pipeline-layout"),
+                bind_group_layouts: &[
+                    Some(context.texture_sampler_bind_group_layout()),
+                    Some(&mask_uniform_bind_group_layout),
+                ],
+                immediate_size: 0,
+            });
 
         let layer_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("compositor-layer-pipeline"),
@@ -591,6 +607,50 @@ impl Compositor {
                 targets: &[Some(wgpu::ColorTargetState {
                     format: wgpu::TextureFormat::Rgba16Float,
                     blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        let mask_union_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("compositor-mask-union-pipeline"),
+            layout: Some(&mask_union_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &fullscreen_shader,
+                entry_point: Some("vertex_main"),
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<[f32; 2]>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &[wgpu::VertexAttribute {
+                        format: wgpu::VertexFormat::Float32x2,
+                        offset: 0,
+                        shader_location: 0,
+                    }],
+                }],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &mask_union_shader,
+                entry_point: Some("fragment_main"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba16Float,
+                    blend: Some(wgpu::BlendState {
+                        color: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::One,
+                            dst_factor: wgpu::BlendFactor::One,
+                            operation: wgpu::BlendOperation::Max,
+                        },
+                        alpha: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::One,
+                            dst_factor: wgpu::BlendFactor::One,
+                            operation: wgpu::BlendOperation::Max,
+                        },
+                    }),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
@@ -888,6 +948,7 @@ impl Compositor {
             mask_pipeline,
             mask_uniform_layout: mask_uniform_bind_group_layout,
             mask_uniforms: DrawUniforms::default(),
+            mask_union_pipeline,
             alpha_blend_pipeline,
             globe_pipeline,
             blit_pipeline,
@@ -1271,12 +1332,20 @@ impl Compositor {
         frame: &FrameDescriptor,
         target: &wgpu::Texture,
     ) -> Result<wgpu::CommandBuffer, CompositorError> {
-        if frame.width == 0 || frame.height == 0
-            || target.width() < frame.width || target.height() < frame.height
-            || target.depth_or_array_layers() != 1 || target.sample_count() != 1
+        if frame.width == 0
+            || frame.height == 0
+            || target.width() < frame.width
+            || target.height() < frame.height
+            || target.depth_or_array_layers() != 1
+            || target.sample_count() != 1
             || target.format() != context.texture_format()
-            || !target.usage().contains(wgpu::TextureUsages::RENDER_ATTACHMENT) {
-            return Err(CompositorError::ProgramResource("incompatible compositor output target".into()));
+            || !target
+                .usage()
+                .contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
+        {
+            return Err(CompositorError::ProgramResource(
+                "incompatible compositor output target".into(),
+            ));
         }
         let (_, commands) = self.encode_frame_with_target(context, frame, Some(target))?;
         Ok(commands)
@@ -1333,7 +1402,7 @@ impl Compositor {
                 }
                 FrameItemDescriptor::SceneEffect {
                     effect_pass_groups,
-                    mask,
+                    masks,
                 } => {
                     let effected = self.apply_effect_groups(
                         context,
@@ -1344,44 +1413,22 @@ impl Compositor {
                         effect_pass_groups,
                         frame.time,
                     )?;
-                    if let Some(mask) = mask {
-                        let mask_source = self.textures.get(&mask.texture_id).ok_or_else(|| {
-                            CompositorError::MissingTexture {
-                                texture_id: mask.texture_id.clone(),
-                            }
-                        })?;
-                        let mask_source_texture = mask_source.texture().clone();
-                        let mask_texture = if mask.feather > 0.0 {
-                            self.masks.apply_mask_feather_with_encoder(
+                    if !masks.is_empty() {
+                        let masked_effected = self
+                            .apply_masks(
                                 context,
                                 &mut encoder,
-                                ApplyMaskFeatherOptions {
-                                    mask: &mask_source_texture,
-                                    width: frame.width,
-                                    height: frame.height,
-                                    feather: mask.feather,
-                                },
-                            )
-                        } else {
-                            self.copy_texture(
-                                context,
-                                &mut encoder,
-                                &mask_source_texture,
+                                &effected,
+                                masks,
                                 frame.width,
                                 frame.height,
-                            )
-                        };
-                        let masked_effected = self.apply_mask(
-                            context,
-                            &mut encoder,
-                            &effected,
-                            &mask_texture,
-                            mask.inverted,
-                            frame.width,
-                            frame.height,
-                        );
+                            )?
+                            .ok_or_else(|| {
+                                CompositorError::ProgramResource(
+                                    "nonempty mask list produced no union texture".into(),
+                                )
+                            })?;
                         self.alpha_blend_onto(context, &mut encoder, &masked_effected, &scene);
-                        self.texture_pool.release(&mask_texture);
                         self.texture_pool.release(&masked_effected);
                     } else {
                         let previous_scene = scene;
@@ -1421,7 +1468,12 @@ impl Compositor {
         // effect passes do not quantize mid-chain.
         let output = match target {
             Some(target) => target.clone(),
-            None => self.output_pool.acquire(context, frame.width, frame.height, "compositor-sdr-output"),
+            None => self.output_pool.acquire(
+                context,
+                frame.width,
+                frame.height,
+                "compositor-sdr-output",
+            ),
         };
         let output_view = output.create_view(&wgpu::TextureViewDescriptor::default());
         context.encode_texture_blit_to_viewport(
@@ -1554,7 +1606,7 @@ impl Compositor {
                 }
                 FrameItemDescriptor::SceneEffect {
                     effect_pass_groups,
-                    mask,
+                    masks,
                 } => {
                     let effected = self.apply_effect_groups(
                         context,
@@ -1565,43 +1617,23 @@ impl Compositor {
                         effect_pass_groups,
                         frame.time,
                     )?;
-                    if let Some(mask) = mask {
-                        let mask_source = self.textures.get(&mask.texture_id).ok_or_else(|| {
-                            CompositorError::MissingTexture {
-                                texture_id: mask.texture_id.clone(),
-                            }
-                        })?;
-                        let mask_source_texture = mask_source.texture().clone();
-                        let mask_texture = if mask.feather > 0.0 {
-                            self.masks.apply_mask_feather_with_encoder(
+                    if !masks.is_empty() {
+                        let masked_effected = self
+                            .apply_masks(
                                 context,
                                 &mut encoder,
-                                ApplyMaskFeatherOptions {
-                                    mask: &mask_source_texture,
-                                    width: frame.width,
-                                    height: frame.height,
-                                    feather: mask.feather,
-                                },
-                            )
-                        } else {
-                            self.copy_texture(
-                                context,
-                                &mut encoder,
-                                &mask_source_texture,
+                                &effected,
+                                masks,
                                 frame.width,
                                 frame.height,
-                            )
-                        };
-                        let masked_effected = self.apply_mask(
-                            context,
-                            &mut encoder,
-                            &effected,
-                            &mask_texture,
-                            mask.inverted,
-                            frame.width,
-                            frame.height,
-                        );
+                            )?
+                            .ok_or_else(|| {
+                                CompositorError::ProgramResource(
+                                    "nonempty mask list produced no union texture".into(),
+                                )
+                            })?;
                         self.alpha_blend_onto(context, &mut encoder, &masked_effected, &scene);
+                        self.texture_pool.release(&masked_effected);
                     } else {
                         let previous_scene = scene;
                         self.texture_pool.release(&previous_scene);
@@ -2892,45 +2924,23 @@ impl Compositor {
             self.texture_pool.release(&previous);
         }
 
-        if let Some(mask) = &layer.mask {
-            let mask_source = self.textures.get(&mask.texture_id).ok_or_else(|| {
-                CompositorError::MissingTexture {
-                    texture_id: mask.texture_id.clone(),
-                }
-            })?;
-            let mask_source_texture = mask_source.texture().clone();
-            let mask_texture = if mask.feather > 0.0 {
-                self.masks.apply_mask_feather_with_encoder(
+        if !layer.masks.is_empty() {
+            let previous = current;
+            current = self
+                .apply_masks(
                     context,
                     encoder,
-                    ApplyMaskFeatherOptions {
-                        mask: &mask_source_texture,
-                        width: frame.width,
-                        height: frame.height,
-                        feather: mask.feather,
-                    },
-                )
-            } else {
-                self.copy_texture(
-                    context,
-                    encoder,
-                    &mask_source_texture,
+                    &previous,
+                    &layer.masks,
                     frame.width,
                     frame.height,
-                )
-            };
-            let previous = current;
-            current = self.apply_mask(
-                context,
-                encoder,
-                &previous,
-                &mask_texture,
-                mask.inverted,
-                frame.width,
-                frame.height,
-            );
+                )?
+                .ok_or_else(|| {
+                    CompositorError::ProgramResource(
+                        "nonempty mask list produced no union texture".into(),
+                    )
+                })?;
             self.texture_pool.release(&previous);
-            self.texture_pool.release(&mask_texture);
         }
 
         Ok(current)
@@ -3224,6 +3234,121 @@ impl Compositor {
             render_pass.draw(0..6, 0..1);
         }
         target
+    }
+
+    fn combine_masks(
+        &mut self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        masks: &[crate::LayerMaskDescriptor],
+        width: u32,
+        height: u32,
+    ) -> Result<Option<wgpu::Texture>, CompositorError> {
+        let mut prepared = Vec::with_capacity(masks.len());
+        for mask in masks {
+            let source = self.textures.get(&mask.texture_id).ok_or_else(|| {
+                CompositorError::MissingTexture {
+                    texture_id: mask.texture_id.clone(),
+                }
+            })?;
+            let source = source.texture().clone();
+            let texture = if mask.feather > 0.0 {
+                self.masks.apply_mask_feather_with_encoder(
+                    context,
+                    encoder,
+                    ApplyMaskFeatherOptions {
+                        mask: &source,
+                        width,
+                        height,
+                        feather: mask.feather,
+                    },
+                )
+            } else {
+                self.copy_texture(context, encoder, &source, width, height)
+            };
+            prepared.push((texture, mask.inverted));
+        }
+        if prepared.is_empty() {
+            return Ok(None);
+        }
+        let target = self
+            .texture_pool
+            .acquire(context, width, height, "compositor-mask-union");
+        let target_view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        for (index, (mask_texture, inverted)) in prepared.iter().enumerate() {
+            let mask_view = mask_texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let mask_bind_group = context
+                .device()
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("compositor-mask-union-input-bind-group"),
+                    layout: context.texture_sampler_bind_group_layout(),
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&mask_view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(context.linear_sampler()),
+                        },
+                    ],
+                });
+            let mask_uniform_bind_group = self.mask_uniforms.write(
+                context,
+                &self.mask_uniform_layout,
+                "compositor-mask-union-uniform-buffer",
+                &MaskUniformBuffer {
+                    inverted: if *inverted { 1.0 } else { 0.0 },
+                    _padding: [0.0; 3],
+                },
+            );
+            let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("compositor-mask-union-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &target_view,
+                    resolve_target: None,
+                    depth_slice: None,
+                    ops: wgpu::Operations {
+                        load: if index == 0 {
+                            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                        } else {
+                            wgpu::LoadOp::Load
+                        },
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                occlusion_query_set: None,
+                timestamp_writes: None,
+                multiview_mask: None,
+            });
+            render_pass.set_pipeline(&self.mask_union_pipeline);
+            render_pass.set_vertex_buffer(0, context.fullscreen_quad().slice(..));
+            render_pass.set_bind_group(0, &mask_bind_group, &[]);
+            render_pass.set_bind_group(1, mask_uniform_bind_group, &[]);
+            render_pass.draw(0..6, 0..1);
+        }
+        for (texture, _) in prepared {
+            self.texture_pool.release(&texture);
+        }
+        Ok(Some(target))
+    }
+
+    fn apply_masks(
+        &mut self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        source: &wgpu::Texture,
+        masks: &[crate::LayerMaskDescriptor],
+        width: u32,
+        height: u32,
+    ) -> Result<Option<wgpu::Texture>, CompositorError> {
+        let Some(union) = self.combine_masks(context, encoder, masks, width, height)? else {
+            return Ok(None);
+        };
+        let output = self.apply_mask(context, encoder, source, &union, false, width, height);
+        self.texture_pool.release(&union);
+        Ok(Some(output))
     }
 
     fn composite_layer(

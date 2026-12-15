@@ -12,12 +12,16 @@ import {
 	getMaskNumberParamDefinition,
 	resolveMasksAtTime,
 } from "@/lib/animation/mask-param-channel";
-import { masksRegistry, buildDefaultMaskInstance } from "@/lib/masks";
+import {
+	appendMask,
+	masksRegistry,
+	buildDefaultMaskInstance,
+} from "@/lib/masks";
 import { useEditor } from "@/hooks/use-editor";
 import { useElementPreview } from "@/hooks/use-element-preview";
 import { getVisibleElementsWithBounds } from "@/lib/preview/element-bounds";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Delete02Icon } from "@hugeicons/core-free-icons";
+import { Delete02Icon, PlusSignIcon } from "@hugeicons/core-free-icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ColorPicker } from "@/components/ui/color-picker";
@@ -30,11 +34,6 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "@/components/ui/tooltip";
 import {
 	Section,
 	SectionContent,
@@ -99,6 +98,7 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 	const selection = usePixelMaskSelection();
 	const [capturing, setCapturing] = useState(false);
 	const [captureError, setCaptureError] = useState<string | null>(null);
+	const [activeMaskId, setActiveMaskId] = useState<string | null>(null);
 	const captureGeneration = useRef(0);
 	const generationAbort = useRef<AbortController | null>(null);
 	const { renderElement, previewUpdates, commit } =
@@ -127,7 +127,7 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 			animations: renderElement.animations,
 			localTime,
 		}) ?? masks;
-	const hasMask = masks.length > 0;
+	const activeMask = masks.find((mask) => mask.id === activeMaskId) ?? masks[0];
 	const hoveredMaskRef = useRef<Mask | null>(null);
 	const hoveredPatchRef = useRef<object | null>(null);
 	const cancelHoverPreview = useCallback(() => {
@@ -347,7 +347,7 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 			);
 			const currentElement = currentTrack?.elements.find(
 				(item) => item.id === session.elementId,
-			);
+			) as MaskableElement | undefined;
 			if (!currentElement) throw new Error("The selected element was removed");
 			const mask: Mask = {
 				id: generateUUID(),
@@ -368,10 +368,13 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 					{
 						trackId: session.trackId,
 						elementId: session.elementId,
-						patch: { masks: [mask] } as Partial<MaskableElement>,
+						patch: {
+							masks: appendMask(currentElement.masks, mask),
+						} as Partial<MaskableElement>,
 					},
 				],
 			});
+			setActiveMaskId(mask.id);
 			published = true;
 			selection.finish();
 		} catch (error) {
@@ -408,7 +411,7 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 	const previewMask = (maskType: MaskType) => {
 		const mask = buildMask(maskType);
 		hoveredMaskRef.current = mask;
-		previewUpdates({ masks: [mask] });
+		previewUpdates({ masks: appendMask(masks, mask) });
 		hoveredPatchRef.current =
 			editor.timeline
 				.getPreviewElementPatches()
@@ -422,6 +425,7 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 			hoveredMaskRef.current?.type === maskType
 				? hoveredMaskRef.current
 				: buildMask(maskType);
+		setActiveMaskId(mask.id);
 		cancelHoverPreview();
 		void editor.timeline
 			.updateElements({
@@ -430,7 +434,7 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 						trackId,
 						elementId: element.id,
 						patch: {
-							masks: [mask],
+							masks: appendMask(masks, mask),
 						} as Partial<MaskableElement>,
 					},
 				],
@@ -456,7 +460,10 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 				<SectionTitle>{t("properties.masks.title")}</SectionTitle>
 			</div>
 
-			<div className="grid grid-cols-4 gap-2 px-3.5 py-3 border-b shrink-0">
+			<div
+				id="mask-type-picker"
+				className="grid grid-cols-4 gap-2 px-3.5 py-3 border-b shrink-0"
+			>
 				{maskDefs
 					.filter((definition) => definition.type !== "pixelmask")
 					.map((definition) => {
@@ -465,13 +472,10 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 								key={definition.type}
 								variant="outline"
 								className="flex flex-col h-auto py-2 gap-1"
-								disabled={hasMask}
-								onPointerEnter={() => !hasMask && previewMask(definition.type)}
+								onPointerEnter={() => previewMask(definition.type)}
 								onPointerLeave={cancelHoverPreview}
 								onPointerCancel={cancelHoverPreview}
-								onClick={() =>
-									!hasMask && commitMask({ maskType: definition.type })
-								}
+								onClick={() => commitMask({ maskType: definition.type })}
 							>
 								<HugeiconsIcon {...definition.icon} />
 								<span className="text-[10px] capitalize">
@@ -479,37 +483,19 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 								</span>
 							</Button>
 						);
-						return hasMask ? (
-							<Tooltip key={definition.type}>
-								<TooltipTrigger asChild>
-									<span>{button}</span>
-								</TooltipTrigger>
-								<TooltipContent className="max-w-56 text-balance">
-									{t("properties.masks.single_mask_hint")}
-								</TooltipContent>
-							</Tooltip>
-						) : (
-							button
-						);
+						return button;
 					})}
 				<Button
 					variant="outline"
 					className="flex flex-col h-auto py-2 gap-1"
 					disabled={
-						capturing ||
-						(hasMask && !masks.some((mask) => mask.type === "pixelmask")) ||
-						!!selection.session ||
-						!isPlayheadWithinElementRange
+						capturing || !!selection.session || !isPlayheadWithinElementRange
 					}
 					onClick={() => void startPixelMask()}
 				>
 					<HugeiconsIcon {...masksRegistry.get("pixelmask").icon} />
 					<span className="text-[10px]">
-						{t(
-							masks.some((mask) => mask.type === "pixelmask")
-								? "properties.masks.pixelmask_reselect"
-								: "properties.masks.types.pixelmask",
-						)}
+						{t("properties.masks.types.pixelmask")}
 					</span>
 				</Button>
 			</div>
@@ -576,23 +562,58 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 				</div>
 			)}
 
-			{masks.map((mask) => (
-				<MaskItem
-					key={mask.id}
-					trackId={trackId}
-					elementId={element.id}
-					mask={renderMasks.find((item) => item.id === mask.id) ?? mask}
-					animationContext={{
-						element: renderElement,
-						localTime,
-						isPlayheadWithinElementRange,
-					}}
-					previewParam={(paramKey) =>
-						previewMaskParam({ maskId: mask.id, key: paramKey })
-					}
-					onCommit={commit}
-				/>
-			))}
+			<div className="border-t px-3.5 py-3">
+				<div className="mb-3 flex items-center gap-1.5 overflow-x-auto">
+					{masks.map((mask, index) => (
+						<Button
+							key={mask.id}
+							size="sm"
+							variant={activeMask?.id === mask.id ? "secondary" : "ghost"}
+							aria-pressed={activeMask?.id === mask.id}
+							className="h-8 shrink-0"
+							onClick={() => setActiveMaskId(mask.id)}
+						>
+							{t("properties.masks.group_item", {
+								index: index + 1,
+								name: t(`properties.masks.types.${mask.type}`),
+							})}
+						</Button>
+					))}
+					<Button
+						size="icon"
+						variant="ghost"
+						className="size-8 shrink-0"
+						aria-label={t("properties.masks.add")}
+						onClick={() =>
+							document
+								.getElementById("mask-type-picker")
+								?.scrollIntoView({ behavior: "smooth", block: "nearest" })
+						}
+					>
+						<HugeiconsIcon icon={PlusSignIcon} />
+					</Button>
+				</div>
+				{activeMask && (
+					<MaskItem
+						key={activeMask.id}
+						trackId={trackId}
+						elementId={element.id}
+						mask={
+							renderMasks.find((item) => item.id === activeMask.id) ??
+							activeMask
+						}
+						animationContext={{
+							element: renderElement,
+							localTime,
+							isPlayheadWithinElementRange,
+						}}
+						previewParam={(paramKey) =>
+							previewMaskParam({ maskId: activeMask.id, key: paramKey })
+						}
+						onCommit={commit}
+					/>
+				)}
+			</div>
 		</div>
 	);
 }
@@ -729,7 +750,6 @@ function MaskParamsFields({
 						trackId={trackId}
 						animationContext={animationContext}
 						previewParam={previewParam}
-						onCommit={onCommit}
 					/>
 				),
 			)}
@@ -818,14 +838,12 @@ function AnimatedMaskParamField({
 	trackId,
 	animationContext: { element, localTime, isPlayheadWithinElementRange },
 	previewParam,
-	onCommit,
 }: {
 	param: NumberParamDefinition;
 	mask: Mask;
 	trackId: string;
 	animationContext: MaskAnimationContext;
 	previewParam: PreviewParamHandler;
-	onCommit: () => void;
 }) {
 	const editor = useEditor();
 	// The hook operates in storage units; registry bounds and steps describe

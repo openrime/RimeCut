@@ -55,7 +55,7 @@ export type Canvas2dRenderResult = {
  * globe projection. Those are skipped or approximated explicitly through
  * {@link Canvas2dDiagnostic} — never reported as parity.
  *
- * Scratch surfaces (two full-frame canvases) are cached per instance and
+ * Scratch surfaces (three full-frame canvases) are cached per instance and
  * re-used across layers and frames. They are released by {@link dispose}.
  */
 export class Canvas2dPreviewCompositor {
@@ -160,7 +160,7 @@ export class Canvas2dPreviewCompositor {
 		const source = this.resolveTexture(layer.textureId, diagnostics, "layer");
 		if (!source) return false;
 
-		if (!layer.mask) {
+		if (!(layer.masks ?? []).length) {
 			drawLayer({
 				context,
 				source,
@@ -199,7 +199,7 @@ export class Canvas2dPreviewCompositor {
 		});
 		const masked = this.applyMask(
 			scratchContext,
-			layer.mask,
+			layer.masks ?? [],
 			frame,
 			diagnostics,
 			"layer",
@@ -316,10 +316,10 @@ export class Canvas2dPreviewCompositor {
 			opacity,
 			blendMode: "normal",
 		});
-		if (!layer.mask) return true;
+		if (!(layer.masks ?? []).length) return true;
 		return this.applyMask(
 			context,
-			layer.mask,
+			layer.masks ?? [],
 			frame,
 			diagnostics,
 			"transition",
@@ -350,54 +350,75 @@ export class Canvas2dPreviewCompositor {
 
 	private applyMask(
 		context: Canvas2dRenderContext,
-		mask: LayerMaskDescriptor,
+		masks: LayerMaskDescriptor[],
 		frame: FrameDescriptor,
 		diagnostics: Canvas2dDiagnostic[],
-		usage: "layer" | "transition",
+		_usage: "layer" | "transition",
 	): boolean {
-		const source = this.resolveTexture(mask.textureId, diagnostics, "mask");
-		if (!source) {
-			this.report(
-				diagnostics,
-				"canvas2d-mask-unavailable",
-				mask.textureId,
-				`Canvas2D fallback omitted ${usage} using mask ${mask.textureId}: mask texture unavailable`,
-			);
-			return false;
+		const maskSurface = this.acquireScratch(2, frame);
+		const maskContext = get2dContext(maskSurface);
+		if (!maskContext) return false;
+		const union = new Uint8ClampedArray(frame.width * frame.height);
+		for (const mask of masks) {
+			const source = this.resolveTexture(mask.textureId, diagnostics, "mask");
+			if (!source) return false;
+			clearSurface(maskContext, frame);
+			maskContext.save();
+			maskContext.setTransform(1, 0, 0, 1, 0, 0);
+			maskContext.globalAlpha = 1;
+			const feather = Number.isFinite(mask.feather)
+				? Math.max(0, mask.feather)
+				: 0;
+			if (feather > 0) {
+				if ("filter" in maskContext) {
+					maskContext.filter = `blur(${feather / 2}px)`;
+					this.report(
+						diagnostics,
+						"canvas2d-mask-feather-approximated",
+						mask.textureId,
+						"Canvas2D fallback approximated " +
+							feather +
+							"px mask feather with a Canvas blur filter",
+					);
+				} else {
+					this.report(
+						diagnostics,
+						"canvas2d-mask-feather-unsupported",
+						mask.textureId,
+						"Canvas2D fallback dropped " +
+							feather +
+							"px mask feather: Canvas filter is unavailable",
+					);
+				}
+			}
+			maskContext.drawImage(source, 0, 0, frame.width, frame.height);
+			maskContext.restore();
+			const pixels = maskContext.getImageData(
+				0,
+				0,
+				frame.width,
+				frame.height,
+			).data;
+			for (let index = 0; index < union.length; index++) {
+				const alpha = pixels[index * 4 + 3];
+				const coverage = mask.inverted ? 255 - alpha : alpha;
+				if (coverage > union[index]) union[index] = coverage;
+			}
 		}
-
+		const unionImage = maskContext.createImageData(frame.width, frame.height);
+		for (let index = 0; index < union.length; index++) {
+			const pixel = index * 4;
+			unionImage.data[pixel] = 255;
+			unionImage.data[pixel + 1] = 255;
+			unionImage.data[pixel + 2] = 255;
+			unionImage.data[pixel + 3] = union[index];
+		}
+		maskContext.putImageData(unionImage, 0, 0);
 		context.save();
 		context.setTransform(1, 0, 0, 1, 0, 0);
 		context.globalAlpha = 1;
-		context.globalCompositeOperation = mask.inverted
-			? "destination-out"
-			: "destination-in";
-		const feather = Number.isFinite(mask.feather)
-			? Math.max(0, mask.feather)
-			: 0;
-		if (feather > 0) {
-			if ("filter" in context) {
-				// Canvas filters have no exact JFA/Gaussian-feather primitive.
-				// Gaussian blur with sigma = feather / 2 preserves a soft edge
-				// (~feather px transition) at the cost of a slightly different
-				// falloff than the GPU mask feather pass.
-				context.filter = `blur(${feather / 2}px)`;
-				this.report(
-					diagnostics,
-					"canvas2d-mask-feather-approximated",
-					mask.textureId,
-					`Canvas2D fallback approximated ${feather}px mask feather with a Canvas blur filter`,
-				);
-			} else {
-				this.report(
-					diagnostics,
-					"canvas2d-mask-feather-unsupported",
-					mask.textureId,
-					`Canvas2D fallback dropped ${feather}px mask feather: Canvas filter is unavailable`,
-				);
-			}
-		}
-		context.drawImage(source, 0, 0, frame.width, frame.height);
+		context.globalCompositeOperation = "destination-in";
+		context.drawImage(maskSurface, 0, 0, frame.width, frame.height);
 		context.restore();
 		return true;
 	}
@@ -638,7 +659,7 @@ function collectFrameTextureIds(frame: FrameDescriptor): Set<string> {
 	const ids = new Set<string>();
 	const addLayer = (layer: LayerDescriptor) => {
 		ids.add(layer.textureId);
-		if (layer.mask) ids.add(layer.mask.textureId);
+		for (const mask of layer.masks ?? []) ids.add(mask.textureId);
 	};
 	for (const item of frame.items) {
 		if (item.type === "layer") {

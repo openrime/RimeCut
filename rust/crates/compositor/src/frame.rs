@@ -36,7 +36,7 @@ pub enum FrameItemDescriptor {
     SceneEffect {
         effect_pass_groups: Vec<Vec<EffectPass>>,
         #[serde(default)]
-        mask: Option<LayerMaskDescriptor>,
+        masks: Vec<LayerMaskDescriptor>,
     },
     Transition(TransitionDescriptor),
 }
@@ -60,7 +60,8 @@ pub struct LayerDescriptor {
     pub blend_mode: BlendMode,
     #[serde(default)]
     pub effect_pass_groups: Vec<Vec<EffectPass>>,
-    pub mask: Option<LayerMaskDescriptor>,
+    #[serde(default)]
+    pub masks: Vec<LayerMaskDescriptor>,
     #[serde(default)]
     pub pre_transform_passes: Vec<EffectPass>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -666,7 +667,7 @@ mod tests {
             opacity: 1.0,
             blend_mode: BlendMode::Normal,
             effect_pass_groups: vec![],
-            mask: None,
+            masks: Vec::new(),
             pre_transform_passes: vec![],
             globe: None,
             motion: None,

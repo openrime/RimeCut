@@ -61,6 +61,8 @@ The untagged `RetimeConfig` in [`src/schema.rs`](src/schema.rs) accepts the lega
 ## Evaluation and Resource Lifecycle
 
 [`src/scene_frame.rs`](src/scene_frame.rs) accepts payload, time, media dimensions and contributions and returns a frame, texture requests, audio and diagnostics.
+For maskable elements, scene-frame construction visits the full authored masks[] list, applies per-mask sampled animation parameters, and skips explicitly disabled masks. Each remaining mask emits a shape texture request, an additional matte texture request when it is pixel-backed, and one LayerMaskDescriptor containing its texture ID, feather amount, and inversion flag. Stroke recipes remain separate frame layers. This construction boundary does not rasterize masks or prove the compositor can acquire the requested textures.
+
 For video source rotations of 90° or 270°, [resolve.rs](src/resolve.rs) computes contain-fit against the source's rotated display bounds (height × width), while retaining coded-axis quad dimensions and applying source rotation once through `rotationDegrees`. Authored scale is applied after contain-fit; authored rotation does not change the base fit. The 180° path retains the same fit bounds and represents source orientation by toggling both flips. The non-square landscape/portrait canvas regression in `contain_fits_source_rotated_bounds_without_swapping_coded_quad_dimensions` verifies both quarter-turn orientations.
 Texture requests do not contain device handles; actual texture creation, upload, caching and release belong to the host.
 Nested scenes retain offscreen group boundaries; they must not be flattened for convenience in a way that breaks scale, opacity, clipping or effect semantics.

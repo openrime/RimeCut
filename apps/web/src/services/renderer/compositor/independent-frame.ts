@@ -92,9 +92,10 @@ export function namespaceIndependentFrame(
 			...layer,
 			textureId: rewriteId(layer.textureId),
 			effectPassGroups: rewritePassGroups(layer.effectPassGroups),
-			mask: layer.mask
-				? { ...layer.mask, textureId: rewriteId(layer.mask.textureId) }
-				: null,
+			masks: (layer.masks ?? []).map((mask) => ({
+				...mask,
+				textureId: rewriteId(mask.textureId),
+			})),
 			...(layer.globe
 				? {
 						globe: {
@@ -129,9 +130,10 @@ export function namespaceIndependentFrame(
 				return {
 					...item,
 					effectPassGroups: rewritePassGroups(item.effectPassGroups),
-					mask: item.mask
-						? { ...item.mask, textureId: rewriteId(item.mask.textureId) }
-						: null,
+					masks: (item.masks ?? []).map((mask) => ({
+						...mask,
+						textureId: rewriteId(mask.textureId),
+					})),
 				};
 			}
 			return rewriteLayer(item);

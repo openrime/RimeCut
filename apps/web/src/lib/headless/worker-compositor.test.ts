@@ -67,7 +67,7 @@ test("paused Worker preview presents texture edits even when the frame descripto
 				opacity: 1,
 				blendMode: "normal",
 				effectPassGroups: [],
-				mask: null,
+				masks: [],
 			},
 		],
 	};

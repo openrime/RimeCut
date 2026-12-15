@@ -39,14 +39,17 @@ describe("namespaceIndependentFrame", () => {
 					preTransformPasses: [
 						{ shader: "direct", uniforms: {}, auxTextureId: "rear" },
 					],
-					mask: { textureId: "mask", feather: 0, inverted: false },
+					masks: [
+						{ textureId: "mask", feather: 0, inverted: false },
+						{ textureId: "mask", feather: 2, inverted: false },
+					],
 				},
 				{
 					type: "sceneEffect",
 					effectPassGroups: [
 						[{ shader: "scene", uniforms: {}, auxTextureId: "rear" }],
 					],
-					mask: { textureId: "mask", feather: 0, inverted: false },
+					masks: [{ textureId: "mask", feather: 0, inverted: false }],
 				},
 				{
 					type: "transition",
@@ -65,7 +68,7 @@ describe("namespaceIndependentFrame", () => {
 						opacity: 1,
 						blendMode: "normal",
 						effectPassGroups: [],
-						mask: null,
+						masks: [],
 					},
 					layerB: {
 						type: "layer",
@@ -82,7 +85,7 @@ describe("namespaceIndependentFrame", () => {
 						opacity: 1,
 						blendMode: "normal",
 						effectPassGroups: [],
-						mask: null,
+						masks: [],
 					},
 					shader: "transition",
 					progress: 0.5,
@@ -108,11 +111,11 @@ describe("namespaceIndependentFrame", () => {
 				textureId: "tmp:front",
 				effectPassGroups: [[{ auxTextureId: "tmp:rear" }]],
 				preTransformPasses: [{ auxTextureId: "tmp:rear" }],
-				mask: { textureId: "tmp:mask" },
+				masks: [{ textureId: "tmp:mask" }, { textureId: "tmp:mask" }],
 			},
 			{
 				effectPassGroups: [[{ auxTextureId: "tmp:rear" }]],
-				mask: { textureId: "tmp:mask" },
+				masks: [{ textureId: "tmp:mask" }],
 			},
 			{
 				layerA: { textureId: "tmp:a" },
@@ -121,7 +124,7 @@ describe("namespaceIndependentFrame", () => {
 		]);
 		expect(frame.items[0]).toMatchObject({
 			textureId: "front",
-			mask: { textureId: "mask" },
+			masks: [{ textureId: "mask" }, { textureId: "mask" }],
 		});
 	});
 
@@ -147,7 +150,7 @@ describe("namespaceIndependentFrame", () => {
 					opacity: 1,
 					blendMode: "normal",
 					effectPassGroups: [],
-					mask: null,
+					masks: [],
 					preTransformPasses: [
 						{
 							shader: "surf",
@@ -179,7 +182,8 @@ describe("namespaceIndependentFrame", () => {
 
 	it("leaves preTransformPasses absent rather than writing an undefined key", () => {
 		// A present-but-undefined key deserializes as a unit value on the Rust
-		// side, where `pre_transform_passes` is `#[serde(default)] Vec<_>` —
+		// side, where `pre_transform_passes` is `#[serde(default)] Vec<_>` ?
+		// `#[serde(default)]` covers an absent field but not an explicit
 		// `#[serde(default)]` covers an absent field but not an explicit
 		// undefined, so materializing the key breaks the whole frame with
 		// "invalid type: unit value, expected a sequence".
@@ -204,7 +208,7 @@ describe("namespaceIndependentFrame", () => {
 					opacity: 1,
 					blendMode: "normal",
 					effectPassGroups: [],
-					mask: null,
+					masks: [],
 				},
 			],
 		};

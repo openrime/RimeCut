@@ -383,6 +383,8 @@
 	"properties": {
 		"masks": {
 			"title": "Máscaras",
+			"add": "A?adir m?scara",
+			"group_item": "M?scara {index} ? {name}",
 			"single_mask_hint": "Por ahora solo se admite una máscara. Si necesitas más, duplica el clip y aplica una máscara diferente a cada copia.",
 			"toggle_inversion": "Alternar la inversión de la máscara {name}",
 			"remove": "Eliminar la máscara {name}",

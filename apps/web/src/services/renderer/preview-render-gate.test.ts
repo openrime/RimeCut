@@ -58,7 +58,7 @@ test("only an ordinary native source can overlap browser delivery", () => {
 			flipY: false,
 		},
 		effectPassGroups: [],
-		mask: null,
+		masks: [],
 	};
 	const frame: FrameDescriptor = {
 		width: 2,

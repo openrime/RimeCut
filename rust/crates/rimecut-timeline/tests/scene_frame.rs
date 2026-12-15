@@ -1,5 +1,5 @@
 use rimecut_timeline::scene_frame::{
-    build_scene_frame, collect_scene_video_instances, SceneFrameRequest,
+    SceneFrameRequest, build_scene_frame, collect_scene_video_instances,
 };
 use serde_json::json;
 use std::collections::HashMap;
@@ -137,18 +137,54 @@ fn mask_transition_audio_and_animated_params_are_authoritative() {
     let payload = json!({"id":"scene","tracks":{"main":{"id":"main","type":"video","elements":[a,b],"transitions":[{"id":"cut","type":"crossfade","enabled":true,"duration":30000,"elementAId":"a","elementBId":"b","params":{}}]},"overlay":[],"audio":[]}});
     let output = build_scene_frame(&request(payload, 110000)).expect("frame builds");
     let frame = serde_json::to_value(&output.frame).expect("frame serializes");
-    assert!(frame["items"]
-        .as_array()
-        .expect("items")
-        .iter()
-        .any(|item| item["type"] == "transition"));
-    assert!(frame["items"]
-        .as_array()
-        .expect("items")
-        .iter()
-        .any(|item| item["layerA"]["mask"].is_object()));
+    assert!(
+        frame["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .any(|item| item["type"] == "transition")
+    );
+    assert!(
+        frame["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .any(|item| item["layerA"]["masks"]
+                .as_array()
+                .is_some_and(|masks| !masks.is_empty()))
+    );
     assert!(!output.audio.is_empty());
     assert_eq!(frame["items"][0]["layerA"]["transform"]["centerX"], 360.0);
+}
+
+#[test]
+fn scene_frame_keeps_every_mask_in_the_descriptor_and_texture_set() {
+    let mut clip = video("clip", "clip", 0, 0);
+    clip["masks"] = json!([
+        {"id":"left", "type":"rectangle", "params":{"centerX":-0.25,"width":0.5,"height":1,"feather":0,"strokeWidth":0,"inverted":false}},
+        {"id":"right", "type":"ellipse", "params":{"centerX":0.25,"width":0.5,"height":1,"feather":4,"strokeWidth":0,"inverted":true}}
+    ]);
+    let output = build_scene_frame(&request(scene(vec![clip]), 1)).expect("masked frame");
+    let frame = serde_json::to_value(&output.frame).expect("frame serializes");
+    assert_eq!(frame["items"][0]["masks"].as_array().map(Vec::len), Some(2));
+    assert_eq!(
+        frame["items"][0]["masks"][0]["textureId"],
+        "mask:main/clip/left"
+    );
+    assert_eq!(
+        frame["items"][0]["masks"][1]["textureId"],
+        "mask:main/clip/right"
+    );
+    assert_eq!(frame["items"][0]["masks"][1]["feather"], 4.0);
+    assert_eq!(frame["items"][0]["masks"][1]["inverted"], true);
+    assert_eq!(
+        output
+            .textures
+            .iter()
+            .filter(|texture| texture.kind == "mask-shape")
+            .count(),
+        2
+    );
 }
 
 #[test]
@@ -159,10 +195,12 @@ fn unknown_extensions_are_preserved_and_isolated() {
     let output =
         build_scene_frame(&request(scene(vec![unknown, known]), 1)).expect("unknown is nonfatal");
     assert_eq!(output.frame.items.len(), 1);
-    assert!(output
-        .diagnostics
-        .iter()
-        .any(|diagnostic| diagnostic.occurrence_id == "main/future"));
+    assert!(
+        output
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.occurrence_id == "main/future")
+    );
     assert_eq!(
         output.textures[0].params["vendorExtension"]["unparsed"],
         json!([1, 2, 3])
@@ -238,13 +276,13 @@ fn blur_background_covers_from_the_same_source_before_foreground_and_effects() {
         frame["items"][0]["effectPassGroups"][0][0]["shader"],
         "gaussian-blur"
     );
-    let direction: Vec<f64> = frame["items"][0]["effectPassGroups"][0][1]["uniforms"]
-        ["u_direction"]
-        .as_array()
-        .expect("blur direction")
-        .iter()
-        .map(|value| value.as_f64().expect("direction component"))
-        .collect();
+    let direction: Vec<f64> =
+        frame["items"][0]["effectPassGroups"][0][1]["uniforms"]["u_direction"]
+            .as_array()
+            .expect("blur direction")
+            .iter()
+            .map(|value| value.as_f64().expect("direction component"))
+            .collect();
     assert_eq!(direction, vec![0.0, 1.0]);
     assert_eq!(output.textures.len(), 1);
 }
@@ -258,8 +296,8 @@ fn graphic_source_is_square_contained_and_complex_mask_is_not_dropped() {
     let output = build_scene_frame(&request(payload, 1)).expect("masked graphic");
     let frame = serde_json::to_value(output.frame).expect("frame JSON");
     assert_eq!(frame["items"][0]["transform"]["width"], 360.0);
-    assert_eq!(frame["items"][0]["mask"]["feather"], 3.0);
-    assert_eq!(frame["items"][0]["mask"]["inverted"], true);
+    assert_eq!(frame["items"][0]["masks"][0]["feather"], 3.0);
+    assert_eq!(frame["items"][0]["masks"][0]["inverted"], true);
     assert_eq!(
         output
             .textures
@@ -271,12 +309,14 @@ fn graphic_source_is_square_contained_and_complex_mask_is_not_dropped() {
             .expect("recipe")["definitionId"],
         "star"
     );
-    assert!(output.textures.iter().any(|texture| texture
-        .recipe
-        .as_ref()
-        .and_then(|recipe| recipe.get("strokeOnly"))
-        .and_then(serde_json::Value::as_bool)
-        == Some(true)));
+    assert!(output.textures.iter().any(|texture| {
+        texture
+            .recipe
+            .as_ref()
+            .and_then(|recipe| recipe.get("strokeOnly"))
+            .and_then(serde_json::Value::as_bool)
+            == Some(true)
+    }));
 }
 
 #[test]

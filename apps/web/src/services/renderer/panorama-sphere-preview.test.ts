@@ -85,7 +85,7 @@ function sourceLayer(): LayerDescriptor {
 		opacity: 1,
 		blendMode: "normal",
 		effectPassGroups: [],
-		mask: null,
+		masks: [],
 		sourceFrame: {
 			elementId: "sphere-clip",
 			sourcePtsUs: 4_960_000,

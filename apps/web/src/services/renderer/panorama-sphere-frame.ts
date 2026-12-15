@@ -105,7 +105,7 @@ export function readPreparedPanoramaSphere({
 				opacity: 1,
 				blendMode: "normal",
 				effectPassGroups: [],
-				mask: null,
+				masks: [],
 				preTransformPasses: neutral,
 				transform: {
 					centerX: PANORAMA_SPHERE_ERP_SIZE.width / 2,
@@ -241,7 +241,7 @@ export function buildPanoramaSphereFrame({
 				opacity: 1,
 				blendMode: "normal",
 				effectPassGroups: [],
-				mask: null,
+				masks: [],
 				globe: {
 					source,
 					sourceKey,

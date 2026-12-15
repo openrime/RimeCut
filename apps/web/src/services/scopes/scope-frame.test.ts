@@ -13,7 +13,7 @@ test("request exactly the ERP texture declared by this frame's render pass", () 
 		opacity: 1,
 		blendMode: "normal",
 		effectPassGroups: [],
-		mask: null,
+		masks: [],
 		transform: {
 			centerX: 8,
 			centerY: 4,
@@ -35,7 +35,7 @@ test("request exactly the ERP texture declared by this frame's render pass", () 
 	for (const namespace of [undefined, "default", "stitch/clip0"]) {
 		const tap = { shader: "project", uniforms: {}, namespace, captureId: id };
 		const captureLayer = { ...layer, preTransformPasses: [tap] };
-		const key = namespace === "stitch/clip0" ? namespace + "/" + id : id;
+		const key = namespace === "stitch/clip0" ? [namespace, id].join("/") : id;
 		expect(getScopeFrameCaptureId({ ...frame, items: [captureLayer] })).toBe(
 			key,
 		);

@@ -56,7 +56,7 @@ It does not recurse through nested template-clip; this scan is not complete prep
 
 The [mask panel](../../components/editor/panels/properties/tabs/masks-tab.tsx) checks session, project, time, and contentRevision after generation and disk writes.
 It saves snapshot/matte then commits through timeline.updateElements; unpublished resources are discarded best-effort in finally, and committing is not the model Worker's responsibility.
-The current commit patch sets masks to a new mask array; it must not be described as automatically preserving existing mask layers.
+Generated pixel masks append to the target element's existing masks[] group through the same timeline update path; existing mask IDs, parameters, and animations are retained. Pixel matte bytes remain project-local resources referenced by the newly appended mask. This source contract does not prove the UI commit succeeds across project switches or that generated masks render correctly in every host.
 Snapshot storage metadata is passed the original canvas dimensions by the panel, while the PNG is actually downsampled; this consistency risk remains to be verified and is not corrected in this document.
 These paths read local pixels and obtain model/ORT assets without media upload wiring; new Providers must not implicitly send media externally on that basis.
 

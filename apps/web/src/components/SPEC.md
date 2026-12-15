@@ -65,6 +65,8 @@ Keyboard listeners are cleaned up with effects; shortcut changes should use the 
 
 ## Selection and Preview Data Boundaries
 
+The Masks properties tab treats an element's ordered masks[] as one mask group. It shows each member as a selectable numbered/type tab, edits only the selected member's parameters, and appends new built-in or generated pixel masks without replacing prior members. The plus control adds another member using the current non-pixel mask type when available and rectangle otherwise. This local active-tab state selects a view; element masks and edits remain owned by the timeline manager. A changed UI source path is not evidence that group behavior has passed browser or Tauri interaction tests.
+
 [selection](../lib/selection/index.ts) exports SelectableSurface/SelectableItem/useSelection/useSelectionScope for consumers such as asset lists.
 Generic list selection maintains IDs, ranges, and marquee selection; editor elements, keyframes, and mask points use [editor-selection](../lib/selection/editor-selection.ts) with the selection manager.
 [scope](../lib/selection/scope.ts) clears the old scope when switching active scope; unregister clears only if still current, avoiding clearing a successor view.
