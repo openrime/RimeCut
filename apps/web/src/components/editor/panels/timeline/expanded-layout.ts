@@ -2,7 +2,10 @@ import type { AnimationPath, ElementAnimations } from "@/lib/animation/types";
 import type { TimelineTrack, TimelineElement } from "@/lib/timeline";
 import { getElementKeyframes } from "@/lib/animation";
 import { getKeyframableParamKeys } from "@/lib/params/registry";
-import { parseMaskParamPath } from "@/lib/animation/mask-param-channel";
+import {
+	parseMaskParamPath,
+	parseMaskPointParamKey,
+} from "@/lib/animation/mask-param-channel";
 import { KEYFRAME_LANE_HEIGHT_PX } from "./layout";
 
 export interface ExpandedRow {
@@ -51,6 +54,8 @@ export function getPropertyLabel(path: AnimationPath): string {
 	if (PROPERTY_LABELS[path]) return PROPERTY_LABELS[path];
 	const maskTarget = parseMaskParamPath({ propertyPath: path });
 	if (maskTarget) {
+		const point = parseMaskPointParamKey(maskTarget.paramKey);
+		if (point) return `Mask point ${point.pointId} ${point.component}`;
 		const labels: Record<string, string> = {
 			centerX: "Position X",
 			centerY: "Position Y",

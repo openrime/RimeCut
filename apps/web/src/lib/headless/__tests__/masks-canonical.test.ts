@@ -747,7 +747,16 @@ test("captured animated params preserve static baselines plus channel and key me
 });
 
 test("deleting animated freeform points opens a short path and preserves numeric baselines channels and undo", async () => {
-	const f = await openFixture();
+	const f = await openFixture(
+		documentFixture((source) => {
+			const targetElement = element(source);
+			if (!targetElement.animations) targetElement.animations = {};
+			targetElement.animations["masks.mask.params.path.b.x"] = channel(
+				0.4,
+				0.5,
+			);
+		}),
+	);
 	try {
 		f.editor.selection.setSelectedMaskPoints({
 			selection: { ...target, pointIds: ["b"] },
@@ -760,15 +769,67 @@ test("deleting animated freeform points opens a short path and preserves numeric
 			point("c", 0, -0.4),
 		];
 		mask(expected).params.closed = false;
+		const expectedElement = element(expected);
+		if (expectedElement.animations)
+			delete expectedElement.animations["masks.mask.params.path.b.x"];
 		await f.editor.timeline.deleteFreeformMaskPoints({
 			...target,
 			pointIds: ["b"],
 		});
 		expectRawScenes(before, await f.session.snapshot(), expected);
+		expect(
+			element(scene(await f.session.snapshot())).animations?.[
+				"masks.mask.params.path.b.x"
+			],
+		).toBeUndefined();
 		expect(f.editor.selection.getSelectedMaskPointSelection()).toBeNull();
 		await f.editor.command.undo();
 		expect((await f.session.snapshot()).scenes).toEqual(before.scenes);
 		expect(f.editor.selection.getSnapshot()).toEqual(selected);
+	} finally {
+		await f.dispose();
+	}
+});
+
+test("freeform handle preview commits only its stable point channel without baking the sampled base", async () => {
+	const f = await openFixture(
+		documentFixture((source) => {
+			const targetElement = element(source);
+			if (!targetElement.animations) targetElement.animations = {};
+			targetElement.animations["masks.mask.params.path.a.x"] = channel(
+				-0.4,
+				0.4,
+			);
+		}),
+	);
+	try {
+		const before = await f.session.snapshot();
+		const authoredPath = mask(scene(before)).params.path;
+		if (!authoredPath) throw new Error("fixture path missing");
+		const proposed = structuredClone(authoredPath);
+		const firstPoint = proposed[0];
+		if (!firstPoint) throw new Error("fixture point missing");
+		firstPoint.x = 0.2;
+		f.editor.timeline.previewMaskParams({
+			...target,
+			params: { path: proposed },
+			localTime: time(50),
+		});
+		await f.editor.timeline.commitPreview();
+		const after = await f.session.snapshot();
+		const stored = element(scene(after));
+		expect(stored.masks?.[0].params.path?.[0].x).toBe(-0.4);
+		expect(
+			stored.animations?.["masks.mask.params.path.a.x"]?.keys,
+		).toMatchObject([
+			{ time: 0, value: -0.4 },
+			{ time: 50, value: 0.2 },
+			{ time: 100, value: 0.4 },
+		]);
+		await f.editor.command.undo();
+		expect((await f.session.snapshot()).scenes).toEqual(before.scenes);
+		await f.editor.command.redo();
+		expect((await f.session.snapshot()).scenes).toEqual(after.scenes);
 	} finally {
 		await f.dispose();
 	}

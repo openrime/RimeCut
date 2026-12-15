@@ -741,6 +741,35 @@ fn sample_element_params(
                     local_time,
                     element.id,
                 )?;
+                if field == "masks"
+                    && item_obj.get("type").and_then(Value::as_str) == Some("freeform")
+                {
+                    if let Some(points) = values.get_mut("path").and_then(Value::as_array_mut) {
+                        for point in points {
+                            let Some(point_id) =
+                                point.get("id").and_then(Value::as_str).map(str::to_owned)
+                            else {
+                                continue;
+                            };
+                            for component in ["x", "y", "inX", "inY", "outX", "outY"] {
+                                let Some(base_value) = point.get(component).cloned() else {
+                                    continue;
+                                };
+                                let path = format!("masks.{id}.params.path.{point_id}.{component}");
+                                let sampled = sample_animation_path(
+                                    animations,
+                                    &path,
+                                    &base_value,
+                                    local_time,
+                                    element.id,
+                                )?;
+                                if let Some(point) = point.as_object_mut() {
+                                    point.insert(component.into(), sampled);
+                                }
+                            }
+                        }
+                    }
+                }
                 if let Some(track) = &movement_track {
                     for key in base.keys() {
                         let movement_path = format!("{prefix}{id}.params.{key}");
@@ -1811,6 +1840,40 @@ mod tests {
                 .unwrap();
             assert!(entry.get("maskRecipe").is_none());
         }
+    }
+
+    #[test]
+    fn scene_frame_samples_freeform_point_channels_and_box_control_extents() {
+        let mut freeform = video("freeform", 0, 100);
+        freeform["masks"] = json!([{"id":"path","type":"freeform","params":{"path":[{"id":"p","x":-0.4,"y":0.1,"inX":0,"inY":0,"outX":0,"outY":0}],"closed":true}}]);
+        freeform["animations"] = json!({"masks.path.params.path.p.x":{"keys":[
+            {"id":"a","time":0,"value":-0.4,"segmentToNext":"linear","tangentMode":"flat"},
+            {"id":"b","time":100,"value":0.4,"segmentToNext":"linear","tangentMode":"flat"}
+        ]}});
+        let mut rectangle = video("rectangle", 0, 100);
+        rectangle["masks"] = json!([{"id":"box","type":"rectangle","params":{"centerX":0.0,"centerY":0.0,"width":0.5,"height":0.5,"scale":1.0,"rotation":0.0,"feather":0.0,"strokeWidth":0.0}}]);
+        rectangle["animations"] = json!({"masks.box.params.width":{"keys":[{"id":"w0","time":0,"value":0.5,"segmentToNext":"linear","tangentMode":"flat"},{"id":"w1","time":100,"value":1.0,"segmentToNext":"linear","tangentMode":"flat"}]}});
+        let state = resolve_scene_state_with_geometry(
+            &scene(vec![freeform, rectangle]),
+            50,
+            100.0,
+            100.0,
+            1.0,
+            None,
+            None,
+        )
+        .unwrap();
+        let entries = state["video"].as_array().unwrap();
+        let path = entries
+            .iter()
+            .find(|entry| entry["elementId"] == "freeform")
+            .unwrap();
+        assert_eq!(path["maskParams"]["path"]["path"][0]["x"], json!(0.0));
+        let box_entry = entries
+            .iter()
+            .find(|entry| entry["elementId"] == "rectangle")
+            .unwrap();
+        assert_eq!(box_entry["maskParams"]["box"]["width"], json!(0.75));
     }
 
     #[test]

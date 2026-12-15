@@ -257,7 +257,7 @@ fn portable(v: &Value) -> Result<(), &'static str> {
                 }
             }
             Value::Number(n) if !n.as_f64().is_some_and(f64::is_finite) => {
-                return Err("numbers must be finite")
+                return Err("numbers must be finite");
             }
             _ => {}
         }
@@ -309,9 +309,10 @@ fn is_mask_channel(path: &str, id: &str) -> bool {
     mask == id
         && !mask.is_empty()
         && !mask.contains('.')
-        && tail
-            .strip_prefix("params.")
-            .is_some_and(|key| !key.is_empty() && !key.contains('.') && NUMERIC_KEYS.contains(&key))
+        && tail.strip_prefix("params.").is_some_and(|key| {
+            (!key.is_empty() && !key.contains('.') && NUMERIC_KEYS.contains(&key))
+                || mask_point_param_key(key).is_some()
+        })
 }
 fn maskable(e: &Value) -> bool {
     matches!(
@@ -363,6 +364,9 @@ pub(crate) fn animation_numeric_spec(
     kind: &str,
     key: &str,
 ) -> Option<(Option<f64>, Option<f64>, f64, f64)> {
+    if kind == "freeform" && mask_point_param_key(key).is_some() {
+        return Some((None, None, 0.001, 0.0));
+    }
     numeric(kind, key).map(|spec| {
         (
             spec.min.is_finite().then_some(spec.min),
@@ -371,6 +375,18 @@ pub(crate) fn animation_numeric_spec(
             spec.default,
         )
     })
+}
+
+pub(crate) fn mask_point_param_key(key: &str) -> Option<(&str, &str)> {
+    let rest = key.strip_prefix("path.")?;
+    let (point_id, component) = rest.split_once('.')?;
+    if point_id.is_empty()
+        || point_id.contains('.')
+        || !matches!(component, "x" | "y" | "inX" | "inY" | "outX" | "outY")
+    {
+        return None;
+    }
+    Some((point_id, component))
 }
 // Preserve registry step-then-clamp semantics, but reject arithmetic overflow
 // transactionally instead of persisting a nonfinite key or a JSON null.
@@ -399,6 +415,108 @@ fn json_num(value: f64) -> Result<Value, &'static str> {
         .ok_or("mask transform must remain finite")
 }
 
+// A path patch changes topology statically, but existing animated coordinates
+// remain in their own channels. Never bake the sampled path into its base.
+fn edit_path_params(
+    mask: &mut Value,
+    animations: &mut Value,
+    id: &str,
+    proposed: &Value,
+    time: u64,
+    ids: Option<&Map<String, Value>>,
+) -> Result<bool, &'static str> {
+    let points = proposed
+        .as_array()
+        .ok_or("freeform path must be an array")?;
+    let base = mask["params"]["path"]
+        .as_array()
+        .ok_or("freeform path must be an array")?;
+    let mut next = points.clone();
+    let mut changed = false;
+    let mut seen = std::collections::HashSet::new();
+    for point in &mut next {
+        let pid = point
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or("freeform point ID missing")?
+            .to_owned();
+        if pid.is_empty() || !seen.insert(pid.clone()) {
+            return Err("duplicate or empty freeform point ID");
+        }
+        let source = base.iter().find(|p| p["id"].as_str() == Some(&pid));
+        if let Some(source) = source {
+            let target = point
+                .as_object_mut()
+                .ok_or("freeform point must be an object")?;
+            if let Some(source) = source.as_object() {
+                for (key, value) in source {
+                    target.entry(key.clone()).or_insert_with(|| value.clone());
+                }
+            }
+        }
+        for component in ["x", "y", "inX", "inY", "outX", "outY"] {
+            let value = point
+                .get(component)
+                .and_then(Value::as_f64)
+                .filter(|v| v.is_finite())
+                .ok_or("freeform point must be finite")?;
+            let Some(source) = source else { continue };
+            let key = format!("path.{pid}.{component}");
+            let path = format!("masks.{id}.params.{key}");
+            let Some(channel) = animations.get(&path) else {
+                continue;
+            };
+            if !channel["keys"]
+                .as_array()
+                .is_some_and(|keys| !keys.is_empty())
+            {
+                continue;
+            }
+            let fallback = source[component]
+                .as_f64()
+                .ok_or("freeform point must be finite")?;
+            let sampled = crate::animation_domain::scalar_value_at(channel, time as i64, fallback)
+                .map_err(|_| "invalid point animation channel")?;
+            if value != sampled {
+                let key_id = ids
+                    .and_then(|m| m.get(&key))
+                    .and_then(Value::as_str)
+                    .or_else(|| {
+                        channel["keys"]
+                            .as_array()?
+                            .iter()
+                            .find(|k| k["time"].as_u64() == Some(time))?["id"]
+                            .as_str()
+                    })
+                    .ok_or("keyframe ID required for new point key")?;
+                let updated = crate::animation_domain::upsert_scalar_key(
+                    channel,
+                    key_id,
+                    time as i64,
+                    value,
+                    Some("linear"),
+                )
+                .map_err(|_| "invalid point animation channel")?;
+                animations[&path] = updated;
+                changed = true;
+            }
+            point[component] = source[component].clone();
+        }
+    }
+    if let Some(channels) = animations.as_object_mut() {
+        let prefix = format!("masks.{id}.params.");
+        let count = channels.len();
+        channels.retain(|path, _| {
+            path.strip_prefix(&prefix)
+                .and_then(mask_point_param_key)
+                .is_none_or(|(pid, _)| seen.contains(pid))
+        });
+        changed |= count != channels.len();
+    }
+    mask["params"]["path"] = Value::Array(next);
+    Ok(changed)
+}
+
 fn edited_point_params(
     mask: &Value,
     animations: &Value,
@@ -414,6 +532,34 @@ fn edited_point_params(
     }
     let mut resolved = mask["params"].clone();
     let mut animated = false;
+    if let Some(points) = resolved.get_mut("path").and_then(Value::as_array_mut) {
+        for point in points {
+            let point_id = point["id"]
+                .as_str()
+                .ok_or("freeform point ID missing")?
+                .to_owned();
+            for component in ["x", "y", "inX", "inY", "outX", "outY"] {
+                let path = format!("masks.{id}.params.path.{point_id}.{component}");
+                let Some(channel) = animations.get(&path) else {
+                    continue;
+                };
+                let has_keys = channel["keys"]
+                    .as_array()
+                    .is_some_and(|keys| !keys.is_empty());
+                animated |= has_keys;
+                if !has_keys {
+                    continue;
+                }
+                let base = point[component]
+                    .as_f64()
+                    .ok_or("freeform point must be finite")?;
+                point[component] = json_num(
+                    crate::animation_domain::scalar_value_at(channel, time as i64, base)
+                        .map_err(|_| "invalid point animation channel")?,
+                )?;
+            }
+        }
+    }
     for key in ["centerX", "centerY", "rotation", "scale"] {
         let path = format!("masks.{id}.params.{key}");
         let channel = &animations[&path];
@@ -470,7 +616,7 @@ fn edited_point_params(
 // Legacy insertion derives one patch from the first matching mask and maps it to
 fn edit_points(
     masks: &mut [Value],
-    animations: &Value,
+    animations: &mut Value,
     id: &str,
     pid: &str,
     segment: Option<usize>,
@@ -478,7 +624,7 @@ fn edit_points(
     canvas: &Value,
     bounds: &Value,
     time: u64,
-) -> Result<(), &'static str> {
+) -> Result<bool, &'static str> {
     for mask in masks.iter().filter(|m| m["id"].as_str() == Some(id)) {
         if mask["type"] != "freeform" {
             return Err("point insertion requires freeform mask");
@@ -529,7 +675,22 @@ fn edit_points(
         bounds,
         time,
     )?;
+    let mut animations_changed = false;
     for mask in masks.iter_mut().filter(|m| m["id"].as_str() == Some(id)) {
+        let points = patch
+            .get("path")
+            .and_then(Value::as_array)
+            .ok_or("geometry result is missing path")?;
+        let mut key_ids = Map::new();
+        for point in points {
+            let point_id = point["id"].as_str().ok_or("freeform point ID missing")?;
+            for component in ["x", "y", "inX", "inY", "outX", "outY"] {
+                let key = format!("path.{point_id}.{component}");
+                key_ids.insert(key.clone(), Value::String(format!("{pid}:{key}")));
+            }
+        }
+        animations_changed |=
+            edit_path_params(mask, animations, id, &patch["path"], time, Some(&key_ids))?;
         let Some(params) = mask.get_mut("params").and_then(Value::as_object_mut) else {
             return Err("mask params must be object");
         };
@@ -537,10 +698,13 @@ fn edit_points(
             .as_object()
             .ok_or("geometry patch must be an object")?
         {
+            if key == "path" {
+                continue;
+            }
             params.insert(key.clone(), value.clone());
         }
     }
-    Ok(())
+    Ok(animations_changed)
 }
 pub(crate) fn execute(document: &Value, command: &Value) -> EditExecOutcome {
     let Some(scene_id) = nonempty(&command["sceneId"]) else {
@@ -592,7 +756,7 @@ pub(crate) fn execute(document: &Value, command: &Value) -> EditExecOutcome {
             | Action::AppendPoint(id, ..)
                 if !masks.iter().any(|m| m["id"].as_str() == Some(*id)) =>
             {
-                return reject("element-not-found", "mask not found")
+                return reject("element-not-found", "mask not found");
             }
             _ => {}
         }
@@ -612,6 +776,7 @@ pub(crate) fn execute(document: &Value, command: &Value) -> EditExecOutcome {
         let mut animations = if matches!(
             &intent.action,
             Action::Params(..)
+                | Action::DeletePoints(..)
                 | Action::InsertPoint(..)
                 | Action::AppendPoint(..)
                 | Action::Remove(..)
@@ -657,6 +822,20 @@ pub(crate) fn execute(document: &Value, command: &Value) -> EditExecOutcome {
                         }
                         for m in masks.iter_mut().filter(|m| m["id"].as_str() == Some(*id)) {
                             for (key, value) in p.iter() {
+                                if key == "path" && m["type"] == "freeform" {
+                                    match edit_path_params(
+                                        m,
+                                        &mut animations,
+                                        id,
+                                        value,
+                                        *time,
+                                        *ids,
+                                    ) {
+                                        Ok(changed) => write_animations |= changed,
+                                        Err(error) => return reject("payload-invalid", error),
+                                    }
+                                    continue;
+                                }
                                 let path = format!("masks.{id}.params.{key}");
                                 let animated = NUMERIC_KEYS.contains(&key.as_str())
                                     && builtin_numeric(m["type"].as_str().unwrap_or(""), key);
@@ -706,7 +885,7 @@ pub(crate) fn execute(document: &Value, command: &Value) -> EditExecOutcome {
                                             return reject(
                                                 "payload-invalid",
                                                 "invalid animation channel",
-                                            )
+                                            );
                                         }
                                     };
                                     if number == current {
@@ -749,7 +928,7 @@ pub(crate) fn execute(document: &Value, command: &Value) -> EditExecOutcome {
                                             return reject(
                                                 "payload-invalid",
                                                 "invalid animation channel",
-                                            )
+                                            );
                                         }
                                     };
                                 } else {
@@ -778,11 +957,21 @@ pub(crate) fn execute(document: &Value, command: &Value) -> EditExecOutcome {
                                 m["params"]["closed"] = Value::Bool(closed);
                             }
                         }
+                        if let Some(channels) = animations.as_object_mut() {
+                            let prefix = format!("masks.{id}.params.");
+                            let count = channels.len();
+                            channels.retain(|path, _| {
+                                path.strip_prefix(&prefix)
+                                    .and_then(mask_point_param_key)
+                                    .is_none_or(|(pid, _)| !point_ids.iter().any(|id| pid == *id))
+                            });
+                            write_animations |= count != channels.len();
+                        }
                     }
                     Action::InsertPoint(id, pid, segment, identity, canvas, b, time) => {
-                        if let Err(error) = edit_points(
+                        match edit_points(
                             masks,
-                            &animations,
+                            &mut animations,
                             id,
                             pid,
                             Some(*segment),
@@ -791,14 +980,24 @@ pub(crate) fn execute(document: &Value, command: &Value) -> EditExecOutcome {
                             b,
                             *time,
                         ) {
-                            return reject("payload-invalid", error);
+                            Ok(changed) => write_animations |= changed,
+                            Err(error) => return reject("payload-invalid", error),
                         }
                     }
                     Action::AppendPoint(id, pid, canvas, b, time) => {
-                        if let Err(error) =
-                            edit_points(masks, &animations, id, pid, None, None, canvas, b, *time)
-                        {
-                            return reject("payload-invalid", error);
+                        match edit_points(
+                            masks,
+                            &mut animations,
+                            id,
+                            pid,
+                            None,
+                            None,
+                            canvas,
+                            b,
+                            *time,
+                        ) {
+                            Ok(changed) => write_animations |= changed,
+                            Err(error) => return reject("payload-invalid", error),
                         }
                     }
                     Action::Replace(_) => {}
@@ -1039,6 +1238,36 @@ mod tests {
     }
 
     #[test]
+    fn animated_freeform_point_edits_upsert_stable_coordinate_channels_without_baking() {
+        let mut element = element("image");
+        element["animations"]["masks.mask.params.path.a.x"] = json!({"keys":[
+            {"id":"left","time":0,"value":-0.4,"segmentToNext":"linear","tangentMode":"flat"},
+            {"id":"right","time":100,"value":0.4,"segmentToNext":"linear","tangentMode":"flat"}
+        ]});
+        let before = document(vec![element]);
+        let mut ids = Map::new();
+        ids.insert("path.a.x".into(), json!("middle"));
+        let after = apply(
+            &before,
+            json!({"action":"params","maskId":"mask","params":{"path":[{"id":"a","x":0.2,"y":0,"inX":0,"inY":0,"outX":0,"outY":0},{"id":"b","x":0.4,"y":0,"inX":0,"inY":0,"outX":0,"outY":0}]},"localTime":50,"keyframeIds":ids}),
+        );
+        let actual = target(&after);
+        assert_eq!(actual["masks"][0]["params"]["path"][0]["x"], json!(-0.4));
+        assert_eq!(
+            actual["animations"]["masks.mask.params.path.a.x"]["keys"][1]["id"],
+            json!("middle")
+        );
+        assert_eq!(
+            actual["animations"]["masks.mask.params.path.a.x"]["keys"][1]["value"],
+            json!(0.2)
+        );
+        assert_eq!(
+            actual["masks"][0]["params"]["path"][0]["futurePoint"],
+            json!(7)
+        );
+    }
+
+    #[test]
     fn params_require_new_identity_but_skip_resolved_identical_edits() {
         let mut e = element("video");
         e["animations"]["masks.mask.params.centerX"] = channel();
@@ -1087,6 +1316,8 @@ mod tests {
     fn point_deletion_preserves_raw_points_and_transform_and_opens_short_paths() {
         let mut e = element("graphic");
         e["masks"][0]["params"]["closed"] = json!(true);
+        e["animations"]["masks.mask.params.path.a.x"] = channel();
+        e["animations"]["masks.mask.params.path.b.outY"] = channel();
         let before = e.clone();
         let result = apply(
             &document(vec![e]),
@@ -1104,7 +1335,17 @@ mod tests {
                 before["masks"][0]["params"][key]
             );
         }
-        assert_eq!(e["animations"], before["animations"]);
+        assert_eq!(
+            e["animations"]["masks.mask.params.path.a.x"],
+            before["animations"]["masks.mask.params.path.a.x"]
+        );
+        assert!(e["animations"]
+            .get("masks.mask.params.path.b.outY")
+            .is_none());
+        assert_eq!(
+            e["animations"]["unrelated"],
+            before["animations"]["unrelated"]
+        );
     }
 
     #[test]

@@ -22,9 +22,9 @@ Ordinary animation uses element-local ticks; getElementLocalTime in [resolve.ts]
 Scalar channels support step/linear/bezier and before/after hold/linear extrapolation; discrete string/boolean channels hold values without numeric blending.
 [channel-data.ts](channel-data.ts) distinguishes leaf keys from composite components and filters legacy stored keys bindings/channels.
 Colors use linear RGBA component channels; parse failures, missing channels, or fallback type mismatches return the static fallback.
-[Parameter paths](path.ts) connect transform, opacity, volume, params.*, effects.*.params.*, and supported mask paths.
-[mask-param-channel.ts](mask-param-channel.ts) accepts only allowlisted numeric parameters, converting display-unit limits back to native units according to the registry.
-Mask evaluation clamps to native ranges; interaction writes keys only to already animated paths, changing static parameters for the rest rather than baking all evaluated results.
+[Parameter paths](path.ts) connect transform, opacity, volume, params.*, effects.*.params.*, numeric mask parameters, and freeform point components.
+[mask-param-channel.ts](mask-param-channel.ts) resolves registered numeric mask parameters and freeform point components addressed by stable IDs at `masks.<maskId>.params.path.<pointId>.<component>`. Point components are x/y and inX/inY/outX/outY.
+Mask evaluation samples all registered numeric mask controls plus freeform point components at local time. Interaction edits keyed components without baking their resolved values into the authored base; unkeyed components remain static. Topology changes retain channels for surviving point IDs and retire channels for removed points. Primitive rectangle/ellipse-like handles remain derived from their keyframed center, dimensions, scale, and rotation rather than introducing a second corner geometry store.
 ## Keyframe and Preview Helpers
 
 [index.ts](index.ts) exports editing helpers; [keyframe-query.ts](keyframe-query.ts) combines composite components into timeline diamonds.
