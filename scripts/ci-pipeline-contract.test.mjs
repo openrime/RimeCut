@@ -12,6 +12,7 @@ import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { buildTauriEnvironment, hasTauriFeature } from "./build-tauri.mjs";
+import { publicVersionSuffix } from "./desktop-release.mjs";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const workflow = Bun.YAML.parse(
@@ -338,7 +339,7 @@ test("desktop release identity uses the selected commit time across platforms an
 	}
 });
 
-test("desktop publication uploads nested artifact paths and rejects missing or duplicate installers", () => {
+test("each desktop publication publishes immediately with a platform-specific manifest and rejects missing or duplicate installers", () => {
 	const bash =
 		process.platform === "win32" ? "C:/Program Files/Git/bin/bash.exe" : "bash";
 	for (const [platform, extension] of [
@@ -362,38 +363,72 @@ test("desktop publication uploads nested artifact paths and rejects missing or d
 			try {
 				const nested = `installer/.cargo-targets/release build/bundle/${platform}`;
 				mkdirSync(join(directory, nested), { recursive: true });
+				const version = `0.1.15-${publicVersionSuffix(1797076800)}`;
+				const installerName =
+					platform === "windows"
+						? `RimeCut_${version}_x64-setup.exe`
+						: `RimeCut_${version}_aarch64.dmg`;
 				for (let index = 0; index < count; index++)
 					writeFileSync(
-						join(directory, nested, `RimeCut ${index}.${extension}`),
+						join(
+							directory,
+							nested,
+							index === 0
+								? installerName
+								: installerName.replace(
+										`.${extension}`,
+										`-${index}.${extension}`,
+									),
+						),
 						"installer",
 					);
-				const mock = `gh() {
+				const mock = `node() { command node "$RIMECUT_REPO_ROOT/scripts/desktop-release.mjs" manifest; }
+				gh() {
 				  case "$1 $2" in
-				    "release view") if [[ "$*" == *targetCommitish* ]]; then echo "$GITHUB_SHA"; else echo pending; fi ;;
-				    "release upload") test -f "$4" && printf '%s' "$4" > uploaded.txt ;;
-				    "release download") return 0 ;;
+				    "release view") return 1 ;;
+				    "release create") printf '%s\n' created >> calls.log ;;
+				    "release upload") test -f "$4" && printf 'upload %s\n' "$4" >> calls.log ;;
+				    "release download") mkdir -p artifacts; cp "$(find installer -type f -name '*.${extension}' -print -quit)" artifacts/ ;;
+				    "release edit") printf 'published %s\n' "$*" >> calls.log ;;
 				    *) return 99 ;;
 				  esac
 				}
 				`;
-				const run = () =>
-					execFileSync(bash, ["-s"], {
-						cwd: directory,
-						input: mock + publish,
-						encoding: "utf8",
-						stdio: ["pipe", "pipe", "pipe"],
-						env: {
-							...process.env,
-							TAG: "vtest",
-							VERSION: "test",
-							GITHUB_SHA: "test-commit",
-						},
-					});
+				const run = () => {
+					try {
+						return execFileSync(bash, ["-x", "-s"], {
+							cwd: directory,
+							input: mock + publish,
+							encoding: "utf8",
+							stdio: ["pipe", "pipe", "pipe"],
+							env: {
+								...process.env,
+								TAG: "vtest",
+								VERSION: version,
+								RIMECUT_UPDATE_BUILT_AT: "1797076800",
+								RIMECUT_REPO_ROOT: repositoryRoot,
+								GITHUB_SHA: "test-commit",
+							},
+						});
+					} catch (error) {
+						throw new Error(error.stderr?.toString() || error.message);
+					}
+				};
 				if (count === 1) {
 					run();
-					assert.equal(
-						readFileSync(join(directory, "uploaded.txt"), "utf8"),
-						`${nested}/RimeCut 0.${extension}`,
+					const calls = readFileSync(join(directory, "calls.log"), "utf8");
+					assert.ok(calls.includes(`upload installer/`));
+					assert.ok(calls.includes(`upload artifacts/latest.json`));
+					assert.ok(calls.includes("published release edit"));
+					const manifest = JSON.parse(
+						readFileSync(join(directory, "artifacts/latest.json"), "utf8"),
+					);
+					assert.deepEqual(manifest.platforms, [
+						platform === "windows" ? "windows-x86_64" : "darwin-aarch64",
+					]);
+					assert.ok(
+						calls.indexOf("published release edit") >
+							calls.indexOf("upload artifacts/latest.json"),
 					);
 				} else {
 					assert.throws(run, /Expected exactly one .* installer/);
