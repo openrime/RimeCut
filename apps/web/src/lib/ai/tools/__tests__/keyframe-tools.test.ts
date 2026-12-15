@@ -321,6 +321,59 @@ test("upsert returns the persisted keyframe ID and converts local seconds exactl
 	expect(ctx.convert.toSeconds(actual.time)).toBe(0.5);
 });
 
+test("freeform point component keyframes use the canonical mask descriptor and survive Session undo/redo", async () => {
+	const { tool, scene, editor } = await fixture((source) => {
+		const target = source.tracks.main.elements[0];
+		if (!target || !("masks" in target))
+			throw new Error("fixture mask missing");
+		const freeform = buildDefaultMaskInstance({ maskType: "freeform" });
+		if (freeform.type !== "freeform")
+			throw new Error("fixture mask type mismatch");
+		target.masks = [
+			{
+				...freeform,
+				id: "mask",
+				params: {
+					...freeform.params,
+					path: [
+						{ id: "anchor-a", x: -0.4, y: 0, inX: 0, inY: 0, outX: 0, outY: 0 },
+					],
+				},
+			},
+		];
+	});
+	const propertyPath = "masks.mask.params.path.anchor-a.x";
+	const listed = await tool("list_animatable_properties").execute({
+		elementId: "clip",
+	});
+	const properties = object(listed.data).properties as Record<
+		string,
+		unknown
+	>[];
+	expect(
+		properties.some((property) => property.propertyPath === propertyPath),
+	).toBe(true);
+	const written = await tool("upsert_keyframe").execute({
+		elementId: "clip",
+		propertyPath,
+		time: 0.5,
+		value: 0.2,
+	});
+	expect(written.success).toBe(true);
+	const channel = scene().tracks.main.elements[0].animations?.[propertyPath];
+	expect(channel && "keys" in channel ? channel.keys : []).toMatchObject([
+		{ time: mt(0.5), value: 0.2 },
+	]);
+	await editor.command.undo();
+	expect(
+		scene().tracks.main.elements[0].animations?.[propertyPath],
+	).toBeUndefined();
+	await editor.command.redo();
+	expect(
+		scene().tracks.main.elements[0].animations?.[propertyPath],
+	).toBeDefined();
+});
+
 test("remove rejects an absent or wrong-path key without adding undo history", async () => {
 	const { tool, history } = await fixture();
 	const result = await tool("upsert_keyframe").execute({

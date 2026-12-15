@@ -47,6 +47,14 @@
 		"background_offset_y": "Background offset Y"
 	},
 	"mask": {
+		"control_point": "Control point",
+		"point_number": "Point {index}",
+		"point_x": "Anchor X",
+		"point_y": "Anchor Y",
+		"point_inX": "Incoming handle X",
+		"point_inY": "Incoming handle Y",
+		"point_outX": "Outgoing handle X",
+		"point_outY": "Outgoing handle Y",
 		"position_x": "X",
 		"position_y": "Y",
 		"width": "Width",

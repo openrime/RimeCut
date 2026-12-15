@@ -7,6 +7,7 @@ import { getGraphicDefinition } from "@/lib/graphics";
 import {
 	getMaskNumberParamDefinition,
 	buildMaskParamPath,
+	getMaskPointParams,
 } from "@/lib/animation/mask-param-channel";
 import {
 	isMaskableElement,
@@ -56,7 +57,10 @@ export function animatableProperties(element: TimelineElement) {
 	}
 	if (isMaskableElement(element)) {
 		for (const mask of element.masks ?? []) {
-			for (const candidate of masksRegistry.get(mask.type).params) {
+			for (const candidate of [
+				...masksRegistry.get(mask.type).params,
+				...getMaskPointParams(mask),
+			]) {
 				const param = getMaskNumberParamDefinition({
 					mask,
 					paramKey: candidate.key,

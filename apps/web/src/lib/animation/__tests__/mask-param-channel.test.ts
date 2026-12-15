@@ -1,11 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { resolveAnimationTarget } from "@/lib/timeline/animation-targets";
+import { buildAnimationDescriptor } from "@/lib/headless/animation-intents";
 import { buildDefaultMaskInstance, registerDefaultMasks } from "@/lib/masks";
 import type { VideoElement } from "@/lib/timeline";
 import { mediaTime, ZERO_MEDIA_TIME } from "@/lib/wasm";
 import {
 	buildMaskParamUpdates,
+	buildMaskPointParamPath,
 	getMaskNumberParamDefinition,
+	parseMaskPointParamKey,
+	parseMaskParamPath,
 	resolveMasksAtTime,
 } from "@/lib/animation/mask-param-channel";
 import { formatNumberForDisplay, snapToStep } from "@/utils/math";
@@ -17,6 +21,8 @@ import {
 	removeElementKeyframe,
 	updateScalarKeyframeCurve,
 } from "@/lib/animation/keyframes";
+import { isScalarChannel } from "@/lib/animation/interpolation";
+import { isLeafChannelData } from "@/lib/animation/channel-data";
 
 const animated = (): ElementAnimations => ({
 	"masks.mask.params.centerX": {
@@ -391,6 +397,126 @@ test("static handles retain continuous precision rather than adopting input step
 		height: 0.4071,
 		feather: 12,
 	});
+});
+
+test("freeform control points resolve and edit through stable per-point keyframe paths", () => {
+	const freeform = {
+		...buildDefaultMaskInstance({ maskType: "freeform" }),
+		id: "path",
+	};
+	if (freeform.type !== "freeform") throw new Error("Expected freeform mask");
+	freeform.params.path = [
+		{ id: "a", x: -0.4, y: 0, inX: 0, inY: 0, outX: 0.1, outY: 0 },
+	];
+	const clip = { ...element(), masks: [freeform] };
+	const propertyPath = buildMaskPointParamPath({
+		maskId: "path",
+		pointId: "a",
+		paramKey: "x",
+	});
+	expect(parseMaskParamPath({ propertyPath })).toEqual({
+		maskId: "path",
+		paramKey: "path.a.x",
+	});
+	expect(parseMaskPointParamKey("path.a.x")).toEqual({
+		pointId: "a",
+		component: "x",
+	});
+	const descriptor = buildAnimationDescriptor({ element: clip, propertyPath });
+	expect(descriptor).toMatchObject({
+		target: { kind: "mask-param", instanceId: "path", paramKey: "path.a.x" },
+		codec: "scalar-number-v1",
+	});
+	const pointAnimations: ElementAnimations = {
+		[propertyPath]: {
+			keys: [
+				{
+					id: "a0",
+					time: ZERO_MEDIA_TIME,
+					value: -0.4,
+					segmentToNext: "linear",
+					tangentMode: "flat",
+				},
+				{
+					id: "a1",
+					time: mediaTime({ ticks: 100 }),
+					value: 0.4,
+					segmentToNext: "linear",
+					tangentMode: "flat",
+				},
+			],
+		},
+	};
+	const animatedClip = {
+		...clip,
+		animations: pointAnimations,
+	};
+	const resolved = resolveMasksAtTime({
+		masks: animatedClip.masks,
+		animations: animatedClip.animations,
+		localTime: 50,
+	})?.[0];
+	if (!resolved || resolved.type !== "freeform")
+		throw new Error("Expected resolved freeform mask");
+	expect(resolved.params.path[0]?.x).toBe(0);
+	const updates = buildMaskParamUpdates({
+		element: animatedClip,
+		maskId: "path",
+		params: { path: [{ ...resolved.params.path[0], x: 0.2 }] },
+		localTime: mediaTime({ ticks: 50 }),
+	});
+	const channel = updates.animations?.[propertyPath];
+	if (!channel || !isLeafChannelData(channel) || !isScalarChannel(channel))
+		throw new Error("Missing point channel");
+	expect(channel.keys.map((key) => [key.time, key.value])).toEqual([
+		[0, -0.4],
+		[50, 0.2],
+		[100, 0.4],
+	]);
+	expect(updates.masks).toBeUndefined();
+});
+
+test("primitive mask corners follow their keyframed center, dimensions, scale, and rotation parameters", () => {
+	for (const type of [
+		"rectangle",
+		"ellipse",
+		"heart",
+		"diamond",
+		"star",
+		"cinematic-bars",
+	] as const) {
+		const mask = { ...buildDefaultMaskInstance({ maskType: type }), id: type };
+		const elementWithMask = { ...element(), masks: [mask] };
+		const propertyPath = `masks.${type}.params.width`;
+		const animations: ElementAnimations = {
+			[propertyPath]: {
+				keys: [
+					{
+						id: `${type}-a`,
+						time: ZERO_MEDIA_TIME,
+						value: 0.4,
+						segmentToNext: "linear",
+						tangentMode: "flat",
+					},
+					{
+						id: `${type}-b`,
+						time: mediaTime({ ticks: 100 }),
+						value: 0.8,
+						segmentToNext: "linear",
+						tangentMode: "flat",
+					},
+				],
+			},
+		};
+		const resolved = resolveMasksAtTime({
+			masks: elementWithMask.masks,
+			animations,
+			localTime: 50,
+		})?.[0];
+		if (!resolved || !("width" in resolved.params))
+			throw new Error(`Expected ${type} mask dimensions`);
+		expect(resolved.params.width).toBeCloseTo(0.6);
+	}
 });
 
 test("text spacing and freeform transforms animate while discrete values stay static", () => {

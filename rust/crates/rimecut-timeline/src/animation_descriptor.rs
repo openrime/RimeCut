@@ -276,9 +276,6 @@ fn parse_animation_target(
                 ],
                 "target",
             )?;
-            if param_key.contains('.') {
-                return Err("mask parameter key must not contain dots".into());
-            }
             let instance_id = nonempty(
                 required(target, "instanceId", "target")?,
                 "target.instanceId",
@@ -292,6 +289,10 @@ fn parse_animation_target(
                 "target.definitionId",
             )?
             .to_owned();
+            let point_param = crate::mask_domain::mask_point_param_key(&param_key);
+            if param_key.contains('.') && (definition_id != "freeform" || point_param.is_none()) {
+                return Err("mask parameter key must not contain dots".into());
+            }
             (
                 Selector::Mask {
                     element_type,
@@ -336,7 +337,7 @@ fn parse_animation_target(
         match builtin_spec(element_type, param_key) {
             Some(Some(canonical)) if same_number_metadata(&canonical, &spec) => {}
             Some(Some(_)) => {
-                return Err("descriptor does not match built-in parameter metadata".into())
+                return Err("descriptor does not match built-in parameter metadata".into());
             }
             Some(None) => return Err("parameter is not keyframable".into()),
             None => {}
@@ -377,6 +378,24 @@ impl AnimationTarget {
     }
     pub(crate) fn base_value(&self, element: &Value) -> Result<Value, String> {
         let values = validate_element(element, &self.selector)?;
+        if let Selector::Mask { param_key, .. } = &self.selector {
+            if let Some((point_id, component)) = crate::mask_domain::mask_point_param_key(param_key)
+            {
+                let path = values
+                    .get("path")
+                    .and_then(Value::as_array)
+                    .ok_or("freeform path must be an array")?;
+                let point = path
+                    .iter()
+                    .find(|point| point.get("id").and_then(Value::as_str) == Some(point_id))
+                    .ok_or("freeform control point does not exist")?;
+                return point
+                    .get(component)
+                    .and_then(Value::as_f64)
+                    .map(Value::from)
+                    .ok_or_else(|| "freeform control point component must be numeric".into());
+            }
+        }
         let key = match &self.selector {
             Selector::Element { param_key, .. }
             | Selector::Graphic { param_key, .. }
@@ -426,7 +445,26 @@ impl AnimationTarget {
                         if instance.get("type").and_then(Value::as_str) != Some(definition_id) {
                             return Err("mask identity changed during write".into());
                         }
-                        params_mut(instance)?.insert(param_key.clone(), coerced.clone());
+                        if let Some((point_id, component)) =
+                            crate::mask_domain::mask_point_param_key(param_key)
+                        {
+                            let points = params_mut(instance)?
+                                .get_mut("path")
+                                .and_then(Value::as_array_mut)
+                                .ok_or("freeform path must be an array")?;
+                            let point = points
+                                .iter_mut()
+                                .find(|point| {
+                                    point.get("id").and_then(Value::as_str) == Some(point_id)
+                                })
+                                .ok_or("freeform control point does not exist")?;
+                            point
+                                .as_object_mut()
+                                .ok_or("freeform point must be an object")?
+                                .insert(component.into(), coerced.clone());
+                        } else {
+                            params_mut(instance)?.insert(param_key.clone(), coerced.clone());
+                        }
                     }
                 }
             }
@@ -805,8 +843,26 @@ fn validate_element<'a>(
         Selector::Mask {
             instance_id,
             definition_id,
+            param_key,
             ..
-        } => params(mask_instances(element, instance_id, definition_id)?),
+        } => {
+            let instance = mask_instances(element, instance_id, definition_id)?;
+            if let Some((point_id, _)) = crate::mask_domain::mask_point_param_key(param_key) {
+                let exists = instance
+                    .get("params")
+                    .and_then(|params| params.get("path"))
+                    .and_then(Value::as_array)
+                    .is_some_and(|points| {
+                        points
+                            .iter()
+                            .any(|point| point.get("id").and_then(Value::as_str) == Some(point_id))
+                    });
+                if !exists {
+                    return Err("freeform control point does not exist".into());
+                }
+            }
+            params(instance)
+        }
     }
 }
 fn effect_instances<'a>(
@@ -1004,7 +1060,7 @@ fn builtin_spec(element_type: &str, key: &str) -> Option<Option<ValueSpec>> {
                     step: 0.01,
                     min: Some(-60.0),
                     max: Some(20.0),
-                }))
+                }));
             }
             "muted" => return Some(None),
             _ => {}
@@ -1360,6 +1416,26 @@ mod tests {
         d["target"]["definitionId"] = json!("unknown-mask");
         assert!(resolve_animation_target(&e, "masks.m.params.centerX", &d).is_err());
         assert!(resolve_animation_target(&e, "masks.m.dot.params.centerX", &d).is_err());
+    }
+
+    #[test]
+    fn freeform_point_components_are_stable_mask_animation_targets() {
+        let mut element = json!({"type":"image","params":{},"masks":[{"id":"m","type":"freeform","params":{"path":[{"id":"p","x":-0.4,"y":0.2,"inX":0,"inY":0,"outX":0.1,"outY":0}]}}]});
+        let mut d = descriptor(
+            "mask-param",
+            "image",
+            "path.p.x",
+            json!({"type":"number","defaultValue":0,"step":0.001}),
+        );
+        d["target"]["instanceId"] = json!("m");
+        d["target"]["definitionId"] = json!("freeform");
+        let target = resolve_animation_target(&element, "masks.m.params.path.p.x", &d).unwrap();
+        assert_eq!(target.base_value(&element).unwrap(), json!(-0.4));
+        target.write_base(&mut element, &json!(0.25)).unwrap();
+        assert_eq!(element["masks"][0]["params"]["path"][0]["x"], json!(0.25));
+        assert_eq!(element["masks"][0]["params"]["path"][0]["y"], json!(0.2));
+        d["target"]["definitionId"] = json!("rectangle");
+        assert!(resolve_animation_target(&element, "masks.m.params.path.p.x", &d).is_err());
     }
 
     #[test]

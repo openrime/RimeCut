@@ -8,9 +8,10 @@ import { parseGraphicParamPath } from "@/lib/animation/graphic-param-channel";
 import {
 	getMaskNumberParamDefinition,
 	parseMaskParamPath,
+	readMaskNumberParam,
+	writeMaskNumberParam,
 } from "@/lib/animation/mask-param-channel";
 import { isMaskableElement } from "@/lib/timeline/element-utils";
-import type { Mask } from "@/lib/masks/types";
 import { effectsRegistry, registerDefaultEffects } from "@/lib/effects";
 import { getGraphicDefinition } from "@/lib/graphics";
 import {
@@ -203,20 +204,16 @@ export function resolveAnimationTarget({
 			numericRanges: paramNumericRanges({ param }),
 			coerceValue: ({ value }) => coerceParamValue({ param, value }),
 			getBaseValue: () => {
-				const value = Reflect.get(mask.params, param.key);
-				return typeof value === "number" ? value : param.default;
+				return readMaskNumberParam(mask, param.key) ?? param.default;
 			},
 			setBaseValue: ({ value }) => {
 				const coerced = coerceParamValue({ param, value });
-				if (coerced === null) return element;
+				if (typeof coerced !== "number") return element;
 				return {
 					...element,
 					masks: element.masks?.map((candidate) =>
 						candidate.id === mask.id
-							? ({
-									...candidate,
-									params: { ...candidate.params, [param.key]: coerced },
-								} as Mask)
+							? writeMaskNumberParam(candidate, param.key, coerced)
 							: candidate,
 					),
 				};

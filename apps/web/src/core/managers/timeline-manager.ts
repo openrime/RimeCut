@@ -2513,6 +2513,19 @@ export class TimelineManager {
 					time,
 				})?.id ?? generateUUID();
 		}
+		const pointChannelPrefix = `masks.${maskId}.params.path.`;
+		for (const propertyPath of Object.keys(patch.animations ?? {})) {
+			if (!propertyPath.startsWith(pointChannelPrefix)) continue;
+			const pointParamKey = propertyPath.slice(
+				`masks.${maskId}.params.`.length,
+			);
+			keyframeIds[pointParamKey] ??=
+				getKeyframeAtTime({
+					animations: patch.animations,
+					propertyPath,
+					time,
+				})?.id ?? generateUUID();
+		}
 		const entry = {
 			trackId,
 			elementId,

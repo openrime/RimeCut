@@ -10,6 +10,10 @@ import type { MediaTime } from "@/lib/wasm";
 import {
 	buildMaskParamPath,
 	getMaskNumberParamDefinition,
+	getMaskPointParams,
+	parseMaskPointParamKey,
+	readMaskNumberParam,
+	writeMaskNumberParam,
 	resolveMasksAtTime,
 } from "@/lib/animation/mask-param-channel";
 import {
@@ -712,6 +716,23 @@ function MaskParamsFields({
 	onCommit: () => void;
 }) {
 	const t = useT("editor.params");
+	const editor = useEditor();
+	const selectedPoints = useEditor((e) =>
+		e.selection.getSelectedMaskPointSelection(),
+	);
+	const selectedPointId =
+		selectedPoints?.maskId === mask.id &&
+		selectedPoints.elementId === animationContext.element.id
+			? selectedPoints.pointIds[0]
+			: undefined;
+	const point =
+		mask.type === "freeform"
+			? (mask.params.path.find(({ id }) => id === selectedPointId) ??
+				mask.params.path[0])
+			: undefined;
+	const pointParams = getMaskPointParams(mask).filter(
+		(param) => parseMaskPointParamKey(param.key)?.pointId === point?.id,
+	);
 	const numericParams = definition.params.filter(
 		(param): param is NumberParamDefinition =>
 			param.type === "number" &&
@@ -726,6 +747,46 @@ function MaskParamsFields({
 
 	return (
 		<SectionFields>
+			{mask.type === "freeform" && point && (
+				<>
+					<SectionField label={t("mask.control_point")}>
+						<Select
+							value={point.id}
+							onValueChange={(pointId) =>
+								editor.selection.setSelectedMaskPoints({
+									selection: {
+										trackId,
+										elementId: animationContext.element.id,
+										maskId: mask.id,
+										pointIds: [pointId],
+									},
+								})
+							}
+						>
+							<SelectTrigger>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{mask.params.path.map((candidate, index) => (
+									<SelectItem key={candidate.id} value={candidate.id}>
+										{t("mask.point_number", { index: index + 1 })}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					</SectionField>
+					{pointParams.map((param) => (
+						<AnimatedMaskParamField
+							key={param.key}
+							param={param}
+							mask={mask}
+							trackId={trackId}
+							animationContext={animationContext}
+							previewParam={previewParam}
+						/>
+					))}
+				</>
+			)}
 			{isTextMask(mask) && (
 				<TextMaskFields
 					mask={mask}
@@ -857,8 +918,7 @@ function AnimatedMaskParamField({
 			`Missing numeric mask animation definition for "${param.key}"`,
 		);
 	}
-	const rawValue = mask.params[param.key as keyof Mask["params"]];
-	const value = typeof rawValue === "number" ? rawValue : param.default;
+	const value = readMaskNumberParam(mask, param.key) ?? param.default;
 	const animatedParam = useKeyframedParamProperty({
 		param: storageParam,
 		trackId,
@@ -873,10 +933,7 @@ function AnimatedMaskParamField({
 				(rawMask): Mask =>
 					rawMask.id !== mask.id
 						? rawMask
-						: ({
-								...rawMask,
-								params: { ...rawMask.params, [param.key]: nextValue },
-							} as Mask),
+						: writeMaskNumberParam(rawMask, param.key, Number(nextValue)),
 			),
 		}),
 	});
@@ -894,7 +951,7 @@ function AnimatedMaskParamField({
 		max: isPercent ? 100 : param.max,
 		step: isPercent ? 1 : param.step,
 		displayMultiplier: 1,
-		minFractionDigits: isMaskDimension ? 1 : 0,
+		minFractionDigits: isMaskDimension ? 1 : (param.minFractionDigits ?? 0),
 	};
 
 	return (
@@ -907,9 +964,12 @@ function AnimatedMaskParamField({
 			<PropertyParamField
 				param={displayParam}
 				value={value * displayMultiplier}
-				onPreview={(nextValue) =>
-					previewParam(param.key)(Number(nextValue) / displayMultiplier)
-				}
+				onPreview={(nextValue) => {
+					const nativeValue = Number(nextValue) / displayMultiplier;
+					if (parseMaskPointParamKey(param.key))
+						animatedParam.onPreview(nativeValue);
+					else previewParam(param.key)(nativeValue);
+				}}
 				onCommit={animatedParam.onCommit}
 				invalidValue={isMaskDimension ? (param.min ?? 1) : undefined}
 				onEmpty={

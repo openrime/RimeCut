@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { EditorCore } from "@/core";
 import { buildEffectParamPath } from "@/lib/animation/effect-param-channel";
-import { buildMaskParamPath } from "@/lib/animation/mask-param-channel";
+import {
+	buildMaskParamPath,
+	buildMaskPointParamPath,
+} from "@/lib/animation/mask-param-channel";
 import type { ElementAnimations } from "@/lib/animation/types";
 import { resolveAnimationPathValueAtTime } from "@/lib/animation/resolve";
 import type { Effect } from "@/lib/effects/types";
@@ -42,6 +45,21 @@ function animationFor(effectId: string, maskId: string): ElementAnimations {
 				},
 			],
 		},
+		[buildMaskPointParamPath({
+			maskId,
+			pointId: "control-old",
+			paramKey: "outX",
+		})]: {
+			keys: [
+				{
+					id: "point-key",
+					time: mediaTime({ ticks: S }),
+					value: 0.2,
+					segmentToNext: "linear",
+					tangentMode: "auto",
+				},
+			],
+		},
 	};
 }
 
@@ -52,12 +70,10 @@ function effect(id: string): Effect {
 function mask(id: string): Mask {
 	return {
 		id,
-		type: "rectangle",
+		type: "freeform",
 		params: {
 			centerX: 0.5,
 			centerY: 0.5,
-			width: 1,
-			height: 1,
 			rotation: 0,
 			scale: 1,
 			feather: 0,
@@ -65,6 +81,10 @@ function mask(id: string): Mask {
 			strokeColor: "#ffffff",
 			strokeWidth: 0,
 			strokeAlign: "inside",
+			path: [
+				{ id: "control-old", x: -0.2, y: 0, inX: 0, inY: 0, outX: 0, outY: 0 },
+			],
+			closed: false,
 		},
 	};
 }
@@ -177,8 +197,15 @@ function expectRemappedAnimations(element: VideoElement, prefix: string) {
 	expect(maskId).not.toBe(`${prefix}-mask-old`);
 	const effectPath = buildEffectParamPath({ effectId, paramKey: "opacity" });
 	const maskPath = buildMaskParamPath({ maskId, paramKey: "centerX" });
+	const pointPath = buildMaskPointParamPath({
+		maskId,
+		pointId: "control-old",
+		paramKey: "outX",
+	});
 	expect(element.animations?.[effectPath]).toBeDefined();
 	expect(element.animations?.[maskPath]).toBeDefined();
+	expect(element.animations?.[pointPath]).toBeDefined();
+	expect(element.masks?.[0].id).not.toBe(`${prefix}-mask-old`);
 	expect(
 		element.animations?.[`effects.${prefix}-effect-old.params.opacity`],
 	).toBeUndefined();
@@ -201,6 +228,14 @@ function expectRemappedAnimations(element: VideoElement, prefix: string) {
 			fallbackValue: 0,
 		}),
 	).toBe(0.4);
+	expect(
+		resolveAnimationPathValueAtTime({
+			animations: element.animations,
+			propertyPath: pointPath,
+			localTime: S,
+			fallbackValue: 0,
+		}),
+	).toBe(0.2);
 }
 
 describe("TemplateManager ID regeneration", () => {

@@ -8,6 +8,7 @@ import {
 	coerceParamValue,
 	getParamChannelLayout,
 	getParamDefaultInterpolation,
+	NUMBER_CHANNEL_LAYOUT,
 } from "@/lib/params";
 import { hasKeyframesForPath } from "./keyframe-query";
 import { upsertPathKeyframe } from "./keyframes";
@@ -27,6 +28,28 @@ const MASK_NUMBER_KEYS: Record<string, true> = {
 	lineHeight: true,
 };
 
+export const FREEFORM_MASK_POINT_KEYS = [
+	"x",
+	"y",
+	"inX",
+	"inY",
+	"outX",
+	"outY",
+] as const;
+export type FreeformMaskPointKey = (typeof FREEFORM_MASK_POINT_KEYS)[number];
+
+export function buildMaskPointParamPath({
+	maskId,
+	pointId,
+	paramKey,
+}: {
+	maskId: string;
+	pointId: string;
+	paramKey: FreeformMaskPointKey;
+}): string {
+	return `masks.${maskId}.params.path.${pointId}.${paramKey}`;
+}
+
 export function buildMaskParamPath({
 	maskId,
 	paramKey,
@@ -42,10 +65,73 @@ export function parseMaskParamPath({
 }: {
 	propertyPath: string;
 }): { maskId: string; paramKey: string } | null {
-	const match = /^masks\.([^.]+)\.params\.([^.]+)$/.exec(propertyPath);
-	return match && Object.hasOwn(MASK_NUMBER_KEYS, match[2])
+	const match = /^masks\.([^.]+)\.params\.(.+)$/.exec(propertyPath);
+	return match &&
+		(Object.hasOwn(MASK_NUMBER_KEYS, match[2]) ||
+			parseMaskPointParamKey(match[2]))
 		? { maskId: match[1], paramKey: match[2] }
 		: null;
+}
+
+export function parseMaskPointParamKey(
+	paramKey: string,
+): { pointId: string; component: FreeformMaskPointKey } | null {
+	const match = /^path\.([^.]+)\.(x|y|inX|inY|outX|outY)$/.exec(paramKey);
+	return match
+		? { pointId: match[1], component: match[2] as FreeformMaskPointKey }
+		: null;
+}
+
+export function readMaskNumberParam(
+	mask: Mask,
+	paramKey: string,
+): number | undefined {
+	const point = parseMaskPointParamKey(paramKey);
+	const value = point
+		? mask.type === "freeform"
+			? mask.params.path.find(({ id }) => id === point.pointId)?.[
+					point.component
+				]
+			: undefined
+		: Reflect.get(mask.params, paramKey);
+	return typeof value === "number" ? value : undefined;
+}
+
+export function writeMaskNumberParam(
+	mask: Mask,
+	paramKey: string,
+	value: number,
+): Mask {
+	const point = parseMaskPointParamKey(paramKey);
+	if (point) {
+		if (mask.type !== "freeform") return mask;
+		return {
+			...mask,
+			params: {
+				...mask.params,
+				path: mask.params.path.map((candidate) =>
+					candidate.id === point.pointId
+						? { ...candidate, [point.component]: value }
+						: candidate,
+				),
+			},
+		};
+	}
+	return { ...mask, params: { ...mask.params, [paramKey]: value } } as Mask;
+}
+
+export function getMaskPointParams(mask: Mask): NumberParamDefinition[] {
+	if (mask.type !== "freeform") return [];
+	return mask.params.path.flatMap((point) =>
+		FREEFORM_MASK_POINT_KEYS.map((component) => ({
+			key: `path.${point.id}.${component}`,
+			label: `mask.point_${component}`,
+			type: "number" as const,
+			default: 0,
+			step: 0.001,
+			minFractionDigits: 3,
+		})),
+	);
 }
 
 export function isMaskParamPath(propertyPath: string): boolean {
@@ -60,6 +146,18 @@ export function getMaskNumberParamDefinition({
 	mask: Mask;
 	paramKey: string;
 }): NumberParamDefinition | null {
+	const point = parseMaskPointParamKey(paramKey);
+	if (point) {
+		if (readMaskNumberParam(mask, paramKey) === undefined) return null;
+		return {
+			key: paramKey,
+			label: `mask.point_${point.component}`,
+			type: "number",
+			default: 0,
+			step: 0.001,
+			minFractionDigits: 3,
+		};
+	}
 	if (!Object.hasOwn(MASK_NUMBER_KEYS, paramKey)) return null;
 	const param = masksRegistry
 		.get(mask.type)
@@ -102,10 +200,14 @@ export function resolveMasksAtTime({
 	let changed = false;
 	const resolved = masks.map((mask) => {
 		let params = mask.params;
-		for (const param of masksRegistry.get(mask.type).params) {
+		for (const param of [
+			...masksRegistry.get(mask.type).params,
+			...getMaskPointParams(mask),
+		]) {
 			if (
 				param.type !== "number" ||
-				!Object.hasOwn(MASK_NUMBER_KEYS, param.key) ||
+				(!Object.hasOwn(MASK_NUMBER_KEYS, param.key) &&
+					!parseMaskPointParamKey(param.key)) ||
 				param.keyframable === false
 			)
 				continue;
@@ -114,7 +216,7 @@ export function resolveMasksAtTime({
 				paramKey: param.key,
 			});
 			if (!animations[propertyPath]) continue;
-			const baseValue = Reflect.get(mask.params, param.key);
+			const baseValue = readMaskNumberParam(mask, param.key);
 			const value = resolveAnimationPathValueAtTime({
 				animations,
 				propertyPath,
@@ -131,7 +233,11 @@ export function resolveMasksAtTime({
 				Math.max(definition?.min ?? -Infinity, value),
 			);
 			if (bounded === baseValue) continue;
-			params = { ...params, [param.key]: bounded };
+			params = writeMaskNumberParam(
+				{ ...mask, params } as Mask,
+				param.key,
+				bounded,
+			).params;
 		}
 		if (params === mask.params) return mask;
 		changed = true;
@@ -163,6 +269,62 @@ export function buildMaskParamUpdates({
 	let baseParams = mask.params;
 	let animations = element.animations;
 	for (const [key, value] of Object.entries(params)) {
+		if (key === "path" && mask.type === "freeform" && Array.isArray(value)) {
+			const resolvedMask = resolved as Extract<Mask, { type: "freeform" }>;
+			const sourceById = new Map(
+				mask.params.path.map((point) => [point.id, point]),
+			);
+			const resolvedById = new Map(
+				resolvedMask.params.path.map((point) => [point.id, point]),
+			);
+			const nextPath = value as typeof mask.params.path;
+			let topologyChanged = nextPath.length !== mask.params.path.length;
+			const basePath = nextPath.map((point) => {
+				const source = sourceById.get(point.id);
+				const atTime = resolvedById.get(point.id);
+				if (!source || !atTime) {
+					topologyChanged = true;
+					return point;
+				}
+				let basePoint = source;
+				for (const component of FREEFORM_MASK_POINT_KEYS) {
+					if (point[component] === atTime[component]) continue;
+					const propertyPath = buildMaskPointParamPath({
+						maskId,
+						pointId: point.id,
+						paramKey: component,
+					});
+					if (hasKeyframesForPath({ animations, propertyPath })) {
+						animations = upsertPathKeyframe({
+							animations,
+							propertyPath,
+							time: localTime,
+							value: point[component],
+							channelLayout: NUMBER_CHANNEL_LAYOUT,
+							interpolation: "linear",
+							coerceValue: ({ value: next }) =>
+								typeof next === "number" && Number.isFinite(next) ? next : null,
+						});
+					} else {
+						basePoint = { ...basePoint, [component]: point[component] };
+					}
+				}
+				return basePoint;
+			});
+			if (
+				mask.params.path.some(
+					(point) => !nextPath.some((next) => next.id === point.id),
+				)
+			)
+				topologyChanged = true;
+			if (
+				topologyChanged ||
+				basePath.some((point, index) => point !== mask.params.path[index])
+			) {
+				baseParams = { ...baseParams, path: basePath };
+			}
+			continue;
+		}
 		if (
 			value === undefined ||
 			Object.is(value, Reflect.get(resolved.params, key))

@@ -37,7 +37,7 @@ Static cards/details prefer explicit covers. Missing or placeholder covers can b
 [Media remapping](remap-media-ids.ts) mutates mediaId on videos/images/upload audio across all tracks and nested scenes, retaining original values when no mapping exists.
 It does not create scene/element IDs or rewrite arbitrary string fields such as mediaOverrides.
 [TemplateManager](../../core/managers/template-manager.ts) binds parameters using old IDs first, then recursively generates scene/track/element/effect/mask IDs for scene instances.
-The manager also repairs effect/mask animation paths, main-track transition references, and nested editable entries; mediaId is mapped separately after asset import.
+The manager also repairs effect/mask animation paths, main-track transition references, and nested editable entries; freeform point animation paths remap their mask ID while retaining the path point ID and component suffix. mediaId is mapped separately after asset import.
 insertTemplateClip currently clones internal scenes without this complete ID-regeneration path, so not all instance entry points can be claimed to follow identical rules.
 
 ## Archives and Range Packaging
