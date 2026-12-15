@@ -382,7 +382,10 @@ export class WasmCompositor {
 			if (item.type === "transition") {
 				for (const layer of [item.layerA, item.layerB]) {
 					if (!layer.motion && !this.cache.has(layer.textureId)) return null;
-					if (layer.mask && !this.cache.has(layer.mask.textureId)) return null;
+					if (
+						(layer.masks ?? []).some((mask) => !this.cache.has(mask.textureId))
+					)
+						return null;
 					for (const pass of layer.preTransformPasses ?? []) {
 						if (pass.auxTextureId && !this.cache.has(pass.auxTextureId))
 							return null;
@@ -397,8 +400,7 @@ export class WasmCompositor {
 			}
 			if (
 				(item.type === "layer" || item.type === "sceneEffect") &&
-				item.mask &&
-				!this.cache.has(item.mask.textureId)
+				(item.masks ?? []).some((mask) => !this.cache.has(mask.textureId))
 			) {
 				return null;
 			}

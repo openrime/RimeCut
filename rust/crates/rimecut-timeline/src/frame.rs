@@ -295,16 +295,18 @@ pub fn build_frame_descriptor(
             }
         };
 
-        let mask = element_masks(element)
-            .and_then(|masks| masks.first())
-            .map(layer_mask);
+        let masks = element_masks(element)
+            .into_iter()
+            .flatten()
+            .map(layer_mask)
+            .collect();
         items.push(FrameItemDescriptor::Layer(LayerDescriptor {
             texture_id,
             transform: visual_transform(geometry, &snapshot, source_w, source_h, position_scale),
             opacity: snapshot.opacity as f32,
             blend_mode: blend_mode_from(&snapshot.blend_mode),
             effect_pass_groups: Vec::new(),
-            mask,
+            masks,
             pre_transform_passes: Vec::new(),
             globe: None,
             motion: None,
@@ -335,7 +337,7 @@ fn push_scene_effect(
     let _ = (element, entry);
     items.push(FrameItemDescriptor::SceneEffect {
         effect_pass_groups: Vec::new(),
-        mask: None,
+        masks: Vec::new(),
     });
 }
 

@@ -27,7 +27,7 @@ export type LayerDescriptor = {
 	opacity: number;
 	blendMode: BlendMode;
 	effectPassGroups: EffectPass[][];
-	mask: LayerMaskDescriptor | null;
+	masks?: LayerMaskDescriptor[];
 	preTransformPasses?: EffectPass[];
 	/** Runtime observation only; ignored by the compositor shader descriptor. */
 	sourceFrame?: {
@@ -99,7 +99,7 @@ export type FrameItemDescriptor =
 	| {
 			type: "sceneEffect";
 			effectPassGroups: EffectPass[][];
-			mask: LayerMaskDescriptor | null;
+			masks?: LayerMaskDescriptor[];
 	  }
 	| {
 			type: "transition";

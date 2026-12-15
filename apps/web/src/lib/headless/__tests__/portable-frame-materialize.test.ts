@@ -95,7 +95,7 @@ const frame = (textureId: string): FrameDescriptor => ({
 			opacity: 1,
 			blendMode: "normal",
 			effectPassGroups: [],
-			mask: null,
+			masks: [],
 		},
 	],
 });

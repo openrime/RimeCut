@@ -23,7 +23,7 @@ function makeFrame(): FrameDescriptor {
 			flipY: false,
 		},
 		effectPassGroups: [],
-		mask: null,
+		masks: [],
 		preTransformPasses: [
 			{ shader: "panorama", uniforms: {}, auxTextureId: "rear" },
 		],

@@ -8,12 +8,12 @@ use compositor::{
     BlendMode, CanvasClearDescriptor, FrameDescriptor, FrameItemDescriptor, LayerDescriptor,
     LayerMaskDescriptor, MotionGaugeDescriptor, QuadTransformDescriptor, TransitionDescriptor,
 };
-use effects::{gaussian_blur_passes, resolve_builtin_passes, EffectPass, UniformValue};
+use effects::{EffectPass, UniformValue, gaussian_blur_passes, resolve_builtin_passes};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 
-use crate::{resolve::resolve_scene_state_with_geometry_and_sources, FrameBuildError, MediaTime};
+use crate::{FrameBuildError, MediaTime, resolve::resolve_scene_state_with_geometry_and_sources};
 
 fn one() -> f64 {
     1.0
@@ -1001,42 +1001,41 @@ fn mask_artifacts(
     occurrence: &str,
     transform: &QuadTransformDescriptor,
     textures: &mut Vec<SceneFrameTexture>,
-) -> Result<(Option<LayerMaskDescriptor>, Option<FrameItemDescriptor>), FrameBuildError> {
-    let Some(mask) = source
-        .get("masks")
-        .and_then(Value::as_array)
-        .and_then(|masks| masks.first())
-    else {
-        return Ok((None, None));
+) -> Result<(Vec<LayerMaskDescriptor>, Vec<FrameItemDescriptor>), FrameBuildError> {
+    let mut mask_descriptors = Vec::new();
+    let mut strokes = Vec::new();
+    let Some(masks) = source.get("masks").and_then(Value::as_array) else {
+        return Ok((mask_descriptors, strokes));
     };
-    let kind = string(mask.get("type"), "rectangle");
-    let mask_id = string(mask.get("id"), "mask");
-    let mut params = mask
-        .get("params")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
-    if let Some(sampled) = entry
-        .get("maskParams")
-        .and_then(|values| values.get(mask_id))
-        .and_then(Value::as_object)
-    {
-        params.extend(sampled.clone());
-    }
-    if params.get("enabled").and_then(Value::as_bool) == Some(false) {
-        return Ok((None, None));
-    }
-    // Mask extents are authored normalized and scaled by `scale`; bake the
-    // scale into the extent exactly once (`getBoxLikeGeometry`) so native
-    // rasterizers that ignore `scale` for rectangle/ellipse/extruded shapes
-    // still match the authoring geometry. `scale` stays in the recipe for the
-    // freeform path and text layout, which consume it directly.
-    let scale = crate::mask_domain::mask_scale(params.get("scale").and_then(Value::as_f64));
-    let mask_width = crate::mask_domain::mask_extent(number(params.get("width"), 1.0), scale)
-        * transform.width as f64;
-    let mask_height = crate::mask_domain::mask_extent(number(params.get("height"), 1.0), scale)
-        * transform.height as f64;
-    let mut recipe = json!({"kind":"mask-shape", "shape":kind, "width":request.width, "height":request.height,
+    for mask in masks {
+        let kind = string(mask.get("type"), "rectangle");
+        let mask_id = string(mask.get("id"), "mask");
+        let mut params = mask
+            .get("params")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        if let Some(sampled) = entry
+            .get("maskParams")
+            .and_then(|values| values.get(mask_id))
+            .and_then(Value::as_object)
+        {
+            params.extend(sampled.clone());
+        }
+        if params.get("enabled").and_then(Value::as_bool) == Some(false) {
+            continue;
+        }
+        // Mask extents are authored normalized and scaled by `scale`; bake the
+        // scale into the extent exactly once (`getBoxLikeGeometry`) so native
+        // rasterizers that ignore `scale` for rectangle/ellipse/extruded shapes
+        // still match the authoring geometry. `scale` stays in the recipe for the
+        // freeform path and text layout, which consume it directly.
+        let scale = crate::mask_domain::mask_scale(params.get("scale").and_then(Value::as_f64));
+        let mask_width = crate::mask_domain::mask_extent(number(params.get("width"), 1.0), scale)
+            * transform.width as f64;
+        let mask_height = crate::mask_domain::mask_extent(number(params.get("height"), 1.0), scale)
+            * transform.height as f64;
+        let mut recipe = json!({"kind":"mask-shape", "shape":kind, "width":request.width, "height":request.height,
         "transform":transform, "x":transform.width as f64 * (0.5 + number(params.get("centerX"), 0.0)),
         "y":transform.height as f64 * (0.5 + number(params.get("centerY"), 0.0)),
         "maskWidth":mask_width,
@@ -1045,47 +1044,26 @@ fn mask_artifacts(
         "strokeWidth":number(params.get("strokeWidth"), 0.0), "strokeColor":string(params.get("strokeColor"), "#ffffff"),
         "strokeAlign":string(params.get("strokeAlign"), "center"), "path":params.get("points").or_else(|| params.get("path")),
         "closed":params.get("closed").and_then(Value::as_bool).unwrap_or(true), "text":params});
-    if kind == "pixelmask" {
-        let matte_id = string(params.get("matteId"), "");
-        if matte_id.is_empty() {
-            return Ok((None, None));
+        if kind == "pixelmask" {
+            let matte_id = string(params.get("matteId"), "");
+            if matte_id.is_empty() {
+                continue;
+            }
+            let id = format!("matte:{occurrence}/{mask_id}");
+            let mut matte = texture(
+                id.clone(),
+                "pixelmask",
+                occurrence,
+                request.width,
+                request.height,
+                entry.get("localTime").and_then(Value::as_i64).unwrap_or(0),
+            );
+            matte.params = params.clone();
+            textures.push(matte);
+            recipe["matteTextureId"] = Value::String(id);
         }
-        let id = format!("matte:{occurrence}/{mask_id}");
-        let mut matte = texture(
-            id.clone(),
-            "pixelmask",
-            occurrence,
-            request.width,
-            request.height,
-            entry.get("localTime").and_then(Value::as_i64).unwrap_or(0),
-        );
-        matte.params = params.clone();
-        textures.push(matte);
-        recipe["matteTextureId"] = Value::String(id);
-    }
-    let id = format!("mask:{occurrence}/{mask_id}");
-    let mut mask_texture = texture(
-        id.clone(),
-        "mask-shape",
-        occurrence,
-        request.width,
-        request.height,
-        0,
-    );
-    mask_texture.recipe = Some(recipe.clone());
-    textures.push(mask_texture);
-    let mask_descriptor = LayerMaskDescriptor {
-        texture_id: id,
-        feather: number(params.get("feather"), 0.0) as f32,
-        inverted: params
-            .get("inverted")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
-    };
-    let stroke = if number(params.get("strokeWidth"), 0.0) > 0.0 {
-        let id = format!("stroke:{occurrence}/{mask_id}");
-        recipe["strokeOnly"] = json!(true);
-        let mut stroke_texture = texture(
+        let id = format!("mask:{occurrence}/{mask_id}");
+        let mut mask_texture = texture(
             id.clone(),
             "mask-shape",
             occurrence,
@@ -1093,23 +1071,43 @@ fn mask_artifacts(
             request.height,
             0,
         );
-        stroke_texture.recipe = Some(recipe);
-        textures.push(stroke_texture);
-        Some(FrameItemDescriptor::Layer(LayerDescriptor {
+        mask_texture.recipe = Some(recipe.clone());
+        textures.push(mask_texture);
+        mask_descriptors.push(LayerMaskDescriptor {
             texture_id: id,
-            transform: full_canvas(request),
-            opacity: 1.0,
-            blend_mode: BlendMode::Normal,
-            effect_pass_groups: Vec::new(),
-            mask: None,
-            pre_transform_passes: Vec::new(),
-            globe: None,
-            motion: None,
-        }))
-    } else {
-        None
-    };
-    Ok((Some(mask_descriptor), stroke))
+            feather: number(params.get("feather"), 0.0) as f32,
+            inverted: params
+                .get("inverted")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        });
+        if number(params.get("strokeWidth"), 0.0) > 0.0 {
+            let id = format!("stroke:{occurrence}/{mask_id}");
+            recipe["strokeOnly"] = json!(true);
+            let mut stroke_texture = texture(
+                id.clone(),
+                "mask-shape",
+                occurrence,
+                request.width,
+                request.height,
+                0,
+            );
+            stroke_texture.recipe = Some(recipe);
+            textures.push(stroke_texture);
+            strokes.push(FrameItemDescriptor::Layer(LayerDescriptor {
+                texture_id: id,
+                transform: full_canvas(request),
+                opacity: 1.0,
+                blend_mode: BlendMode::Normal,
+                effect_pass_groups: Vec::new(),
+                masks: Vec::new(),
+                pre_transform_passes: Vec::new(),
+                globe: None,
+                motion: None,
+            }));
+        }
+    }
+    Ok((mask_descriptors, strokes))
 }
 
 fn gaussian_passes(intensity: f64, request: &SceneFrameRequest) -> Vec<EffectPass> {
@@ -1177,7 +1175,7 @@ fn background_items(
                     number(background.get("blurIntensity"), 20.0),
                     request,
                 )],
-                mask: None,
+                masks: Vec::new(),
                 pre_transform_passes: Vec::new(),
                 globe: None,
                 motion: None,
@@ -1219,7 +1217,7 @@ fn background_items(
             opacity: 1.0,
             blend_mode: BlendMode::Normal,
             effect_pass_groups: Vec::new(),
-            mask: None,
+            masks: Vec::new(),
             pre_transform_passes: Vec::new(),
             globe: None,
             motion: None,
@@ -1328,7 +1326,7 @@ fn build_recursive(
         if kind == "effect" {
             transform = full_canvas(request);
         }
-        let (mask, stroke) = mask_artifacts(
+        let (masks, strokes) = mask_artifacts(
             request,
             source,
             entry,
@@ -1367,9 +1365,9 @@ fn build_recursive(
             } else {
                 items.push(FrameItemDescriptor::SceneEffect {
                     effect_pass_groups,
-                    mask,
+                    masks,
                 });
-                if let Some(stroke) = stroke {
+                for stroke in strokes {
                     items.push(stroke);
                 }
             }
@@ -1471,14 +1469,14 @@ fn build_recursive(
                 "normal",
             )),
             effect_pass_groups,
-            mask,
+            masks,
             pre_transform_passes,
             globe: None,
             motion,
         };
         element_items.insert(occurrence.clone(), items.len());
         items.push(FrameItemDescriptor::Layer(layer));
-        if let Some(stroke) = stroke {
+        for stroke in strokes {
             items.push(stroke);
         }
         if let Some(transition) = entry.get("transition").and_then(Value::as_object) {

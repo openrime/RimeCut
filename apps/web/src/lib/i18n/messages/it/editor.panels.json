@@ -383,6 +383,8 @@
 	"properties": {
 		"masks": {
 			"title": "Maschere",
+			"add": "Aggiungi maschera",
+			"group_item": "Maschera {index} ? {name}",
 			"single_mask_hint": "Al momento è supportata una sola maschera. Se ne servono altre, duplica il clip e applica una maschera diversa a ogni copia.",
 			"toggle_inversion": "Attiva/disattiva l’inversione della maschera «{name}»",
 			"remove": "Rimuovi la maschera «{name}»",

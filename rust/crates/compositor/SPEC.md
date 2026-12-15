@@ -21,6 +21,8 @@ See [rimecut-architecture](../../../ARCHITECTURE.md) for cross-layer GPU/module-
 - Frames carry dimensions, clear color, ordered items, time and host `frameIndex`; items may be Layer, SceneEffect or Transition.
 - Layers use pixel-quad center/size, rotation and flips; pre-transform passes run in source coordinates, and later effect groups operate on the transformed result.
 - Masks resolve through texture IDs; feathering and inversion are applied during compositing; missing textures error explicitly.
+- Layer and scene-effect descriptors carry an ordered masks[] list; each entry resolves through its texture ID and applies its own feather and inversion before union composition. The union shader combines effective alpha coverage with max blending, then the ordinary layer mask pass applies that combined matte once. Empty lists preserve the unmasked path, and any missing listed texture errors explicitly. Overlapping coverage is neither intersected nor accumulated additively.
+
 - Ordinary layers, scene effects and two-layer transitions execute in item order; blend modes map stable enum/shader codes to WGSL.
 - Compositing and effect intermediates use RGBA16F; only public SDR output is blitted to the context's RGBA8/BGRA8 format.
 - Globe sources cannot nest another globe; this validation does not validate every globe value.
@@ -37,7 +39,7 @@ See [rimecut-architecture](../../../ARCHITECTURE.md) for cross-layer GPU/module-
 ## Transition Endpoint Rendering
 
 `TransitionDescriptor` wire fields `layerA`/`layerB` each carry a complete `LayerDescriptor`, not only a source texture ID.
-`render_transition` in [compositor.rs](src/compositor.rs) calls ordinary `render_layer` for A then B, and passes the two canvas-sized results to the transition shader; source rotation/flip, transform, opacity, pre-transform passes, effect groups and masks follow the ordinary layer path. The transition result is then alpha-composited into the scene in frame-item order.
+`render_transition` in [compositor.rs](src/compositor.rs) calls ordinary `render_layer` for A then B, and passes the two canvas-sized results to the transition shader; source rotation/flip, transform, opacity, pre-transform passes, effect groups and mask groups follow the ordinary layer path. The transition result is then alpha-composited into the scene in frame-item order.
 This adds no separate scene-compositing step for endpoint blend modes and is not acceptance evidence for UV/flip pixels or consistency across surfaces.
 
 Missing referenced endpoint source textures or masks still return `MissingTexture`; unknown shaders return and propagate wrapped `UnknownShader` from transitions.

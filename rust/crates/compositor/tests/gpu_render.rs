@@ -100,14 +100,14 @@ fn cube_lut_preserves_hdr_between_effects_and_releases_assets() {
                 opacity: 1.0,
                 blend_mode: BlendMode::Normal,
                 effect_pass_groups: vec![vec![lut.clone()]],
-                mask: None,
+                masks: Vec::new(),
                 pre_transform_passes: vec![],
                 globe: None,
                 motion: None,
             }),
             FrameItemDescriptor::SceneEffect {
                 effect_pass_groups: vec![vec![recover]],
-                mask: None,
+                masks: Vec::new(),
             },
         ],
     );
@@ -184,7 +184,7 @@ fn transition_respects_endpoint_vertical_flip() {
         opacity: 1.0,
         blend_mode: BlendMode::Normal,
         effect_pass_groups: vec![],
-        mask: None,
+        masks: Vec::new(),
         pre_transform_passes: vec![],
         globe: None,
         motion: None,
@@ -196,7 +196,7 @@ fn transition_respects_endpoint_vertical_flip() {
         opacity: 1.0,
         blend_mode: BlendMode::Normal,
         effect_pass_groups: vec![],
-        mask: None,
+        masks: Vec::new(),
         pre_transform_passes: vec![],
         globe: None,
         motion: None,
@@ -262,7 +262,7 @@ fn missing_texture_render_and_program_pass_keep_the_same_error_semantics() {
         opacity: 1.0,
         blend_mode: BlendMode::Normal,
         effect_pass_groups: vec![],
-        mask: None,
+        masks: Vec::new(),
         pre_transform_passes: vec![],
         globe: None,
         motion: None,
@@ -351,11 +351,11 @@ fn draw_uniform_slots_keep_layer_mask_and_blend_parameters_independent() {
                 opacity,
                 blend_mode,
                 effect_pass_groups: vec![],
-                mask: Some(compositor::LayerMaskDescriptor {
+                masks: vec![compositor::LayerMaskDescriptor {
                     texture_id: mask_id.into(),
                     inverted,
                     feather: 0.0,
-                }),
+                }],
                 pre_transform_passes: vec![],
                 globe: None,
                 motion: None,
@@ -401,6 +401,66 @@ fn draw_uniform_slots_keep_layer_mask_and_blend_parameters_independent() {
             }
         }
     }
+}
+
+#[test]
+fn overlapping_masks_use_max_coverage_instead_of_intersection_or_alpha_addition() {
+    let Some((context, mut compositor)) = setup() else {
+        return;
+    };
+    let layer = make_solid_texture(
+        &context,
+        1,
+        1,
+        to_rgba([0, 255, 0, 255], context.texture_format()),
+    );
+    let half_mask = make_solid_texture(
+        &context,
+        1,
+        1,
+        to_rgba([255, 255, 255, 128], context.texture_format()),
+    );
+    compositor.upsert_texture("green".into(), layer, 1, 1);
+    compositor.upsert_texture("mask-a".into(), half_mask.clone(), 1, 1);
+    compositor.upsert_texture("mask-b".into(), half_mask, 1, 1);
+    let frame = make_frame(
+        4,
+        4,
+        [0.0, 0.0, 0.0, 1.0],
+        vec![FrameItemDescriptor::Layer(LayerDescriptor {
+            texture_id: "green".into(),
+            transform: full_canvas_transform(4, 4),
+            opacity: 1.0,
+            blend_mode: BlendMode::Normal,
+            effect_pass_groups: vec![],
+            masks: vec![
+                compositor::LayerMaskDescriptor {
+                    texture_id: "mask-a".into(),
+                    feather: 0.0,
+                    inverted: false,
+                },
+                compositor::LayerMaskDescriptor {
+                    texture_id: "mask-b".into(),
+                    feather: 0.0,
+                    inverted: false,
+                },
+            ],
+            pre_transform_passes: vec![],
+            globe: None,
+            motion: None,
+        })],
+    );
+    let output = compositor
+        .render_frame_to_texture(&context, &frame)
+        .expect("render the union of two masks");
+    let actual = to_rgba(
+        read_pixel(&context, &output, 2, 2),
+        context.texture_format(),
+    );
+    assert!(
+        actual[1].abs_diff(128) <= 3,
+        "overlapping 50% masks must remain 50% coverage after max union, got {actual:?}"
+    );
 }
 
 fn make_solid_texture(context: &GpuContext, w: u32, h: u32, color: [u8; 4]) -> wgpu::Texture {
@@ -566,7 +626,7 @@ fn single_layer_opaque() {
             opacity: 1.0,
             blend_mode: BlendMode::Normal,
             effect_pass_groups: vec![],
-            mask: None,
+            masks: Vec::new(),
             pre_transform_passes: vec![],
             globe: None,
             motion: None,
@@ -677,7 +737,7 @@ fn captures_marked_pre_transform_output_without_replacing_layer_source() {
             opacity: 1.0,
             blend_mode: BlendMode::Normal,
             effect_pass_groups: vec![],
-            mask: None,
+            masks: Vec::new(),
             pre_transform_passes: vec![EffectPass {
                 shader: "effect-color-invert".into(),
                 uniforms: HashMap::new(),
@@ -756,7 +816,7 @@ fn globe_rejects_nested_globe() {
         opacity: 1.0,
         blend_mode: BlendMode::Normal,
         effect_pass_groups: vec![],
-        mask: None,
+        masks: Vec::new(),
         pre_transform_passes: vec![],
         globe: None,
         motion: None,
@@ -768,7 +828,7 @@ fn globe_rejects_nested_globe() {
         opacity: 1.0,
         blend_mode: BlendMode::Normal,
         effect_pass_groups: vec![],
-        mask: None,
+        masks: Vec::new(),
         pre_transform_passes: vec![],
         globe: Some(compositor::GlobeDescriptor {
             source: Box::new(nested_inner),
@@ -794,7 +854,7 @@ fn globe_rejects_nested_globe() {
         opacity: 1.0,
         blend_mode: BlendMode::Normal,
         effect_pass_groups: vec![],
-        mask: None,
+        masks: Vec::new(),
         pre_transform_passes: vec![],
         globe: Some(compositor::GlobeDescriptor {
             source: Box::new(nested_outer),
@@ -843,7 +903,7 @@ fn globe_renders_sphere_and_clears_cache_at_boundary() {
         opacity: 1.0,
         blend_mode: BlendMode::Normal,
         effect_pass_groups: vec![],
-        mask: None,
+        masks: Vec::new(),
         pre_transform_passes: vec![],
         globe: None,
         motion: None,
@@ -855,7 +915,7 @@ fn globe_renders_sphere_and_clears_cache_at_boundary() {
         opacity: 1.0,
         blend_mode: BlendMode::Normal,
         effect_pass_groups: vec![],
-        mask: None,
+        masks: Vec::new(),
         pre_transform_passes: vec![],
         globe: Some(compositor::GlobeDescriptor {
             source: Box::new(source_layer),
@@ -969,7 +1029,7 @@ fn inspector_layer(texture_id: &str, w: u32, h: u32, distance: f32) -> LayerDesc
         opacity: 1.0,
         blend_mode: BlendMode::Normal,
         effect_pass_groups: vec![],
-        mask: None,
+        masks: Vec::new(),
         pre_transform_passes: vec![],
         globe: None,
         motion: None,
@@ -980,7 +1040,7 @@ fn inspector_layer(texture_id: &str, w: u32, h: u32, distance: f32) -> LayerDesc
         opacity: 1.0,
         blend_mode: BlendMode::Normal,
         effect_pass_groups: vec![],
-        mask: None,
+        masks: Vec::new(),
         pre_transform_passes: vec![],
         globe: Some(compositor::GlobeDescriptor {
             source: Box::new(source),
@@ -1319,7 +1379,7 @@ fn scene_effect_frame(w: u32, h: u32, clear: [f32; 4]) -> FrameDescriptor {
                 lut3d_asset_id: None,
                 ..Default::default()
             }]],
-            mask: None,
+            masks: Vec::new(),
         }],
     )
 }
@@ -1332,7 +1392,7 @@ fn motion_layer() -> LayerDescriptor {
         opacity: 1.0,
         blend_mode: BlendMode::Normal,
         effect_pass_groups: vec![],
-        mask: None,
+        masks: Vec::new(),
         pre_transform_passes: vec![],
         globe: None,
         motion: Some(compositor::MotionGaugeDescriptor {

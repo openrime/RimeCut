@@ -383,6 +383,8 @@
 	"properties": {
 		"masks": {
 			"title": "Maskers",
+			"add": "Masker toevoegen",
+			"group_item": "Masker {index} ? {name}",
 			"single_mask_hint": "Momenteel wordt slechts één masker ondersteund. Als je er meer nodig hebt, dupliceer dan de clip en pas op elke kopie een ander masker toe.",
 			"toggle_inversion": "Inversie van masker „{name}” in-/uitschakelen",
 			"remove": "Masker „{name}” verwijderen",

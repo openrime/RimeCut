@@ -221,7 +221,7 @@ function previewLayer(
 		opacity: 1,
 		blendMode: "normal",
 		effectPassGroups: [],
-		mask: null,
+		masks: [],
 	};
 }
 

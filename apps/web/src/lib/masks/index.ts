@@ -8,6 +8,8 @@ import { SquareIcon, AiMagicIcon } from "@hugeicons/core-free-icons";
 
 export { masksRegistry } from "./registry";
 
+export { appendMask } from "./append-mask";
+
 export function registerDefaultMasks(): void {
 	registerBuiltinMasks();
 	if (!masksRegistry.has("freeform")) {

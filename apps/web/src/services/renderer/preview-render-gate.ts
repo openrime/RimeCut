@@ -19,7 +19,7 @@ export function canOverlapNativePreviewDelivery(
 		frame.items.every(
 			(item) =>
 				item.type === "layer" &&
-				!item.mask &&
+				!item.masks?.length &&
 				!item.globe &&
 				!item.motion &&
 				!item.preTransformPasses?.length &&

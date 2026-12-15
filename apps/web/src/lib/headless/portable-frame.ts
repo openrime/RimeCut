@@ -158,9 +158,8 @@ export function toPortablePreparedFrame(
 	const rewritten = structuredClone(frame);
 	const rewriteLayer = (layer: LayerDescriptor): void => {
 		layer.textureId = textureAliases.get(layer.textureId) ?? layer.textureId;
-		if (layer.mask)
-			layer.mask.textureId =
-				textureAliases.get(layer.mask.textureId) ?? layer.mask.textureId;
+		for (const mask of layer.masks ?? [])
+			mask.textureId = textureAliases.get(mask.textureId) ?? mask.textureId;
 		for (const pass of [
 			...(layer.preTransformPasses ?? []),
 			...layer.effectPassGroups.flat(),
@@ -176,7 +175,10 @@ export function toPortablePreparedFrame(
 	};
 	for (const item of rewritten.items) {
 		if (item.type === "layer") rewriteLayer(item);
-		else if (item.type === "transition") {
+		else if (item.type === "sceneEffect") {
+			for (const mask of item.masks ?? [])
+				mask.textureId = textureAliases.get(mask.textureId) ?? mask.textureId;
+		} else if (item.type === "transition") {
 			rewriteLayer(item.layerA);
 			rewriteLayer(item.layerB);
 		}
