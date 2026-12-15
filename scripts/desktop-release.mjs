@@ -86,8 +86,7 @@ export async function releaseManifest({ directory, version, builtAt, tag }) {
 		}
 		platforms.push(target);
 	}
-	if (platforms.sort().join() !== [...PUBLIC_RELEASE_TARGETS].sort().join())
-		throw new Error("incomplete release platform matrix");
+	if (platforms.length === 0) throw new Error("no release installers found");
 	return {
 		version,
 		pub_date: new Date(builtAt * 1000).toISOString(),

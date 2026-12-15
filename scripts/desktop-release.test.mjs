@@ -51,7 +51,7 @@ test("optional downloads never weaken required distributor URL validation", () =
 	).toBeUndefined();
 });
 
-test("manual release metadata requires exactly Windows and Apple Silicon installers", async () => {
+test("release metadata supports either platform immediately and grows when the other installer arrives", async () => {
 	const directory = await mkdtemp(path.join(tmpdir(), "rimecut-releases-"));
 	const params = {
 		directory,
@@ -65,27 +65,48 @@ test("manual release metadata requires exactly Windows and Apple Silicon install
 			path.join(directory, `RimeCut_${params.version}_x64-setup.exe`),
 			"installer",
 		);
-		await expect(releaseManifest(params)).rejects.toThrow("incomplete");
-		await writeFile(
-			path.join(directory, "mac/RimeCut_0.1.15_aarch64.dmg"),
-			"installer",
-		);
-		expect((await releaseManifest(params)).platforms.sort()).toEqual([
-			"darwin-aarch64",
-			"windows-x86_64",
-		]);
-		expect(
-			(await releaseManifest(params)).installers["windows-x86_64"],
-		).toEqual({
+		const windowsOnly = await releaseManifest(params);
+		expect(windowsOnly.platforms).toEqual(["windows-x86_64"]);
+		expect(windowsOnly.installers["windows-x86_64"]).toEqual({
 			file: `RimeCut_${params.version}_x64-setup.exe`,
 			size: 9,
 			sha256: createHash("sha256").update("installer").digest("hex"),
 		});
 		await writeFile(
+			path.join(directory, "mac/RimeCut_0.1.15_aarch64.dmg"),
+			"installer",
+		);
+		const bothPlatforms = await releaseManifest(params);
+		expect(bothPlatforms.platforms.sort()).toEqual([
+			"darwin-aarch64",
+			"windows-x86_64",
+		]);
+		expect(bothPlatforms.installers["windows-x86_64"]).toEqual(
+			windowsOnly.installers["windows-x86_64"],
+		);
+		await writeFile(
 			path.join(directory, "RimeCut_0.1.15_x86_64.dmg"),
 			"unexpected Intel",
 		);
 		await expect(releaseManifest(params)).rejects.toThrow("unexpected");
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test("release metadata rejects an empty artifact directory", async () => {
+	const directory = await mkdtemp(
+		path.join(tmpdir(), "rimecut-releases-empty-"),
+	);
+	try {
+		await expect(
+			releaseManifest({
+				directory,
+				version: "0.1.15-2026-12-12-12",
+				builtAt: 1000,
+				tag: "v0.1.15-2026-12-12-12",
+			}),
+		).rejects.toThrow("no release installers found");
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}

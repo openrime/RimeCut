@@ -102,11 +102,6 @@ jobs:
           gh release upload "$TAG" "${installer_files[@]}" --clobber
           mkdir -p artifacts
           gh release download "$TAG" --dir artifacts --pattern '*.exe' --pattern '*.dmg' --clobber
-          assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
-          if grep -Eq '_x64-setup\.exe$' <<<"$assets" && grep -Eq '_aarch64\.dmg$' <<<"$assets"; then
-            node scripts/desktop-release.mjs manifest
-            gh release upload "$TAG" artifacts/latest.json --clobber
-            gh release edit "$TAG" --draft=false --prerelease=false --latest
-          else
-            echo "Windows installer uploaded to draft $TAG; run macos-desktop-release for the same commit to complete publication."
-          fi
+          node scripts/desktop-release.mjs manifest
+          gh release upload "$TAG" artifacts/latest.json --clobber
+          gh release edit "$TAG" --draft=false --prerelease=false --latest
