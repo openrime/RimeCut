@@ -1,6 +1,14 @@
-﻿import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { buildTauriEnvironment, hasTauriFeature } from "./build-tauri.mjs";
@@ -203,14 +211,8 @@ test("desktop release platforms build independently and publish one shared relea
 	);
 	assert.deepEqual(Object.keys(windows.on), ["workflow_dispatch"]);
 	assert.deepEqual(Object.keys(macos.on), ["workflow_dispatch"]);
-	assert.equal(
-		windows.on.workflow_dispatch.inputs["release-hour"].required,
-		true,
-	);
-	assert.equal(
-		macos.on.workflow_dispatch.inputs["release-hour"].required,
-		true,
-	);
+	assert.equal(windows.on.workflow_dispatch?.inputs, undefined);
+	assert.equal(macos.on.workflow_dispatch?.inputs, undefined);
 	assert.equal(windows.jobs.build["runs-on"], "windows-latest");
 	assert.equal(macos.jobs.build["runs-on"], "macos-15");
 	assert.equal(windows.jobs.build.needs, "identity");
@@ -244,8 +246,17 @@ test("desktop release platforms build independently and publish one shared relea
 	);
 	for (const workflow of [windows, macos]) {
 		assert.equal(workflow.concurrency["cancel-in-progress"], false);
-		assert.ok(workflow.concurrency.group.includes("release-hour"));
+		assert.equal(
+			workflow.concurrency.group,
+			// biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression.
+			"desktop-release-${{ github.sha }}",
+		);
 		assert.deepEqual(workflow.jobs.publish.needs, ["identity", "build"]);
+		assert.equal(
+			workflow.jobs.publish.steps[0].with.ref,
+			// biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression.
+			"${{ github.sha }}",
+		);
 		assert.ok(
 			workflow.jobs.publish.steps.some((step) =>
 				step.run?.includes("gh release download"),
@@ -264,4 +275,132 @@ test("desktop release platforms build independently and publish one shared relea
 	}
 	assert.ok(!Object.hasOwn(windows.jobs.build, "strategy"));
 	assert.ok(!Object.hasOwn(macos.jobs.build, "strategy"));
+});
+
+test("desktop release identity uses the selected commit time across platforms and time zones", () => {
+	const commit = execFileSync("git", ["rev-parse", "HEAD"], {
+		cwd: repositoryRoot,
+		encoding: "utf8",
+	}).trim();
+	const builtAt = Number(
+		execFileSync("git", ["show", "-s", "--format=%ct", commit], {
+			cwd: repositoryRoot,
+			encoding: "utf8",
+		}).trim(),
+	);
+	const pkg = JSON.parse(
+		readFileSync(resolve(repositoryRoot, "package.json"), "utf8"),
+	);
+	const suffix = new Date(builtAt * 1000)
+		.toISOString()
+		.slice(0, 13)
+		.replace("T", "-");
+	const expected = `built-at=${builtAt}\nversion=${pkg.version}-${suffix}\n`;
+	const directory = mkdtempSync(join(tmpdir(), "rimecut-release-identity-"));
+	try {
+		for (const platform of ["windows", "macos"]) {
+			const release = Bun.YAML.parse(
+				readFileSync(
+					resolve(
+						repositoryRoot,
+						`.github/workflows/${platform}-desktop-release.yml`,
+					),
+					"utf8",
+				),
+			);
+			const identity = release.jobs.identity.steps.find(
+				(step) => step.id === "identity",
+			);
+			const source = identity.run.match(
+				/node --input-type=module <<'NODE'\n([\s\S]*?)\nNODE/,
+			)[1];
+			for (const timezone of ["UTC", "Asia/Shanghai"]) {
+				const output = join(
+					directory,
+					`${platform}-${timezone.replaceAll("/", "-")}`,
+				);
+				execFileSync("node", ["--input-type=module"], {
+					cwd: repositoryRoot,
+					input: source,
+					env: {
+						...process.env,
+						GITHUB_SHA: commit,
+						GITHUB_OUTPUT: output,
+						RELEASE_HOUR: "1999-01-01-00",
+						TZ: timezone,
+					},
+				});
+				assert.equal(readFileSync(output, "utf8"), expected);
+			}
+		}
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
+});
+
+test("desktop publication uploads nested artifact paths and rejects missing or duplicate installers", () => {
+	const bash =
+		process.platform === "win32" ? "C:/Program Files/Git/bin/bash.exe" : "bash";
+	for (const [platform, extension] of [
+		["windows", "exe"],
+		["macos", "dmg"],
+	]) {
+		const release = Bun.YAML.parse(
+			readFileSync(
+				resolve(
+					repositoryRoot,
+					`.github/workflows/${platform}-desktop-release.yml`,
+				),
+				"utf8",
+			),
+		);
+		const publish = release.jobs.publish.steps.find(
+			(step) => step.shell === "bash",
+		).run;
+		for (const count of [1, 0, 2]) {
+			const directory = mkdtempSync(join(tmpdir(), "rimecut-publish-"));
+			try {
+				const nested = `installer/.cargo-targets/release build/bundle/${platform}`;
+				mkdirSync(join(directory, nested), { recursive: true });
+				for (let index = 0; index < count; index++)
+					writeFileSync(
+						join(directory, nested, `RimeCut ${index}.${extension}`),
+						"installer",
+					);
+				const mock = `gh() {
+				  case "$1 $2" in
+				    "release view") if [[ "$*" == *targetCommitish* ]]; then echo "$GITHUB_SHA"; else echo pending; fi ;;
+				    "release upload") test -f "$4" && printf '%s' "$4" > uploaded.txt ;;
+				    "release download") return 0 ;;
+				    *) return 99 ;;
+				  esac
+				}
+				`;
+				const run = () =>
+					execFileSync(bash, ["-s"], {
+						cwd: directory,
+						input: mock + publish,
+						encoding: "utf8",
+						stdio: ["pipe", "pipe", "pipe"],
+						env: {
+							...process.env,
+							TAG: "vtest",
+							VERSION: "test",
+							GITHUB_SHA: "test-commit",
+						},
+					});
+				if (count === 1) {
+					run();
+					assert.equal(
+						readFileSync(join(directory, "uploaded.txt"), "utf8"),
+						`${nested}/RimeCut 0.${extension}`,
+					);
+				} else {
+					assert.throws(run, /Expected exactly one .* installer/);
+				}
+			} finally {
+				rmSync(directory, { recursive: true, force: true });
+			}
+		}
+	}
 });

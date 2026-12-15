@@ -2,17 +2,12 @@ name: macOS desktop release
 
 on:
   workflow_dispatch:
-    inputs:
-      release-hour:
-        description: Shared UTC release identity (YYYY-MM-DD-HH); use the same value for Windows
-        required: true
-        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: desktop-release-${{ inputs['release-hour'] }}
+  group: desktop-release-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
@@ -27,19 +22,18 @@ jobs:
         with:
           node-version: '22'
       - id: identity
-        env:
-          RELEASE_HOUR: ${{ inputs['release-hour'] }}
         shell: bash
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = refs/heads/main
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
+          import { execFileSync } from 'node:child_process';
+          import { publicVersionSuffix } from './scripts/desktop-release.mjs';
           const pkg = JSON.parse(fs.readFileSync('./package.json', 'utf8'));
-          const suffix = process.env.RELEASE_HOUR;
-          if (!/^\d{4}-\d{2}-\d{2}-\d{2}$/.test(suffix)) throw new Error('release-hour must be YYYY-MM-DD-HH in UTC');
-          const builtAt = Date.parse(`${suffix.slice(0, 10)}T${suffix.slice(11)}:00:00Z`) / 1000;
-          if (!Number.isSafeInteger(builtAt) || new Date(builtAt * 1000).toISOString().slice(0, 13).replace('T', '-') !== suffix) throw new Error('release-hour is not a valid UTC hour');
+          const builtAt = Number(execFileSync('git', ['show', '-s', '--format=%ct', process.env.GITHUB_SHA], { encoding: 'utf8' }).trim());
+          if (!Number.isSafeInteger(builtAt) || builtAt <= 0) throw new Error('invalid release commit timestamp');
+          const suffix = publicVersionSuffix(builtAt);
           fs.appendFileSync(process.env.GITHUB_OUTPUT, `built-at=${builtAt}\nversion=${pkg.version}-${suffix}\n`);
           NODE
   build:
@@ -83,6 +77,8 @@ jobs:
       TAG: v${{ needs.identity.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
       - uses: actions/download-artifact@v4
         with:
           name: desktop-darwin-aarch64
@@ -99,7 +95,13 @@ jobs:
               exit 1
             fi
           fi
-          gh release upload "$TAG" installer/*.dmg --clobber
+          mapfile -d '' installer_files < <(find installer -type f -name '*.dmg' -print0)
+          if [[ "${#installer_files[@]}" -ne 1 ]]; then
+            echo "Expected exactly one macOS installer, found ${#installer_files[@]}" >&2
+            find installer -type f -print >&2
+            exit 1
+          fi
+          gh release upload "$TAG" "${installer_files[@]}" --clobber
           mkdir -p artifacts
           gh release download "$TAG" --dir artifacts --pattern '*.exe' --pattern '*.dmg' --clobber
           assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
@@ -108,5 +110,5 @@ jobs:
             gh release upload "$TAG" artifacts/latest.json --clobber
             gh release edit "$TAG" --draft=false --prerelease=false --latest
           else
-            echo "macOS installer uploaded to draft $TAG; run windows-desktop-release with the same release-hour to complete publication."
+            echo "macOS installer uploaded to draft $TAG; run windows-desktop-release for the same commit to complete publication."
           fi
