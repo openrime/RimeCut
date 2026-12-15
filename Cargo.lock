@@ -4933,6 +4933,7 @@ dependencies = [
  "tauri-plugin-webdriver",
  "tempfile",
  "time 0.1.15",
+ "time 0.3.54",
  "tokio",
  "windows 0.62.2",
  "windows-core 0.61.2",

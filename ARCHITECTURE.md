@@ -23,6 +23,8 @@ The Web Next.js routes and Tauri React Router routes use the same editor under `
 
 Web calls the core through public bindings in `rust/wasm/src/wasm.rs`; native hosts and the CLI use Rust crates. Bindings are a transport boundary, not a second owner of business logic. Public core WASM and plugin-owned WASM are different module instances: plugins must declare binding compatibility and register the backend and construct the compositor in the same instance. Opaque handles from different devices must not be treated as interchangeable resources.
 
+Desktop update state and About controls live in the shared Web UI. The Tauri adapter alone owns native download and installation commands. Windows installer selection re-fetches distributor metadata and validates version, platform, filename, size and SHA-256 before staging; only a native-owned verified installer can be handed to the post-exit helper. macOS keeps the ordinary release-page workflow. No installer URL, local path or shell command crosses from the renderer as authority.
+
 ## Plugins, Capabilities and Selection Authority
 
 `RimeCutFeatureModule` defines main-thread/Worker initialization, handlers, providers, optional WASM and dispose. `PluginManifest` declares capabilities and platform requirements. The loader validates candidates and platforms first, then performs capability preflight and dependency ordering, and finally registers and initializes. Manifest-source declarations in `getProviders()` must match the manifest; missing or invalid plugins must be diagnosable and failures isolated.

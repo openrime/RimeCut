@@ -3,12 +3,14 @@ export interface ReleaseAdvisoryConfig {
 	releaseBaseUrl: string;
 	builtAt: number;
 	platform: string;
+	downloadBaseUrl?: string | null;
 }
 export interface ReleaseNotice {
 	version: string;
 	pub_date: string;
 	tag: string;
 	platforms: string[];
+	installers?: Record<string, { file: string; size: number; sha256: string }>;
 }
 
 function versionBase(version: string): number[] | null {
@@ -21,12 +23,12 @@ function versionBase(version: string): number[] | null {
 	return base.every(Number.isSafeInteger) ? base : null;
 }
 
-/** Remote metadata chooses a validated tag, never a URL or executable. */
+/** Installer URLs and local paths remain native-owned; metadata never supplies a URL. */
 export function releaseOffer(
 	raw: unknown,
 	config: ReleaseAdvisoryConfig,
 	currentVersion: string,
-): { version: string; url: string } | null {
+): { version: string; url: string; canInstall: boolean } | null {
 	if (typeof raw !== "object" || !raw)
 		throw new Error("invalid release metadata");
 	const value = raw as Partial<ReleaseNotice>;
@@ -70,8 +72,34 @@ export function releaseOffer(
 		base.hash
 	)
 		throw new Error("invalid release page configuration");
+	const installer = value.installers?.["windows-x86_64"];
+	let secureDistributor = false;
+	if (config.downloadBaseUrl) {
+		const downloadBase = new URL(config.downloadBaseUrl);
+		secureDistributor =
+			downloadBase.protocol === "https:" &&
+			new URL(config.endpoint).protocol === "https:" &&
+			!downloadBase.username &&
+			!downloadBase.password &&
+			!downloadBase.search &&
+			!downloadBase.hash;
+	}
 	return {
 		version: value.version,
 		url: `${base.href.replace(/\/$/, "")}/${encodeURIComponent(value.tag)}`,
+		canInstall:
+			config.platform === "windows-x86_64" &&
+			value.tag === `v${value.version}` &&
+			secureDistributor &&
+			Boolean(
+				installer &&
+					typeof installer.file === "string" &&
+					installer.file.endsWith(`_${value.version}_x64-setup.exe`) &&
+					Number.isSafeInteger(installer.size) &&
+					installer.size > 0 &&
+					installer.size <= 2 * 1024 ** 3 &&
+					typeof installer.sha256 === "string" &&
+					/^[a-f0-9]{64}$/i.test(installer.sha256),
+			),
 	};
 }
