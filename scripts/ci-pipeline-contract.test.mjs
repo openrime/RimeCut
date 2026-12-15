@@ -1,6 +1,8 @@
-﻿import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { buildTauriEnvironment, hasTauriFeature } from "./build-tauri.mjs";
@@ -203,14 +205,8 @@ test("desktop release platforms build independently and publish one shared relea
 	);
 	assert.deepEqual(Object.keys(windows.on), ["workflow_dispatch"]);
 	assert.deepEqual(Object.keys(macos.on), ["workflow_dispatch"]);
-	assert.equal(
-		windows.on.workflow_dispatch.inputs["release-hour"].required,
-		true,
-	);
-	assert.equal(
-		macos.on.workflow_dispatch.inputs["release-hour"].required,
-		true,
-	);
+	assert.equal(windows.on.workflow_dispatch?.inputs, undefined);
+	assert.equal(macos.on.workflow_dispatch?.inputs, undefined);
 	assert.equal(windows.jobs.build["runs-on"], "windows-latest");
 	assert.equal(macos.jobs.build["runs-on"], "macos-15");
 	assert.equal(windows.jobs.build.needs, "identity");
@@ -244,7 +240,11 @@ test("desktop release platforms build independently and publish one shared relea
 	);
 	for (const workflow of [windows, macos]) {
 		assert.equal(workflow.concurrency["cancel-in-progress"], false);
-		assert.ok(workflow.concurrency.group.includes("release-hour"));
+		assert.equal(
+			workflow.concurrency.group,
+			// biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression.
+			"desktop-release-${{ github.sha }}",
+		);
 		assert.deepEqual(workflow.jobs.publish.needs, ["identity", "build"]);
 		assert.ok(
 			workflow.jobs.publish.steps.some((step) =>
@@ -264,4 +264,65 @@ test("desktop release platforms build independently and publish one shared relea
 	}
 	assert.ok(!Object.hasOwn(windows.jobs.build, "strategy"));
 	assert.ok(!Object.hasOwn(macos.jobs.build, "strategy"));
+});
+
+test("desktop release identity uses the selected commit time across platforms and time zones", () => {
+	const commit = execFileSync("git", ["rev-parse", "HEAD"], {
+		cwd: repositoryRoot,
+		encoding: "utf8",
+	}).trim();
+	const builtAt = Number(
+		execFileSync("git", ["show", "-s", "--format=%ct", commit], {
+			cwd: repositoryRoot,
+			encoding: "utf8",
+		}).trim(),
+	);
+	const pkg = JSON.parse(
+		readFileSync(resolve(repositoryRoot, "package.json"), "utf8"),
+	);
+	const suffix = new Date(builtAt * 1000)
+		.toISOString()
+		.slice(0, 13)
+		.replace("T", "-");
+	const expected = `built-at=${builtAt}\nversion=${pkg.version}-${suffix}\n`;
+	const directory = mkdtempSync(join(tmpdir(), "rimecut-release-identity-"));
+	try {
+		for (const platform of ["windows", "macos"]) {
+			const release = Bun.YAML.parse(
+				readFileSync(
+					resolve(
+						repositoryRoot,
+						`.github/workflows/${platform}-desktop-release.yml`,
+					),
+					"utf8",
+				),
+			);
+			const identity = release.jobs.identity.steps.find(
+				(step) => step.id === "identity",
+			);
+			const source = identity.run.match(
+				/node --input-type=module <<'NODE'\n([\s\S]*?)\nNODE/,
+			)[1];
+			for (const timezone of ["UTC", "Asia/Shanghai"]) {
+				const output = join(
+					directory,
+					`${platform}-${timezone.replaceAll("/", "-")}`,
+				);
+				execFileSync("node", ["--input-type=module"], {
+					cwd: repositoryRoot,
+					input: source,
+					env: {
+						...process.env,
+						GITHUB_SHA: commit,
+						GITHUB_OUTPUT: output,
+						RELEASE_HOUR: "1999-01-01-00",
+						TZ: timezone,
+					},
+				});
+				assert.equal(readFileSync(output, "utf8"), expected);
+			}
+		}
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
 });
