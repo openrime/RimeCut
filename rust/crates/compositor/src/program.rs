@@ -245,8 +245,16 @@ impl ProgramResources {
             None => true,
         };
         if needs_create {
+            #[cfg(target_arch = "wasm32")]
+            let interop_label = id
+                .starts_with("webgpu/")
+                .then(|| format!("rimecut-program-webgpu:{key}"));
+            #[cfg(target_arch = "wasm32")]
+            let label = interop_label.as_deref().unwrap_or("program-named-buffer");
+            #[cfg(not(target_arch = "wasm32"))]
+            let label = "program-named-buffer";
             let buffer = context.device().create_buffer(&wgpu::BufferDescriptor {
-                label: Some("program-named-buffer"),
+                label: Some(label),
                 size: size.max(4),
                 usage: wgpu::BufferUsages::STORAGE
                     | wgpu::BufferUsages::COPY_SRC

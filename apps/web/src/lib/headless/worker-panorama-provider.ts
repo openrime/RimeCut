@@ -108,6 +108,8 @@ function runtimeInitContext({
 				return invoke(pluginId, command, payload);
 			}
 		: undefined;
+	const gpuCompositor = compositor as CompositorService &
+		Pick<PanoramaRuntimeInitContext, "getProgramWebGpuInterop">;
 	return {
 		platform,
 		nativeCompositor: compositor.nativeGpu === true,
@@ -115,6 +117,18 @@ function runtimeInitContext({
 			compositor.takeFrameReadbacks?.() ?? Promise.resolve([]),
 		resetProgramResources: (namespace, surfaceId) =>
 			Promise.resolve(compositor.resetProgramResources?.(namespace, surfaceId)),
+		...(gpuCompositor.getProgramWebGpuInterop
+			? {
+					getProgramWebGpuInterop: () =>
+						gpuCompositor.getProgramWebGpuInterop?.(),
+					loadWebGpuInferenceRuntime: async () => {
+						const ort = await import("onnxruntime-web/webgpu");
+						ort.env.wasm.wasmPaths = "/ort/";
+						ort.env.wasm.numThreads = 1;
+						return ort;
+					},
+				}
+			: {}),
 		...(reportTelemetry ? { reportTelemetry } : {}),
 		...(invokeNativeBinary ? { invokeNativeBinary } : {}),
 	};

@@ -466,6 +466,20 @@ export interface PanoramaRuntimeTelemetry {
 export interface PanoramaRuntimeInitContext {
 	readonly platform: string;
 	readonly nativeCompositor: boolean;
+	/** Worker-only, same-device access to buffers declared under the `webgpu/` resource prefix. */
+	readonly getProgramWebGpuInterop?: () =>
+		| {
+				readonly device: GPUDevice;
+				/** Borrowed until the owning program namespace is reset. */
+				buffer(
+					namespace: string,
+					id: string,
+					surfaceId?: string | null,
+				): GPUBuffer | undefined;
+		  }
+		| undefined;
+	/** Lazily load the Worker host's WebGPU inference runtime when needed. */
+	readonly loadWebGpuInferenceRuntime?: () => Promise<unknown>;
 	/** Publish provider-neutral runtime data to host-owned diagnostics UI. */
 	readonly reportTelemetry?: (telemetry: PanoramaRuntimeTelemetry) => void;
 	/** Drain readbacks declared by previous shared-pass submissions. */

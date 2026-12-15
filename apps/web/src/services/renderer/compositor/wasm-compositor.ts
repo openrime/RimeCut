@@ -1,5 +1,6 @@
 import * as coreWasm from "rimecut-wasm";
 import type { FrameReadback, ProgramPassSubmission } from "@rimecut/api";
+import type { PanoramaRuntimeInitContext } from "@rimecut/panorama-contract";
 import {
 	incrementCounter,
 	isRenderPerfEnabled,
@@ -72,7 +73,7 @@ export type ExportFrameLease = {
 
 export type WasmCompositorBindings = Omit<
 	typeof coreWasm,
-	"promoteVideoFrameTexture"
+	"promoteVideoFrameTexture" | "getProgramWebGpuInterop"
 > & {
 	promoteVideoFrameTexture?(preparedId: string, renderId: string): boolean;
 	uploadLut3dTexture?(options: { id: string; data: Uint8Array }): void;
@@ -80,6 +81,7 @@ export type WasmCompositorBindings = Omit<
 	validateCubeLut?(data: Uint8Array): void;
 	takeFrameReadbacks?(): Promise<WasmFrameReadback[]>;
 	runProgramPasses?(submission: unknown): Promise<WasmFrameReadback[]>;
+	getProgramWebGpuInterop?: PanoramaRuntimeInitContext["getProgramWebGpuInterop"];
 	resetProgramResources?(namespace?: string): void;
 	/** Drop the WASM compositor session's GPU resources (not the device). */
 	releaseCompositor(): void;
@@ -1049,6 +1051,10 @@ export class WasmCompositor {
 
 	supportsStorageBuffers(): boolean {
 		return this.wasm.supportsStorageBuffers?.() === true;
+	}
+
+	getProgramWebGpuInterop() {
+		return this.wasm.getProgramWebGpuInterop?.();
 	}
 
 	private registerPluginShaders(programShaders?: ReadonlySet<unknown>) {

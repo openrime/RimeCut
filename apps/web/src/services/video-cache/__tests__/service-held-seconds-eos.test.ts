@@ -63,6 +63,10 @@ class StubProducer extends NativeProducer {
 	}
 }
 
+class StubPairedSeekProducer extends StubProducer {
+	releaseBuffers(): void {}
+}
+
 function attachAsset(cache: InstanceType<typeof VideoCache>): MediaSource {
 	const file = new File([], "short.mp4", { type: "video/mp4" });
 	const source: MediaSource = { kind: "file", file };
@@ -127,5 +131,44 @@ describe("VideoCache decode-clock signals", () => {
 		const cache = new VideoCache();
 		expect(cache.getHeldFrameSourceSeconds("missing")).toBeNull();
 		expect(cache.isPipelineEos("missing")).toBe(false);
+	});
+
+	test("retains a dual-track exact preview seek until playback or idle expiry", async () => {
+		const cache = new VideoCache();
+		const source = attachAsset(cache);
+		const producer = new StubPairedSeekProducer({
+			mediaId: "short",
+			path: "short.mp4",
+		});
+		spyOn(pipelineModule, "initPipeline").mockResolvedValue({
+			producer,
+			frameRate: 60,
+			frameCount: 360,
+			isDualTrack: true,
+			rotation: 0,
+		});
+		const frame = producer.peekCurrent();
+		spyOn(producer, "sampleAt").mockResolvedValue({
+			...frame,
+			frame1: frame.frame0,
+		});
+		const releaseBuffers = spyOn(producer, "releaseBuffers");
+		const seek = { mediaId: "short", source, time: 2 };
+		try {
+			expect(await cache.getExactFrameAt(seek)).not.toBeNull();
+			cache.setScrubbing(false);
+			expect(releaseBuffers).not.toHaveBeenCalled();
+			cache.setPlaybackActive(true);
+			cache.setPlaybackActive(false);
+			expect(releaseBuffers).toHaveBeenCalledTimes(1);
+
+			expect(await cache.getExactFrameAt(seek)).not.toBeNull();
+			cache.setScrubbing(false);
+			expect(releaseBuffers).toHaveBeenCalledTimes(1);
+			await Bun.sleep(450);
+			expect(releaseBuffers).toHaveBeenCalledTimes(2);
+		} finally {
+			cache.clearAll();
+		}
 	});
 });

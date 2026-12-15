@@ -221,6 +221,11 @@ export class VideoCache {
 		string,
 		{ generation: number; rear: SyncedRearFrame }
 	>();
+	private static readonly PAUSED_PREVIEW_DECODE_MS = 400;
+	private pausedPreviewDecode?: {
+		key: string;
+		timer: ReturnType<typeof setTimeout>;
+	};
 	/**
 	 * True during playback. Drives the seek policy:
 	 * - playing  → strictly sequential, decoder-paced, NEVER seek.
@@ -415,6 +420,7 @@ export class VideoCache {
 	setPlaybackActive(active: boolean): void {
 		if (this.playbackActive === active) return;
 		this.playbackActive = active;
+		if (active) this.takePausedPreviewDecode();
 		for (const pipeline of this.pipelines.values()) {
 			syncProducerPlaybackState({
 				producer: pipeline.producer,
@@ -433,12 +439,36 @@ export class VideoCache {
 		this.explicitSeek = active;
 	}
 
+	private takePausedPreviewDecode(): string | undefined {
+		const retained = this.pausedPreviewDecode;
+		if (!retained) return undefined;
+		this.pausedPreviewDecode = undefined;
+		clearTimeout(retained.timer);
+		return retained.key;
+	}
+
+	private retainPausedPreviewDecode(key: string): void {
+		const previousKey = this.takePausedPreviewDecode();
+		// Keep just the most recently sought dual-track preview warm. An
+		// immediate Play can then continue both streams from the target pair.
+		this.pausedPreviewDecode = {
+			key,
+			timer: setTimeout(() => {
+				this.pausedPreviewDecode = undefined;
+				this.releasePausedBuffers(key);
+			}, VideoCache.PAUSED_PREVIEW_DECODE_MS),
+		};
+		if (previousKey !== undefined && previousKey !== key)
+			this.releasePausedBuffers(previousKey);
+	}
+
 	private releasePausedBuffers(onlyKey?: string): void {
 		if (this.playbackActive || this.scrubbing) return;
 		for (const [key, pipeline] of this.pipelines) {
 			if (
 				(onlyKey !== undefined && key !== onlyKey) ||
 				!this.timelineKeys.has(key) ||
+				this.pausedPreviewDecode?.key === key ||
 				this.seekInFlight.has(key)
 			)
 				continue;
@@ -652,9 +682,20 @@ export class VideoCache {
 		if (!this.isCurrentSession(key, generation, sourceToken)) return null;
 		const pipeline = this.pipelines.get(key);
 		if (!pipeline) return null;
+		const resumeFromSeek =
+			this.frameOutput === "preview" &&
+			!this.playbackActive &&
+			!this.scrubbing &&
+			this.timelineKeys.has(key) &&
+			pipeline.isDualTrack &&
+			"releaseBuffers" in pipeline.producer &&
+			!pipeline.producer.frameCoversTime(time);
+		if (resumeFromSeek && this.pausedPreviewDecode?.key === key)
+			this.takePausedPreviewDecode();
 		const output = await pipeline.producer.sampleAt(time);
 		if (!this.isCurrentSession(key, generation, sourceToken)) return null;
 		if (!output) {
+			if (resumeFromSeek) this.releasePausedBuffers(key);
 			recordPreviewFrameRequest({
 				mediaId,
 				pipelineKey: key,
@@ -671,6 +712,8 @@ export class VideoCache {
 		}
 		const videoFrame = selectPairedVideoFrame(output, videoTrack);
 		const frame = videoFrame ? wrapOutput(output, videoFrame) : null;
+		if (frame && resumeFromSeek && !this.playbackActive && !this.scrubbing)
+			this.retainPausedPreviewDecode(key);
 		if (frame && instanceKey && frame.pairedRear) {
 			this.instanceRearFrames.set(instanceKey, {
 				generation: this.sessionGenerations.get(key) ?? 0,
@@ -960,6 +1003,7 @@ export class VideoCache {
 	 * all teardown paths (attach reconcile, source change, backend epoch).
 	 */
 	private clearPipeline(key: string): void {
+		if (this.pausedPreviewDecode?.key === key) this.takePausedPreviewDecode();
 		this.nextSessionGeneration(key);
 		this.seekTokens.set(key, (this.seekTokens.get(key) ?? 0) + 1);
 		this.clearInstanceRearFrameForKey(key);

@@ -3,6 +3,7 @@ import type {
 	FrameReadback,
 	ProgramPassSubmission,
 } from "@rimecut/api";
+import type { PanoramaRuntimeInitContext } from "@rimecut/panorama-contract";
 import { wasmCompositor } from "@/services/renderer/compositor/wasm-compositor";
 import type { FrameDescriptor, TextureUploadDescriptor } from "./types";
 import { injectionDispatcher } from "@/lib/plugins/dispatcher";
@@ -15,6 +16,7 @@ export type ExportFrameLease = {
 export interface RendererCompositor {
 	readonly nativeGpu?: boolean;
 	supportsStorageBuffers?(): boolean;
+	getProgramWebGpuInterop?: PanoramaRuntimeInitContext["getProgramWebGpuInterop"];
 	ensureInitialized(size: {
 		width: number;
 		height: number;
@@ -126,6 +128,16 @@ class CompositorHost implements RendererCompositor {
 
 	supportsStorageBuffers(): boolean {
 		return this.provider.supportsStorageBuffers?.() === true;
+	}
+
+	getProgramWebGpuInterop() {
+		const interop = this.provider.getProgramWebGpuInterop?.();
+		if (!interop) return;
+		return {
+			device: interop.device,
+			buffer: (namespace: string, id: string, surfaceId?: string | null) =>
+				interop.buffer(surfaceId ? `${surfaceId}${namespace}` : namespace, id),
+		};
 	}
 
 	install(provider: CompositorService): void {
