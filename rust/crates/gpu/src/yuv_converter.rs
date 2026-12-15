@@ -3,6 +3,8 @@ use crate::{GpuContext, wgpu};
 #[cfg(target_os = "windows")]
 pub struct YuvConverter {
     pipeline: wgpu::RenderPipeline,
+    full_range_pipeline: wgpu::RenderPipeline,
+    luma_pipeline: wgpu::RenderPipeline,
     source_layout: wgpu::BindGroupLayout,
 }
 
@@ -84,14 +86,21 @@ impl YuvConverter {
                 // far smaller than the ~16/255 black lift this replaces.
                 // Exact P010 handling needs a per-format uniform; add one if
                 // HDR grading ever depends on that last step.
+                override full_range: bool = false;
+                @fragment fn luma_main(input: VertexOutput) -> @location(0) vec4f {
+                    let y = textureLoad(y_texture, vec2i(input.position.xy), 0).r;
+                    return vec4f(y, 0.0, 0.0, 1.0);
+                }
                 const LUMA_SCALE: f32 = 255.0 / 219.0;
                 const LUMA_OFFSET: f32 = 16.0 / 255.0;
                 const CHROMA_SCALE: f32 = 255.0 / 224.0;
                 @fragment fn fragment_main(input: VertexOutput) -> @location(0) vec4f {
                     let raw_y = textureSampleLevel(y_texture, source_sampler, input.uv, 0.0).r;
                     let raw_chroma = textureSampleLevel(uv_texture, source_sampler, input.uv, 0.0).rg;
-                    let y = (raw_y - LUMA_OFFSET) * LUMA_SCALE;
-                    let chroma = (raw_chroma - vec2f(0.5)) * CHROMA_SCALE;
+                    let y = select((raw_y - LUMA_OFFSET) * LUMA_SCALE, raw_y, full_range);
+                    let chroma_offset = select(0.5, 128.0 / 255.0, full_range);
+                    let chroma = (raw_chroma - vec2f(chroma_offset)) *
+                        select(CHROMA_SCALE, 1.0, full_range);
                     let rgb = vec3f(
                         y + 1.5748 * chroma.y,
                         y - 0.1873 * chroma.x - 0.4681 * chroma.y,
@@ -101,35 +110,46 @@ impl YuvConverter {
                 }
             "#)),
         });
-        let pipeline = context
-            .device()
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("native-codec-yuv-pipeline"),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vertex_main"),
-                    buffers: &[],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fragment_main"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: context.texture_format(),
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                }),
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                multiview_mask: None,
-                cache: None,
-            });
+        let create_pipeline = |entry, format, constants: &[(&str, f64)]| {
+            context
+                .device()
+                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("native-codec-yuv-pipeline"),
+                    layout: Some(&layout),
+                    vertex: wgpu::VertexState {
+                        module: &shader,
+                        entry_point: Some("vertex_main"),
+                        buffers: &[],
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &shader,
+                        entry_point: Some(entry),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format,
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                        compilation_options: wgpu::PipelineCompilationOptions {
+                            constants,
+                            ..Default::default()
+                        },
+                    }),
+                    primitive: wgpu::PrimitiveState::default(),
+                    depth_stencil: None,
+                    multisample: wgpu::MultisampleState::default(),
+                    multiview_mask: None,
+                    cache: None,
+                })
+        };
         Self {
-            pipeline,
+            pipeline: create_pipeline("fragment_main", context.texture_format(), &[]),
+            full_range_pipeline: create_pipeline(
+                "fragment_main",
+                context.texture_format(),
+                &[("full_range", 1.0)],
+            ),
+            luma_pipeline: create_pipeline("luma_main", wgpu::TextureFormat::R8Unorm, &[]),
             source_layout,
         }
     }
@@ -177,7 +197,22 @@ impl YuvConverter {
         uv_view: &wgpu::TextureView,
         output: &wgpu::Texture,
     ) {
-        let output_view = output.create_view(&wgpu::TextureViewDescriptor::default());
+        self.encode_publication(context, encoder, y_view, uv_view, output, false, None);
+    }
+
+    /// Publish the RGB frame and optionally keep its NV12 luma in an owned texture.
+    /// Both reads of the decoder planes finish under the caller's original lease.
+    #[allow(clippy::too_many_arguments)]
+    pub fn encode_publication(
+        &self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        y_view: &wgpu::TextureView,
+        uv_view: &wgpu::TextureView,
+        output: &wgpu::Texture,
+        full_range: bool,
+        luma: Option<&wgpu::Texture>,
+    ) {
         let bind_group = context
             .device()
             .create_bind_group(&wgpu::BindGroupDescriptor {
@@ -198,6 +233,24 @@ impl YuvConverter {
                     },
                 ],
             });
+        let pipeline = if full_range {
+            &self.full_range_pipeline
+        } else {
+            &self.pipeline
+        };
+        Self::draw(encoder, &bind_group, pipeline, output);
+        if let Some(luma) = luma {
+            Self::draw(encoder, &bind_group, &self.luma_pipeline, luma);
+        }
+    }
+
+    fn draw(
+        encoder: &mut wgpu::CommandEncoder,
+        bind_group: &wgpu::BindGroup,
+        pipeline: &wgpu::RenderPipeline,
+        output: &wgpu::Texture,
+    ) {
+        let output_view = output.create_view(&wgpu::TextureViewDescriptor::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("native-codec-yuv-pass"),
@@ -215,8 +268,8 @@ impl YuvConverter {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &bind_group, &[]);
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, bind_group, &[]);
             pass.draw(0..3, 0..1);
         }
     }

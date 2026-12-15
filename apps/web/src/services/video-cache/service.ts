@@ -837,6 +837,7 @@ export class VideoCache {
 		source: MediaSource;
 		time?: number;
 		instanceKey?: string;
+		retainLuma?: boolean;
 	}): Promise<boolean> {
 		const key = pipelineKeyOf(mediaId, instanceKey);
 		const sourceToken = this.sourceToken(source);

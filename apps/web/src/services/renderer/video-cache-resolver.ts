@@ -1,4 +1,5 @@
-import type { DecodedFrame, MediaSource } from "@rimecut/api";
+import type { DecodedFrame, MediaSource, NativeLumaPair } from "@rimecut/api";
+import type { MediaAsset } from "@/lib/media/types";
 import { videoCache as webVideoCache } from "../video-cache/service";
 
 export type RendererFrameRequest = {
@@ -6,7 +7,15 @@ export type RendererFrameRequest = {
 	source: MediaSource;
 	time: number;
 	instanceKey?: string;
+	retainLuma?: boolean;
 };
+
+export function canProbePanoramaLuma(asset: MediaAsset): boolean {
+	return (
+		asset.panoramic?.needsStitching === true &&
+		asset.panoramic.sourceDevice === "insta360"
+	);
+}
 
 /** Pending native preview pixels use the same geometry as decoded samples. */
 export type RendererVideoFrame =
@@ -22,6 +31,9 @@ export type RendererVideoFrame =
 /** Consumer contract for scene preparation, surface teardown and freeze capture. */
 export interface RendererVideoCache {
 	getFrameAt(request: RendererFrameRequest): Promise<RendererVideoFrame | null>;
+	takeNativeLumaPair?(
+		textureIds: readonly [string, string],
+	): Promise<NativeLumaPair | undefined>;
 	getNextNativePreviewPair?(
 		mediaId: string,
 		instanceKey: string,
