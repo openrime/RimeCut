@@ -41,7 +41,9 @@ One public Rust core owns platform-neutral project, editing, media, time and ren
 ## Product Boundaries
 
 
-All macOS CI and desktop release jobs use Apple Silicon only. Separate Windows and macOS release workflows build Windows x86_64 and macOS aarch64 on macos-15, verify the macOS host is arm64, and reject Intel macOS assets from the complete Public updater manifest.
+Desktop releases are built by separate manual-only `windows-desktop-release` and `macos-desktop-release` workflows. Both accept the same UTC release-hour identity and serialize publication for that identity. Each builds only its platform; the Windows job targets x86_64 NSIS, while the macOS job targets Apple Silicon aarch64 DMG and verifies the host is arm64. Each uploads its installer to the shared draft GitHub release. The release remains a draft until both expected installers are present, then the complete Public updater manifest is generated and the release is published. A failed or capacity-blocked platform build can be rerun independently with the same release-hour; the other platform's uploaded installer remains attached to the draft.
+
+All macOS CI and desktop release jobs use Apple Silicon only. The platform release workflows reject Intel macOS assets from the complete Public updater manifest.
 
 The Apple Silicon-only encoder probe uses macos-15 and asserts uname -m is arm64 before Chrome starts, so Intel runners cannot enter the evidence set. GitHub retired macos-14 on 2026-11-02.
 

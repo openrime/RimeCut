@@ -20,12 +20,12 @@ Pipeline scheduling belongs to `../ci/SPEC.md`; test surfaces and acceptance sco
 
 ## Builds and Artifacts
 
-Separate Windows and macOS desktop release workflows build ordinary Windows NSIS and Apple Silicon DMG installers with a shared UTC version/build identity. They validate the complete installer set before publishing lightweight latest.json advisory metadata and installer assets in a GitHub Release. No signing variables, updater archives or .sig files are required. macOS remains Apple Silicon-only; existing E2E/performance disablement remains in force.
+Desktop release uses separate manual Windows and macOS workflows. Both take the same UTC release-hour to derive a stable version/build identity and serialize publication for that release. Each workflow builds one ordinary installer and uploads it to the shared draft GitHub Release; it publishes the complete lightweight `latest.json` advisory only after both Windows x86_64 NSIS and Apple Silicon aarch64 DMG assets are present. This lets either platform build be retried without rebuilding the other platform. No signing variables, updater archives or .sig files are required. macOS remains Apple Silicon-only; existing E2E/performance disablement remains in force.
 
 
 Ordinary E2E remains disabled on all platforms by explicit user request due to execution cost. performance-test also remains disabled. Build, lint, type, unit and Rust-logic checks stay enabled. The completed hardware diagnostic is manual-only (workflow_dispatch), with no PR/push trigger; its source and previous evidence remain available. Re-enabling E2E requires a new user instruction and does not imply a change to the prefer-hardware export policy.
 
-All macOS CI and desktop release jobs use Apple Silicon only. Separate Windows and macOS release workflows build Windows x86_64 and macOS aarch64 on macos-15, verify the macOS host is arm64, and reject Intel macOS assets from the complete Public updater manifest.
+All macOS CI and desktop release jobs use Apple Silicon only. The independent platform workflows build Windows x86_64 and macOS aarch64 on macos-15, verify the macOS host is arm64, and reject Intel macOS assets from the complete Public updater manifest.
 
 The Apple Silicon-only encoder probe uses macos-15 and asserts uname -m is arm64 before Chrome starts, so Intel runners cannot enter the evidence set. GitHub retired macos-14 on 2026-11-02.
 
