@@ -471,7 +471,12 @@ impl PanoramaAudioDecoder {
             let pose = self.stream_pose_at(mid_abs);
             let m = build_stereo_decode_matrix(pose)?;
 
-            if let Some(m_prev) = prev_matrix.as_ref() {
+            // Crossfade only when the matrix actually changed. Fading a
+            // signal against itself (identical matrices, e.g. a static
+            // view across 20 ms sub-chunks) scales it by cos+sin — a
+            // +3 dB bump at the seam midpoint, i.e. a 50 Hz tremolo on
+            // every static-pose render.
+            if let Some(m_prev) = prev_matrix.as_ref().filter(|p| **p != m) {
                 let fade = fade_samples.min(end - cursor);
                 apply_stereo_matrix(
                     &m, w_src, y_src, z_src, x_src, out_l, out_r, cursor, end, cursor,
@@ -571,7 +576,9 @@ impl PanoramaAudioDecoder {
 
             for (chunk_start, chunk_end, m) in plan.iter() {
                 apply_rotation_planar(m, w_src, y_src, z_src, x_src, rw, ry, rz, rx, frames);
-                if let Some(m_prev) = prev_rot.as_ref() {
+                // Same guard as stream_stereo: identical consecutive
+                // rotations must not be crossfaded with themselves.
+                if let Some(m_prev) = prev_rot.as_ref().filter(|p| **p != *m) {
                     let fade = fade_samples.min(chunk_end - chunk_start);
                     for i in 0..fade {
                         let x = (i as f32 / fade as f32) * core::f32::consts::FRAC_PI_2;
@@ -747,8 +754,10 @@ impl PanoramaAudioDecoder {
 
             // Cross-fade the FIRST few samples of this sub-chunk from the
             // previous sub-chunk's matrix, so pose interpolation doesn't
-            // introduce click-per-chunk. Skipped for chunk 0 (no previous).
-            if let Some(m_prev) = prev_matrix.as_ref() {
+            // introduce click-per-chunk. Skipped for chunk 0 (no previous)
+            // and whenever the matrix is unchanged — a self-crossfade is a
+            // +3 dB amplitude bump, not a no-op.
+            if let Some(m_prev) = prev_matrix.as_ref().filter(|p| **p != m) {
                 let fade = ((CROSSFADE_MS / 1000.0) * self.sample_rate as f32) as usize;
                 let fade = fade.min(end - cursor);
                 // Emit new-matrix version to output.
@@ -878,9 +887,9 @@ impl PanoramaAudioDecoder {
 
             apply_rotation_planar(&m, w_src, y_src, z_src, x_src, rw, ry, rz, rx, frames);
 
-            // Chunk-seam crossfade on the rotated FOA itself. Only the first
-            // fade_samples of each sub-chunk carry blended values.
-            if let Some(m_prev) = prev_matrix.as_ref() {
+            // Chunk-seam crossfade on the rotated FOA itself — only when the
+            // rotation actually changed (a self-crossfade bumps amplitude).
+            if let Some(m_prev) = prev_matrix.as_ref().filter(|p| **p != m) {
                 let fade = ((CROSSFADE_MS / 1000.0) * self.sample_rate as f32) as usize;
                 let fade = fade.min(end - cursor);
                 for i in 0..fade {
