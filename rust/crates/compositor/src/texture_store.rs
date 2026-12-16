@@ -6,6 +6,7 @@ pub struct StoredTexture {
     texture: wgpu::Texture,
     width: u32,
     height: u32,
+    luma: Option<wgpu::Texture>,
 }
 
 impl StoredTexture {
@@ -14,11 +15,16 @@ impl StoredTexture {
             texture,
             width,
             height,
+            luma: None,
         }
     }
 
     pub fn texture(&self) -> &wgpu::Texture {
         &self.texture
+    }
+
+    pub(crate) fn luma(&self) -> Option<&wgpu::Texture> {
+        self.luma.as_ref()
     }
 }
 
@@ -49,6 +55,12 @@ impl TextureStore {
 
     pub fn get(&self, id: &str) -> Option<&StoredTexture> {
         self.textures.get(id)
+    }
+
+    pub(crate) fn set_luma(&mut self, id: &str, luma: wgpu::Texture) {
+        if let Some(entry) = self.textures.get_mut(id) {
+            entry.luma = Some(luma);
+        }
     }
 
     pub fn snapshot(&self, limit: usize) -> Vec<super::compositor::TextureSnapshotEntry> {

@@ -261,6 +261,7 @@ test("the inspector consumes only one timeline sample and does not upload it aga
 				source: mediaAsset.source,
 				time: 5,
 				instanceKey: expect.stringContaining(`${track.id}/${element.id}`),
+				analysisLuma: false,
 			});
 			expect(shown.frame.items[0]).toMatchObject({
 				preTransformPasses: [{ packedParams: [1] }],

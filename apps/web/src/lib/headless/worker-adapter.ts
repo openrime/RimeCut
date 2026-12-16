@@ -987,7 +987,14 @@ export function createHeadlessWorkerHandler(
 							throw new Error(
 								`media asset not found: ${payload.source.locator}`,
 							);
-						workerMediaSource.set({ ...asset, id: payload.source.mediaId });
+						const decodeStrategy = payload.source.telemetry?.decodeStrategy as
+							| MediaAsset["decodeStrategy"]
+							| undefined;
+						workerMediaSource.set({
+							...asset,
+							id: payload.source.mediaId,
+							decodeStrategy: decodeStrategy ?? asset.decodeStrategy,
+						});
 						retainMedia(payload.sessionId, payload.source.mediaId);
 					} else if (
 						["native-path", "app-container-path", "content-uri"].includes(

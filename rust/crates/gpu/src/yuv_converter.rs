@@ -4,7 +4,12 @@ use crate::{GpuContext, wgpu};
 pub struct YuvConverter {
     pipeline: wgpu::RenderPipeline,
     full_range_pipeline: wgpu::RenderPipeline,
-    luma_pipeline: wgpu::RenderPipeline,
+    p010_pipeline: wgpu::RenderPipeline,
+    p010_full_range_pipeline: wgpu::RenderPipeline,
+    luma_full_pipeline: wgpu::RenderPipeline,
+    luma_limited_pipeline: wgpu::RenderPipeline,
+    luma_p010_pipeline: wgpu::RenderPipeline,
+    luma_p010_full_pipeline: wgpu::RenderPipeline,
     source_layout: wgpu::BindGroupLayout,
 }
 
@@ -77,19 +82,19 @@ impl YuvConverter {
                 // match it or the same media looks washed out whenever a
                 // native codec backend is selected.
                 //
-                // One shader serves both NV12 (R8Unorm) and P010 (R16Unorm).
-                // P010 carries 10-bit limited range ([64,940] of 1023) shifted
-                // left by 6 into the 16-bit container, which normalises to
-                // 0.0625/0.9180 against 8-bit's 0.0627/0.9216. Reusing the
-                // 8-bit constants therefore leaves P010 white at 253.9/255
-                // instead of 255 — a 0.4% shortfall, below an 8-bit step and
-                // far smaller than the ~16/255 black lift this replaces.
-                // Exact P010 handling needs a per-format uniform; add one if
-                // HDR grading ever depends on that last step.
+                // P010 stores each 10-bit sample in the high bits of a 16-bit word.
                 override full_range: bool = false;
+                override p010: bool = false;
+                const P010_TO_CODE: f32 = 65535.0 / 64.0;
+                fn p010_y(raw_y: f32) -> f32 {
+                    let y = raw_y * P010_TO_CODE;
+                    return select((y - 64.0) / 876.0, y / 1023.0, full_range);
+                }
                 @fragment fn luma_main(input: VertexOutput) -> @location(0) vec4f {
-                    let y = textureLoad(y_texture, vec2i(input.position.xy), 0).r;
-                    return vec4f(y, 0.0, 0.0, 1.0);
+                    let raw_y = textureLoad(y_texture, vec2i(input.position.xy), 0).r;
+                    let y8 = (raw_y * 255.0 - 16.0) / 219.0;
+                    let y = select(select(y8, raw_y, full_range), p010_y(raw_y), p010);
+                    return vec4f(clamp(y, 0.0, 1.0), 0.0, 0.0, 1.0);
                 }
                 const LUMA_SCALE: f32 = 255.0 / 219.0;
                 const LUMA_OFFSET: f32 = 16.0 / 255.0;
@@ -97,10 +102,14 @@ impl YuvConverter {
                 @fragment fn fragment_main(input: VertexOutput) -> @location(0) vec4f {
                     let raw_y = textureSampleLevel(y_texture, source_sampler, input.uv, 0.0).r;
                     let raw_chroma = textureSampleLevel(uv_texture, source_sampler, input.uv, 0.0).rg;
-                    let y = select((raw_y - LUMA_OFFSET) * LUMA_SCALE, raw_y, full_range);
+                    let y8 = select((raw_y - LUMA_OFFSET) * LUMA_SCALE, raw_y, full_range);
                     let chroma_offset = select(0.5, 128.0 / 255.0, full_range);
-                    let chroma = (raw_chroma - vec2f(chroma_offset)) *
+                    let chroma8 = (raw_chroma - vec2f(chroma_offset)) *
                         select(CHROMA_SCALE, 1.0, full_range);
+                    let chroma10 = (raw_chroma * P010_TO_CODE - vec2f(512.0)) /
+                        select(896.0, 1023.0, full_range);
+                    let y = select(y8, p010_y(raw_y), p010);
+                    let chroma = select(chroma8, chroma10, p010);
                     let rgb = vec3f(
                         y + 1.5748 * chroma.y,
                         y - 0.1873 * chroma.x - 0.4681 * chroma.y,
@@ -149,7 +158,30 @@ impl YuvConverter {
                 context.texture_format(),
                 &[("full_range", 1.0)],
             ),
-            luma_pipeline: create_pipeline("luma_main", wgpu::TextureFormat::R8Unorm, &[]),
+            p010_pipeline: create_pipeline(
+                "fragment_main",
+                context.texture_format(),
+                &[("p010", 1.0)],
+            ),
+            p010_full_range_pipeline: create_pipeline(
+                "fragment_main",
+                context.texture_format(),
+                &[("p010", 1.0), ("full_range", 1.0)],
+            ),
+            luma_full_pipeline: create_pipeline(
+                "luma_main", wgpu::TextureFormat::R8Unorm, &[("full_range", 1.0)],
+            ),
+            luma_limited_pipeline: create_pipeline("luma_main", wgpu::TextureFormat::R16Float, &[]),
+            luma_p010_pipeline: create_pipeline(
+                "luma_main",
+                wgpu::TextureFormat::R16Float,
+                &[("p010", 1.0)],
+            ),
+            luma_p010_full_pipeline: create_pipeline(
+                "luma_main",
+                wgpu::TextureFormat::R16Float,
+                &[("p010", 1.0), ("full_range", 1.0)],
+            ),
             source_layout,
         }
     }
@@ -197,10 +229,12 @@ impl YuvConverter {
         uv_view: &wgpu::TextureView,
         output: &wgpu::Texture,
     ) {
-        self.encode_publication(context, encoder, y_view, uv_view, output, false, None);
+        self.encode_publication(
+            context, encoder, y_view, uv_view, output, false, false, None,
+        );
     }
 
-    /// Publish the RGB frame and optionally keep its NV12 luma in an owned texture.
+    /// Publish RGB and optionally retain normalized decoder luma for analysis.
     /// Both reads of the decoder planes finish under the caller's original lease.
     #[allow(clippy::too_many_arguments)]
     pub fn encode_publication(
@@ -211,6 +245,7 @@ impl YuvConverter {
         uv_view: &wgpu::TextureView,
         output: &wgpu::Texture,
         full_range: bool,
+        p010: bool,
         luma: Option<&wgpu::Texture>,
     ) {
         let bind_group = context
@@ -233,14 +268,15 @@ impl YuvConverter {
                     },
                 ],
             });
-        let pipeline = if full_range {
-            &self.full_range_pipeline
-        } else {
-            &self.pipeline
+        let (rgb_pipeline, luma_pipeline) = match (p010, full_range) {
+            (false, false) => (&self.pipeline, &self.luma_limited_pipeline),
+            (false, true) => (&self.full_range_pipeline, &self.luma_full_pipeline),
+            (true, false) => (&self.p010_pipeline, &self.luma_p010_pipeline),
+            (true, true) => (&self.p010_full_range_pipeline, &self.luma_p010_full_pipeline),
         };
-        Self::draw(encoder, &bind_group, pipeline, output);
+        Self::draw(encoder, &bind_group, rgb_pipeline, output);
         if let Some(luma) = luma {
-            Self::draw(encoder, &bind_group, &self.luma_pipeline, luma);
+            Self::draw(encoder, &bind_group, luma_pipeline, luma);
         }
     }
 

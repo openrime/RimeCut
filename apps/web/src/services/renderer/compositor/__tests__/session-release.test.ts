@@ -184,6 +184,51 @@ test("promotes only the exact borrowed decoder frame and releases the staging id
 	expect(textures.size).toBe(0);
 });
 
+test("reuploads an X5 frame when its correction changes after prefetch", () => {
+	const gpu = createGpuStub();
+	const uploads: Array<boolean | undefined> = [];
+	const compositor = new WasmCompositor(
+		{
+			...gpu,
+			uploadVideoFrameTexture: (upload: VideoFrameTextureDescriptor) => {
+				uploads.push(upload.restoreSourceGamma22);
+			},
+			promoteVideoFrameTexture: () => {
+				throw new Error("Cannot promote an uncorrected texture for X5");
+			},
+		},
+		testCanvas(),
+	);
+	const source = {
+		displayWidth: 4,
+		displayHeight: 4,
+		format: "NV12",
+		colorSpace: {
+			fullRange: true,
+			matrix: "bt709",
+			primaries: "bt709",
+			transfer: null,
+		},
+	} as VideoFrame;
+	const current = { ...videoTexture("front"), source };
+	const corrected = { ...current, restoreSourceGamma22: true };
+	compositor.ensureInitialized({ width: 64, height: 36 });
+	compositor.syncTextures([current]);
+	compositor.syncTextures(
+		[
+			{
+				...current,
+				id: "preview-ahead:front",
+				preparedFor: { id: current.id, source },
+			},
+		],
+		false,
+	);
+	compositor.syncTextures([corrected]);
+	compositor.syncTextures([corrected]);
+	expect(uploads).toEqual([undefined, undefined, true]);
+});
+
 test("a trapped compositor cannot export or rebuild a session; disposal skips poisoned WASM", async () => {
 	const stub = createGpuStub();
 	stub.renderFrame = () => {

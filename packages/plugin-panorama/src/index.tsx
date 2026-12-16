@@ -800,9 +800,6 @@ const panoramaFeature: RimeCutFeatureModule = {
 						prefetchedCaptureId: previewCapture?.captureId,
 						onCaptureReady,
 						...(decodedStereoFrames ? { decodedStereoFrames } : {}),
-						...(ctx.takeNativeLumaPair
-							? { takeNativeLumaPair: ctx.takeNativeLumaPair }
-							: {}),
 						...(frame ? { frame } : {}),
 						instanceKey: ctx.instanceKey,
 						surfaceId: ctx.surfaceId,

@@ -1,4 +1,4 @@
-import type { MediaSource } from "@rimecut/api";
+import type { DecodeStrategy, MediaSource } from "@rimecut/api";
 import type { OnlinePanoramaCalibration } from "@rimecut/panorama-contract";
 import type { MediaType } from "@/lib/media/types";
 import type {
@@ -110,6 +110,7 @@ export interface MediaAssetData {
 	/** Telemetry revision used to render the persisted dual-lens cover. */
 	thumbnailTelemetryFingerprint?: string;
 	panoramic?: PanoramicMetadata;
+	decodeStrategy?: DecodeStrategy;
 	/** Latest project-scoped result, shared by every element referencing this asset. */
 	onlinePanoramaCalibration?: OnlinePanoramaCalibration;
 	freesound?: FreesoundProvenance;

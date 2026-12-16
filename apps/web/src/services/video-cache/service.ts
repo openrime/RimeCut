@@ -124,6 +124,7 @@ export interface VideoCacheSource {
 		source: MediaSource;
 		instanceKey?: string;
 	}>;
+	getWebSdrColorSpace?(mediaId: string): VideoColorSpaceInit | undefined;
 	/** Notify when the set (or source identity) may have changed. */
 	subscribe(cb: () => void): () => void;
 }
@@ -261,6 +262,7 @@ export class VideoCache {
 	}
 	private sourceUnsub: (() => void) | null = null;
 	private sourceReconcile: (() => void) | null = null;
+	private source: VideoCacheSource | null = null;
 
 	// ── Telemetry — ring buffer of last N scrubSeek durations (ms) ──
 	private seekDurationsMs: number[] = [];
@@ -345,6 +347,7 @@ export class VideoCache {
 	 */
 	attach(source: VideoCacheSource): void {
 		this.sourceUnsub?.();
+		this.source = source;
 		this.sourceReconcile = null;
 		const reconcile = () => {
 			const targets = source.getTimelineVideos();
@@ -880,7 +883,7 @@ export class VideoCache {
 		source: MediaSource;
 		time?: number;
 		instanceKey?: string;
-		retainLuma?: boolean;
+		analysisLuma?: boolean;
 	}): Promise<boolean> {
 		const key = pipelineKeyOf(mediaId, instanceKey);
 		const sourceToken = this.sourceToken(source);
@@ -1145,6 +1148,7 @@ export class VideoCache {
 			generation,
 			sourceToken,
 			initialTime,
+			webSdrColorSpace: this.source?.getWebSdrColorSpace?.(mediaId),
 		});
 		this.initPromises.set(key, initPromise);
 		try {
@@ -1167,12 +1171,14 @@ export class VideoCache {
 		generation,
 		sourceToken,
 		initialTime,
+		webSdrColorSpace,
 	}: {
 		key: string;
 		source: MediaSource;
 		generation: number;
 		sourceToken: number;
 		initialTime?: number;
+		webSdrColorSpace?: VideoColorSpaceInit;
 	}): Promise<void> {
 		const onFrameAvailable = () => {
 			if (this.isCurrentSession(key, generation, sourceToken)) {
@@ -1239,6 +1245,7 @@ export class VideoCache {
 			const pipeline = await initPipeline({
 				input,
 				videoTrack: this.sourceVideoTrack,
+				webSdrColorSpace,
 				onFrameAvailable,
 				cloneOutputFrames: this.cloneOutputFrames,
 				initialTime,

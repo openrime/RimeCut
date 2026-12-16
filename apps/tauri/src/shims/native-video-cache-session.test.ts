@@ -1219,7 +1219,7 @@ test("warmup reports a miss instead of accepting a stale decoded picture", async
 	await cache.releaseAll();
 });
 
-test("stereo warmup arms both native Y references before decoding", async () => {
+test("stereo analysis enables luma for both owners and disables it on mode change", async () => {
 	const sequence: string[] = [];
 	const invoke: typeof invokeNative = async (_plugin, command, ...args) => {
 		if (command === "media_open")
@@ -1231,8 +1231,8 @@ test("stereo warmup arms both native Y references before decoding", async () => 
 		}
 		return undefined as never;
 	};
-	const armLuma = mock(async (ids: readonly [string, string]) => {
-		sequence.push("arm", ...ids);
+	const setLuma = mock(async (ids: readonly string[], enabled: boolean) => {
+		sequence.push(enabled ? "enable" : "disable", ...ids);
 		return true;
 	});
 	const cache = new NativeVideoCache(
@@ -1240,13 +1240,27 @@ test("stereo warmup arms both native Y references before decoding", async () => 
 		"windows",
 		undefined,
 		undefined,
-		armLuma,
+		setLuma,
 	);
-	const request = { mediaId: "x5", source: SOURCE, time: 0, retainLuma: true };
+	const request = {
+		mediaId: "x5",
+		source: SOURCE,
+		time: 0,
+		analysisLuma: true,
+	};
 	expect(await cache.warmUp(request)).toBe(true);
 	expect(await cache.getFrameAt(request)).not.toBeNull();
-	expect(sequence).toEqual(["arm", "x5@1", "x5@1:rear", "x5@1", "x5@1:rear"]);
-	expect(armLuma).toHaveBeenCalledTimes(1);
+	expect(sequence).toEqual([
+		"enable",
+		"x5@1",
+		"x5@1:rear",
+		"x5@1",
+		"x5@1:rear",
+	]);
+	await cache.getFrameAt({ ...request, time: 1 });
+	expect(setLuma).toHaveBeenCalledTimes(1);
+	await cache.getFrameAt({ ...request, analysisLuma: false });
+	expect(setLuma).toHaveBeenLastCalledWith(["x5@1", "x5@1:rear"], false);
 	await cache.releaseAll();
 });
 

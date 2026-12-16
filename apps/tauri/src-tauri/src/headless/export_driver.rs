@@ -1901,10 +1901,10 @@ fn rewrite_texture_ids(frame: &mut FrameDescriptor, aliases: &HashMap<String, St
             }
             FrameItemDescriptor::SceneEffect {
                 effect_pass_groups,
-                mask,
+                masks,
             } => {
                 rewrite_effect_pass_groups(effect_pass_groups, aliases);
-                rewrite_mask(mask, aliases);
+                rewrite_masks(masks, aliases);
             }
         }
     }
@@ -1916,14 +1916,13 @@ fn rewrite_id(target: &mut String, aliases: &HashMap<String, String>) {
     }
 }
 
-fn rewrite_mask(
-    mask: &mut Option<compositor::LayerMaskDescriptor>,
+fn rewrite_masks(
+    masks: &mut [compositor::LayerMaskDescriptor],
     aliases: &HashMap<String, String>,
 ) {
-    let Some(mask) = mask.as_mut() else {
-        return;
-    };
-    rewrite_id(&mut mask.texture_id, aliases);
+    for mask in masks {
+        rewrite_id(&mut mask.texture_id, aliases);
+    }
 }
 
 fn rewrite_effect_pass_groups(
@@ -1945,7 +1944,7 @@ fn rewrite_effect_passes(passes: &mut [effects::EffectPass], aliases: &HashMap<S
 
 fn rewrite_layer(layer: &mut LayerDescriptor, aliases: &HashMap<String, String>) {
     rewrite_id(&mut layer.texture_id, aliases);
-    rewrite_mask(&mut layer.mask, aliases);
+    rewrite_masks(&mut layer.masks, aliases);
     rewrite_effect_pass_groups(&mut layer.effect_pass_groups, aliases);
     rewrite_effect_passes(&mut layer.pre_transform_passes, aliases);
 }
@@ -3126,7 +3125,7 @@ mod tests {
                     opacity: 1.0,
                     blend_mode: compositor::BlendMode::Normal,
                     effect_pass_groups: Vec::new(),
-                    mask: None,
+                    masks: Vec::new(),
                     pre_transform_passes: Vec::new(),
                     globe: None,
                     motion: None,
@@ -3146,7 +3145,7 @@ mod tests {
                         opacity: 1.0,
                         blend_mode: compositor::BlendMode::Normal,
                         effect_pass_groups: Vec::new(),
-                        mask: None,
+                        masks: Vec::new(),
                         pre_transform_passes: Vec::new(),
                         globe: None,
                         motion: None,
@@ -3165,7 +3164,7 @@ mod tests {
                         opacity: 1.0,
                         blend_mode: compositor::BlendMode::Normal,
                         effect_pass_groups: Vec::new(),
-                        mask: None,
+                        masks: Vec::new(),
                         pre_transform_passes: Vec::new(),
                         globe: None,
                         motion: None,
@@ -3269,6 +3268,7 @@ mod tests {
         for (authored, owned) in [
             ("recipe:bg", "owner::recipe:bg"),
             ("mask:main/a", "owner::mask:main/a"),
+            ("mask:main/b", "owner::mask:main/b"),
             ("mask:aux", "owner::mask:aux"),
         ] {
             aliases.insert(authored.to_owned(), owned.to_owned());
@@ -3286,6 +3286,7 @@ mod tests {
             shader: "test".into(),
             uniforms: HashMap::new(),
             packed_params: None,
+            frame_luma_weights: None,
             aux_texture_id: Some(aux.into()),
             lut3d_asset_id: None,
             bindings: HashMap::new(),
@@ -3303,6 +3304,11 @@ mod tests {
             readback: None,
             capture_only: false,
         };
+        let mask = |id: &str| compositor::LayerMaskDescriptor {
+            texture_id: id.into(),
+            feather: 0.0,
+            inverted: false,
+        };
         let mut frame = FrameDescriptor {
             width: 640,
             height: 360,
@@ -3316,22 +3322,14 @@ mod tests {
                     opacity: 1.0,
                     blend_mode: compositor::BlendMode::Normal,
                     effect_pass_groups: vec![vec![pass("mask:aux")]],
-                    mask: Some(compositor::LayerMaskDescriptor {
-                        texture_id: "mask:main/a".into(),
-                        feather: 0.0,
-                        inverted: false,
-                    }),
+                    masks: vec![mask("mask:main/a"), mask("mask:main/b")],
                     pre_transform_passes: vec![pass("mask:aux")],
                     globe: None,
                     motion: None,
                 }),
                 FrameItemDescriptor::SceneEffect {
                     effect_pass_groups: vec![vec![pass("mask:aux")]],
-                    mask: Some(compositor::LayerMaskDescriptor {
-                        texture_id: "mask:main/a".into(),
-                        feather: 0.0,
-                        inverted: false,
-                    }),
+                    masks: vec![mask("mask:main/a"), mask("mask:main/b")],
                 },
             ],
             time: 0.0,
@@ -3343,8 +3341,12 @@ mod tests {
         };
         assert_eq!(layer.texture_id, "owner::recipe:bg");
         assert_eq!(
-            layer.mask.as_ref().map(|mask| mask.texture_id.as_str()),
-            Some("owner::mask:main/a"),
+            layer
+                .masks
+                .iter()
+                .map(|mask| mask.texture_id.as_str())
+                .collect::<Vec<_>>(),
+            ["owner::mask:main/a", "owner::mask:main/b"],
             "mask references resolve to the owner namespace"
         );
         assert_eq!(
@@ -3358,7 +3360,7 @@ mod tests {
         );
         let FrameItemDescriptor::SceneEffect {
             effect_pass_groups,
-            mask,
+            masks,
         } = &frame.items[1]
         else {
             panic!("scene effect")
@@ -3368,8 +3370,11 @@ mod tests {
             Some("owner::mask:aux")
         );
         assert_eq!(
-            mask.as_ref().map(|mask| mask.texture_id.as_str()),
-            Some("owner::mask:main/a")
+            masks
+                .iter()
+                .map(|mask| mask.texture_id.as_str())
+                .collect::<Vec<_>>(),
+            ["owner::mask:main/a", "owner::mask:main/b"]
         );
     }
 

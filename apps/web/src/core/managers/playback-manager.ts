@@ -6,7 +6,7 @@ import {
 	type NativePreviewClock,
 } from "@/services/video-cache/service";
 import { getSceneVideoInstanceKey } from "@/services/renderer/scene-video-instances";
-import { canProbePanoramaLuma } from "@/services/renderer/video-cache-resolver";
+import { needsPanoramaAnalysisLuma } from "@/services/renderer/video-cache-resolver";
 import { getClipTimeAtSourceTime, getSourceTimeAtClipTime } from "@/lib/retime";
 import type { RetimeConfig } from "@/lib/timeline";
 import {
@@ -34,6 +34,7 @@ interface VideoClockSource {
 	durationTicks: number;
 	trimStart: number;
 	retime?: RetimeConfig;
+	stitchMode?: unknown;
 }
 
 export function shouldAwaitSoughtFrame({
@@ -600,7 +601,7 @@ export class PlaybackManager {
 				source: asset.source,
 				time: (current.trimStart as number) / TICKS_PER_SECOND,
 				instanceKey: current.instanceKey,
-				...(canProbePanoramaLuma(asset) ? { retainLuma: true } : {}),
+				analysisLuma: needsPanoramaAnalysisLuma(asset, current.stitchMode),
 			});
 		} catch {
 			// The first render still owns the authoritative retry path.
@@ -730,7 +731,10 @@ export class PlaybackManager {
 						source: asset.source,
 						time: warmUpTime,
 						instanceKey,
-						...(canProbePanoramaLuma(asset) ? { retainLuma: true } : {}),
+						analysisLuma: needsPanoramaAnalysisLuma(
+							asset,
+							next.params?.["panorama.stitchMode"],
+						),
 					});
 			// warmUp resolves false when the pipeline could not be built
 			// (unreadable source, transient init failure). Clear the one-shot
@@ -802,6 +806,7 @@ export class PlaybackManager {
 					durationTicks: el.duration as number,
 					trimStart: el.trimStart as number,
 					retime: el.retime,
+					stitchMode: el.params?.["panorama.stitchMode"],
 				};
 			}
 		}

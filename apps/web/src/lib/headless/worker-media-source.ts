@@ -42,6 +42,10 @@ export class WorkerMediaSource implements VideoCacheSource {
 		return this.assets.get(mediaId);
 	}
 
+	getWebSdrColorSpace(mediaId: string): VideoColorSpaceInit | undefined {
+		return this.assets.get(mediaId)?.decodeStrategy?.webSdrColorSpace;
+	}
+
 	values(): IterableIterator<MediaAsset> {
 		return this.assets.values();
 	}
