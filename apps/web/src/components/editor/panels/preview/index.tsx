@@ -53,6 +53,8 @@ import {
 import { previewSampler } from "@/lib/status-bar/raf-sampler";
 import { completeHeadlessPreviewPresentation } from "@/services/renderer/headless-preview-presentation";
 import {
+	type PreviewInputRevision,
+	matchesPreviewInputRevision,
 	resolvePreviewRenderTime,
 	shouldContinueWorkerPlayback,
 	shouldRenderPreviewDuringExport,
@@ -225,6 +227,7 @@ function PreviewCanvas({
 		session: object;
 		cause: unknown;
 	} | null>(null);
+	const failedPreparationRef = useRef<PreviewInputRevision | null>(null);
 	// Terminal failures (codec unsupported etc.) repeat every RAF frame with
 	// identical messages. Log each distinct message once per session instead
 	// of storming the console 60x/s.
@@ -239,19 +242,28 @@ function PreviewCanvas({
 		});
 	}, [editor]);
 	const reportPreviewFailure = useCallback(
-		(message: string, error: unknown) => {
+		(message: string, error: unknown, request?: PreviewInputRevision) => {
 			const failure = normalizeRenderError(error);
-			const requiredPreparationFailed =
-				failure.code === "frame-preparation-failed";
-			if (requiredPreparationFailed || isFatalCompositorError(error))
+			if (failure.code === "frame-preparation-failed" && request) {
+				const previous = failedPreparationRef.current;
+				failedPreparationRef.current = request;
 				editor.playback.pause();
-			// Log each terminal message once per preview session.
-			const key = requiredPreparationFailed
-				? `${failure.code}::${failure.message}`
-				: `${message}::${error instanceof Error ? `${error.name}:${error.message}` : String(error)}`;
-			if (reportedFailureKeysRef.current.has(key)) return;
-			reportedFailureKeysRef.current.add(key);
-			if (requiredPreparationFailed) toast.error(failure.message);
+				if (
+					previous &&
+					matchesPreviewInputRevision(
+						previous,
+						request.generation,
+						request.contentRevision,
+					)
+				)
+					return;
+				toast.error(failure.message);
+			} else {
+				if (isFatalCompositorError(error)) editor.playback.pause();
+				const key = `${message}::${error instanceof Error ? `${error.name}:${error.message}` : String(error)}`;
+				if (reportedFailureKeysRef.current.has(key)) return;
+				reportedFailureKeysRef.current.add(key);
+			}
 			const recovery = fallbackRecoveryRef.current;
 			if (recovery && recovery.session === editor.getHeadlessSession()) {
 				console.error("Main-thread preview fallback failed", {
@@ -648,11 +660,38 @@ function PreviewCanvas({
 		let previewSettled = false;
 		let didPresent = false;
 		let deliveryHandedOff = false;
+		let request: PreviewInputRevision | undefined;
 		const headlessSession = editor.getHeadlessSession();
+		const isCurrentRender = () =>
+			rendererRef.current === renderer &&
+			generation === renderGate.generation &&
+			editor.getHeadlessSession() === headlessSession &&
+			editor.project.getActiveOrNull() !== null &&
+			(!request ||
+				matchesPreviewInputRevision(
+					request,
+					generation,
+					editor.renderer.contentRevision,
+				));
 		try {
 			if (headlessSession !== surfaceSession) {
 				setSurfaceSession(headlessSession);
 				return;
+			}
+			const failed = failedPreparationRef.current;
+			if (failed) {
+				// Keep the paused frame until playback or render inputs change.
+				if (
+					matchesPreviewInputRevision(
+						failed,
+						generation,
+						editor.renderer.contentRevision,
+					) &&
+					!editor.playback.getIsPlaying() &&
+					!editor.playback.getIsScrubbing()
+				)
+					return;
+				failedPreparationRef.current = null;
 			}
 			if (headlessSession && isWorkerTrackingSession(headlessSession)) {
 				headlessSession.setPlaybackState({
@@ -715,6 +754,8 @@ function PreviewCanvas({
 				);
 				const renderingPreviewSessionId = previewSessionIdRef.current;
 				const seekRevision = previewSeekRevisionRef.current;
+				const contentRevision = editor.renderer.contentRevision;
+				request = { generation, contentRevision };
 				const sphereRequest = spherePreview.takeRequest(
 					editor.playback.getIsPlaying() && !editor.playback.getIsScrubbing(),
 				);
@@ -783,17 +824,14 @@ function PreviewCanvas({
 						previewSampler.tick();
 					})
 					.catch((error) => {
-						if (
-							generation !== renderGate.generation ||
-							editor.getHeadlessSession() !== headlessSession
-						)
-							return;
+						if (!isCurrentRender()) return;
 						if (
 							normalizeRenderError(error).code === "frame-preparation-failed"
 						) {
 							reportPreviewFailure(
 								"Headless preview frame preparation failed:",
 								error,
+								request,
 							);
 							return;
 						}
@@ -809,9 +847,8 @@ function PreviewCanvas({
 						// The invalidation caused by an input change can be consumed by the
 						// pending-render guard. Requeue only when inputs changed while this
 						// render was in flight; static failures must not create a retry storm.
-						const currentInputVersion =
-							editor.timeline.getVersion() + editor.scenes.getVersion();
-						if (currentInputVersion !== renderInputVersion) {
+						if (!editor.project.getActiveOrNull()) return;
+						if (editor.renderer.contentRevision !== contentRevision) {
 							editor.renderer.invalidate();
 						} else if (
 							renderGate.generation === generation &&
@@ -862,6 +899,7 @@ function PreviewCanvas({
 			const renderTree = editor.renderer.getPreviewRenderTree();
 			if (!renderTree) return;
 			const contentRevision = editor.renderer.contentRevision;
+			request = { generation, contentRevision };
 
 			const currentTime = editor.playback.getCurrentTime();
 			const renderTime = resolvePreviewRenderTime(currentTime, lastFrameTime);
@@ -1016,9 +1054,10 @@ function PreviewCanvas({
 					reportFallbackPresented();
 					previewSettled = true;
 				} catch (error) {
+					if (!isCurrentRender()) return;
 					lastVersionRef.current = -1;
 					previewSettled = true;
-					reportPreviewFailure("2D preview render failed:", error);
+					reportPreviewFailure("2D preview render failed:", error, request);
 				}
 				return;
 			}
@@ -1082,10 +1121,10 @@ function PreviewCanvas({
 							} else lastVersionRef.current = -1;
 						},
 						(error) => {
-							if (rendererRef.current !== renderer) return;
+							if (!isCurrentRender()) return;
 							lastVersionRef.current = -1;
 							previewSettled = true;
-							reportPreviewFailure("Render failed:", error);
+							reportPreviewFailure("Render failed:", error, request);
 						},
 					);
 				} else if (renderResult) {
@@ -1095,8 +1134,9 @@ function PreviewCanvas({
 					lastVersionRef.current = -1;
 				}
 			} catch (err) {
+				if (!isCurrentRender()) return;
 				previewSettled = true;
-				reportPreviewFailure("Render failed:", err);
+				reportPreviewFailure("Render failed:", err, request);
 			}
 			if (didPresent && sphereRequest) {
 				if (spherePreview.getRequest()?.namespace === sphereRequest.namespace) {
@@ -1152,10 +1192,10 @@ function PreviewCanvas({
 				renderStatsRef.current = { renders: 0, skipped: 0 };
 			}
 		} catch (error) {
-			if (rendererRef.current !== renderer) return;
+			if (!isCurrentRender()) return;
 			lastVersionRef.current = -1;
 			if (previewGate) previewSettled = true;
-			reportPreviewFailure("Frame preparation failed:", error);
+			reportPreviewFailure("Frame preparation failed:", error, request);
 		} finally {
 			try {
 				// Every return path above (skip, backend hold, errors) must drain

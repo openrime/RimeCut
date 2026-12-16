@@ -1,11 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import {
+	matchesPreviewInputRevision,
 	resolvePreviewRenderTime,
 	shouldContinueWorkerPlayback,
 	shouldRenderPreviewDuringExport,
 } from "./preview-render-policy";
 
 describe("preview render policy", () => {
+	test("accepts a frame error only for its original generation and content", () => {
+		const request = { generation: 3, contentRevision: "before edit" };
+		expect(matchesPreviewInputRevision(request, 3, "before edit")).toBe(true);
+		expect(matchesPreviewInputRevision(request, 3, "after edit")).toBe(false);
+		expect(matchesPreviewInputRevision(request, 4, "before edit")).toBe(false);
+	});
+
 	test("renders the preview unless an export is active", () => {
 		expect(shouldRenderPreviewDuringExport({ isExporting: false })).toBe(true);
 		expect(shouldRenderPreviewDuringExport({ isExporting: true })).toBe(false);
