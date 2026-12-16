@@ -5,6 +5,7 @@ import type { MediaAsset } from "@/lib/media/types";
 const PORTABLE_MEDIA_METADATA_KEYS = [
 	"name",
 	"type",
+	"videoCodec",
 	"size",
 	"lastModified",
 	"width",

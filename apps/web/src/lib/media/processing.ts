@@ -18,6 +18,9 @@ import { injectionDispatcher } from "@/lib/plugins/dispatcher";
 import { mediaFormatRegistry } from "@/lib/plugins/format-registry";
 import { ensureAllPlugins } from "@/lib/plugins/loader";
 import { generateUUID } from "@/utils/id";
+import { featureRegistry } from "@/lib/plugins/registry";
+import { projectDecodePreferenceForMedia } from "@/lib/codecs/project-codec-policy";
+import { getCurrentPlatform } from "@/lib/plugins/platform";
 import { checkMediaAdmission } from "./media-admission";
 import {
 	useMediaAdmissionStore,
@@ -143,6 +146,7 @@ export async function processMediaAssets({
 		let height: number | undefined;
 		let fps: number | undefined;
 		let hasAudio: boolean | undefined;
+		let videoCodec: string | undefined;
 		let rotation: number | undefined;
 		const pluginMetadata: Record<string, unknown> = {};
 		Object.assign(
@@ -166,6 +170,27 @@ export async function processMediaAssets({
 						? Math.round(videoData.fps)
 						: undefined;
 					hasAudio = videoData.hasAudio;
+					videoCodec = videoData.codec ?? undefined;
+					if (videoCodec === "prores") {
+						const decode = featureRegistry
+							.getCodecBackendRouter()
+							.getSnapshot().decode;
+						const preference = projectDecodePreferenceForMedia({
+							platform: getCurrentPlatform(),
+							media: [{ videoCodec }],
+							configured: decode.configured,
+						});
+						if (
+							decode.selected !== preference &&
+							!(await featureRegistry.selectCodecBackend("decode", preference))
+						) {
+							throw new Error(
+								"Unable to activate the " +
+									preference +
+									" codec/GPU pair for ProRes media",
+							);
+						}
+					}
 					rotation = videoData.rotation || undefined;
 
 					await ensureAllPlugins();
@@ -244,6 +269,7 @@ export async function processMediaAssets({
 				height,
 				fps,
 				hasAudio,
+				videoCodec,
 				rotation,
 				...pluginMetadata,
 			};

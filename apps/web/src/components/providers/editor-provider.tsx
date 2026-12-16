@@ -8,6 +8,7 @@ import { useEditor } from "@/hooks/use-editor";
 import { useKeybindingsListener } from "@/hooks/use-keybindings";
 import { useKeybindingsStore } from "@/stores/keybindings-store";
 import { useTimelineStore } from "@/stores/timeline-store";
+import { usePreferencesStore } from "@/stores/preferences-store";
 import { useEditorActions } from "@/hooks/actions/use-editor-actions";
 import { loadFontAtlas } from "@/lib/fonts/google-fonts";
 import {
@@ -32,6 +33,9 @@ import { mediaInputSourceAdapter } from "@/lib/media/input-source";
 import { startupTimer } from "@/lib/plugins/startup-timing";
 import { ensureOptionalPlugins } from "@/lib/plugins/loader";
 import { storageService } from "@/services/storage/service";
+import { featureRegistry } from "@/lib/plugins/registry";
+import { projectDecodePreferenceForMedia } from "@/lib/codecs/project-codec-policy";
+import { probeVideoCodec } from "@/lib/media/mediabunny";
 
 interface EditorProviderProps {
 	projectId: string;
@@ -112,7 +116,25 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 				);
 				if (cancelled) return;
 				const project = editor.project.getActive();
-				const assets = editor.media.getAssets();
+				const storedAssets = editor.media.getAssets();
+				const assets: typeof storedAssets = [];
+				for (const asset of storedAssets) {
+					if (cancelled) return;
+					if (asset.type !== "video" || asset.videoCodec) {
+						assets.push(asset);
+						continue;
+					}
+					try {
+						const videoCodec = await probeVideoCodec(asset.source);
+						assets.push(videoCodec ? { ...asset, videoCodec } : asset);
+					} catch (error) {
+						console.debug(
+							"[editor-provider] legacy media codec probe skipped:",
+							error,
+						);
+						assets.push(asset);
+					}
+				}
 				const document = await startupTimer.measure(
 					"project.headless-document",
 					() =>
@@ -131,6 +153,26 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 							: undefined;
 					if (cancelled) return;
 					media.push(mediaAssetToDescriptor(projectId, asset, workerLocator));
+				}
+				const codecPreference = projectDecodePreferenceForMedia({
+					platform: getCurrentPlatform(),
+					media: assets.map((asset) => ({ videoCodec: asset.videoCodec })),
+					configured: usePreferencesStore.getState().codec.decode,
+				});
+				if (
+					featureRegistry.getCodecBackendRouter().getSnapshot().decode
+						.selected !== codecPreference
+				) {
+					if (
+						!(await featureRegistry.selectCodecBackend(
+							"decode",
+							codecPreference,
+						))
+					) {
+						throw new Error(
+							"Unable to activate the codec/GPU pair required for ProRes media",
+						);
+					}
 				}
 				const acquisition = await startupTimer.measure("editor.session", () =>
 					acquireRuntimeSession({

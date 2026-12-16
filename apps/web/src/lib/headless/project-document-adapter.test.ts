@@ -134,6 +134,9 @@ test("canonical bundle identity is normalized while revision and config stay int
 			sampleRate: 48_000,
 			channels: 2,
 		},
+		media: [
+			{ mediaId: "clip", descriptorVersion: 1, metadata: { width: 1920 } },
+		],
 		scenes: [],
 		unknownEnvelope: { keep: true },
 	};
@@ -153,6 +156,17 @@ test("canonical bundle identity is normalized while revision and config stay int
 			},
 		},
 		"macos",
+		[
+			{
+				id: "clip",
+				name: "clip.mov",
+				type: "video",
+				size: 1,
+				lastModified: 0,
+				videoCodec: "prores",
+				source: { kind: "file", file: new File([], "clip.mov") },
+			},
+		],
 	);
 	expect(document.providers).toEqual({
 		"compute.tracking.track/v1": {
@@ -168,6 +182,10 @@ test("canonical bundle identity is normalized while revision and config stay int
 	expect(document.revision).toEqual({ counter: 4, hash: "command-hash" });
 	expect(document.unknownEnvelope).toEqual({ keep: true });
 	expect(document.metadata.host.platform).toBe("macos");
+	expect(document.media?.[0]?.metadata).toEqual({
+		width: 1920,
+		videoCodec: "prores",
+	});
 });
 
 test("project adapter serializes timeline ticks as integer microseconds", async () => {

@@ -11,6 +11,7 @@ export const CODEC_BACKEND_API_VERSION = 1;
 export type CodecBackendPreference = "native" | "web";
 export type CodecBackendOperation = "decode" | "encode";
 export type CodecName = "h264" | "hevc";
+export type DecodeCodecName = CodecName | "prores";
 export type NativeGpuInterop = "metal" | "d3d11" | "ahardwarebuffer" | "none";
 
 export const CODEC_ERROR_CODES = [
@@ -57,7 +58,7 @@ export interface CodecCapabilities {
 	readonly platform: RimeCutPlatform;
 	readonly decode: {
 		readonly available: boolean;
-		readonly codecs: readonly CodecName[];
+		readonly codecs: readonly DecodeCodecName[];
 		readonly sourceKinds: readonly MediaSource["kind"][];
 		readonly gpuInterop: NativeGpuInterop;
 		readonly dualTrack: boolean;

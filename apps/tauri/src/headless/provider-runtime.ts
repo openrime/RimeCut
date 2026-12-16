@@ -1,10 +1,16 @@
-import type { HeadlessEngine, ProviderSelection } from "@rimecut/api/headless";
+import type {
+	HeadlessEngine,
+	ProjectDocument,
+	ProviderSelection,
+} from "@rimecut/api/headless";
+import type { RimeCutPlatform } from "@rimecut/api";
 import {
 	normalizeProviderDocument,
 	normalizeProviderId,
 	normalizeProviderSelections,
 } from "@rimecut/api/headless";
 import { resolveTrackingProviderId } from "../../../web/src/lib/headless/tracking-provider-index";
+import { projectDecodePreference } from "../../../web/src/lib/codecs/project-codec-policy";
 
 export interface ProviderRuntimeLease {
 	readonly engine: HeadlessEngine;
@@ -85,6 +91,70 @@ export function createWebCodecRuntime(
 			},
 		},
 		dispose: () => runtime.dispose(),
+	};
+}
+
+export function enforceRuntimeCodecPair(
+	document: ProjectDocument,
+): ProjectDocument {
+	if (
+		!(document.media ?? []).some(
+			(item) => item.metadata?.videoCodec === "prores",
+		)
+	) {
+		return document;
+	}
+	const configured = [
+		"org.rimecut.native-apple",
+		"org.rimecut.native-windows",
+		"org.rimecut.native-android",
+	].includes(document.providers["runtime.media.codec/v1"]?.providerId ?? "")
+		? "native"
+		: "web";
+	const platformName = document.metadata.host.platform;
+	const platforms: readonly RimeCutPlatform[] = [
+		"web",
+		"macos",
+		"windows",
+		"linux",
+		"ios",
+		"android",
+	];
+	const platform: RimeCutPlatform =
+		platforms.find((value) => value === platformName) ?? "web";
+	const preference = projectDecodePreference({
+		platform,
+		media: document.media ?? [],
+		configured,
+	});
+	const nativeId =
+		platform === "macos" || platform === "ios"
+			? "org.rimecut.native-apple"
+			: platform === "windows"
+				? "org.rimecut.native-windows"
+				: platform === "android"
+					? "org.rimecut.native-android"
+					: "org.rimecut.web-codec";
+	const webPair = {
+		"runtime.media.codec/v1": {
+			providerId: "org.rimecut.web-codec",
+			capabilityVersion: "v1",
+		},
+		"runtime.gpu.device/v1": {
+			providerId: "org.rimecut.web-gpu",
+			capabilityVersion: "v1",
+		},
+	};
+	const nativePair = {
+		"runtime.media.codec/v1": { providerId: nativeId, capabilityVersion: "v1" },
+		"runtime.gpu.device/v1": { providerId: nativeId, capabilityVersion: "v1" },
+	};
+	return {
+		...document,
+		providers: {
+			...document.providers,
+			...(preference === "native" ? nativePair : webPair),
+		},
 	};
 }
 
@@ -181,7 +251,10 @@ export function createProviderAwareRuntime(
 		async openSession(options) {
 			if (disposed)
 				throw { code: "host-disposed", message: "runtime has closed" };
-			const document = normalizeProviderDocument(options.document);
+			const sourceDocument = normalizeProviderDocument(options.document);
+			const document = normalizeProviderDocument(
+				enforceRuntimeCodecPair(sourceDocument),
+			);
 			const userProviders = options.userProviders
 				? normalizeProviderSelections(options.userProviders)
 				: undefined;

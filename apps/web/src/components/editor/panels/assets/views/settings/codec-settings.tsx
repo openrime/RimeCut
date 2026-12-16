@@ -20,6 +20,9 @@ import {
 } from "@/lib/codecs/diagnostics";
 import { featureRegistry } from "@/lib/plugins/registry";
 import { usePreferencesStore } from "@/stores/preferences-store";
+import { useEditor } from "@/hooks/use-editor";
+import { getCurrentPlatform } from "@/lib/plugins/platform";
+import { projectDecodePreferenceForMedia } from "@/lib/codecs/project-codec-policy";
 
 import { useT } from "@/lib/i18n";
 
@@ -38,6 +41,7 @@ export function CodecSettings() {
 		null,
 	);
 	const setCodecBackend = usePreferencesStore((state) => state.setCodecBackend);
+	const mediaAssets = useEditor((editor) => editor.media.getAssets());
 
 	useEffect(
 		() => router.subscribe(() => setSnapshot(router.getSnapshot())),
@@ -46,9 +50,19 @@ export function CodecSettings() {
 
 	const selectBackend = async (
 		operation: CodecBackendOperation,
-		preference: CodecBackendPreference,
+		requestedPreference: CodecBackendPreference,
 	) => {
-		setCodecBackend(operation, preference);
+		const hasProres =
+			operation === "decode" &&
+			mediaAssets.some((asset) => asset.videoCodec === "prores");
+		const preference = hasProres
+			? projectDecodePreferenceForMedia({
+					platform: getCurrentPlatform(),
+					media: mediaAssets.map((asset) => ({ videoCodec: asset.videoCodec })),
+					configured: requestedPreference,
+				})
+			: requestedPreference;
+		if (!hasProres) setCodecBackend(operation, preference);
 		setSwitching(operation);
 		try {
 			await featureRegistry.selectCodecBackend(operation, preference);

@@ -46,6 +46,8 @@ The router in `src/codec-backend.ts` independently maintains decode/encode, epoc
 
 ML interfaces coexist but must not be conflated: `src/ml-inference.ts` is a session/tensor API, while nn/v1 in `src/capability.ts` describes runtime and nn/v2 is a CPU named-tensor executor with opaque sessions.
 
+Decode codec names include ProRes for container-backed software decoding; encode codec names remain the H.264/HEVC export set. This does not imply native ProRes encoding support.
+
 ## Panorama Editing Host Seams
 
 `PluginEditorAPI.project` provides actual output aspect and project subscriptions; `timeline.zoomPanoramaCamera/resetPanoramaZoomCurve` reuse host interaction paths rather than reconstructing geometry in plugin UI. Preview overrides may carry paired fov/distortion; animation evaluation seams include continuous movement channels and discrete mode to keep UI/rendering consistent. Tool host `PluginToolHost.getOutputAspect` gives Agent lens editing the same aspect constraint. See [Output Camera Contract](../../docs/panorama-output-camera-contract.md) for H/e definitions.

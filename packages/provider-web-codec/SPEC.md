@@ -17,12 +17,13 @@ depends-on: [package-api]
 - GPU provider ID is `org.rimecut.web-gpu`, capability `runtime.gpu.device/v1`.
 - Module getProviders registers both manifest-sourced capabilities and has no UI handlers.
 - Hosts wire preview/export pipelines. The keyframe-decoder subpath owns the independent thumbnail sync-packet reader shared by ordinary video and panorama samplers. It submits only one indexed key packet per request, flushes it, returns actual PTS with track rotation/flip, and disposes the WebCodecs reader with its source; it never decodes intervening GOP packets or falls back to exact sampling.
+- `./prores` registers the official `@mediabunny/prores` custom decoder for demux/sink consumers and adapts raw ProRes chunks to the existing bounded preview FIFO with TurboRes. ProRes FourCC/profile metadata selects supported planar `VideoFrame` output formats; source PTS, visible rectangle and color metadata survive conversion. Both entry points share TurboRes WASM CPU decode and close frame/decoder resources on reset, disposal and failure.
 
 ## Declaration Contracts and Compatibility
 
 - `buildWebCodecBackend(platform)` returns CodecBackendExtension with id web, using the public codec API version.
-- capabilities returns protocolVersion 3, the supplied platform and a WebCodecs path description.
-- decode declares h264/hevc, dual tracks and gpuInterop none; it must not be described as native GPU decode-handle interoperability.
+- capabilities returns protocolVersion 4, the supplied platform, and identifies WebCodecs plus TurboRes CPU/WASM for the public ProRes fallback.
+- decode declares h264/hevc/ProRes only on the Public Web fallback capability descriptor, dual tracks and gpuInterop none; it must not be described as native GPU decode-handle interoperability. Premium platform-native capability descriptors retain their platform-specific hardware set.
 - Web sources are file only; other hosts also declare native-path, app-container-path and content-uri, with actual reading dependent on host adaptation.
 - encode declares h264/hevc, mp4, audioMux and gpuInput; no codec-support probe runs here.
 - Thus available:true is static candidate metadata, not a measurement of availability for a specific browser, codec profile or real media.
@@ -39,6 +40,8 @@ depends-on: [package-api]
 - Unsupported codecs, GPU initialization and frame-release errors must be diagnosed in actual host services, not assumed successful from these declarations.
 
 ## Dependencies, Consumers and Evidence
+
+The ProRes adapter tests cover standard FourCC support, ProRes RAW rejection and TurboRes decoder capability independent of native WebCodecs support.
 
 - Depends on `@rimecut/api` capability, codec backend and headless RuntimeProviderFactory contracts.
 - Baseline candidate loading: `apps/web/src/lib/plugins/loader.ts`.

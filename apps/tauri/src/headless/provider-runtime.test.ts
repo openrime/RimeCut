@@ -6,9 +6,107 @@ import {
 	capabilitiesForWebCodec,
 	createProviderAwareRuntime,
 	createWebCodecRuntime,
+	enforceRuntimeCodecPair,
 } from "./provider-runtime";
 
 const seed = fixture.document as ProjectDocument;
+
+test("ProRes project locks select one Apple-native or public pair for mixed clips", () => {
+	const project = {
+		...seed,
+		metadata: {
+			...seed.metadata,
+			host: { ...seed.metadata.host, platform: "windows" },
+		},
+		media: [
+			{
+				mediaId: "hevc",
+				descriptorVersion: 1,
+				metadata: { videoCodec: "hevc" },
+			},
+			{
+				mediaId: "prores",
+				descriptorVersion: 1,
+				metadata: { videoCodec: "prores" },
+			},
+		],
+		providers: {
+			...seed.providers,
+			"runtime.media.codec/v1": {
+				providerId: "org.rimecut.native-windows",
+				capabilityVersion: "v1",
+			},
+			"runtime.gpu.device/v1": {
+				providerId: "org.rimecut.native-windows",
+				capabilityVersion: "v1",
+			},
+			"compute.gyro.fusion/v1": {
+				providerId: "com.example.gyro",
+				capabilityVersion: "v1",
+			},
+		},
+	};
+	const windows = enforceRuntimeCodecPair(project);
+	expect(windows.providers["runtime.media.codec/v1"].providerId).toBe(
+		"org.rimecut.web-codec",
+	);
+	expect(windows.providers["runtime.gpu.device/v1"].providerId).toBe(
+		"org.rimecut.web-gpu",
+	);
+	expect(windows.providers["compute.gyro.fusion/v1"].providerId).toBe(
+		"com.example.gyro",
+	);
+
+	const apple = enforceRuntimeCodecPair({
+		...project,
+		metadata: {
+			...project.metadata,
+			host: { ...project.metadata.host, platform: "macos" },
+		},
+		providers: {
+			...project.providers,
+			"runtime.media.codec/v1": {
+				providerId: "org.rimecut.web-codec",
+				capabilityVersion: "v1",
+			},
+			"runtime.gpu.device/v1": {
+				providerId: "org.rimecut.web-gpu",
+				capabilityVersion: "v1",
+			},
+		},
+	});
+	expect(apple.providers["runtime.media.codec/v1"].providerId).toBe(
+		"org.rimecut.native-apple",
+	);
+	expect(apple.providers["runtime.gpu.device/v1"].providerId).toBe(
+		"org.rimecut.native-apple",
+	);
+});
+
+test("ProRes pair override leaves projects without ProRes unchanged", () => {
+	const project = {
+		...seed,
+		metadata: {
+			...seed.metadata,
+			host: { ...seed.metadata.host, platform: "windows" },
+		},
+		media: [
+			{
+				mediaId: "hevc",
+				descriptorVersion: 1,
+				metadata: { videoCodec: "hevc" },
+			},
+		],
+		providers: {
+			...seed.providers,
+			"runtime.media.codec/v1": {
+				providerId: "org.rimecut.native-windows",
+				capabilityVersion: "v1",
+			},
+		},
+	};
+	expect(enforceRuntimeCodecPair(project).providers).toEqual(project.providers);
+});
 
 test("a project with Worker-owned providers selects the complete Public runtime before opening", async () => {
 	const native = createInMemoryEngine({ capabilities: [] });

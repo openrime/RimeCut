@@ -32,9 +32,21 @@ export async function projectToHeadlessDocument(
 			project.metadata.id,
 		);
 		const document = structuredClone(bundle.document);
+		const videoCodecs = new Map(
+			mediaAssets.flatMap((asset) =>
+				asset.videoCodec ? [[asset.id, asset.videoCodec] as const] : [],
+			),
+		);
+		const media = document.media?.map((reference) => {
+			const videoCodec = videoCodecs.get(reference.mediaId);
+			if (!videoCodec || reference.metadata.videoCodec === videoCodec)
+				return reference;
+			return { ...reference, metadata: { ...reference.metadata, videoCodec } };
+		});
 		assertNoBinaryPayload(document);
 		return normalizeProviderDocument({
 			...document,
+			...(media ? { media } : {}),
 			metadata: {
 				...document.metadata,
 				host: { ...document.metadata.host, platform },

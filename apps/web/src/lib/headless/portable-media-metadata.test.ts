@@ -14,6 +14,7 @@ test("legacy frame arrays become compact in both portable copies without mutatin
 		id: "clip",
 		name: "clip.rimv",
 		type: "video",
+		videoCodec: "prores",
 		size: 1,
 		lastModified: 0,
 		source: { kind: "native-path", path: "clip.rimv" },
@@ -23,6 +24,7 @@ test("legacy frame arrays become compact in both portable copies without mutatin
 		document: portableMediaMetadata(asset),
 		resources: [portableMediaMetadata(asset)],
 	});
+	expect(JSON.parse(response).document.videoCodec).toBe("prores");
 	expect(new TextEncoder().encode(response).length).toBeLessThan(200_000);
 	for (const metadata of [
 		JSON.parse(response).document,

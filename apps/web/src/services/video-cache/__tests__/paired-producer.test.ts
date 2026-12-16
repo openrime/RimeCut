@@ -323,6 +323,15 @@ async function tick(): Promise<void> {
 	await Promise.resolve();
 }
 
+/** Wait for observable setup/feed progress instead of a fixed microtask count. */
+async function waitFor(predicate: () => boolean): Promise<void> {
+	for (let attempt = 0; attempt < 100; attempt++) {
+		if (predicate()) return;
+		await tick();
+	}
+	throw new Error("Producer did not reach the expected state");
+}
+
 // ── Tests ────────────────────────────────────────────────────────────────
 
 describe("PairedProducer", () => {
@@ -707,8 +716,7 @@ describe("PairedProducer", () => {
 			fx.backend.pendingChunks1.push(chunk(10));
 
 			const sampledPromise = fx.producer.sampleAt(10 / 30);
-			for (let i = 0; i < 5 && !fx.producer.getSnapshot().eos; i++)
-				await tick();
+			await waitFor(() => fx.producer.getSnapshot().eos);
 			expect(fx.producer.getSnapshot().eos).toBe(true);
 			expect(fx.producer.isFeedEos).toBe(false);
 			const [front, rear] = FakeVideoDecoder.instances.slice(-2);
@@ -730,7 +738,7 @@ describe("PairedProducer", () => {
 			fx.backend.pendingChunks0.push(chunk(50));
 
 			const seekPromise = fx.producer.seekTo(50);
-			await tick();
+			await waitFor(() => FakeVideoDecoder.instances.at(-1) !== oldDecoder);
 			const decoder = FakeVideoDecoder.instances.at(-1);
 			expect(decoder).not.toBe(oldDecoder);
 			const late = oldDecoder.emitOutput(0);
@@ -753,7 +761,7 @@ describe("PairedProducer", () => {
 			// Mock timeout by fast-forwarding: we grab firstFrameReady early
 			// and let seekTo return by ourselves through dispose.
 			const seekPromise = fx.producer.seekTo(50);
-			await tick();
+			await waitFor(() => fx.producer.firstFrameReady !== null);
 			const firstFrame = fx.producer.firstFrameReady;
 			expect(firstFrame).not.toBeNull();
 
@@ -1056,7 +1064,13 @@ describe("PairedProducer", () => {
 
 			const sampledPromise = fx.producer.sampleAt(10 / 30);
 			// Full-reset seek invalidates the original decoder callback.
-			await tick();
+			await waitFor(
+				() =>
+					FakeVideoDecoder.instances
+						.at(-1)
+						?.decodeCalls.some(({ chunk }) => chunk.sampleIndex === 10) ===
+					true,
+			);
 			FakeVideoDecoder.instances.at(-1)?.emitOutput((10 * 1_000_000) / 30);
 			const sampled = await sampledPromise;
 
@@ -1069,7 +1083,13 @@ describe("PairedProducer", () => {
 			fx.backend.pendingChunks0.push(chunk(29), chunk(30));
 
 			const frame29Promise = fx.producer.sampleAt(29 / 30);
-			await tick();
+			await waitFor(
+				() =>
+					FakeVideoDecoder.instances
+						.at(-1)
+						?.decodeCalls.some(({ chunk }) => chunk.sampleIndex === 29) ===
+					true,
+			);
 			FakeVideoDecoder.instances.at(-1)?.emitOutput((29 * 1_000_000) / 30);
 			expect((await frame29Promise)?.sampleIndex).toBe(29);
 			const decoderCount = FakeVideoDecoder.instances.length;

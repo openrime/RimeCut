@@ -19,6 +19,16 @@ interface License {
 
 const LICENSES: License[] = [
 	{
+		name: "@mediabunny/prores",
+		url: "https://github.com/Vanilagy/mediabunny/tree/main/packages/prores",
+		license: "MPL-2.0",
+	},
+	{
+		name: "TurboRes",
+		url: "https://github.com/Vanilagy/turbores",
+		license: "MPL-2.0",
+	},
+	{
 		name: "OpenCut",
 		url: "https://github.com/OpenCut-app/OpenCut",
 		license: "MIT",
