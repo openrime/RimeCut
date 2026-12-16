@@ -384,7 +384,7 @@
 		"masks": {
 			"title": "Masques",
 			"add": "Ajouter un masque",
-			"group_item": "Masque {index} ? {name}",
+			"group_item": "Masque {index} - {name}",
 			"single_mask_hint": "Un seul masque est pris en charge pour le moment. Si vous en avez besoin de plusieurs, dupliquez le clip et appliquez un masque différent à chaque copie.",
 			"toggle_inversion": "Basculer l’inversion du masque « {name} »",
 			"remove": "Supprimer le masque « {name} »",

@@ -1,7 +1,30 @@
 import { describe, expect, it } from "bun:test";
 import { createFormatter, flatten, formatScoped } from "../formatter";
+import { LOCALES } from "../config";
 
 describe("i18n formatter", () => {
+	it("formats mask group labels without replacement characters in every locale", async () => {
+		for (const locale of LOCALES) {
+			const messages = await import(`../messages/${locale}/editor.panels.json`);
+			const formatter = createFormatter(locale, {
+				[locale]: flatten(messages.default, "editor.panels"),
+			});
+			const label = formatter.format(
+				"editor.panels.properties.masks.group_item",
+				{
+					index: 2,
+					name: "Ellipse",
+				},
+			);
+			expect(label).toContain("2 - Ellipse");
+			expect(label).not.toContain("?");
+			expect(label).not.toContain("\\");
+			expect(
+				formatter.format("editor.panels.properties.masks.add"),
+			).not.toContain("?");
+		}
+	});
+
 	it("flattens nested JSON, ignoring _meta", () => {
 		expect(
 			flatten({

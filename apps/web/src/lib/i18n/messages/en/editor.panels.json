@@ -422,7 +422,7 @@
 		"masks": {
 			"title": "Masks",
 			"add": "Add mask",
-			"group_item": "Mask {index} ? {name}",
+			"group_item": "Mask {index} - {name}",
 			"single_mask_hint": "Only one mask is supported right now. If you need more, duplicate the clip and apply a different mask to each copy.",
 			"toggle_inversion": "Toggle {name} mask inversion",
 			"pixelmask_capture": "Capturing preview…",

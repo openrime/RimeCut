@@ -383,8 +383,8 @@
 	"properties": {
 		"masks": {
 			"title": "マスク",
-			"add": "??????",
-			"group_item": "???{index} ? {name}",
+			"add": "マスクを追加",
+			"group_item": "マスク {index} - {name}",
 			"single_mask_hint": "現在、使用できるマスクは1つだけです。複数のマスクが必要な場合は、クリップを複製し、それぞれに異なるマスクを適用してください。",
 			"toggle_inversion": "「{name}」マスクの反転を切り替え",
 			"remove": "「{name}」マスクを削除",

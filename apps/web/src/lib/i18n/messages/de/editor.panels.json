@@ -383,8 +383,8 @@
 	"properties": {
 		"masks": {
 			"title": "Masken",
-			"add": "Maske hinzuf?gen",
-			"group_item": "Maske {index} ? {name}",
+			"add": "Maske hinzufügen",
+			"group_item": "Maske {index} - {name}",
 			"single_mask_hint": "Derzeit wird nur eine Maske unterstützt. Wenn du mehr benötigst, dupliziere den Clip und wende auf jede Kopie eine andere Maske an.",
 			"toggle_inversion": "Umkehrung der Maske „{name}“ umschalten",
 			"remove": "Maske „{name}“ entfernen",
