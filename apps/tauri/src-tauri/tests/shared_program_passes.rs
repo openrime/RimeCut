@@ -398,7 +398,7 @@ fn frame_with_passes(passes: Vec<EffectPass>) -> FrameDescriptor {
             opacity: 1.0,
             blend_mode: compositor::BlendMode::Normal,
             effect_pass_groups: vec![],
-            mask: None,
+            masks: Vec::new(),
             pre_transform_passes: passes,
             globe: None,
             motion: None,

@@ -814,6 +814,7 @@ mod tests {
             overlay: None,
             video_device: None,
             planar_generations: Default::default(),
+            analysis_luma_owners: Default::default(),
             planar_imports: Default::default(),
             export_targets: Vec::new(),
         };
