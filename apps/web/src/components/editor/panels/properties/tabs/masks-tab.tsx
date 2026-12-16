@@ -21,6 +21,11 @@ import {
 	masksRegistry,
 	buildDefaultMaskInstance,
 } from "@/lib/masks";
+import {
+	getMaskableElementKey,
+	resolveActiveMaskId,
+	useActiveMaskStore,
+} from "@/stores/active-mask-store";
 import { useEditor } from "@/hooks/use-editor";
 import { useElementPreview } from "@/hooks/use-element-preview";
 import { getVisibleElementsWithBounds } from "@/lib/preview/element-bounds";
@@ -99,10 +104,10 @@ function isTextMask(mask: Mask): mask is TextMask {
 export function MasksTab({ element, trackId }: MasksTabProps) {
 	const t = useT("editor.panels");
 	const editor = useEditor();
+	const projectId = useEditor((e) => e.project.getActive().metadata.id);
 	const selection = usePixelMaskSelection();
 	const [capturing, setCapturing] = useState(false);
 	const [captureError, setCaptureError] = useState<string | null>(null);
-	const [activeMaskId, setActiveMaskId] = useState<string | null>(null);
 	const captureGeneration = useRef(0);
 	const generationAbort = useRef<AbortController | null>(null);
 	const { renderElement, previewUpdates, commit } =
@@ -131,7 +136,40 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 			animations: renderElement.animations,
 			localTime,
 		}) ?? masks;
+	const elementMaskKey = getMaskableElementKey({
+		projectId,
+		trackId,
+		elementId: element.id,
+	});
+	const storedActiveMaskId = useActiveMaskStore(
+		(state) => state.activeMaskByElement[elementMaskKey],
+	);
+	const selectedMaskPoints = useEditor((e) =>
+		e.selection.getSelectedMaskPointSelection(),
+	);
+	const selectedPointMaskId =
+		selectedMaskPoints?.trackId === trackId &&
+		selectedMaskPoints.elementId === element.id
+			? selectedMaskPoints.maskId
+			: null;
+	const activeMaskId = resolveActiveMaskId({
+		maskIds: masks.map((mask) => mask.id),
+		storedMaskId: storedActiveMaskId,
+		selectedPointMaskId,
+	});
 	const activeMask = masks.find((mask) => mask.id === activeMaskId) ?? masks[0];
+	const setActiveMask = useActiveMaskStore((state) => state.setActiveMask);
+	const activateMask = (maskId: string) => {
+		const points = editor.selection.getSelectedMaskPointSelection();
+		if (
+			editor.project.getActiveOrNull()?.metadata.id === projectId &&
+			points?.trackId === trackId &&
+			points.elementId === element.id &&
+			points.maskId !== maskId
+		)
+			editor.selection.clearMaskPointSelection();
+		setActiveMask({ projectId, trackId, elementId: element.id, maskId });
+	};
 	const hoveredMaskRef = useRef<Mask | null>(null);
 	const hoveredPatchRef = useRef<object | null>(null);
 	const cancelHoverPreview = useCallback(() => {
@@ -378,7 +416,7 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 					},
 				],
 			});
-			setActiveMaskId(mask.id);
+			activateMask(mask.id);
 			published = true;
 			selection.finish();
 		} catch (error) {
@@ -429,7 +467,6 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 			hoveredMaskRef.current?.type === maskType
 				? hoveredMaskRef.current
 				: buildMask(maskType);
-		setActiveMaskId(mask.id);
 		cancelHoverPreview();
 		void editor.timeline
 			.updateElements({
@@ -442,6 +479,9 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 						} as Partial<MaskableElement>,
 					},
 				],
+			})
+			.then(() => {
+				activateMask(mask.id);
 			})
 			.catch((error) => console.error("Timeline mutation failed:", error));
 	};
@@ -575,7 +615,7 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 							variant={activeMask?.id === mask.id ? "secondary" : "ghost"}
 							aria-pressed={activeMask?.id === mask.id}
 							className="h-8 shrink-0"
-							onClick={() => setActiveMaskId(mask.id)}
+							onClick={() => activateMask(mask.id)}
 						>
 							{t("properties.masks.group_item", {
 								index: index + 1,

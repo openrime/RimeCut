@@ -5,6 +5,11 @@ import { useShiftKey } from "@/hooks/use-shift-key";
 import { getElementLocalTime } from "@/lib/animation";
 import { resolveMasksAtTime } from "@/lib/animation/mask-param-channel";
 import { masksRegistry } from "@/lib/masks";
+import {
+	getMaskableElementKey,
+	resolveActiveMaskId,
+	useActiveMaskStore,
+} from "@/stores/active-mask-store";
 import { onPixelMaskAssetReady } from "@/lib/pixelmask/assets";
 import {
 	parseFreeformMaskHandleId,
@@ -123,6 +128,17 @@ export function useMaskHandles({
 		(e) => e.project.getActive().settings.canvasSize,
 	);
 	const selectedElements = useEditor((e) => e.selection.getSelectedElements());
+	const projectId = useEditor((e) => e.project.getActive().metadata.id);
+	const selectedElementMaskKey =
+		selectedElements.length === 1
+			? getMaskableElementKey({ projectId, ...selectedElements[0] })
+			: null;
+	const storedActiveMaskId = useActiveMaskStore((state) =>
+		selectedElementMaskKey
+			? state.activeMaskByElement[selectedElementMaskKey]
+			: undefined,
+	);
+	const setActiveMask = useActiveMaskStore((state) => state.setActiveMask);
 	const selectedMaskPointSelection = useEditor((e) =>
 		e.selection.getSelectedMaskPointSelection(),
 	);
@@ -163,7 +179,7 @@ export function useMaskHandles({
 							localTime,
 						}) ?? [];
 					if (masks.length === 0) return null;
-					const activeMaskId = masks.some((mask) =>
+					const selectedPointMaskId = masks.some((mask) =>
 						isMaskSelectionForElement({
 							trackId: entry.trackId,
 							elementId: entry.elementId,
@@ -172,7 +188,12 @@ export function useMaskHandles({
 						}),
 					)
 						? selectedMaskPointSelection?.maskId
-						: masks[0].id;
+						: null;
+					const activeMaskId = resolveActiveMaskId({
+						maskIds: masks.map((mask) => mask.id),
+						storedMaskId: storedActiveMaskId,
+						selectedPointMaskId,
+					});
 					const mask =
 						masks.find((candidate) => candidate.id === activeMaskId) ??
 						masks[0];
@@ -313,6 +334,12 @@ export function useMaskHandles({
 				editor.selection.clearMaskPointSelection();
 				return;
 			}
+			setActiveMask({
+				projectId,
+				trackId: selectedWithMask.trackId,
+				elementId: selectedWithMask.elementId,
+				maskId: selectedWithMask.mask.id,
+			});
 
 			editor.selection.setSelectedMaskPoints({
 				selection: {
@@ -323,7 +350,13 @@ export function useMaskHandles({
 				},
 			});
 		},
-		[editor.selection, selectedMaskPointSelection, selectedWithMask],
+		[
+			editor.selection,
+			projectId,
+			selectedMaskPointSelection,
+			selectedWithMask,
+			setActiveMask,
+		],
 	);
 
 	const discardOwnedMaskPreview = useCallback(() => {

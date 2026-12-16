@@ -383,8 +383,8 @@
 	"properties": {
 		"masks": {
 			"title": "遮罩",
-			"add": "????",
-			"group_item": "??{index} ? {name}",
+			"add": "新增遮罩",
+			"group_item": "遮罩{index} - {name}",
 			"single_mask_hint": "目前僅支援一個遮罩。如需使用多個遮罩，請複製片段，並為每個副本套用不同的遮罩。",
 			"toggle_inversion": "切換「{name}」遮罩反轉",
 			"remove": "移除「{name}」遮罩",
