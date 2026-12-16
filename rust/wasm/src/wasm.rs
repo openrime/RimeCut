@@ -52,6 +52,8 @@ mod scene_frame;
 #[cfg(target_arch = "wasm32")]
 mod scopes;
 #[cfg(target_arch = "wasm32")]
+mod video_upload;
+#[cfg(target_arch = "wasm32")]
 mod telemetry;
 
 #[cfg(target_arch = "wasm32")]

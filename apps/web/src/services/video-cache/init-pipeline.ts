@@ -62,6 +62,7 @@ export function initNativePipeline(options: {
 export async function initPipeline({
 	input,
 	videoTrack,
+	webSdrColorSpace,
 	onFrameAvailable,
 	cloneOutputFrames = false,
 	initialTime,
@@ -69,6 +70,7 @@ export async function initPipeline({
 }: {
 	input: Input;
 	videoTrack?: 0 | 1;
+	webSdrColorSpace?: VideoColorSpaceInit;
 	onFrameAvailable?: () => void;
 	cloneOutputFrames?: boolean;
 	/**
@@ -109,7 +111,6 @@ export async function initPipeline({
 	if (!config0) {
 		throw new Error(`No decoder config for track 0 (codec ${track0.codec})`);
 	}
-	config0.hardwareAcceleration = "prefer-hardware";
 
 	let config1: VideoDecoderConfig | null = null;
 	if (secondary !== null) {
@@ -119,8 +120,7 @@ export async function initPipeline({
 				`No decoder config for track 1 (codec ${secondary.codec})`,
 			);
 		}
-		secondaryConfig.hardwareAcceleration = "prefer-hardware";
-		config1 = secondaryConfig;
+		config1 = configureWebTrack(secondaryConfig, webSdrColorSpace);
 	}
 
 	// PAIRED_INVARIANT (§0.3): dual-track candidates must pass verification.
@@ -138,7 +138,7 @@ export async function initPipeline({
 
 	const producer = new PairedProducer(
 		backend,
-		config0,
+		configureWebTrack(config0, webSdrColorSpace),
 		config1,
 		frameRate,
 		onFrameAvailable,
@@ -160,6 +160,23 @@ export async function initPipeline({
 		frameCount: backend.frameCount,
 		isDualTrack: backend.isDualTrack,
 		rotation: track0.rotation,
+	};
+}
+
+export function configureWebTrack(
+	config: VideoDecoderConfig,
+	webSdrColorSpace: VideoColorSpaceInit | undefined,
+): VideoDecoderConfig {
+	// The bundled DOM types predate the WebCodecs HDR identifiers.
+	const transfer: string | null | undefined = config.colorSpace?.transfer;
+	const useSdrColorSpace =
+		webSdrColorSpace && transfer !== "pq" && transfer !== "hlg";
+	return {
+		...config,
+		hardwareAcceleration: "prefer-hardware",
+		...(useSdrColorSpace
+			? { colorSpace: { ...config.colorSpace, ...webSdrColorSpace } }
+			: {}),
 	};
 }
 

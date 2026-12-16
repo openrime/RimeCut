@@ -433,6 +433,10 @@ pub fn release_compositor() -> Result<(), JsValue> {
         // Drop the surfaces and their configured swapchains first, then
         // unconfigure every canvas context that outlives the runtime.
         drop(released);
+        let _ = with_gpu_runtime(|runtime| {
+            runtime.video_upload.borrow_mut().release_staging();
+            Ok(())
+        });
         for offscreen in &export_canvases {
             unconfigure_canvas_context(offscreen.get_context("webgpu"));
         }
@@ -740,22 +744,17 @@ pub fn upload_lut3d_texture(options: JsValue) -> Result<(), JsValue> {
 
 #[wasm_bindgen(js_name = uploadVideoFrameTexture)]
 pub fn upload_video_frame_texture(options: JsValue) -> Result<(), JsValue> {
+    upload_video_frame_texture_inner(parse_upload_video_frame_options(options)?)
+}
+
+fn upload_video_frame_texture_inner(options: UploadVideoFrameOptions) -> Result<(), JsValue> {
     let UploadVideoFrameOptions {
         id,
         source,
         width,
         height,
-    } = parse_upload_video_frame_options(options)?;
-
-    upload_video_frame_texture_inner(id, source, width, height)
-}
-
-fn upload_video_frame_texture_inner(
-    id: String,
-    source: web_sys::VideoFrame,
-    width: u32,
-    height: u32,
-) -> Result<(), JsValue> {
+        restore_source_gamma22,
+    } = options;
     with_gpu_runtime(|gpu_runtime| {
         let existing = COMPOSITOR_RUNTIME.with(|runtime| {
             let borrow = runtime.try_borrow().map_err(|_| {
@@ -772,18 +771,31 @@ fn upload_video_frame_texture_inner(
             )
         })?;
 
+        let context = &gpu_runtime.context;
+        let correct = restore_source_gamma22 && context.supports_surface_rendering();
+        let write = |texture: &wgpu::Texture| {
+            if correct {
+                gpu_runtime
+                    .video_upload
+                    .borrow_mut()
+                    .write(context, &source, texture, width, height)
+            } else {
+                write_video_frame_to_texture(context, &source, texture, width, height)
+            }
+        };
         if let Some(existing) = existing {
-            write_video_frame_to_texture(&gpu_runtime.context, &source, &existing, width, height)?;
+            write(&existing)?;
             return Ok(());
         }
 
-        let texture = import_video_frame_texture(
-            &gpu_runtime.context,
-            &source,
-            width,
-            height,
-            "compositor-upload-video-frame-texture",
-        )?;
+        const LABEL: &str = "compositor-upload-video-frame-texture";
+        let texture = if correct {
+            let texture = context.create_render_texture(width, height, LABEL);
+            write(&texture)?;
+            texture
+        } else {
+            import_video_frame_texture(context, &source, width, height, LABEL)?
+        };
         COMPOSITOR_RUNTIME.with(|runtime| {
             let mut borrow = runtime.try_borrow_mut().map_err(|_| {
                 JsValue::from_str("Compositor became busy while committing a video texture")
@@ -1524,6 +1536,7 @@ struct UploadVideoFrameOptions {
     source: web_sys::VideoFrame,
     width: u32,
     height: u32,
+    restore_source_gamma22: bool,
 }
 
 fn parse_upload_video_frame_options(value: JsValue) -> Result<UploadVideoFrameOptions, JsValue> {
@@ -1536,5 +1549,8 @@ fn parse_upload_video_frame_options(value: JsValue) -> Result<UploadVideoFrameOp
         source: read_video_frame_property(&object, "source")?,
         width: read_u32_property(&object, "width")?,
         height: read_u32_property(&object, "height")?,
+        restore_source_gamma22: Reflect::get(&object, &JsValue::from_str("restoreSourceGamma22"))?
+            .as_bool()
+            .unwrap_or(false),
     })
 }

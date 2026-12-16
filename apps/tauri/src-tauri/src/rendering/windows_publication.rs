@@ -574,7 +574,6 @@ fn import_and_convert(
         source,
         release_event,
     } = publication;
-    runtime.release_native_luma(&texture_id);
     if let PublicationSource::Planar {
         resource,
         layer,
@@ -608,26 +607,22 @@ fn import_and_convert(
             .device()
             .create_command_encoder(&gpu::wgpu::CommandEncoderDescriptor::default());
         let nv12 = texture.format() == gpu::wgpu::TextureFormat::NV12;
-        let full_range = nv12 && planes.reserved & 1 != 0;
-        let keep_luma = full_range
-            && runtime.native_luma.len() < 8
+        let p010 = texture.format() == gpu::wgpu::TextureFormat::P010;
+        let full_range = planes.reserved & 1 != 0;
+        let keep_luma = (nv12 || p010)
             && super::state::native_publication_owner(&texture_id)
-                .and_then(|owner| runtime.native_luma_requests.get_mut(owner))
-                .is_some_and(|request| {
-                    if request.deadline <= std::time::Instant::now()
-                        || request.publications_left == 0
-                    {
-                        return false;
-                    }
-                    request.publications_left -= 1;
-                    true
-                });
+                .is_some_and(|owner| runtime.analysis_luma_owners.contains(owner));
         let luma = keep_luma.then(|| {
-            runtime
+            let format = if nv12 && full_range {
+                gpu::wgpu::TextureFormat::R8Unorm
+            } else {
+                gpu::wgpu::TextureFormat::R16Float
+            };
+            runtime.compositor.reusable_frame_luma(&texture_id, width, height, format).unwrap_or_else(|| runtime
                 .context
                 .device()
                 .create_texture(&gpu::wgpu::TextureDescriptor {
-                    label: Some("native-cold-luma"),
+                    label: Some("native-frame-analysis-luma"),
                     size: gpu::wgpu::Extent3d {
                         width,
                         height,
@@ -636,11 +631,11 @@ fn import_and_convert(
                     mip_level_count: 1,
                     sample_count: 1,
                     dimension: gpu::wgpu::TextureDimension::D2,
-                    format: gpu::wgpu::TextureFormat::R8Unorm,
+                    format,
                     usage: gpu::wgpu::TextureUsages::RENDER_ATTACHMENT
                         | gpu::wgpu::TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],
-                })
+                }))
         });
         runtime.yuv_converter.encode_publication(
             &runtime.context,
@@ -649,6 +644,7 @@ fn import_and_convert(
             &imported.uv,
             &output,
             full_range,
+            p010,
             luma.as_ref(),
         );
         encoder.transition_resources(
@@ -665,16 +661,12 @@ fn import_and_convert(
         // retirement here so preparing the next stereo pair never waits for
         // presentation of the current scene (which can itself await capture).
         drop(completion);
-        if let Some(luma) = luma {
-            let id = format!("native-luma:{}:{}", planes.generation, texture_id);
-            runtime
-                .compositor
-                .upsert_texture(id.clone(), luma, width, height);
-            runtime.native_luma.insert(texture_id.clone(), id);
-        }
         runtime
             .compositor
-            .upsert_texture(texture_id, output, width, height);
+            .upsert_texture(texture_id.clone(), output, width, height);
+        if let Some(luma) = luma {
+            runtime.compositor.set_native_frame_luma(&texture_id, luma);
+        }
         return Ok(());
     }
     let PublicationSource::SharedPlanes {

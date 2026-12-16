@@ -35,6 +35,8 @@ export interface DecodeStrategy {
 		readonly primary: number;
 		readonly secondary: number;
 	};
+	/** Source color interpretation supplied by the format provider for SDR WebCodecs playback. */
+	readonly webSdrColorSpace?: VideoColorSpaceInit;
 }
 
 export interface MediaFormatRegistration {
@@ -66,12 +68,6 @@ export type DecodedFrame =
 			readonly kind: "native-texture";
 			readonly textureId: string;
 	  });
-
-/** One-shot, full-range 8-bit Y references for the exact published stereo pair. */
-export interface NativeLumaPair {
-	readonly textures: readonly [front: string, rear: string];
-	release(): Promise<void>;
-}
 
 export interface DualTrackFrame {
 	readonly primary?: DecodedFrame;

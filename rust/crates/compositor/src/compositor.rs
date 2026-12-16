@@ -30,6 +30,7 @@ const BLIT_SHADER_SOURCE: &str = include_str!("shaders/blit.wgsl");
 const GLOBE_SHADER_SOURCE: &str = include_str!("shaders/globe.wgsl");
 const MOTION_SHADER_SOURCE: &str = include_str!("shaders/motion.wgsl");
 const HELMET_SHADER_SOURCE: &str = include_str!("shaders/helmet.wgsl");
+const FRAME_LUMA_PREFIX: &str = "__decoded_y:";
 
 pub struct RenderFrameOptions<'a, 'surface> {
     pub frame: &'a FrameDescriptor,
@@ -1110,6 +1111,11 @@ impl Compositor {
             clear: crate::CanvasClearDescriptor { color: [0.0; 4] },
             items: Vec::new(),
         };
+        let resolved_passes = if submission.passes.iter().any(|pass| pass.frame_luma_weights.is_some()) {
+            Some(self.resolve_prepare_luma(submission)?)
+        } else {
+            None
+        };
         self.effects.begin_frame();
         let start = self.program.pending_count();
         let mut encoder =
@@ -1123,7 +1129,7 @@ impl Compositor {
             &mut encoder,
             &frame,
             &source,
-            &submission.passes,
+            resolved_passes.as_deref().unwrap_or(&submission.passes),
             submission.source_width,
             submission.source_height,
             auxiliary.as_ref(),
@@ -1214,6 +1220,50 @@ impl Compositor {
         // pixels that frame descriptors still reference.
         self.texture_pool.take(&texture);
         self.textures.upsert(id, texture, width, height);
+    }
+
+    pub fn set_native_frame_luma(&mut self, id: &str, luma: wgpu::Texture) {
+        self.textures.set_luma(id, luma);
+    }
+
+    pub fn reusable_frame_luma(&self, id: &str, width: u32, height: u32, format: wgpu::TextureFormat) -> Option<wgpu::Texture> {
+        let plane = self.textures.get(id)?.luma()?;
+        (plane.width() == width && plane.height() == height && plane.format() == format).then(|| plane.clone())
+    }
+
+    fn resolve_prepare_luma(
+        &self,
+        submission: &crate::ProgramPassSubmission,
+    ) -> Result<Vec<EffectPass>, CompositorError> {
+        let mut passes = submission.passes.clone();
+        for pass in &mut passes {
+            let Some(offsets) = pass.frame_luma_weights else { continue };
+            let aux_id = if self.resolve_pass_aux(pass.namespace(), pass).is_some() {
+                pass.aux_texture_id.as_deref()
+            } else {
+                submission.aux_texture_id.as_deref()
+            };
+            for binding in &mut pass.textures {
+                let (id, offset) = match binding.texture.kind {
+                    ResourceRefKind::FrameSource => (Some(submission.source_texture_id.as_str()), offsets[0]),
+                    ResourceRefKind::FrameAux => (aux_id, offsets[1]),
+                    _ => continue,
+                };
+                let Some(id) = id.filter(|id| {
+                    self.textures.get(id).and_then(|entry| entry.luma()).is_some()
+                }) else {
+                    continue;
+                };
+                let weights_slot = pass.packed_params.as_mut()
+                    .and_then(|params| params.get_mut(offset..offset.saturating_add(3)))
+                    .ok_or_else(|| CompositorError::ProgramResource(
+                        format!("'{}' has no analysis luma coefficient slots", pass.shader),
+                    ))?;
+                binding.texture = ResourceRef::named(format!("{FRAME_LUMA_PREFIX}{id}"));
+                weights_slot.copy_from_slice(&[1.0, 0.0, 0.0]);
+            }
+        }
+        Ok(passes)
     }
     pub fn register_lut3d_asset(
         &mut self,
@@ -2096,6 +2146,11 @@ impl Compositor {
                 let id = id.ok_or_else(|| {
                     CompositorError::ProgramResource("resource reference has no id".into())
                 })?;
+                if let Some(source) = id.strip_prefix(FRAME_LUMA_PREFIX) {
+                    return self.textures.get(source)
+                        .and_then(|texture| texture.luma().cloned())
+                        .ok_or_else(|| CompositorError::MissingTexture { texture_id: id.to_owned() });
+                }
                 let key = resource_key(namespace, id);
                 self.resolve_named_texture(&key)
                     .or_else(|| {

@@ -9,6 +9,8 @@ use masks::MaskFeatherPipeline;
 use serde::Deserialize;
 use wasm_bindgen::{JsCast, JsValue, prelude::wasm_bindgen};
 
+use crate::video_upload::VideoUploadCorrection;
+
 #[wasm_bindgen(inline_js = r#"
 let capturedDevice = null;
 let originalRequestDevice = null;
@@ -66,6 +68,7 @@ pub(crate) struct GpuRuntime {
     pub(crate) context: GpuContext,
     pub(crate) effects: EffectPipeline,
     pub(crate) masks: MaskFeatherPipeline,
+    pub(crate) video_upload: RefCell<VideoUploadCorrection>,
 }
 
 thread_local! {
@@ -110,6 +113,7 @@ pub async fn initialize_gpu() -> Result<(), JsValue> {
             context,
             effects,
             masks,
+            video_upload: RefCell::default(),
         }));
     });
 

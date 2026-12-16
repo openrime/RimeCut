@@ -870,85 +870,32 @@ pub fn gpu_release_texture(
     Ok(())
 }
 
-/// Request an owned Y reference for the startup publications of each stereo decoder.
+/// Set demand for normalized Y alongside RGB for these decoder owners.
 #[tauri::command]
-pub fn gpu_arm_native_luma(state: State<'_, RenderState>, media_ids: [String; 2]) -> bool {
+pub fn gpu_set_analysis_luma(
+    state: State<'_, RenderState>,
+    media_ids: Vec<String>,
+    enabled: bool,
+) -> bool {
     #[cfg(target_os = "windows")]
     {
         let mut guard = state.gpu.lock();
         let Some(runtime) = guard.as_mut() else {
             return false;
         };
-        let now = std::time::Instant::now();
-        runtime
-            .native_luma_requests
-            .retain(|_, request| request.deadline > now && request.publications_left != 0);
-        if runtime.native_luma_requests.len() >= 8 || runtime.native_luma.len() >= 8 {
-            return false;
-        }
-        let deadline = now + std::time::Duration::from_secs(5);
         for id in media_ids {
-            // Prewarm can publish a candidate that is discarded before the
-            // first stereo prepare. Preserve both of the startup candidates.
-            runtime.native_luma_requests.insert(id, super::state::NativeLumaRequest {
-                deadline,
-                publications_left: 2,
-            });
+            if enabled {
+                runtime.analysis_luma_owners.insert(id);
+            } else {
+                runtime.analysis_luma_owners.remove(&id);
+            }
         }
         true
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (state, media_ids);
+        let _ = (state, media_ids, enabled);
         false
-    }
-}
-
-/// Resolve both exact RGB publications before transferring the one-shot reference.
-#[tauri::command]
-pub fn gpu_take_native_luma(
-    state: State<'_, RenderState>,
-    texture_ids: [String; 2],
-) -> Option<[String; 2]> {
-    #[cfg(target_os = "windows")]
-    {
-        let mut guard = state.gpu.lock();
-        let runtime = guard.as_mut()?;
-        drain_windows_publications(&state, runtime).ok()?;
-        let [front, rear] = texture_ids;
-        let pair = if front != rear
-            && runtime.native_luma.contains_key(&front)
-            && runtime.native_luma.contains_key(&rear)
-        {
-            Some([
-                runtime.native_luma.remove(&front)?,
-                runtime.native_luma.remove(&rear)?,
-            ])
-        } else {
-            None
-        };
-        let owners = [&front, &rear].map(|id| super::state::native_publication_owner(id));
-        for owner in owners.into_iter().flatten() {
-            runtime.native_luma_requests.remove(owner);
-        }
-        let unused = runtime
-            .native_luma
-            .keys()
-            .filter(|id| {
-                super::state::native_publication_owner(id)
-                    .is_some_and(|owner| owners.contains(&Some(owner)))
-            })
-            .cloned()
-            .collect::<Vec<_>>();
-        for id in unused {
-            runtime.release_native_luma(&id);
-        }
-        pair
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = (state, texture_ids);
-        None
     }
 }
 

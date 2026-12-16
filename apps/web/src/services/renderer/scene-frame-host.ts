@@ -12,6 +12,7 @@ import {
 	peekGaugeChannels,
 } from "@/lib/gauge/data-service";
 import type { MediaAsset } from "@/lib/media/types";
+import { usesX5SourceGamma22 } from "@/lib/media/video-upload-transfer";
 import type {
 	FrameReadback,
 	PrepareTextureRegistration,
@@ -94,7 +95,7 @@ import {
 	type GaugeNodeParams,
 } from "./nodes/gauge-node";
 import {
-	canProbePanoramaLuma,
+	needsPanoramaAnalysisLuma,
 	getRendererVideoCache,
 } from "./video-cache-resolver";
 import type { RendererVideoFrame } from "./video-cache-resolver";
@@ -331,6 +332,7 @@ function transparentPlaceholderDescriptor(
 function sampleTextureDescriptor(
 	id: string,
 	sample: DecodedSample,
+	restoreSourceGamma22: boolean,
 ): SourceTextureDescriptor {
 	if (sample.kind === "native-texture") {
 		if (typeof sample.textureId !== "string" || sample.textureId.length === 0) {
@@ -357,6 +359,7 @@ function sampleTextureDescriptor(
 			source: sample.source as VideoFrame,
 			width: sample.width,
 			height: sample.height,
+			...(restoreSourceGamma22 ? { restoreSourceGamma22 } : {}),
 		};
 	}
 	return {
@@ -379,9 +382,9 @@ async function acquireVideoSample({
 	sourceTime,
 	asset,
 	exact,
-	retainLuma,
+	analysisLuma,
 }: {
-	retainLuma?: boolean;
+	analysisLuma?: boolean;
 	occurrenceId: string;
 	/** Surface that consumes these pixels; see `sourceInstanceKey`. */
 	sourceOwner: string;
@@ -405,7 +408,7 @@ async function acquireVideoSample({
 		// so an occurrence-only key lets a cover seek, or the preview's own
 		// playback, replace pixels an already-prepared frame still references.
 		instanceKey: sourceInstanceKey(sourceOwner, occurrenceId),
-		...(retainLuma ? { retainLuma } : {}),
+		analysisLuma,
 	};
 	// Playback/non-exact requests go through getFrameAt, which dispatches by
 	// playback state: sync while playing (NEVER seeks, returns null while the
@@ -480,7 +483,12 @@ async function acquireVideoSamples({
 					sourceTime: entry.sourceTime,
 					asset,
 					exact,
-					retainLuma: !exact && canProbePanoramaLuma(asset),
+					analysisLuma:
+						!exact &&
+						needsPanoramaAnalysisLuma(
+							asset,
+							entry.params?.["panorama.stitchMode"],
+						),
 				});
 				// null = "not decoded yet" on the non-exact path: skip this clip
 				// for the current frame; the materializer renders its default
@@ -680,12 +688,14 @@ function auxDescriptor({
 	source,
 	width,
 	height,
+	restoreSourceGamma22,
 }: {
 	providerResources: Map<string, TextureUploadDescriptor>;
 	id: string;
 	source: unknown;
 	width: number;
 	height: number;
+	restoreSourceGamma22: boolean;
 }): void {
 	const frame =
 		typeof source === "object" && source !== null
@@ -700,6 +710,7 @@ function auxDescriptor({
 					source: frame.source as VideoFrame,
 					width,
 					height,
+					...(restoreSourceGamma22 ? { restoreSourceGamma22 } : {}),
 				});
 				return;
 			case "external":
@@ -742,7 +753,14 @@ function auxDescriptor({
 	providerResources.set(
 		id,
 		videoFrame
-			? { kind: "video-frame", id, source: source as VideoFrame, width, height }
+			? {
+					kind: "video-frame",
+					id,
+					source: source as VideoFrame,
+					width,
+					height,
+					...(restoreSourceGamma22 ? { restoreSourceGamma22 } : {}),
+				}
 			: {
 					kind: "external",
 					id,
@@ -882,6 +900,7 @@ function materializeProviderOutput({
 					source,
 					width,
 					height,
+					restoreSourceGamma22: usesX5SourceGamma22(asset),
 				});
 				clean.auxTextureId = id;
 				auxTextures.push({
@@ -1398,10 +1417,10 @@ function prepareSourceTextureRequest(
 }
 
 /** Host descriptor for a texture the provider resolved during prepare. */
-function prepareTextureDescriptor({
-	id,
-	frame,
-}: PrepareTextureRegistration): TextureUploadDescriptor {
+function prepareTextureDescriptor(
+	{ id, frame }: PrepareTextureRegistration,
+	restoreSourceGamma22 = false,
+): TextureUploadDescriptor {
 	switch (frame.kind) {
 		case "native-texture":
 			return {
@@ -1419,6 +1438,7 @@ function prepareTextureDescriptor({
 				source: frame.source,
 				width: frame.width,
 				height: frame.height,
+				...(restoreSourceGamma22 ? { restoreSourceGamma22 } : {}),
 			};
 		case "external":
 			return {
@@ -1560,6 +1580,7 @@ async function buildContributions({
 		if (builtinAux.length > 0) builtin.auxTextures = builtinAux;
 		const entryContribution: JsonRecord = { ...builtin };
 		if (entry.type === "video" && asset) {
+			const restoreSourceGamma22 = usesX5SourceGamma22(asset);
 			const context = contributionContext({
 				entry,
 				mediaAsset: asset,
@@ -1580,12 +1601,6 @@ async function buildContributions({
 			// registers no handler; a provider that needs readbacks or a CPU
 			// solve does its work here so `buildRenderFrame` stays data-only.
 			const sample = decodedSamples.get(entry.occurrenceId);
-			const rear =
-				sample && sample.kind !== "placeholder" ? sample.pairedRear : undefined;
-			const nativeLumaIds =
-				sample?.kind === "native-texture" && rear?.kind === "native-texture"
-					? ([sample.textureId, rear.textureId] as const)
-					: undefined;
 			const sampleSeconds =
 				sample && Number.isFinite(sample.timestamp)
 					? sample.timestamp
@@ -1618,12 +1633,6 @@ async function buildContributions({
 			}
 			await injectionDispatcher.dispatchAsync("render.prepareFrame", {
 				sourceFrame: sample?.kind === "placeholder" ? null : (sample ?? null),
-				...(nativeLumaIds
-					? {
-							takeNativeLumaPair: async () =>
-								getRendererVideoCache().takeNativeLumaPair?.(nativeLumaIds),
-						}
-					: {}),
 				...(sample?.kind === "video-frame" && sample.source
 					? { sourceVideoFrame: sample.source as VideoFrame }
 					: {}),
@@ -1784,6 +1793,7 @@ async function buildContributions({
 											source: front,
 											width: source.width,
 											height: source.height,
+											...(restoreSourceGamma22 ? { restoreSourceGamma22 } : {}),
 											preparedFor: {
 												id: scopedSourceId,
 												source: source.source,
@@ -1795,6 +1805,7 @@ async function buildContributions({
 											source: rear,
 											width: aux.frame.width,
 											height: aux.frame.height,
+											...(restoreSourceGamma22 ? { restoreSourceGamma22 } : {}),
 											preparedFor: {
 												id: scope + aux.id,
 												source: aux.frame.source,
@@ -1866,7 +1877,10 @@ async function buildContributions({
 				...(options.runProgramPasses
 					? {
 							registerPrepareTexture: (texture: PrepareTextureRegistration) => {
-								const descriptor = prepareTextureDescriptor(texture);
+								const descriptor = prepareTextureDescriptor(
+									texture,
+									restoreSourceGamma22,
+								);
 								if (prepareTextureIds.has(descriptor.id)) return;
 								prepareTextureIds.add(descriptor.id);
 								prepareTextures.push(descriptor);
@@ -2239,9 +2253,11 @@ async function materializeGauge(
 function videoTexture({
 	texture,
 	sample,
+	restoreSourceGamma22,
 }: {
 	texture: SceneTextureRequest;
 	sample?: DecodedSample;
+	restoreSourceGamma22: boolean;
 }): SourceTextureDescriptor | null {
 	if (!sample) {
 		// Not decoded yet this frame (cold pipeline entry during playback):
@@ -2250,7 +2266,7 @@ function videoTexture({
 		// exact path (paused/export/cover) reports failures as errors.
 		return null;
 	}
-	return sampleTextureDescriptor(texture.id, sample);
+	return sampleTextureDescriptor(texture.id, sample, restoreSourceGamma22);
 }
 
 type Canvas2dSceneSurface = {
@@ -2710,6 +2726,7 @@ function createSceneTextureMaterializers({
 				const descriptor = videoTexture({
 					texture,
 					sample: decodedSamples.get(texture.occurrenceId),
+					restoreSourceGamma22: usesX5SourceGamma22(asset),
 				});
 				// Not decoded this frame: keep the 1:1 descriptor contract with a
 				// transparent placeholder — the compositor renders the clip as an

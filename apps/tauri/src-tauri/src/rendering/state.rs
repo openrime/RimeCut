@@ -120,17 +120,10 @@ impl RenderState {
 }
 
 #[cfg(target_os = "windows")]
-pub(super) struct NativeLumaRequest {
-    pub deadline: std::time::Instant,
-    pub publications_left: u8,
-}
-
-#[cfg(target_os = "windows")]
 pub(super) fn native_publication_owner(texture_id: &str) -> Option<&str> {
-    texture_id
-        .strip_prefix("video:")?
-        .rsplit_once(":frame:")
-        .map(|(owner, _)| owner)
+    let id = texture_id.strip_prefix("video:")?;
+    id.strip_suffix(":frame")
+        .or_else(|| id.rsplit_once(":frame:").map(|(owner, _)| owner))
 }
 
 pub struct RenderRuntime {
@@ -147,9 +140,7 @@ pub struct RenderRuntime {
     #[cfg(target_os = "windows")]
     pub planar_generations: HashMap<String, u64>,
     #[cfg(target_os = "windows")]
-    pub(super) native_luma_requests: HashMap<String, NativeLumaRequest>,
-    #[cfg(target_os = "windows")]
-    pub(super) native_luma: HashMap<String, String>,
+    pub(super) analysis_luma_owners: std::collections::HashSet<String>,
     #[cfg(target_os = "windows")]
     pub(super) planar_imports:
         HashMap<(usize, u32), super::windows_publication::ImportedPlanarTexture>,
@@ -161,17 +152,9 @@ pub struct RenderRuntime {
 #[cfg(target_os = "android")]
 use gpu::native_codec as native_gpu;
 impl RenderRuntime {
-    #[cfg(target_os = "windows")]
-    pub(super) fn release_native_luma(&mut self, texture_id: &str) {
-        if let Some(id) = self.native_luma.remove(texture_id) {
-            self.compositor.release_texture(&id);
-        }
-    }
-
     pub fn release_texture(&mut self, texture_id: &str) {
         #[cfg(target_os = "windows")]
         {
-            self.release_native_luma(texture_id);
             self.planar_imports
                 .retain(|_, imported| imported.owner != texture_id);
         }
@@ -238,9 +221,7 @@ impl RenderRuntime {
             #[cfg(target_os = "windows")]
             planar_generations: HashMap::new(),
             #[cfg(target_os = "windows")]
-            native_luma_requests: HashMap::new(),
-            #[cfg(target_os = "windows")]
-            native_luma: HashMap::new(),
+            analysis_luma_owners: Default::default(),
             #[cfg(target_os = "windows")]
             planar_imports: HashMap::new(),
             #[cfg(target_os = "windows")]

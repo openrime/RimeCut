@@ -23,6 +23,10 @@ pub struct EffectPass {
     pub uniforms: HashMap<String, UniformValue>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub packed_params: Option<Vec<f32>>,
+    /// RGB coefficient offsets for primary and rear analysis inputs.
+    /// Resolved only for offscreen preparation with exact frame textures.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame_luma_weights: Option<[usize; 2]>,
     /// Read-only f32 calibration block bound to every declared `calibration`
     /// slot. Opacity is provider-owned; the host only normalizes the empty
     /// payload to "no calibration supplied".

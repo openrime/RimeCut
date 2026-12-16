@@ -7,6 +7,7 @@ import {
 	onRenderPerfFrameComplete,
 	recordWasmFrameProfile,
 } from "@/lib/diagnostics/render-perf";
+import { needsGamma22UploadInverse } from "@/lib/media/video-upload-transfer";
 import { compositionSampler } from "@/lib/status-bar/raf-sampler";
 import { injectionDispatcher } from "@/lib/plugins/dispatcher";
 import { LatestPresentQueue } from "../latest-present-queue";
@@ -46,6 +47,7 @@ type VideoFrameCacheEntry = {
 	source: VideoFrame;
 	width: number;
 	height: number;
+	restoreSourceGamma22: boolean;
 	preparedFor?: string;
 };
 
@@ -1271,11 +1273,15 @@ export class WasmCompositor {
 		}
 		const previous = this.cache.get(texture.id);
 		const source = texture.preparedFor?.source ?? texture.source;
+		const restoreSourceGamma22 =
+			texture.restoreSourceGamma22 === true &&
+			needsGamma22UploadInverse(texture.source);
 		if (
 			previous?.kind === "video-frame" &&
 			previous.source === source &&
 			previous.width === texture.width &&
-			previous.height === texture.height
+			previous.height === texture.height &&
+			previous.restoreSourceGamma22 === restoreSourceGamma22
 		) {
 			incrementCounter({ name: "textureCacheHit" });
 			return;
@@ -1287,6 +1293,7 @@ export class WasmCompositor {
 			source,
 			width: texture.width,
 			height: texture.height,
+			restoreSourceGamma22,
 		};
 		if (!texture.preparedFor) {
 			const preparedId = this.preparedVideoIds.get(texture.id);
@@ -1297,6 +1304,7 @@ export class WasmCompositor {
 				prepared.source === source &&
 				prepared.width === texture.width &&
 				prepared.height === texture.height &&
+				prepared.restoreSourceGamma22 === restoreSourceGamma22 &&
 				this.wasm.promoteVideoFrameTexture?.(preparedId, texture.id)
 			) {
 				this.cache.set(texture.id, entry);
@@ -1315,6 +1323,7 @@ export class WasmCompositor {
 			source: texture.source,
 			width: texture.width,
 			height: texture.height,
+			...(restoreSourceGamma22 ? { restoreSourceGamma22 } : {}),
 		});
 		incrementCounter({ name: "textureUpload" });
 		incrementCounter({

@@ -287,6 +287,8 @@ export type VideoFrameTextureDescriptor = {
 	source: VideoFrame;
 	width: number;
 	height: number;
+	/** Source policy for the browser's gamma 2.2 to sRGB upload. */
+	readonly restoreSourceGamma22?: boolean;
 	/** A private upload made from a clone of the decoder's original sample. */
 	readonly preparedFor?: { readonly id: string; readonly source: VideoFrame };
 };

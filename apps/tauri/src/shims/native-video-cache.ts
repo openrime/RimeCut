@@ -8,12 +8,7 @@ import {
 	MEDIA_THUMBNAIL_HEADER_BYTES,
 	MEDIA_THUMBNAIL_MAX_DIMENSION,
 } from "../tauri/native-codec-protocol.generated";
-import type {
-	DecodedFrame,
-	MediaSource,
-	NativeLumaPair,
-	RimeCutPlatform,
-} from "@rimecut/api";
+import type { DecodedFrame, MediaSource, RimeCutPlatform } from "@rimecut/api";
 import { getCurrentPlatform } from "@/lib/plugins/platform";
 import { occurrenceOfSourceInstanceKey } from "@rimecut/api/plugin";
 import { sourceOwnerOfInstanceKey } from "@rimecut/api/plugin";
@@ -155,7 +150,11 @@ function saveNativePathRegistry(registry: Map<string, string>): void {
 export class NativeVideoCache {
 	private readonly invoke: typeof invokeNative;
 	private readonly cacheIdentity = ++nextNativeCacheIdentity;
-	private readonly requestedLuma = new WeakMap<OpenedMedia, Promise<boolean>>();
+	private readonly analysisLuma = new WeakMap<
+		OpenedMedia,
+		{ enabled: boolean; ready: Promise<boolean> }
+	>();
+	private readonly lumaOwners = new Set<string>();
 
 	constructor(
 		invoke: typeof invokeNative = invokeNative,
@@ -168,8 +167,9 @@ export class NativeVideoCache {
 			frame: CachedFrame,
 			info: OpenedMedia,
 		) => Promise<void> = async () => {},
-		private readonly armLuma: (
-			mediaIds: readonly [string, string],
+		private readonly setAnalysisLuma: (
+			mediaIds: readonly string[],
+			enabled: boolean,
 		) => Promise<boolean> = async () => false,
 	) {
 		this.invoke = invoke;
@@ -313,31 +313,12 @@ export class NativeVideoCache {
 		reconcile();
 	}
 
-	async takeNativeLumaPair(
-		textureIds: readonly [string, string],
-	): Promise<NativeLumaPair | undefined> {
-		if (this.platform !== "windows") return undefined;
-		const textures = await invokeCommand<readonly [string, string] | null>(
-			"gpu_take_native_luma",
-			{ textureIds },
-		).catch(() => null);
-		if (!textures) return undefined;
-		return {
-			textures,
-			release: async () => {
-				await Promise.allSettled(
-					textures.map((id) => this.releaseNativeTexture(id)),
-				);
-			},
-		};
-	}
-
 	getFrameAt(request: {
 		mediaId: string;
 		source: MediaSource;
 		time: number;
 		instanceKey?: string;
-		retainLuma?: boolean;
+		analysisLuma?: boolean;
 	}): Promise<CachedFrame | null> {
 		if (this.sessionsSuspended) return Promise.resolve(null);
 		return this.trackSessionRead(this.readFrameAt(request));
@@ -349,13 +330,13 @@ export class NativeVideoCache {
 			source,
 			time,
 			instanceKey,
-			retainLuma,
+			analysisLuma,
 		}: {
 			mediaId: string;
 			source: MediaSource;
 			time: number;
 			instanceKey?: string;
-			retainLuma?: boolean;
+			analysisLuma?: boolean;
 		},
 		waitForFrame = false,
 	): Promise<CachedFrame | null> {
@@ -368,30 +349,35 @@ export class NativeVideoCache {
 		const nativeTime = framePolicy.quantizedTimeSeconds;
 
 		if (this.platform === "windows") {
-			if (retainLuma) {
-				let pending = this.requestedLuma.get(info);
-				if (!pending) {
-					const rearId = this.pairedTracks.get(sessionKey);
-					const rear = rearId ? this.opened.get(rearId) : undefined;
-					if (rear) {
-						pending = this.armLuma([info.nativeMediaId, rear.nativeMediaId])
-							.catch(() => false)
-							.then((armed) => {
-								if (!armed) this.requestedLuma.delete(info);
-								return armed;
-							});
-						this.requestedLuma.set(info, pending);
-					}
-				}
-				await pending;
-				if (this.opened.get(sessionKey) !== info) return null;
-			}
+			const refresh = await this.updateAnalysisLuma(
+				sessionKey,
+				info,
+				analysisLuma,
+			);
+			if (this.opened.get(sessionKey) !== info) return null;
 			if (this.playbackActive && !this.scrubbing && !waitForFrame) {
 				// Realtime preparation consumes the held resource without awaiting
 				// a cold/newer decode. One pending request per owner keeps native
 				// work bounded; its completion invalidates the next preview frame.
 				this.getWindowsFrameAtSync({ sessionKey, info, time, nativeTime });
 				return this.frameCache.get(sessionKey) ?? null;
+			}
+			if (
+				refresh &&
+				this.frameCache.get(sessionKey)?.kind === "native-texture"
+			) {
+				await this.pendingDecodes.get(sessionKey);
+				if (this.opened.get(sessionKey) !== info) return null;
+				// A paused frame can predate the mode change. Republish its
+				// exact PTS with the new luma demand before using it again.
+				this.getWindowsFrameAtSync({
+					sessionKey,
+					info,
+					time,
+					nativeTime,
+					refreshLuma: true,
+				});
+				await this.pendingDecodes.get(sessionKey);
 			}
 			// The sync path serves the preview canvas, which must never block.
 			// Async callers (export) need the requested frame: returning the
@@ -475,6 +461,45 @@ export class NativeVideoCache {
 		return frame;
 	}
 
+	private async updateAnalysisLuma(
+		sessionKey: string,
+		info: OpenedMedia,
+		enabled: boolean | undefined,
+	): Promise<boolean> {
+		if (enabled === undefined) return false;
+		const previous = this.analysisLuma.get(info);
+		if (previous?.enabled === enabled || (!previous && !enabled)) {
+			await previous?.ready;
+			return false;
+		}
+		const rearKey = this.pairedTracks.get(sessionKey);
+		const rear = rearKey ? this.opened.get(rearKey) : undefined;
+		if (!rear) return false;
+		const mediaIds = [info.nativeMediaId, rear.nativeMediaId];
+		const ready = Promise.resolve(previous?.ready).then(async () => {
+			if (this.opened.get(sessionKey) !== info) return false;
+			if (enabled) {
+				for (const id of mediaIds) this.lumaOwners.add(id);
+			}
+			const ok = await this.setAnalysisLuma(mediaIds, enabled).catch(
+				() => false,
+			);
+			if (ok && !enabled) {
+				for (const id of mediaIds) this.lumaOwners.delete(id);
+			}
+			return ok;
+		});
+		const request = { enabled, ready };
+		this.analysisLuma.set(info, request);
+		const ok = await ready;
+		if (!ok && this.analysisLuma.get(info) === request) {
+			// Retry enable after GPU startup. A failed disable still owns demand.
+			if (previous?.enabled) this.analysisLuma.set(info, previous);
+			else this.analysisLuma.delete(info);
+		}
+		return ok && enabled && this.analysisLuma.get(info) === request;
+	}
+
 	private syncPrefetchedHead(sessionKey: string): void {
 		const head = this.decodedQueues.get(sessionKey)?.[0];
 		if (head) this.prefetchedFrames.set(sessionKey, head);
@@ -500,7 +525,9 @@ export class NativeVideoCache {
 			this.decodedQueues.get(sessionKey) ??
 			new PlaybackScheduler<CachedFrame>();
 		const trackCount = this.pairedTracks.has(sessionKey) ? 2 : 1;
-		const bytesPerPair = info.width * info.height * 4 * trackCount;
+		// Account for the optional R8/R16Float plane using the larger format.
+		const bytesPerPixel = this.analysisLuma.get(info)?.enabled ? 6 : 4;
+		const bytesPerPair = info.width * info.height * bytesPerPixel * trackCount;
 		const budgetOwner = `${this.cacheIdentity}:${sessionKey}`;
 		const depth = nativePlaybackQueueDepth(budgetOwner, bytesPerPair);
 		this.playbackQueueDepths.set(sessionKey, depth);
@@ -551,12 +578,14 @@ export class NativeVideoCache {
 		time,
 		nativeTime,
 		prefetch = false,
+		refreshLuma = false,
 	}: {
 		sessionKey: string;
 		info: OpenedMedia;
 		time: number;
 		nativeTime: number;
 		prefetch?: boolean;
+		refreshLuma?: boolean;
 	}): CachedFrame | null {
 		// A completed frame becomes visible synchronously, while the independent
 		// decode pump keeps up to three later stereo outputs buffered. Queue
@@ -564,7 +593,7 @@ export class NativeVideoCache {
 		const queue =
 			this.decodedQueues.get(sessionKey) ??
 			new PlaybackScheduler<CachedFrame>();
-		if (!prefetch && queue.length) {
+		if (!refreshLuma && !prefetch && queue.length) {
 			let selected = -1;
 			for (let index = 0; index < queue.length; index++) {
 				if (this.isFrameValid({ frame: queue[index], time, info })) {
@@ -612,7 +641,11 @@ export class NativeVideoCache {
 			this.pumpNativeDecodeQueue(sessionKey, info);
 		}
 		const cached = this.frameCache.get(sessionKey);
-		if (cached && this.isFrameValid({ frame: cached, time, info })) {
+		if (
+			!refreshLuma &&
+			cached &&
+			this.isFrameValid({ frame: cached, time, info })
+		) {
 			if (!prefetch) this.pumpNativeDecodeQueue(sessionKey, info);
 			return cached;
 		}
@@ -628,8 +661,9 @@ export class NativeVideoCache {
 			const demand = this.playbackSchedule.decodeDemand({
 				sought: this.soughtOwners.has(sessionKey),
 			});
-			const sequential = demand.sequential && cached !== undefined;
-			const exact = demand.exact;
+			const sequential =
+				!refreshLuma && demand.sequential && cached !== undefined;
+			const exact = refreshLuma || demand.exact;
 			const decode = async (
 				media: OpenedMedia,
 				decodeTime = nativeTime,
@@ -1004,17 +1038,17 @@ export class NativeVideoCache {
 		source,
 		time = 0,
 		instanceKey,
-		retainLuma,
+		analysisLuma,
 	}: {
 		mediaId: string;
 		source: MediaSource;
 		time?: number;
 		instanceKey?: string;
-		retainLuma?: boolean;
+		analysisLuma?: boolean;
 	}): Promise<boolean> {
 		const frame = await this.trackSessionRead(
 			this.readFrameAt(
-				{ mediaId, source, time, instanceKey, retainLuma },
+				{ mediaId, source, time, instanceKey, analysisLuma },
 				true,
 			),
 		);
@@ -1547,6 +1581,9 @@ export class NativeVideoCache {
 		const close = (async () => {
 			let retirementFailure: unknown;
 			if (this.platform === "windows") {
+				if (this.lumaOwners.delete(nativeMediaId)) {
+					await this.setAnalysisLuma([nativeMediaId], false).catch(() => false);
+				}
 				// Retire publication dependencies before destroying the decoder.
 				const releases = await Promise.allSettled(
 					["frame", "frame:0", "frame:1"].map((slot) =>
@@ -1920,5 +1957,6 @@ export const videoCache = new NativeVideoCache(
 				"native playback pair publication failed",
 			);
 	},
-	(mediaIds) => invokeCommand<boolean>("gpu_arm_native_luma", { mediaIds }),
+	(mediaIds, enabled) =>
+		invokeCommand<boolean>("gpu_set_analysis_luma", { mediaIds, enabled }),
 );

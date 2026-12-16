@@ -50,6 +50,14 @@ Audit limitation: the independent CLI in-process Rust render mapping reads docum
 
 Scene acquisition snapshots each decoded frame once per occurrence. That same object, including `pairedRear`, is passed through readback draining to both render.prepareFrame and deferred pre-transform pass resolution; asynchronous cache advancement cannot substitute the rear for a different front. Placeholder samples expose null. The existing decoder/frame lifetime owns the borrowed pair and asynchronous captures retain their explicit clones/leases.
 
+### WebCodecs video upload and analysis luma
+
+The compositor uses the browser's uploaded RGB directly in preview, prepared textures, alternate surfaces and Worker export. The browser upload uses its sRGB destination, including any transfer conversion the browser performs. The decoder can receive the format provider's SDR source-color settings before upload.
+
+An offscreen analysis pass can request decoded luma through the primary and rear coefficient offsets in `frameLumaWeights`. The compositor resolves this against the exact textures in the submission, including prefetched frames. The Windows planar host can attach normalized decoder Y to its corresponding RGB texture. Replacing or releasing the frame also releases the attached Y. DISFLOW and XFeat use BT.709 weights whenever they sample RGB for analysis. Output surfaces use the composed RGB through their existing display and encoding paths.
+
+X5 footage identified by INSV camera metadata can restore source RGB code values after WebGPU upload. For the Full BT.709 NV12 or I420 output with an unspecified transfer, the shared GPU upload decodes sRGB and encodes Gamma 2.2 before texture sampling. Both stereo eyes and prefetched textures use the same policy. RIMV uses its WebCodecs color configuration and the browser-uploaded RGB directly.
+
 A `render.prepareFrame` handler that cannot produce a required frame input may throw `RenderFailure` with code `frame-preparation-failed`. The host rejects the frame before resolving render passes, rather than silently omitting the requested result. Worker transport preserves the diagnostic; preview pauses and reports it, and export acknowledges the frame action as failed. Other handler errors remain isolated.
 
 RendererManager owns `previewSurface`, the shared Worker preview attachment state; Preview drives its attach/release lifecycle and capability failure memory. Playback queries that same state's ready owner for decode clock and warmup routing rather than duplicating scene/backend eligibility. Pending, detached, failed or replaced owners do not qualify as attached Worker decode owners. Preview still owns scene/backend/readback eligibility and renders through the existing main fallback when Worker is unavailable.

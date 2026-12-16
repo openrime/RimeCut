@@ -220,7 +220,7 @@ pub struct D3d12PlanarTextureLease {
     pub fence_value: u64,
     pub generation: u64,
     pub array_layer: u32,
-    /// Bit 0 declares full-range NV12. Zero retains limited-range conversion.
+    /// Bit 0 declares full range for the planar picture. Zero means limited range.
     pub reserved: u32,
 }
 

@@ -104,6 +104,9 @@ export class EditorCore {
 
 		videoCache.attach({
 			getTimelineVideos: collectVideos,
+			getWebSdrColorSpace: (mediaId) =>
+				this.media.getAssets().find((asset) => asset.id === mediaId)
+					?.decodeStrategy?.webSdrColorSpace,
 			subscribe: (cb) => {
 				const unsubs = [
 					this.timeline.subscribe(cb),
