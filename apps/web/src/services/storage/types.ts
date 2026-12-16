@@ -96,6 +96,8 @@ export interface MediaAssetData {
 	/** Non-file sources retain their identity; file bytes live in OPFS. */
 	source?: PersistedMediaSource;
 	lastModified: number;
+	/** Container video codec FourCC/name captured at import when available. */
+	videoCodec?: string;
 	width?: number;
 	height?: number;
 	/** Stored dimension axes; absent means legacy/Web display dimensions. */

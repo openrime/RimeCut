@@ -1,4 +1,9 @@
 import { createPromiseResolvers } from "@/utils/promise";
+import {
+	createVideoDecoder,
+	probeVideoDecoderConfig,
+} from "@rimecut/provider-web-codec/prores";
+import type { CodecVideoDecoder } from "@rimecut/provider-web-codec/prores";
 import { PlaybackScheduler } from "./playback-scheduler";
 /**
  * PairedProducer — F0.3-0.5 unified dual-track decode + sync + gate.
@@ -79,15 +84,26 @@ const BACKWARD_JUMP_TOLERANCE_US = 5_000;
 
 let pipelineSeq = 0;
 
-/** NV12 bytes per FIFO entry (pair in dual-track mode) incl. driver padding. */
+/** Maximum decoded frame bytes per FIFO entry, including driver padding. */
 function pairedBytesPerFrame(
 	config0: VideoDecoderConfig,
 	config1: VideoDecoderConfig | null,
 ): number {
-	const w = config0.codedWidth ?? 1920;
-	const h = config0.codedHeight ?? 1080;
-	const bytesPerFrame = Math.ceil(w * h * 1.5 * 1.15);
-	return bytesPerFrame * (config1 === null ? 1 : 2);
+	return (
+		decodedFrameBytes(config0) +
+		(config1 === null ? 0 : decodedFrameBytes(config1))
+	);
+}
+
+function decodedFrameBytes(config: VideoDecoderConfig): number {
+	const width = config.codedWidth ?? 1920;
+	const height = config.codedHeight ?? 1080;
+	const isProres = ["apco", "apcs", "apcn", "apch", "ap4h", "ap4x"].includes(
+		config.codec,
+	);
+	// 12-bit 4:4:4 with alpha uses four 16-bit planes in TurboRes.
+	const bytesPerPixel = isProres ? 8 : 1.5;
+	return Math.ceil(width * height * bytesPerPixel * 1.15);
 }
 
 /** Compute the paired FIFO hard cap from GPU budget and per-pair frame size. */
@@ -95,14 +111,16 @@ function computeFifoCap(
 	config0: VideoDecoderConfig,
 	config1: VideoDecoderConfig | null,
 ): number {
-	const w = config0.codedWidth ?? 1920;
-	const h = config0.codedHeight ?? 1080;
+	const isProres = [config0, config1].some(
+		(config) =>
+			config !== null &&
+			["apco", "apcs", "apcn", "apch", "ap4h", "ap4x"].includes(config.codec),
+	);
 	// §4.2 F3a: NV12 = w×h×1.5 + 15% driver padding (alignment, metadata).
 	// The legacy `w * h * 3` was 2× over-estimate → halved fifoCap.
-	const bytesPerFrame = Math.ceil(w * h * 1.5 * 1.15);
-	const bytesPerPair = bytesPerFrame * (config1 === null ? 1 : 2);
+	const bytesPerPair = pairedBytesPerFrame(config0, config1);
 	const budgetFrames = Math.floor(getGpuMemoryBudget() / bytesPerPair);
-	return Math.max(FIFO_FLOOR, budgetFrames);
+	return Math.max(isProres ? 1 : FIFO_FLOOR, budgetFrames);
 }
 
 // ── Types ────────────────────────────────────────────────────────────────
@@ -156,7 +174,7 @@ async function resolveDecoderConfig(
 				? { ...base }
 				: { ...base, hardwareAcceleration: mode };
 		try {
-			const support = await VideoDecoder.isConfigSupported(config);
+			const support = await probeVideoDecoderConfig(config);
 			if (support.supported) {
 				if (label !== (base.hardwareAcceleration ?? "default")) {
 					console.warn(
@@ -219,8 +237,8 @@ interface StagingSlot {
 // ── Class ────────────────────────────────────────────────────────────────
 
 export class PairedProducer {
-	private decoder0: VideoDecoder | null = null;
-	private decoder1: VideoDecoder | null = null;
+	private decoder0: CodecVideoDecoder | null = null;
+	private decoder1: CodecVideoDecoder | null = null;
 	private iterator0: AsyncGenerator<EncodedVideoChunk, void, unknown> | null =
 		null;
 	private iterator1: AsyncGenerator<EncodedVideoChunk, void, unknown> | null =
@@ -1363,7 +1381,7 @@ export class PairedProducer {
 		this.onFatalDecoderError?.(error);
 	}
 
-	private async createDecoder(trackIndex: 0 | 1): Promise<VideoDecoder> {
+	private async createDecoder(trackIndex: 0 | 1): Promise<CodecVideoDecoder> {
 		const baseConfig = trackIndex === 0 ? this.config0 : this.config1;
 		if (baseConfig === null) {
 			throw new Error(
@@ -1380,7 +1398,7 @@ export class PairedProducer {
 		if (this.disposed || decoderGeneration !== this.decoderGeneration) {
 			throw new DOMException("Decoder setup was cancelled", "AbortError");
 		}
-		const decoder = new VideoDecoder({
+		const decoder = createVideoDecoder(config, {
 			output: (frame: VideoFrame) => {
 				if (decoderGeneration !== this.decoderGeneration) {
 					trackClose(frame);
@@ -1411,7 +1429,7 @@ export class PairedProducer {
 
 	private async flushDecodersAtEos(): Promise<void> {
 		const decoders = [this.decoder0, this.decoder1].filter(
-			(decoder): decoder is VideoDecoder =>
+			(decoder): decoder is CodecVideoDecoder =>
 				decoder !== null && decoder.state === "configured",
 		);
 		await Promise.all(decoders.map((decoder) => decoder.flush()));

@@ -4,6 +4,12 @@ import {
 	type InputVideoTrack,
 	VideoSample,
 } from "mediabunny";
+import {
+	createVideoDecoder,
+	ensureProresDecoder,
+	isProresCodec,
+} from "./prores";
+import type { CodecVideoDecoder } from "./prores";
 
 /**
  * Independent filmstrip decoder. Submits only the sync packet at/before the
@@ -11,7 +17,7 @@ import {
  * Callers own returned samples and must serialize calls, then dispose the reader.
  */
 export class KeyframeDecoder {
-	private decoder: VideoDecoder | null = null;
+	private decoder: CodecVideoDecoder | null = null;
 	private pending: { frame: VideoFrame | null; error: Error | null } | null =
 		null;
 	private disposed = false;
@@ -31,9 +37,11 @@ export class KeyframeDecoder {
 	static async tryCreate(
 		track: InputVideoTrack,
 	): Promise<KeyframeDecoder | null> {
-		if (typeof VideoDecoder === "undefined") return null;
 		const config = await track.getDecoderConfig();
 		if (!config) return null;
+		if (!isProresCodec(config.codec) && typeof VideoDecoder === "undefined")
+			return null;
+		if (isProresCodec(config.codec)) ensureProresDecoder();
 		const sink = new EncodedPacketSink(track);
 		return new KeyframeDecoder(
 			sink,
@@ -110,10 +118,10 @@ export class KeyframeDecoder {
 		}
 	}
 
-	private getOrInitDecoder(): VideoDecoder | null {
+	private getOrInitDecoder(): CodecVideoDecoder | null {
 		if (this.decoder) return this.decoder;
 		try {
-			this.decoder = new VideoDecoder({
+			this.decoder = createVideoDecoder(this.config, {
 				output: (frame) => {
 					const p = this.pending;
 					if (!p) {

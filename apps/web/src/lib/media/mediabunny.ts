@@ -4,6 +4,7 @@ import {
 	ALL_FORMATS,
 	type VideoCodec,
 } from "mediabunny";
+import { ensureProresDecoder } from "@rimecut/provider-web-codec/prores";
 import { createTimelineAudioBuffer } from "@/lib/media/audio";
 import type { SceneTracks } from "@/lib/timeline";
 import type { MediaAsset } from "@/lib/media/types";
@@ -21,6 +22,27 @@ export type VideoFileProbe = {
 	/** Clockwise rotation from container metadata (0, 90, 180, 270). */
 	rotation: number;
 };
+
+/** Container metadata only; does not instantiate a decoder or consume pictures. */
+export async function probeVideoCodec(
+	source: MediaAsset["source"],
+): Promise<VideoCodec | null> {
+	ensureProresDecoder();
+	const input = new Input({
+		source: mediaInputSourceAdapter.create(source),
+		formats: ALL_FORMATS,
+	});
+	try {
+		const track = await input.getPrimaryVideoTrack();
+		if (track?.codec === "prores") {
+			const config = await track.getDecoderConfig();
+			if (!config || !(await track.canDecode())) return "prores";
+		}
+		return track?.codec ?? null;
+	} finally {
+		input.dispose();
+	}
+}
 
 /** Container-only orientation probe: native decoding need not be Web-decodable. */
 export async function probeVideoRotation({
@@ -56,6 +78,7 @@ export async function probeVideoFile({
 }: {
 	source: MediaAsset["source"];
 }): Promise<VideoFileProbe> {
+	ensureProresDecoder();
 	const input = new Input({
 		source: mediaInputSourceAdapter.create(source),
 		formats: ALL_FORMATS,

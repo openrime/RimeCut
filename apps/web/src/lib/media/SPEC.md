@@ -21,6 +21,8 @@ The extension is host-owned project metadata, not a media source descriptor or R
 
 ## Public Entry Points and Sources
 
+MediaBunny registers `@mediabunny/prores` before codec capability probes; imported ProRes files can therefore be identified without decoding their frames.
+
 Sources belong to [API pipelines](../../../../../packages/api/src/pipelines.ts): file, native-path, app-container-path, content-uri.
 [input-source.ts](input-source.ts) provides create, readBlob, createDisplayUrl, getSize, readRange, and optional readRanges.
 Web supports only file; other sources throw explicitly and are not coerced into Blob or path strings.

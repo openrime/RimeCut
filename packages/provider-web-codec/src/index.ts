@@ -37,14 +37,14 @@ export function buildWebCodecBackend(
 			platform,
 			decode: {
 				available: true,
-				codecs: ["h264", "hevc"],
+				codecs: ["h264", "hevc", "prores"],
 				sourceKinds:
 					platform === "web"
 						? ["file"]
 						: ["file", "native-path", "app-container-path", "content-uri"],
 				gpuInterop: "none",
 				dualTrack: true,
-				path: "WebCodecs",
+				path: "WebCodecs / TurboRes ProRes WASM CPU",
 			},
 			encode: {
 				available: true,

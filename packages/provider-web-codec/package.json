@@ -39,6 +39,11 @@
 			"types": "./src/keyframe-decoder.ts",
 			"import": "./src/keyframe-decoder.ts",
 			"default": "./src/keyframe-decoder.ts"
+		},
+		"./prores": {
+			"types": "./src/prores.ts",
+			"import": "./src/prores.ts",
+			"default": "./src/prores.ts"
 		}
 	},
 	"files": [
@@ -56,6 +61,8 @@
 		"typescript": "^5.8.3"
 	},
 	"dependencies": {
-		"mediabunny": "^1.66.0"
+		"@mediabunny/prores": "1.66.8",
+		"mediabunny": "^1.66.0",
+		"turbores": "1.2.7"
 	}
 }

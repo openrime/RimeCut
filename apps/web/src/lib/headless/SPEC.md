@@ -38,6 +38,7 @@ Worker panorama preparation reports GPU program support from the compositor. Pro
 [runtime-session-acquisition.ts](runtime-session-acquisition.ts) acquires lease, session, then media, publishing only after completion.
 On cancellation/failure it disposes the unpublished session first and releases the lease in finally; publication transfers ownership to the caller.
 The actual caller [editor-provider.tsx](../../components/providers/editor-provider.tsx) unbinds and cleans up in the same order.
+Before session acquisition, editor-provider probes legacy video assets without stored codec metadata. The project-document adapter enriches only the decoded codec field of matching canonical media references; scene data, authored fields, and other metadata remain authoritative. A ProRes track selects the complete per-project codec/GPU pair: native Apple on macOS/iOS, public WebCodecs/TurboRes elsewhere. The setting preference is retained in user preferences and restored for projects without ProRes.
 The handler tracks media references, surface/compositor, preview/tracking resources, and export jobs by session.
 Surface attach/detach uses a serial lifecycle, and rendering queues per session, avoiding interleaving late attach with replacement/release.
 Closing a session cancels its jobs, waits for in-flight renders, drains scene resources, then releases compositor, media references, and session.

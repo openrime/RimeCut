@@ -8,6 +8,8 @@ parent: web-app
 
 # Video Occurrences and Decode Caching
 
+Paired preview retains its existing owner, backpressure and output-pair lifecycle for ProRes while routing ProRes chunks through a per-stream TurboRes WASM decoder; MediaBunny keyframe sampling uses its matching registered TurboRes decoder. Decoded frames preserve timestamps, visible geometry, color metadata and a browser-supported profile format. Decoder reset/disposal drains queued work and releases frame memory. Mixed ProRes/HEVC projects choose one codec/GPU pair before opening the session: native on Apple and Public Web on other platforms.
+
 ## Responsibilities and Non-Goals
 
 VideoCache in `service.ts` owns pipelines, Inputs, initialization coalescing, seek scheduling, and subscription notifications.

@@ -11,6 +11,7 @@
  */
 
 import type { Input, InputVideoTrack } from "mediabunny";
+import { ensureProresDecoder } from "@rimecut/provider-web-codec/prores";
 import { probeGpuMemoryBudget } from "./gpu-budget";
 import { PairedDemuxerBackend } from "./paired-demuxer-backend";
 import { PairedProducer } from "./paired-producer";
@@ -85,6 +86,7 @@ export async function initPipeline({
 	// P2.1: detect GPU memory class before constructing PairedProducer so
 	// computeFifoCap uses the probed budget (cached after the first call).
 	await probeGpuMemoryBudget();
+	ensureProresDecoder();
 
 	const videoTracks = await input.getVideoTracks();
 	if (videoTracks.length === 0) {

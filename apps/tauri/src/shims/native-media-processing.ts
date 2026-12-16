@@ -21,11 +21,13 @@ import { ensureAllPlugins } from "@/lib/plugins/loader";
 import { mediaFormatRegistry } from "@/lib/plugins/format-registry";
 import { getCurrentPlatform } from "@/lib/plugins/platform";
 import { featureRegistry } from "@/lib/plugins/registry";
+import { projectDecodePreferenceForMedia } from "@/lib/codecs/project-codec-policy";
 import type { MediaAsset, MediaType } from "@/lib/media/types";
 import {
 	probeVideoDisplayGeometry,
 	probeVideoFile,
 	probeVideoRotation,
+	probeVideoCodec,
 } from "@/lib/media/mediabunny";
 import { registerVideoPosterBackgroundTask } from "@/lib/media/video-poster";
 import { generateImageThumbnailFromBlob } from "@/lib/media/image-thumbnail";
@@ -45,6 +47,28 @@ async function persistFile(sourcePath: string): Promise<string> {
 }
 
 export interface ProcessedMediaAsset extends MediaAsset {}
+
+async function applyProjectProresCodecPolicy(
+	videoCodec: string | undefined,
+): Promise<void> {
+	if (videoCodec !== "prores") return;
+	const decode = featureRegistry.getCodecBackendRouter().getSnapshot().decode;
+	const preference = projectDecodePreferenceForMedia({
+		platform: getCurrentPlatform(),
+		media: [{ videoCodec }],
+		configured: decode.configured,
+	});
+	if (
+		decode.selected !== preference &&
+		!(await featureRegistry.selectCodecBackend("decode", preference))
+	) {
+		throw new Error(
+			"Unable to activate the " +
+				preference +
+				" codec/GPU pair for ProRes media",
+		);
+	}
+}
 
 /** Recover old Native imports with coded pixels and an already persisted poster. */
 export async function restoreMediaAssetBackgroundTasks(
@@ -420,6 +444,7 @@ export async function processMediaAssets({
 		let height: number | undefined;
 		let fps: number | undefined;
 		let hasAudio: boolean | undefined;
+		let videoCodec: string | undefined;
 		let rotation: number | undefined;
 		let dimensionSpace: MediaAsset["dimensionSpace"];
 		const id = generateUUID();
@@ -434,6 +459,12 @@ export async function processMediaAssets({
 				width = result.width;
 				height = result.height;
 			} else if (fileType === "video") {
+				try {
+					videoCodec = (await probeVideoCodec(source)) ?? undefined;
+					await applyProjectProresCodecPolicy(videoCodec);
+				} catch (error) {
+					console.debug("[processing] container codec probe deferred:", error);
+				}
 				if (
 					nativeSourcePath &&
 					!recording &&
@@ -503,6 +534,8 @@ export async function processMediaAssets({
 				} else {
 					try {
 						const videoData = await probeVideoFile({ source });
+						videoCodec ??= videoData.codec ?? undefined;
+						await applyProjectProresCodecPolicy(videoCodec);
 						duration = videoData.duration;
 						width = videoData.width;
 						height = videoData.height;
@@ -594,6 +627,7 @@ export async function processMediaAssets({
 				height,
 				fps,
 				hasAudio,
+				videoCodec,
 				rotation,
 				...pluginMetadata,
 				dimensionSpace,
