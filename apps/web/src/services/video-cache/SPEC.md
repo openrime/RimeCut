@@ -56,6 +56,7 @@ FIFOs fairly share GPU budgets, with separate caps on pending decode; discard/re
 The cache returns borrowed producer views, without transferring VideoFrame ownership; consumers retaining pixels across frames must create their own snapshots.
 When paused and not scrubbing/seeking, the cache releases look-ahead and the decoder and keeps the displayed frame. After a successful dual-track timeline preview seek, one decoder pair and its bounded look-ahead can remain warm for up to 400 ms. Playback within that window continues from the current pair. An idle timeout releases the decoder and look-ahead.
 Configuration probing tries prefer-hardware, no-preference, prefer-software, reporting unsupported only if all fail.
+Decoder reconstruction and feed progress are asynchronous across capability adapters. Lifecycle tests wait for observable decoder creation, submitted packets or feed EOS before emitting fake output, without depending on a fixed number of microtasks.
 Seek times out after 8000 ms, diagnosing and unblocking awaiters without guaranteeing a target frame at timeout.
 Initialization failure records a failed key and returns missing frames; only clearing the pipeline/replacing the source permits another initialization attempt.
 Fatal decoder errors clear only the current-generation pipeline, preventing old decoders from killing new sessions.
