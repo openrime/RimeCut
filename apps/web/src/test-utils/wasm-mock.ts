@@ -377,7 +377,6 @@ const wasmStub = () => ({
 	registerPluginShader: () => {
 		throw new Error("WASM mock: registerPluginShader not available in tests");
 	},
-	takeFrameReadbacks: async () => [],
 	resetProgramResources: () => undefined,
 	releaseCompositor: () => undefined,
 	releaseScopeTap: () => undefined,

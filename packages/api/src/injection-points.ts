@@ -16,6 +16,7 @@ import type {
 	MediaProbeContext,
 	MediaSource,
 	PrepareTextureRegistration,
+	NativeGpuProgramStep,
 	ProgramPassSubmission,
 } from "./pipelines";
 import type { MovementPreset } from "./movement";
@@ -305,12 +306,6 @@ export interface RenderPrepareContext {
 	/** Host-submission index for this scene frame, monotonic per process. */
 	readonly frameIndex: number;
 	/**
-	 * Readbacks declared by previous submissions, oldest first. The host polls
-	 * the compositor once per frame, so every provider sees the same bytes and
-	 * no provider can drain another's readback.
-	 */
-	readonly readbacks: readonly FrameReadback[];
-	/**
 	 * Run provider-declared passes for THIS frame in their own submission and
 	 * return the readbacks they declared. Providers use it when a CPU solve
 	 * must see the current source frame before the render passes are resolved
@@ -319,6 +314,7 @@ export interface RenderPrepareContext {
 	 */
 	readonly submitPreparePasses?: (
 		passes: ProgramPassSubmission["passes"],
+		nativeGpuStep?: NativeGpuProgramStep,
 	) => Promise<readonly FrameReadback[]>;
 	/**
 	 * Host-internal: register a texture the provider already resolved for THIS

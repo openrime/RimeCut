@@ -221,11 +221,6 @@ export interface CompositorService {
 	renderForExport?(frame: unknown, timestampSecs: number): Promise<void>;
 	getLastRenderedFrame?(): unknown;
 	/**
-	 * Drain readbacks a previous submission declared through the shared
-	 * pass protocol. Same shape on native and Web.
-	 */
-	takeFrameReadbacks?(): Promise<readonly FrameReadback[]>;
-	/**
 	 * Release the named GPU resources a provider owns ("" clears all).
 	 * `surfaceId` (host surface scope) targets only that surface's copy of the
 	 * namespace; without it the reset is occurrence-wide across surfaces.
@@ -248,6 +243,24 @@ export interface CompositorService {
 	): Promise<readonly FrameReadback[]>;
 }
 
+/**
+ * The host queues the first pass list, the native plugin operation, and the
+ * second pass list in that order on the same GPU queue.
+ *
+ * Each list starts its own compositor pass chain from the submission's
+ * original source texture. Carry intermediate results between lists through
+ * explicitly named resources.
+ */
+export interface NativeGpuProgramStep {
+	/** Number of passes submitted before invoking the operation. */
+	readonly afterPasses: number;
+	readonly pluginId: string;
+	readonly operation: string;
+	readonly namespace: string;
+	/** Names of buffers with `nativeInterop: true` on their first declaration. */
+	readonly buffers: readonly string[];
+}
+
 /** One provider pass list submitted outside the frame chain. */
 export interface ProgramPassSubmission {
 	/** Occurrence key whose source texture the passes see as `frame-source`. */
@@ -261,6 +274,8 @@ export interface ProgramPassSubmission {
 	readonly auxTextureId?: string;
 	/** Data-only pass records, identical to `buildRenderFrame` output. */
 	readonly passes: readonly Readonly<Record<string, unknown>>[];
+	/** Native-only queue handoff. Both pass lists must omit readbacks. */
+	readonly nativeGpuStep?: NativeGpuProgramStep;
 }
 
 export type StabilizerMode = "offline" | "online" | "semi-online";

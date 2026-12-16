@@ -1116,23 +1116,6 @@ pub async fn run_program_passes(submission: JsValue) -> Result<js_sys::Array, Js
     map_program_readbacks(pending).await
 }
 
-#[wasm_bindgen(js_name = takeFrameReadbacks)]
-pub async fn take_frame_readbacks() -> Result<js_sys::Array, JsValue> {
-    // A cold caller (codec switch, provider teardown before the first frame)
-    // has no session and therefore no readbacks. Anything else stays an error:
-    // mapping failures below are real and must surface.
-    let pending = COMPOSITOR_RUNTIME.with(|runtime| {
-        let mut borrow = runtime
-            .try_borrow_mut()
-            .map_err(|_| JsValue::from_str("Compositor is busy while draining readbacks"))?;
-        Ok::<_, JsValue>(match borrow.as_mut() {
-            Some(runtime) => runtime.compositor.take_pending_readbacks(),
-            None => Vec::new(),
-        })
-    })?;
-    map_program_readbacks(pending).await
-}
-
 async fn map_program_readbacks(
     pending: Vec<compositor::PendingReadback>,
 ) -> Result<js_sys::Array, JsValue> {

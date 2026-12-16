@@ -23,6 +23,7 @@ import type { DualLensCalibration } from "@rimecut/media-telemetry";
 import type {
 	CodecBackendPreference,
 	FrameReadback,
+	NativeGpuProgramStep,
 	RimeCutPlatform,
 	ShaderBindingDecl,
 	ShaderStage,
@@ -112,6 +113,8 @@ export type PanoramaResourceDecl =
 			readonly sizeBytes: number;
 			readonly persistent?: boolean;
 			readonly zeroInitialize?: boolean;
+			/** Allocate for native plugin access. Set on the first declaration. */
+			readonly nativeInterop?: boolean;
 	  };
 
 export type PanoramaPassTarget =
@@ -260,7 +263,7 @@ export interface PanoramaStitchRuntime {
 	isAvailable(): boolean;
 	/**
 	 * Shared async preparation, run before this frame's passes are resolved.
-	 * Readbacks declared by the previous submission arrive here.
+	 * Use `ctx.submitPreparePasses` to read GPU data during preparation.
 	 */
 	prepareFrame?(ctx: PanoramaStitchPrepareContext): void | Promise<void>;
 	/** Capture one buffered successor without changing the presented-frame state. */
@@ -330,8 +333,6 @@ export interface PanoramaStitchPrepareContext {
 	readonly requestedStitchMode: string;
 	/** Host submission index. */
 	readonly frameIndex: number;
-	/** Readbacks from previous submissions, oldest first. */
-	readonly readbacks: readonly FrameReadback[];
 	/**
 	 * Run passes for THIS frame in their own submission and return the
 	 * readbacks they declared. Same-frame preparation uses it: capture the
@@ -341,6 +342,7 @@ export interface PanoramaStitchPrepareContext {
 	 */
 	readonly submitPreparePasses?: (
 		passes: readonly PanoramaRenderPass[],
+		nativeGpuStep?: NativeGpuProgramStep,
 	) => Promise<readonly FrameReadback[]>;
 	/**
 	 * Full per-frame inputs for THIS frame, identical in shape to the object
@@ -482,8 +484,6 @@ export interface PanoramaRuntimeInitContext {
 	readonly loadWebGpuInferenceRuntime?: () => Promise<unknown>;
 	/** Publish provider-neutral runtime data to host-owned diagnostics UI. */
 	readonly reportTelemetry?: (telemetry: PanoramaRuntimeTelemetry) => void;
-	/** Drain readbacks declared by previous shared-pass submissions. */
-	readonly takeFrameReadbacks?: () => Promise<readonly FrameReadback[]>;
 	/**
 	 * Release this provider's named GPU resources (host-owned). `surfaceId`
 	 * targets only that host surface's copy of the namespace; without it the
@@ -498,6 +498,14 @@ export interface PanoramaRuntimeInitContext {
 		command: string,
 		payload: Uint8Array,
 	) => Promise<Uint8Array>;
+	/** Run a native GPU extension using buffers declared with `nativeInterop` on this surface. */
+	readonly invokeNativeGpuProgram?: (
+		pluginId: string,
+		operation: string,
+		namespace: string,
+		buffers: readonly string[],
+		surfaceId?: string | null,
+	) => Promise<void>;
 }
 /**
  * `compute.panorama.stitch/v1` — turn dual-lens fisheye frames into a

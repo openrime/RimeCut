@@ -5,21 +5,20 @@
 //! named resources, and declared readbacks come back with caller-chosen spans.
 //!
 //! These tests drive real GPU work: pixels and buffer words are read back
-//! through `take_program_readbacks`, so a wrong binding layout, a wrong
+//! through explicit program submissions, so a wrong binding layout, a wrong
 //! resource key or a broken chain shows up as wrong bytes — never as a
 //! source-string or mock assertion.
 //!
 //! Two host rules the harness enforces:
-//! * `encode_frame_to_texture` returns the command buffer; it must be
-//!   submitted before any readback is taken, otherwise the map never
-//!   completes. [`submit_frame`] is the only way these tests render.
 //! * On Windows the suite runs on D3D12 and says so (no skip, no Vulkan
 //!   fallback): the native product path is D3D12, so a Vulkan pass would
 //!   claim coverage the shipped host does not have.
 
 use std::collections::HashMap;
 
-use compositor::{Compositor, FrameDescriptor, FrameItemDescriptor, LayerDescriptor};
+use compositor::{
+    Compositor, FrameDescriptor, FrameItemDescriptor, LayerDescriptor, ProgramPassSubmission,
+};
 use effects::{
     BindingDecl, BindingKind, EffectBindingData, EffectPass, PassCopy, PassOp, PassResourceDecl,
     PassStorageBinding, PassTarget, PassTextureBinding, ProgramTextureFormat, ReadbackFormat,
@@ -426,6 +425,7 @@ fn chain_hook(id: &str) -> PassResourceDecl {
         size_bytes: 4,
         persistent: false,
         zero_initialize: true,
+        native_interop: false,
     }
 }
 
@@ -440,23 +440,37 @@ fn readback_spec(id: &str, size: Option<u64>) -> ReadbackSpec {
     }
 }
 
-/// Encode **and submit** one frame, then drain the readbacks.
-///
-/// Discarding the returned command buffer leaves the readback staging buffers
-/// unmapped forever (`map_async` never completes), which is exactly the
-/// hang this helper exists to prevent.
-fn submit_frame(
+fn program_submission(frame: &FrameDescriptor) -> ProgramPassSubmission {
+    let FrameItemDescriptor::Layer(layer) = &frame.items[0] else {
+        unreachable!("test frame must have a source layer");
+    };
+    ProgramPassSubmission {
+        instance_key: "probe".into(),
+        frame_index: frame.frame_index,
+        source_texture_id: layer.texture_id.clone(),
+        source_width: frame.width,
+        source_height: frame.height,
+        aux_texture_id: None,
+        passes: layer.pre_transform_passes.clone(),
+        time: frame.time,
+    }
+}
+
+fn submit_passes(
     compositor: &mut Compositor,
     context: &GpuContext,
     frame: &FrameDescriptor,
 ) -> Vec<ReadbackResult> {
+    compositor
+        .run_program_passes(context, &program_submission(frame))
+        .expect("program submission readbacks")
+}
+
+fn submit_frame(compositor: &mut Compositor, context: &GpuContext, frame: &FrameDescriptor) {
     let (_output, commands) = compositor
         .encode_frame_to_texture(context, frame)
         .expect("encode frame");
     context.queue().submit([commands]);
-    compositor
-        .take_program_readbacks(context)
-        .expect("readbacks")
 }
 
 fn find<'a>(readbacks: &'a [ReadbackResult], id: &str) -> &'a ReadbackResult {
@@ -600,7 +614,7 @@ fn fragment_pass_writes_declared_target_and_reads_back_pixels() {
         ..Default::default()
     };
     let frame = frame_with_passes(vec![pass]);
-    let readbacks = submit_frame(&mut compositor, &context, &frame);
+    let readbacks = submit_passes(&mut compositor, &context, &frame);
     let copied = find(&readbacks, "copied");
     assert_eq!(
         copied.bytes.len(),
@@ -653,6 +667,7 @@ fn compute_pass_dispatches_and_reads_back_declared_buffer_span() {
             size_bytes: 16,
             persistent: false,
             zero_initialize: true,
+            native_interop: false,
         }],
         storage: vec![PassStorageBinding {
             group: 0,
@@ -670,7 +685,7 @@ fn compute_pass_dispatches_and_reads_back_declared_buffer_span() {
         ..Default::default()
     };
     let frame = frame_with_passes(vec![pass]);
-    let readbacks = submit_frame(&mut compositor, &context, &frame);
+    let readbacks = submit_passes(&mut compositor, &context, &frame);
     let value = find(&readbacks, "out");
     assert_eq!(value.bytes.len(), 16, "declared byte span is exact");
     assert_eq!(words(&value.bytes), vec![10, 11, 12, 13]);
@@ -721,7 +736,7 @@ fn later_pass_reads_earlier_named_target_in_the_same_submission() {
         ..Default::default()
     };
     let frame = frame_with_passes(vec![stage_one, stage_two]);
-    let readbacks = submit_frame(&mut compositor, &context, &frame);
+    let readbacks = submit_passes(&mut compositor, &context, &frame);
     let doubled = find(&readbacks, "doubled");
     assert_pixel(&doubled.bytes, 0, 0, [0, 0, 32, 255], "chain multiplicand");
     assert_pixel(
@@ -828,7 +843,7 @@ fn named_intermediates_are_scoped_by_namespace() {
     };
 
     let frame = frame_with_passes(vec![write_left, write_right, copy_left, copy_right]);
-    let readbacks = submit_frame(&mut compositor, &context, &frame);
+    let readbacks = submit_passes(&mut compositor, &context, &frame);
     let left = find(&readbacks, "left-shared");
     let right = find(&readbacks, "right-shared");
     assert_pixel(
@@ -896,7 +911,7 @@ fn consecutive_implicit_chain_passes_do_not_alias() {
         chain_gain(0.5, "chain-b"),
         park,
     ]);
-    let readbacks = submit_frame(&mut compositor, &context, &frame);
+    let readbacks = submit_passes(&mut compositor, &context, &frame);
     let chained = find(&readbacks, "chained");
     assert_pixel(
         &chained.bytes,
@@ -973,7 +988,7 @@ fn legacy_direct_signature_runs_through_the_shared_registry() {
         ..Default::default()
     };
     let frame = frame_with_passes(vec![pass]);
-    let readbacks = submit_frame(&mut compositor, &context, &frame);
+    let readbacks = submit_passes(&mut compositor, &context, &frame);
     let legacy = find(&readbacks, "legacy");
     // (0, 0) = source (0, 0, 64) * 0.25 + bias 0.25 on r/g/b.
     assert_pixel(&legacy.bytes, 0, 0, [64, 64, 80, 255], "legacy layout");
@@ -1022,7 +1037,7 @@ fn declared_calibration_binding_carries_the_full_payload() {
         ..Default::default()
     };
     let frame = frame_with_passes(vec![pass_at("calib-low", 0.0), pass_at("calib-high", 36.0)]);
-    let readbacks = submit_frame(&mut compositor, &context, &frame);
+    let readbacks = submit_passes(&mut compositor, &context, &frame);
 
     let expected_at = |base: usize| {
         [
@@ -1078,6 +1093,7 @@ fn buffer_readback_honours_declared_offset_and_span() {
             size_bytes: 16,
             persistent: false,
             zero_initialize: true,
+            native_interop: false,
         }],
         storage: vec![PassStorageBinding {
             group: 0,
@@ -1095,7 +1111,7 @@ fn buffer_readback_honours_declared_offset_and_span() {
         ..Default::default()
     };
     let frame = frame_with_passes(vec![pass]);
-    let readbacks = submit_frame(&mut compositor, &context, &frame);
+    let readbacks = submit_passes(&mut compositor, &context, &frame);
     let tail = find(&readbacks, "words-tail");
     assert_eq!(tail.bytes.len(), 8, "declared span, not the whole buffer");
     assert_eq!(
@@ -1133,6 +1149,7 @@ fn buffer_readback_returns_unaligned_spans_verbatim() {
             size_bytes: 16,
             persistent: false,
             zero_initialize: true,
+            native_interop: false,
         }],
         storage: vec![PassStorageBinding {
             group: 0,
@@ -1150,7 +1167,7 @@ fn buffer_readback_returns_unaligned_spans_verbatim() {
         ..Default::default()
     };
     let frame = frame_with_passes(vec![pass]);
-    let readbacks = submit_frame(&mut compositor, &context, &frame);
+    let readbacks = submit_passes(&mut compositor, &context, &frame);
     let mid = find(&readbacks, "words-mid");
     // Words 10, 11, 12, 13 little-endian, bytes [2..8).
     assert_eq!(mid.bytes, vec![0, 0, 11, 0, 0, 0]);
@@ -1184,6 +1201,7 @@ fn buffer_readback_rejects_spans_outside_the_buffer() {
             size_bytes: 16,
             persistent: false,
             zero_initialize: true,
+            native_interop: false,
         }],
         storage: vec![PassStorageBinding {
             group: 0,
@@ -1201,10 +1219,14 @@ fn buffer_readback_rejects_spans_outside_the_buffer() {
         ..Default::default()
     };
     let frame = frame_with_passes(vec![pass]);
-    let error = match compositor.encode_frame_to_texture(&context, &frame) {
-        Ok(_) => panic!("a readback span that exceeds the buffer must be rejected"),
+    let render_error = match compositor.encode_frame_to_texture(&context, &frame) {
+        Ok(_) => panic!("frame rendering must reject deferred readbacks"),
         Err(error) => error,
     };
+    assert!(render_error.to_string().contains("runProgramPasses"));
+    let error = compositor
+        .run_program_passes(&context, &program_submission(&frame))
+        .expect_err("a readback span that exceeds the buffer must be rejected");
     let message = error.to_string();
     assert!(
         message.contains("words"),
@@ -1236,6 +1258,7 @@ fn repeated_declarations_do_not_zero_an_existing_uploaded_buffer() {
         size_bytes: 16,
         persistent: true,
         zero_initialize,
+        native_interop: false,
     };
     let upload = EffectPass {
         shader: "probe-fill".into(),
@@ -1253,7 +1276,7 @@ fn repeated_declarations_do_not_zero_an_existing_uploaded_buffer() {
         }],
         ..Default::default()
     };
-    let _ = submit_frame(&mut compositor, &context, &frame_with_passes(vec![upload]));
+    submit_frame(&mut compositor, &context, &frame_with_passes(vec![upload]));
 
     // Dispatch nothing, but declare the same named buffer twice before the
     // pass. If either duplicate declaration zeroed it, the readback changes.
@@ -1281,7 +1304,7 @@ fn repeated_declarations_do_not_zero_an_existing_uploaded_buffer() {
         }),
         ..Default::default()
     };
-    let readbacks = submit_frame(
+    let readbacks = submit_passes(
         &mut compositor,
         &context,
         &frame_with_passes(vec![redeclare_and_read]),
@@ -1327,23 +1350,25 @@ fn persistent_resources_survive_frames_and_reset_disposes_them() {
                 size_bytes: 16,
                 persistent: false,
                 zero_initialize: false,
+                native_interop: false,
             },
             PassResourceDecl::Buffer {
                 id: "kept".into(),
                 size_bytes: 16,
                 persistent: true,
                 zero_initialize: false,
+                native_interop: false,
             },
         ],
         target: Some(PassTarget::Texture { id: "state".into() }),
         ..Default::default()
     }]);
-    let _ = submit_frame(&mut compositor, &context, &frame_with_resource);
+    submit_frame(&mut compositor, &context, &frame_with_resource);
     assert_eq!(compositor.program_resource_counts(), (1, 2));
 
     // Next frame declares nothing: the transient buffer is gone, the
     // persistent texture and buffer stay.
-    let _ = submit_frame(
+    submit_frame(
         &mut compositor,
         &context,
         &frame_with_passes(vec![EffectPass {
@@ -1396,6 +1421,7 @@ fn reset_releases_only_the_named_namespace() {
                 size_bytes: 16,
                 persistent: true,
                 zero_initialize: true,
+                native_interop: false,
             },
         ],
         target: Some(PassTarget::Texture { id: "state".into() }),
@@ -1413,7 +1439,7 @@ fn reset_releases_only_the_named_namespace() {
         target: Some(PassTarget::Texture { id: "state".into() }),
         ..Default::default()
     };
-    let _ = submit_frame(
+    submit_frame(
         &mut compositor,
         &context,
         &frame_with_passes(vec![left, right]),
@@ -1437,7 +1463,7 @@ fn reset_releases_only_the_named_namespace() {
         readback: Some(readback_spec("state", None)),
         ..Default::default()
     };
-    let readbacks = submit_frame(
+    let readbacks = submit_passes(
         &mut compositor,
         &context,
         &frame_with_passes(vec![survivor.clone()]),
@@ -1603,7 +1629,7 @@ fn legacy_with_aux_registration_uses_the_fallback_secondary_texture() {
         readback: Some(readback_spec("legacy-out", None)),
         ..Default::default()
     };
-    let readbacks = submit_frame(&mut compositor, &context, &frame_with_passes(vec![pass]));
+    let readbacks = submit_passes(&mut compositor, &context, &frame_with_passes(vec![pass]));
     let copied = find(&readbacks, "legacy-out");
     assert_pixel(
         &copied.bytes,
@@ -1668,7 +1694,7 @@ fn explicit_frame_source_ignores_the_running_chain() {
 
     let mut frame = frame_with_passes(vec![dim("dimmed"), read_original]);
     frame.frame_index = 7;
-    let readbacks = submit_frame(&mut compositor, &context, &frame);
+    let readbacks = submit_passes(&mut compositor, &context, &frame);
     let dimmed = find(&readbacks, "dimmed");
     let original = find(&readbacks, "original");
     assert_eq!(
@@ -1773,7 +1799,7 @@ fn output_taps_are_scoped_to_the_publishing_namespace() {
         read_tap("right", "right-erp"),
         read_tap_directly("left", "left-erp-direct"),
     ]);
-    let readbacks = submit_frame(&mut compositor, &context, &frame);
+    let readbacks = submit_passes(&mut compositor, &context, &frame);
     let left = find(&readbacks, "left-erp");
     let right = find(&readbacks, "right-erp");
     let left_direct = find(&readbacks, "left-erp-direct");
@@ -1894,7 +1920,7 @@ fn texture_copy_accepts_frame_source_and_frame_aux() {
         ),
         copy(ResourceRef::frame_source(), "copied-again", "copied-again"),
     ]);
-    let readbacks = submit_frame(&mut compositor, &context, &frame);
+    let readbacks = submit_passes(&mut compositor, &context, &frame);
     let copied_source = find(&readbacks, "copied-source");
     let copied_aux = find(&readbacks, "copied-aux");
     let copied_again = find(&readbacks, "copied-again");
@@ -1960,7 +1986,7 @@ fn legacy_matrices_binding_reaches_the_shared_storage_slot() {
         readback: Some(readback_spec("matrices-out", None)),
         ..Default::default()
     };
-    let readbacks = submit_frame(&mut compositor, &context, &frame_with_passes(vec![pass]));
+    let readbacks = submit_passes(&mut compositor, &context, &frame_with_passes(vec![pass]));
     let out = find(&readbacks, "matrices-out");
     assert_pixel(
         &out.bytes,
@@ -2022,6 +2048,7 @@ fn inline_storage_windows_preserve_lengths_and_values() {
                         size_bytes: 16,
                         persistent: false,
                         zero_initialize: false,
+                        native_interop: false,
                     }],
                     storage: vec![
                         PassStorageBinding {
@@ -2056,7 +2083,7 @@ fn inline_storage_windows_preserve_lengths_and_values() {
                 }
             })
             .collect();
-        let readbacks = submit_frame(&mut compositor, &context, &frame_with_passes(passes));
+        let readbacks = submit_passes(&mut compositor, &context, &frame_with_passes(passes));
         for (index, value) in [seed, seed + 1].into_iter().enumerate() {
             let result = find(&readbacks, &format!("out-{index}"));
             let words: Vec<u32> = result

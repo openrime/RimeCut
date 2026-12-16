@@ -33,6 +33,9 @@ windows = { version = "0.62", features = [
     "Win32_Foundation",
 ] }
 
+[target.'cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))'.dependencies]
+wgpu = { workspace = true, features = ["static-dxc"] }
+
 # The native decoder publishes D3D11 textures that the host opens on its D3D12
 # device. Reproducing that handoff needs a D3D11 producer in-process.
 [target.'cfg(target_os = "windows")'.dev-dependencies]

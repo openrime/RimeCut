@@ -341,7 +341,6 @@ test.each([
 		outputWidth: 2880,
 		outputHeight: 2880,
 		frameIndex: 7,
-		readbacks: [],
 		resolveParam: (_key: string, _time: number, fallback: number) => fallback,
 		resolveDiscreteParam: (
 			_key: string,

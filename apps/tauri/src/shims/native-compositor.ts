@@ -251,20 +251,13 @@ export class NativeCompositor {
 			const renderCommand = [
 				"gpu_render_frame",
 				"gpu_run_program_passes",
-				"gpu_take_frame_readbacks",
 			].includes(command);
 			const requestId = renderCommand ? crypto.randomUUID() : undefined;
 			const commandArgs = requestId ? { ...args, requestId } : args;
 			try {
 				return await invokeCommand(command, commandArgs, options);
 			} catch (error) {
-				if (
-					[
-						"gpu_render_frame",
-						"gpu_run_program_passes",
-						"gpu_take_frame_readbacks",
-					].includes(command)
-				) {
+				if (["gpu_render_frame", "gpu_run_program_passes"].includes(command)) {
 					const failure = new RenderFailure(error);
 					throw new RenderFailure({
 						...failure,
@@ -1214,31 +1207,6 @@ export class NativeCompositor {
 	}
 
 	/**
-	 * Drain readbacks a previous shared-pass submission declared. Native maps
-	 * and polls the staging buffers on this thread, so the promise resolves
-	 * with compacted bytes and the submission index that produced them.
-	 */
-	async takeFrameReadbacks(): Promise<readonly FrameReadback[]> {
-		if (this.fallbackActive) {
-			return (await this.fallback.takeFrameReadbacks?.()) ?? [];
-		}
-		await this.awaitSessionRelease();
-		return this.track(this.takeFrameReadbacksInternal());
-	}
-
-	private async takeFrameReadbacksInternal(): Promise<
-		readonly FrameReadback[]
-	> {
-		if (this.fallbackActive) {
-			return (await this.fallback.takeFrameReadbacks?.()) ?? [];
-		}
-		if (!this.gpuReady) return [];
-		return decodeFrameReadbacks(
-			await this.invokeCommand("gpu_take_frame_readbacks"),
-		);
-	}
-
-	/**
 	 * Run provider passes in their own offscreen submission and return the
 	 * readbacks they declared. Never presents and never advances the frame
 	 * chain; used by the shared prepare/presented lifecycle.
@@ -1282,8 +1250,9 @@ export class NativeCompositor {
 		// the provider's source geometry stays the full-resolution sample: only
 		// the pass submission carries what the pass really runs against.
 		const uploaded = this.uploadedSizes.get(submission.sourceTextureId);
+		const { nativeGpuStep, ...programPasses } = submission;
 		const rewritten = {
-			...submission,
+			...programPasses,
 			...(uploaded
 				? { sourceWidth: uploaded.width, sourceHeight: uploaded.height }
 				: {}),
@@ -1301,6 +1270,7 @@ export class NativeCompositor {
 		return decodeFrameReadbacks(
 			await this.invokeCommand("gpu_run_program_passes", {
 				submission: rewritten,
+				...(nativeGpuStep ? { nativeGpuStep } : {}),
 			}),
 		);
 	}

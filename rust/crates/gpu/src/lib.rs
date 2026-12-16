@@ -1,4 +1,6 @@
 mod context;
+#[cfg(target_os = "windows")]
+mod d3d12_program_buffer;
 pub mod native_codec;
 #[cfg(target_os = "windows")]
 mod yuv_converter;
@@ -6,6 +8,8 @@ mod yuv_converter;
 use thiserror::Error;
 
 pub use context::GpuContext;
+#[cfg(target_os = "windows")]
+pub use d3d12_program_buffer::D3d12ProgramBuffer;
 pub use wgpu;
 #[cfg(target_os = "windows")]
 pub use yuv_converter::YuvConverter;

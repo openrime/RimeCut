@@ -123,8 +123,6 @@ const panoramaCompositorProxy: CompositorService = {
 		Promise.resolve(),
 	getLastRenderedFrame: () =>
 		requirePanoramaCompositor().getLastRenderedFrame?.(),
-	takeFrameReadbacks: () =>
-		requirePanoramaCompositor().takeFrameReadbacks?.() ?? Promise.resolve([]),
 	resetProgramResources: (namespace, surfaceId) =>
 		Promise.resolve(
 			requirePanoramaCompositor().resetProgramResources?.(namespace, surfaceId),
@@ -186,6 +184,9 @@ const panoramaFeature: RimeCutFeatureModule = {
 		}
 		const compositor = hostServices.compositor;
 		let invokeNativeBinary: InvokeNativeBinary | undefined;
+		let invokeNativeGpuProgram: Parameters<
+			NonNullable<PanoramaStitchProvider["initRuntime"]>
+		>[0]["invokeNativeGpuProgram"];
 		if (
 			hostServices.platform === "windows" &&
 			providers.some((provider) => typeof provider.initRuntime === "function")
@@ -199,6 +200,7 @@ const panoramaFeature: RimeCutFeatureModule = {
 					throw new Error("Native binary invoke is unavailable");
 				}
 				invokeNativeBinary = native.invokeNativeBinary;
+				invokeNativeGpuProgram = native.invokeNativeGpuProgram;
 			} catch (error) {
 				console.warn(
 					"[panorama] Native binary bridge unavailable; providers run without it:",
@@ -223,14 +225,13 @@ const panoramaFeature: RimeCutFeatureModule = {
 							get nativeCompositor() {
 								return compositor.nativeGpu === true;
 							},
-							takeFrameReadbacks: () =>
-								compositor.takeFrameReadbacks?.() ?? Promise.resolve([]),
 							resetProgramResources: (namespace, surfaceId) =>
 								Promise.resolve(
 									compositor.resetProgramResources?.(namespace, surfaceId),
 								),
 							reportTelemetry: reportPanoramaRuntimeTelemetry,
 							invokeNativeBinary,
+							invokeNativeGpuProgram,
 						})) ?? null;
 				} catch (error) {
 					// An optional provider that cannot bring up its runtime must not
@@ -774,7 +775,6 @@ const panoramaFeature: RimeCutFeatureModule = {
 													sourceHeight: front.height,
 													requestedStitchMode,
 													frameIndex: id,
-													readbacks: [],
 													frame: {
 														...preparedFrame,
 														sourcePtsUs,
@@ -811,14 +811,17 @@ const panoramaFeature: RimeCutFeatureModule = {
 						sourceHeight: ctx.sourceHeight,
 						requestedStitchMode,
 						frameIndex: ctx.frameIndex,
-						readbacks: ctx.readbacks,
 						...(ctx.submitPreparePasses
 							? {
 									submitPreparePasses: (
 										passes: readonly PanoramaRenderPass[],
+										nativeGpuStep: Parameters<
+											NonNullable<typeof ctx.submitPreparePasses>
+										>[1],
 									) =>
 										ctx.submitPreparePasses?.(
 											passes.map((pass) => ({ ...pass })),
+											nativeGpuStep,
 										) ?? Promise.resolve([]),
 								}
 							: {}),

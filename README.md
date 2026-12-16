@@ -23,6 +23,7 @@ The screenshot above shows map trajectory visualization, telemetry gauges and vi
 ## Get started
 
 Install Node.js, the Bun version in package.json, Rust stable and wasm-pack. Desktop builds also need the platform's Tauri prerequisites (MSVC/WebView2 on Windows, Xcode on macOS, WebKitGTK on Linux).
+Windows x64 MSVC builds also need the Visual Studio C++ ATL component. It supplies `atls.lib` when linking the D3D12 shader compiler.
 
 ```sh
 git clone https://github.com/openrime/rimecut.git

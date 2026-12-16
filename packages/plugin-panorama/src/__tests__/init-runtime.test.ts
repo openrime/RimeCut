@@ -1,7 +1,6 @@
 import { initializePanoramaCameraGeometry } from "@rimecut/provider-panorama-direct";
 import { expect, mock, test } from "bun:test";
 import type {
-	FrameReadback,
 	InjectionHandler,
 	PluginHostServices,
 	PrepareTextureRegistration,
@@ -95,7 +94,6 @@ function prepareContext({
 	params = {},
 	sourcePtsUs = 1_000_000,
 	frameIndex = 3,
-	readbacks = [],
 }: {
 	instanceKey?: string;
 	sourceInstanceKey?: string;
@@ -104,7 +102,6 @@ function prepareContext({
 	params?: Record<string, unknown>;
 	sourcePtsUs?: number;
 	frameIndex?: number;
-	readbacks?: readonly FrameReadback[];
 } = {}) {
 	return {
 		instanceKey,
@@ -121,7 +118,6 @@ function prepareContext({
 		outputWidth: 1280,
 		outputHeight: 720,
 		frameIndex,
-		readbacks,
 	};
 }
 
@@ -177,17 +173,11 @@ test("compositor provider follows the current host compositor", async () => {
 	await panoramaFeature.dispose?.();
 });
 
-test("runtime init receives the shared readback and resource seams", async () => {
-	const readbacks: FrameReadback[] = [
-		{ id: "controlpts", bytes: new Uint8Array([1, 2]), frameIndex: 7 },
-	];
+test("runtime init receives the shared resource reset seam", async () => {
 	const resets: Array<string | undefined> = [];
 	let runtimeContext: Record<string, unknown> | undefined;
 	class HostCompositor {
 		nativeGpu = false;
-		async takeFrameReadbacks() {
-			return readbacks;
-		}
 		async resetProgramResources(namespace?: string) {
 			resets.push(namespace);
 		}
@@ -209,11 +199,6 @@ test("runtime init receives the shared readback and resource seams", async () =>
 		compositor.nativeGpu = true;
 		expect(runtimeContext?.nativeCompositor).toBe(true);
 		expect(typeof runtimeContext?.invokeNativeBinary).toBe("function");
-		expect(
-			await (
-				runtimeContext?.takeFrameReadbacks as () => Promise<FrameReadback[]>
-			)(),
-		).toEqual(readbacks);
 		await (
 			runtimeContext?.resetProgramResources as (
 				namespace?: string,
@@ -225,7 +210,7 @@ test("runtime init receives the shared readback and resource seams", async () =>
 	}
 });
 
-test("prepareFrame receives readbacks and exact frame identity", async () => {
+test("prepareFrame receives the exact frame identity", async () => {
 	const calls: unknown[] = [];
 	const runtime: PanoramaStitchRuntime = {
 		stitchModes: ["direct", "nn-features"],
@@ -245,15 +230,8 @@ test("prepareFrame receives readbacks and exact frame identity", async () => {
 		capabilities: { get: () => provider, getAll: () => [provider] } as never,
 	});
 	try {
-		const readbacks: FrameReadback[] = [
-			{
-				id: "surf-corners",
-				bytes: new Uint8Array([4, 5, 6, 7]),
-				frameIndex: 12,
-			},
-		];
 		await prepareHandler().handle(
-			prepareContext({ sourcePtsUs: 2_000_000, frameIndex: 13, readbacks }),
+			prepareContext({ sourcePtsUs: 2_000_000, frameIndex: 13 }),
 		);
 		expect(calls).toEqual([
 			{
@@ -266,7 +244,6 @@ test("prepareFrame receives readbacks and exact frame identity", async () => {
 				sourceHeight: 720,
 				requestedStitchMode: "nn-features",
 				frameIndex: 13,
-				readbacks,
 			},
 		]);
 	} finally {

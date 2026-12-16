@@ -362,7 +362,6 @@ export async function runWorkerExport(
 					exact: true,
 					strictMotionGauges: true,
 					resources: ownedResources,
-					takeFrameReadbacks: () => compositorHost.takeFrameReadbacks(),
 					runProgramPasses: (submission, textures) =>
 						compositorHost.runProgramPasses(submission, textures),
 				},

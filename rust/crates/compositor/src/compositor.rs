@@ -1059,10 +1059,14 @@ impl Compositor {
         self.program.resource_counts()
     }
 
-    /// Drain readbacks encoded by previous submissions. Callers own mapping:
-    /// native maps and polls here, the WASM binding awaits `mapAsync`.
-    pub fn take_pending_readbacks(&mut self) -> Vec<crate::PendingReadback> {
-        self.program.take_pending()
+    /// Borrow a declared program buffer in the specified namespace.
+    #[cfg(target_os = "windows")]
+    pub fn program_d3d12_buffer(
+        &self,
+        namespace: &str,
+        id: &str,
+    ) -> Option<(&wgpu::Buffer, *mut std::ffi::c_void)> {
+        self.program.d3d12_buffer(namespace, id)
     }
 
     pub fn recycle_readback(&mut self, pending: crate::PendingReadback) {
@@ -1117,14 +1121,14 @@ impl Compositor {
             None
         };
         self.effects.begin_frame();
-        let start = self.program.pending_count();
+        let mut readbacks = Vec::new();
         let mut encoder =
             context
                 .device()
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("offscreen-program-passes"),
                 });
-        if let Err(error) = self.execute_pre_transform_passes(
+        self.execute_pre_transform_passes(
             context,
             &mut encoder,
             &frame,
@@ -1133,16 +1137,10 @@ impl Compositor {
             submission.source_width,
             submission.source_height,
             auxiliary.as_ref(),
-        ) {
-            self.program.take_pending_since(start);
-            return Err(error);
-        }
+            Some(&mut readbacks),
+        )?;
         context.queue().submit([encoder.finish()]);
-        let mut pending = self.program.take_pending_since(start);
-        for readback in &mut pending {
-            readback.frame_index = submission.frame_index;
-        }
-        Ok(pending)
+        Ok(readbacks)
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -1152,16 +1150,6 @@ impl Compositor {
         submission: &crate::ProgramPassSubmission,
     ) -> Result<Vec<effects::ReadbackResult>, CompositorError> {
         let pending = self.submit_program_passes(context, submission)?;
-        self.map_program_readbacks(context, pending)
-    }
-
-    /// Blocking readback poll for native hosts.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn take_program_readbacks(
-        &mut self,
-        context: &GpuContext,
-    ) -> Result<Vec<effects::ReadbackResult>, CompositorError> {
-        let pending = self.program.take_pending();
         self.map_program_readbacks(context, pending)
     }
 
@@ -1415,7 +1403,7 @@ impl Compositor {
         self.blend_uniforms.cursor = 0;
         self.output_pool.recycle_frame();
         self.effects.begin_frame();
-        self.program.begin_frame(frame.frame_index);
+        self.program.begin_frame();
         self.clear_globe_cache();
         let mut encoder =
             context
@@ -1612,7 +1600,7 @@ impl Compositor {
         // pass of the same layer race on offset 0, and the panorama shader
         // silently reads the color-adjust uniforms as its own fov/pan/tilt.
         self.effects.begin_frame();
-        self.program.begin_frame(frame.frame_index);
+        self.program.begin_frame();
         self.clear_globe_cache();
         let surface_format = match self.last_surface_config {
             Some((w, h, fmt)) if w == frame.width && h == frame.height => fmt,
@@ -1806,6 +1794,7 @@ impl Compositor {
             &main_pre_transform_passes,
             erp_width,
             erp_height,
+            None,
             None,
         )? {
             Some(texture) => texture,
@@ -2016,12 +2005,18 @@ impl Compositor {
         width: u32,
         height: u32,
         auxiliary: Option<&wgpu::Texture>,
+        mut readbacks: Option<&mut Vec<crate::PendingReadback>>,
     ) -> Result<Option<wgpu::Texture>, CompositorError> {
         if passes.is_empty() {
             return Ok(None);
         }
         let mut chain: Option<wgpu::Texture> = None;
         for pass in passes {
+            if readbacks.is_none() && (pass.readback.is_some() || pass.op == PassOp::Readback) {
+                return Err(CompositorError::ProgramResource(
+                    "Frame passes cannot request readback. Submit readback passes through runProgramPasses.".into(),
+                ));
+            }
             let input = if pass.capture_only {
                 source.clone()
             } else {
@@ -2029,7 +2024,7 @@ impl Compositor {
             };
             let namespace = pass.namespace().to_owned();
             for decl in &pass.resources {
-                self.ensure_program_resource(context, &namespace, decl);
+                self.ensure_program_resource(context, &namespace, decl)?;
             }
             let aux = self.resolve_pass_aux(&namespace, pass);
             let outcome = self.execute_program_op(
@@ -2061,8 +2056,14 @@ impl Compositor {
                     }
                 }
             }
-            if let Some(spec) = &pass.readback {
-                self.encode_readback(context, encoder, &namespace, spec)?;
+            if let (Some(spec), Some(readbacks)) = (&pass.readback, readbacks.as_deref_mut()) {
+                readbacks.push(self.encode_readback(
+                    context,
+                    encoder,
+                    &namespace,
+                    spec,
+                    frame.frame_index,
+                )?);
             }
         }
         Ok(chain)
@@ -2073,7 +2074,7 @@ impl Compositor {
         context: &GpuContext,
         namespace: &str,
         decl: &effects::PassResourceDecl,
-    ) {
+    ) -> Result<(), CompositorError> {
         match decl {
             effects::PassResourceDecl::Texture {
                 id,
@@ -2097,17 +2098,22 @@ impl Compositor {
                 size_bytes,
                 persistent,
                 zero_initialize,
+                native_interop,
             } => {
-                self.program.ensure_buffer(
-                    context,
-                    namespace,
-                    id,
-                    *size_bytes,
-                    *persistent,
-                    *zero_initialize,
-                );
+                self.program
+                    .ensure_buffer(
+                        context,
+                        namespace,
+                        id,
+                        *size_bytes,
+                        *persistent,
+                        *zero_initialize,
+                        *native_interop,
+                    )
+                    .map_err(CompositorError::ProgramResource)?;
             }
         }
+        Ok(())
     }
 
     fn resolve_pass_aux(&self, namespace: &str, pass: &EffectPass) -> Option<wgpu::Texture> {
@@ -2215,7 +2221,8 @@ impl Compositor {
         encoder: &mut wgpu::CommandEncoder,
         namespace: &str,
         spec: &ReadbackSpec,
-    ) -> Result<(), CompositorError> {
+        frame_index: u64,
+    ) -> Result<crate::PendingReadback, CompositorError> {
         let key = spec
             .source
             .id()
@@ -2226,13 +2233,13 @@ impl Compositor {
         if self.program.buffer(&key).is_some() {
             return self
                 .program
-                .encode_buffer_readback(context, encoder, &key, spec)
+                .encode_buffer_readback(context, encoder, &key, spec, frame_index)
                 .map_err(CompositorError::ProgramResource);
         }
         if self.program.texture(&key).is_some() {
             return self
                 .program
-                .encode_texture_readback(context, encoder, &key, spec)
+                .encode_texture_readback(context, encoder, &key, spec, frame_index)
                 .map_err(CompositorError::ProgramResource);
         }
         // Taps live outside the program registry; read them with their own
@@ -2243,7 +2250,7 @@ impl Compositor {
             return self
                 .program
                 .encode_texture_readback_with(
-                    context, encoder, &texture, width, height, format, spec,
+                    context, encoder, &texture, width, height, format, spec, frame_index,
                 )
                 .map_err(CompositorError::ProgramResource);
         }
@@ -2947,6 +2954,7 @@ impl Compositor {
                 &layer.pre_transform_passes,
                 frame.width,
                 frame.height,
+                None,
                 None,
             )?;
             (eff.unwrap_or(source), false)

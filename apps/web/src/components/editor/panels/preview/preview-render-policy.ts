@@ -1,3 +1,19 @@
+export type PreviewInputRevision = {
+	readonly generation: number;
+	readonly contentRevision: string;
+};
+
+export function matchesPreviewInputRevision(
+	request: PreviewInputRevision,
+	generation: number,
+	contentRevision: string,
+): boolean {
+	return (
+		request.generation === generation &&
+		request.contentRevision === contentRevision
+	);
+}
+
 export function shouldRenderPreviewDuringExport({
 	isExporting,
 }: {

@@ -197,13 +197,6 @@ test("a switched compositor is ready before same-frame plugin capture", async ()
 			ready = true;
 		},
 	);
-	const readbacks = spyOn(
-		compositorHost,
-		"takeFrameReadbacks",
-	).mockImplementation(async () => {
-		if (!ready) throw new Error("Compositor is not initialized");
-		return [];
-	});
 	const passes = spyOn(compositorHost, "runProgramPasses").mockImplementation(
 		async (submission) => {
 			if (!ready) throw new Error("Compositor is not initialized");
@@ -257,7 +250,6 @@ test("a switched compositor is ready before same-frame plugin capture", async ()
 	} finally {
 		gate.resolve();
 		passes.mockRestore();
-		readbacks.mockRestore();
 		ensure.mockRestore();
 		renderer.dispose();
 		restoreCanvas();

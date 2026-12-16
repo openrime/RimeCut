@@ -42,6 +42,9 @@ struct ProgramTexture {
 /// One named provider buffer.
 struct ProgramBuffer {
     buffer: wgpu::Buffer,
+    #[cfg(target_os = "windows")]
+    d3d12: Option<gpu::D3d12ProgramBuffer>,
+    native_interop: bool,
     size: u64,
     persistent: bool,
     last_used_frame: u64,
@@ -96,16 +99,10 @@ pub struct ProgramResources {
     /// Resource lifetime generation. Advances once per rendered frame and
     /// drives `sweep`; never used as a readback identity.
     frame_index: u64,
-    /// Host submission index carried by the frame, stamped on readbacks
-    /// encoded during it. Kept separate from `frame_index` because frames a
-    /// caller never observed (dropped preparations, independent renders)
-    /// must not change the identity of a provider submission.
-    readback_frame_index: u64,
     textures: HashMap<String, ProgramTexture>,
     buffers: HashMap<String, ProgramBuffer>,
     /// Reusable MAP_READ staging buffers keyed by capacity.
     staging: Vec<(u64, wgpu::Buffer)>,
-    pending: Vec<PendingReadback>,
 }
 
 /// A namespace and its normalized owner name. `""` and `"default"` are the
@@ -146,17 +143,9 @@ impl ProgramResources {
         self.frame_index
     }
 
-    /// Identity stamped on readbacks encoded during the current frame.
-    pub fn readback_frame_index(&self) -> u64 {
-        self.readback_frame_index
-    }
-
-    /// Advance the lifetime generation and adopt `frame_index` as the
-    /// identity of every readback encoded this frame. Resources not touched
-    /// by the frame are released once it ends (`sweep`).
-    pub fn begin_frame(&mut self, frame_index: u64) {
+    /// Advance the resource lifetime generation for a rendered frame.
+    pub fn begin_frame(&mut self) {
         self.frame_index = self.frame_index.wrapping_add(1);
-        self.readback_frame_index = frame_index;
     }
 
     /// Create or update the named texture. Existing allocations are reused
@@ -219,6 +208,19 @@ impl ProgramResources {
         self.textures.get(key).map(|entry| &entry.texture)
     }
 
+    #[cfg(target_os = "windows")]
+    pub(crate) fn d3d12_buffer(
+        &self,
+        namespace: &str,
+        id: &str,
+    ) -> Option<(&wgpu::Buffer, *mut std::ffi::c_void)> {
+        let entry = self.buffers.get(&resource_key(namespace, id))?;
+        if entry.namespace != normalize_namespace(namespace) {
+            return None;
+        }
+        Some((&entry.buffer, entry.d3d12.as_ref()?.as_raw()))
+    }
+
     pub fn texture_size(&self, key: &str) -> Option<(u32, u32, ProgramTextureFormat)> {
         self.textures
             .get(key)
@@ -228,6 +230,7 @@ impl ProgramResources {
     /// Create or grow the named buffer. Existing allocations are reused and
     /// marked as used by the current frame; callers read the handle back
     /// through [`ProgramResources::buffer`] when they need it.
+    #[allow(clippy::too_many_arguments)]
     pub fn ensure_buffer(
         &mut self,
         context: &GpuContext,
@@ -236,14 +239,19 @@ impl ProgramResources {
         size: u64,
         persistent: bool,
         zero_initialize: bool,
-    ) {
+        native_interop: bool,
+    ) -> Result<(), String> {
         let key = resource_key(namespace, id);
         let owner = normalize_namespace(namespace);
         let frame = self.frame_index;
-        let needs_create = match self.buffers.get(&key) {
-            Some(entry) => entry.size < size,
-            None => true,
-        };
+        let existing = self.buffers.get(&key);
+        if native_interop && existing.is_some_and(|entry| !entry.native_interop) {
+            return Err(format!(
+                "Program buffer {key} must declare nativeInterop on its first allocation"
+            ));
+        }
+        let native_interop = native_interop || existing.is_some_and(|entry| entry.native_interop);
+        let needs_create = existing.is_none_or(|entry| entry.size < size);
         if needs_create {
             #[cfg(target_arch = "wasm32")]
             let interop_label = id
@@ -253,14 +261,32 @@ impl ProgramResources {
             let label = interop_label.as_deref().unwrap_or("program-named-buffer");
             #[cfg(not(target_arch = "wasm32"))]
             let label = "program-named-buffer";
-            let buffer = context.device().create_buffer(&wgpu::BufferDescriptor {
+            let descriptor = wgpu::BufferDescriptor {
                 label: Some(label),
                 size: size.max(4),
                 usage: wgpu::BufferUsages::STORAGE
                     | wgpu::BufferUsages::COPY_SRC
                     | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
-            });
+            };
+            #[cfg(target_os = "windows")]
+            let (buffer, d3d12) = if native_interop {
+                let (buffer, native) =
+                    gpu::D3d12ProgramBuffer::create(context.device(), &descriptor)
+                        .map_err(|error| format!("Program buffer {key}: {error}"))?;
+                (buffer, Some(native))
+            } else {
+                (context.device().create_buffer(&descriptor), None)
+            };
+            #[cfg(not(target_os = "windows"))]
+            let buffer = {
+                if native_interop {
+                    return Err(format!(
+                        "Program buffer {key}: native GPU buffer interop requires Windows D3D12"
+                    ));
+                }
+                context.device().create_buffer(&descriptor)
+            };
             if zero_initialize {
                 let mut encoder =
                     context
@@ -275,6 +301,9 @@ impl ProgramResources {
                 key,
                 ProgramBuffer {
                     buffer,
+                    #[cfg(target_os = "windows")]
+                    d3d12,
+                    native_interop,
                     size: size.max(4),
                     persistent,
                     last_used_frame: frame,
@@ -285,6 +314,7 @@ impl ProgramResources {
             entry.last_used_frame = frame;
             entry.persistent = persistent;
         }
+        Ok(())
     }
 
     pub fn buffer(&self, key: &str) -> Option<&wgpu::Buffer> {
@@ -330,17 +360,14 @@ impl ProgramResources {
     pub fn clear(&mut self) {
         self.textures.clear();
         self.buffers.clear();
-        self.pending.clear();
     }
 
-    /// Drop every named resource plus the reusable readback staging buffers and
-    /// pending readbacks. Used when a codec/host session ends: the device and
-    /// shader registry survive, so the next session rebuilds into them.
+    /// Drop named resources and reusable readback staging on session release.
+    /// The device and shader registry survive for the next session.
     pub fn release_session_resources(&mut self) {
         self.clear();
         self.staging.clear();
         self.frame_index = 0;
-        self.readback_frame_index = 0;
     }
 
     fn acquire_staging(&mut self, context: &GpuContext, size: u64) -> (wgpu::Buffer, u64) {
@@ -373,7 +400,8 @@ impl ProgramResources {
         encoder: &mut wgpu::CommandEncoder,
         key: &str,
         spec: &ReadbackSpec,
-    ) -> Result<(), String> {
+        frame_index: u64,
+    ) -> Result<PendingReadback, String> {
         let (width, height, format) = self
             .texture_size(key)
             .ok_or_else(|| format!("readback source texture '{key}' is not a host resource"))?;
@@ -381,7 +409,9 @@ impl ProgramResources {
             .texture(key)
             .ok_or_else(|| format!("readback source texture '{key}' disappeared"))?
             .clone();
-        self.encode_texture_readback_with(context, encoder, &texture, width, height, format, spec)
+        self.encode_texture_readback_with(
+            context, encoder, &texture, width, height, format, spec, frame_index,
+        )
     }
 
     /// Encode a texture readback for a texture the host does not name (output
@@ -396,7 +426,8 @@ impl ProgramResources {
         height: u32,
         format: ProgramTextureFormat,
         spec: &ReadbackSpec,
-    ) -> Result<(), String> {
+        frame_index: u64,
+    ) -> Result<PendingReadback, String> {
         let row_bytes = spec
             .bytes_per_row
             .unwrap_or_else(|| width.saturating_mul(format.row_bytes_per_pixel()))
@@ -426,20 +457,19 @@ impl ProgramResources {
                 depth_or_array_layers: 1,
             },
         );
-        self.pending.push(PendingReadback {
+        Ok(PendingReadback {
             id: spec.id.clone(),
             buffer,
             alloc_size: capacity,
             padded_bytes_per_row: padded,
             row_bytes,
             rows,
-            frame_index: self.readback_frame_index,
+            frame_index,
             width: Some(width),
             height: Some(rows),
             raw_size: row_bytes as u64 * rows as u64,
             data_offset: 0,
-        });
-        Ok(())
+        })
     }
 
     /// Encode `copy_buffer_to_buffer` for a named buffer.
@@ -449,7 +479,8 @@ impl ProgramResources {
         encoder: &mut wgpu::CommandEncoder,
         key: &str,
         spec: &ReadbackSpec,
-    ) -> Result<(), String> {
+        frame_index: u64,
+    ) -> Result<PendingReadback, String> {
         let buffer = self
             .buffer(key)
             .ok_or_else(|| format!("readback source buffer '{key}' is not a host resource"))?
@@ -474,35 +505,19 @@ impl ProgramResources {
         let alloc = copy_end - copy_start;
         let (staging, capacity) = self.acquire_staging(context, alloc);
         encoder.copy_buffer_to_buffer(&buffer, copy_start, &staging, 0, alloc);
-        self.pending.push(PendingReadback {
+        Ok(PendingReadback {
             id: spec.id.clone(),
             buffer: staging,
             alloc_size: capacity,
             padded_bytes_per_row: size as u32,
             row_bytes: size as u32,
             rows: 1,
-            frame_index: self.readback_frame_index,
+            frame_index,
             width: None,
             height: None,
             raw_size: size,
             data_offset: (offset - copy_start) as usize,
-        });
-        Ok(())
-    }
-
-    pub fn pending_count(&self) -> usize {
-        self.pending.len()
-    }
-
-    /// Take every encoded readback. The caller maps each staging buffer,
-    /// compacts it with [`PendingReadback::compact`] and recycles the buffer
-    /// via [`ProgramResources::recycle_staging`].
-    pub fn take_pending(&mut self) -> Vec<PendingReadback> {
-        std::mem::take(&mut self.pending)
-    }
-
-    pub fn take_pending_since(&mut self, index: usize) -> Vec<PendingReadback> {
-        self.pending.split_off(index)
+        })
     }
 }
 
@@ -618,18 +633,5 @@ mod tests {
             remaining,
             vec!["adaptive/capture/band-atlas", "adaptive/tps/active"]
         );
-    }
-
-    #[test]
-    fn readback_identity_is_carried_not_derived_from_the_generation() {
-        let mut resources = ProgramResources::default();
-        resources.begin_frame(7);
-        assert_eq!(resources.frame_index(), 1);
-        assert_eq!(resources.readback_frame_index(), 7);
-        // The next frame keeps its own descriptor identity; the lifetime
-        // generation merely counts rendered frames.
-        resources.begin_frame(9);
-        assert_eq!(resources.frame_index(), 2);
-        assert_eq!(resources.readback_frame_index(), 9);
     }
 }

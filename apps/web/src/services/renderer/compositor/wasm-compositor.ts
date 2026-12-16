@@ -81,7 +81,6 @@ export type WasmCompositorBindings = Omit<
 	uploadLut3dTexture?(options: { id: string; data: Uint8Array }): void;
 	releaseLut3dTexture?(id: string): void;
 	validateCubeLut?(data: Uint8Array): void;
-	takeFrameReadbacks?(): Promise<WasmFrameReadback[]>;
 	runProgramPasses?(submission: unknown): Promise<WasmFrameReadback[]>;
 	getProgramWebGpuInterop?: PanoramaRuntimeInitContext["getProgramWebGpuInterop"];
 	resetProgramResources?(namespace?: string): void;
@@ -752,19 +751,6 @@ export class WasmCompositor {
 	}
 
 	/**
-	 * Drain readbacks declared by previous shared-pass submissions.
-	 * Providers receive these through the shared prepare stage.
-	 */
-	async takeFrameReadbacks(): Promise<readonly FrameReadback[]> {
-		return this.trackSessionWork(this.collectFrameReadbacks());
-	}
-
-	private async collectFrameReadbacks(): Promise<readonly FrameReadback[]> {
-		if (!this.wasm.takeFrameReadbacks) return [];
-		return toFrameReadbacks(await this.wasm.takeFrameReadbacks());
-	}
-
-	/**
 	 * Run provider passes in their own offscreen submission and return their
 	 * readbacks. Never presents and never advances the frame chain.
 	 */
@@ -781,6 +767,9 @@ export class WasmCompositor {
 		submission: ProgramPassSubmission,
 		textures: readonly unknown[],
 	): Promise<readonly FrameReadback[]> {
+		if (submission.nativeGpuStep) {
+			throw new Error("Native GPU programs require a native compositor");
+		}
 		if (textures.length > 0) {
 			this.syncTextures(textures as TextureUploadDescriptor[], false);
 		}

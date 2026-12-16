@@ -255,6 +255,9 @@ pub enum PassResourceDecl {
         persistent: bool,
         #[serde(default)]
         zero_initialize: bool,
+        /// Allocate for native plugin access. Set on the first declaration.
+        #[serde(default)]
+        native_interop: bool,
     },
 }
 

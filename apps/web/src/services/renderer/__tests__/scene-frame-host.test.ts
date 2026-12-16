@@ -797,7 +797,7 @@ describe("shared prepare stage", () => {
 		}
 	});
 
-	test("prepare and pass resolution share stereo A when readback draining advances the cache to B", async () => {
+	test("prepare and pass resolution share stereo A when async preparation advances the cache to B", async () => {
 		const rearA: RendererVideoFrame = {
 			kind: "native-texture",
 			textureId: "rear-A",
@@ -833,18 +833,15 @@ describe("shared prepare stage", () => {
 		injectionDispatcher.register({
 			featureId: "test-stereo-snapshot",
 			point: "render.prepareFrame",
-			handle: (ctx) => {
+			handle: async (ctx) => {
 				samples.push(ctx.sourceFrame);
-				expect(current).toBe(frontB);
+				await Promise.resolve();
+				current = frontB;
 			},
 		});
 		try {
 			await renderFrame(videoRequest(), [VIDEO_ASSET], {
 				exact: false,
-				takeFrameReadbacks: async () => {
-					current = frontB;
-					return [];
-				},
 				frameContributions: [
 					() => ({
 						preTransformPassResolver: (input: {
@@ -856,6 +853,7 @@ describe("shared prepare stage", () => {
 					}),
 				],
 			});
+			expect(current).toBe(frontB);
 			expect(samples).toEqual([frontA, frontA]);
 			expect(samples.every((sample) => sample === frontA)).toBe(true);
 		} finally {
@@ -863,7 +861,7 @@ describe("shared prepare stage", () => {
 		}
 	});
 
-	test("polls readbacks once, awaits prepare, then resolves passes", async () => {
+	test("awaits frame preparation before resolving passes", async () => {
 		const events: string[] = [];
 		const seen: RenderPrepareContext[] = [];
 		injectionDispatcher.register({
@@ -882,22 +880,11 @@ describe("shared prepare stage", () => {
 			timestamp: 0.5,
 		});
 		try {
-			// Readbacks are surface-scoped on the wire; the host hands this
-			// surface its own bytes under the id its provider declared.
 			const resources = new HostSceneResources();
-			const bytes = new Uint8Array([1, 2, 3]);
-			const foreign = new Uint8Array([9, 9, 9]);
 			try {
 				await prepareHostSceneFrame(videoRequest(), [VIDEO_ASSET], {
 					resources,
 					exact: false,
-					takeFrameReadbacks: async () => {
-						events.push("readbacks");
-						return [
-							{ id: "controlpts", bytes: foreign, frameIndex: 9 },
-							{ id: `${resources.namespace}controlpts`, bytes, frameIndex: 9 },
-						];
-					},
 					frameContributions: [
 						() => {
 							events.push("frame");
@@ -909,16 +896,10 @@ describe("shared prepare stage", () => {
 				resources.dispose();
 			}
 
-			expect(events).toEqual(["readbacks", "prepare", "frame"]);
+			expect(events).toEqual(["prepare", "frame"]);
 			expect(seen).toHaveLength(1);
 			const ctx = seen[0];
 			if (!ctx) throw new Error("prepare context missing");
-			// Only this surface's bytes survive, under the declared id.
-			expect(ctx.readbacks.map((readback) => readback.id)).toEqual([
-				"controlpts",
-			]);
-			expect(ctx.readbacks[0]?.bytes).toBe(bytes);
-			expect(ctx.readbacks[0]?.frameIndex).toBe(9);
 			expect(ctx.instanceKey).toBe("main/clip");
 			expect(ctx.sourcePtsUs).toBe(500_000);
 			expect(ctx.sourceWidth).toBe(1920);
@@ -958,26 +939,9 @@ describe("shared prepare stage", () => {
 		}
 	});
 
-	test("keeps rendering when the readback seam fails", async () => {
-		installVideoCache({
-			kind: "video-frame",
-			source: {} as VideoFrame,
-			width: 1920,
-			height: 1080,
-			timestamp: 0.5,
-		});
-		const prepared = await renderFrame(videoRequest(), [VIDEO_ASSET], {
-			takeFrameReadbacks: async () => {
-				throw new Error("GPU not initialized");
-			},
-		});
-		expect(prepared.textures.length).toBeGreaterThan(0);
-	});
-
 	test("submits this frame's exact decoded source before render passes resolve", async () => {
 		const events: string[] = [];
 		const resources = new HostSceneResources();
-		const previousBytes = new Uint8Array([9]);
 		const calls: Array<{
 			submission: ProgramPassSubmission;
 			textures: readonly TextureUploadDescriptor[];
@@ -1015,16 +979,6 @@ describe("shared prepare stage", () => {
 					return await prepareHostSceneFrame(videoRequest(), [VIDEO_ASSET], {
 						resources,
 						exact: false,
-						takeFrameReadbacks: async () => {
-							events.push("readbacks");
-							return [
-								{
-									id: `${resources.namespace}previous`,
-									bytes: previousBytes,
-									frameIndex: 3,
-								},
-							];
-						},
 						frameContributions: [
 							() => {
 								events.push("frame");
@@ -1052,13 +1006,7 @@ describe("shared prepare stage", () => {
 			})();
 			const ctx = prepareContext;
 			if (!ctx) throw new Error("prepare context missing");
-			expect(events).toEqual([
-				"readbacks",
-				"prepare",
-				"submit",
-				"submitted",
-				"frame",
-			]);
+			expect(events).toEqual(["prepare", "submit", "submitted", "frame"]);
 			const call = calls[0];
 			if (!call) throw new Error("prepare submission missing");
 			expect(call.submission.frameIndex).toBe(ctx.frameIndex);
@@ -1087,18 +1035,8 @@ describe("shared prepare stage", () => {
 					? sourceTexture.source
 					: undefined,
 			).toBe(sampleSource);
-			// Carried readbacks stay previous-submission bytes under the id this
-			// surface's provider declared; the prepare submission's own bytes
-			// only return to the provider that asked.
-			expect(ctx.readbacks.map((readback) => readback.id)).toEqual([
-				"previous",
-			]);
-			expect(ctx.readbacks[0]?.bytes).toBe(previousBytes);
 			expect(submitted.map((readback) => readback.id)).toEqual(["mesh"]);
 			expect(submitted[0]?.frameIndex).toBe(ctx.frameIndex);
-			expect(ctx.readbacks.some((readback) => readback.id === "mesh")).toBe(
-				false,
-			);
 			// The render frame keeps the same surface-scoped id as the prepare
 			// submission: one decode, one upload, no second occurrence entry.
 			expect(
@@ -1458,7 +1396,6 @@ describe("host surface texture isolation", () => {
 		};
 		const preparedPts: RenderFramePresentedContext[] = [];
 		const prepareViews: Array<{
-			readonly readbacks: readonly FrameReadback[];
 			readonly returned: readonly FrameReadback[];
 		}> = [];
 		const presentedReturns: Array<readonly FrameReadback[]> = [];
@@ -1473,7 +1410,6 @@ describe("host surface texture isolation", () => {
 						shader: "probe",
 						uniforms: {},
 						namespace: "adaptive/session",
-						readback: { id: "temporal", source: { kind: "frame-source" } },
 					},
 				],
 			}),
@@ -1483,7 +1419,7 @@ describe("host surface texture isolation", () => {
 			point: "render.prepareFrame",
 			handle: async (ctx) => {
 				const returned = (await ctx.submitPreparePasses?.([probePass()])) ?? [];
-				prepareViews.push({ readbacks: ctx.readbacks, returned });
+				prepareViews.push({ returned });
 			},
 		});
 		injectionDispatcher.register({
@@ -1512,20 +1448,6 @@ describe("host surface texture isolation", () => {
 				resources: previewResources,
 				exact: false,
 				runProgramPasses: runnerFor("preview"),
-				// Both surfaces have a pending readback under the same declared
-				// id; only the preview's own bytes may reach its prepare stage.
-				takeFrameReadbacks: async () => [
-					{
-						id: `${coverResources.namespace}grayTop`,
-						bytes: new Uint8Array([2]),
-						frameIndex: 1,
-					},
-					{
-						id: `${previewResources.namespace}grayTop`,
-						bytes: new Uint8Array([1]),
-						frameIndex: 1,
-					},
-				],
 			});
 			// The cover captures a low-resolution sample of the same occurrence
 			// while the preview is live; this is the upload that used to replace
@@ -1608,13 +1530,6 @@ describe("host surface texture isolation", () => {
 			expect(prepareViews).toHaveLength(2);
 			expect(prepareViews[0]?.returned.map((r) => r.id)).toEqual(["grayTop"]);
 			expect(prepareViews[1]?.returned.map((r) => r.id)).toEqual(["grayTop"]);
-			// A drain carries both surfaces; each prepare stage receives only its
-			// own bytes, so a capture surface draining first cannot steal the
-			// preview's feedback (and the preview cannot steal the cover's).
-			expect(prepareViews[0]?.readbacks.map((r) => r.id)).toEqual(["grayTop"]);
-			expect(prepareViews[0]?.readbacks[0]?.bytes[0]).toBe(1);
-			expect(prepareViews[1]?.readbacks.map((r) => r.id)).toEqual(["grayTop"]);
-			expect(prepareViews[1]?.readbacks[0]?.bytes[0]).toBe(2);
 			// Presented feedback restores the declared id the same way.
 			expect(readbackIdOf(presentedSubmit)).toBe(
 				`${previewResources.namespace}grayTop`,
@@ -1627,9 +1542,6 @@ describe("host surface texture isolation", () => {
 				.flatMap((layer) => layer.preTransformPasses ?? [])[0];
 			expect(layerPass?.namespace).toBe(
 				`${previewResources.namespace}adaptive/session`,
-			);
-			expect(layerPass?.readback?.id).toBe(
-				`${previewResources.namespace}temporal`,
 			);
 		} finally {
 			injectionDispatcher.unregisterFeature("test-surface-isolation");
