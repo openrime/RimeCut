@@ -141,11 +141,6 @@ export interface PrepareHostSceneFrameOptions {
 	readonly prepareMetadata?: (
 		metadata: SceneFrameMetadata,
 	) => Promise<void> | void;
-	/**
-	 * Shared readback seam. Providers pull the bytes their passes declared on
-	 * a previous submission inside the async prepare stage.
-	 */
-	readonly takeFrameReadbacks?: () => Promise<readonly FrameReadback[]>;
 	/** Stable Worker playback identity used to accept a capture across frames. */
 	readonly previewCaptureKey?: string;
 	/**
@@ -1329,58 +1324,6 @@ export function dispatchFramePresented(
 	}
 }
 
-/** `__scene:<n>:` prefix a surface puts in front of every pass identity. */
-const SURFACE_SCOPE_ID = /^(__scene:\d+:)/;
-/** Readbacks a drain collected for a surface that did not ask for them yet. */
-const bufferedReadbacks = new Map<string, FrameReadback[]>();
-const MAX_BUFFERED_READBACKS = 16;
-
-/** Keep every surface's pending bytes until that surface prepares again. */
-function bufferDrainedReadbacks(readbacks: readonly FrameReadback[]): void {
-	for (const readback of readbacks) {
-		const scope = SURFACE_SCOPE_ID.exec(readback.id)?.[1];
-		if (!scope) continue;
-		const bucket = bufferedReadbacks.get(scope);
-		if (!bucket) {
-			bufferedReadbacks.set(scope, [readback]);
-			continue;
-		}
-		bucket.push(readback);
-		if (bucket.length > MAX_BUFFERED_READBACKS) bucket.shift();
-	}
-}
-
-function takeBufferedReadbacks(scope: string): readonly FrameReadback[] {
-	const bucket = bufferedReadbacks.get(scope) ?? [];
-	bufferedReadbacks.delete(scope);
-	return bucket;
-}
-
-/**
- * Poll the compositor's shared readback seam once per scene frame. A host
- * whose GPU is not ready yet (or a WebGPU-less test host) yields no bytes
- * rather than failing the frame. Bytes are parked per surface so a capture
- * surface draining first cannot steal the live preview's feedback.
- */
-async function drainFrameReadbacks(
-	takeFrameReadbacks?: () => Promise<readonly FrameReadback[]>,
-	scope?: string,
-): Promise<readonly FrameReadback[]> {
-	// A drain carries every surface's pending readbacks and consumes them from
-	// the compositor once. Park the other surfaces' bytes so their next prepare
-	// still sees them instead of losing a frame of feedback.
-	if (takeFrameReadbacks) {
-		try {
-			bufferDrainedReadbacks(await takeFrameReadbacks());
-		} catch (error) {
-			console.warn("[scene-frame] frame readback poll failed:", error);
-		}
-	}
-	if (!scope) return [];
-	// Hand this surface only its own bytes, under the ids it declared.
-	return stripScopedReadbacks(takeBufferedReadbacks(scope), scope);
-}
-
 /** This frame's prepare/present submission identity, reused after present. */
 interface PreparedFrameIdentity {
 	readonly sourceTextureId: string;
@@ -1535,7 +1478,6 @@ async function buildContributions({
 	providerResources,
 	decodedSamples,
 	frameIndex,
-	readbacks,
 	materializers,
 	preparedFrames,
 	scope,
@@ -1548,7 +1490,6 @@ async function buildContributions({
 	providerResources: Map<string, TextureUploadDescriptor>;
 	decodedSamples: ReadonlyMap<string, DecodedSample>;
 	frameIndex: number;
-	readbacks: readonly FrameReadback[];
 	materializers: SceneTextureMaterializers;
 	preparedFrames: Map<string, PreparedFrameIdentity>;
 	/** Compositor surface scope for every provider-visible identity. */
@@ -1663,7 +1604,6 @@ async function buildContributions({
 				outputWidth: request.width,
 				outputHeight: request.height,
 				frameIndex,
-				readbacks,
 				animations: context.animations,
 				resolveParam: context.resolveParam,
 				resolveDiscreteParam: context.resolveDiscreteParam,
@@ -1887,6 +1827,7 @@ async function buildContributions({
 							},
 							submitPreparePasses: async (
 								passes: ProgramPassSubmission["passes"],
+								nativeGpuStep: ProgramPassSubmission["nativeGpuStep"],
 							) => {
 								const runner = options.runProgramPasses;
 								if (!runner) return [];
@@ -1921,6 +1862,14 @@ async function buildContributions({
 										passes: scoped
 											.rewritePasses(boundPasses)
 											.map((pass) => scopePassIdentity(pass, scope)),
+										...(nativeGpuStep
+											? {
+													nativeGpuStep: scopePassIdentity(
+														nativeGpuStep,
+														scope,
+													),
+												}
+											: {}),
 									},
 									[...scoped.textures],
 								);
@@ -2473,7 +2422,6 @@ export class HostSceneResources {
 	}
 
 	private clear(): void {
-		bufferedReadbacks.delete(this.namespace);
 		for (const namespace of this.programNamespaces) {
 			// Release only this surface's copy; a provider reset must not drop a
 			// sibling surface's band atlas, and this path never invalidates the
@@ -2942,12 +2890,6 @@ export async function prepareHostSceneFrame(
 	// identity from it, so a concurrent surface (project cover, export, nested
 	// capture) can never share a compositor store name with the live preview.
 	const scope = options.resources.namespace;
-	// Readbacks are drained once per scene frame so every provider in this
-	// frame sees the same previous-submission bytes and frame identity.
-	const readbacks = await drainFrameReadbacks(
-		options.takeFrameReadbacks,
-		scope,
-	);
 	const preparedFrames = new Map<string, PreparedFrameIdentity>();
 	const contributions = await buildContributions({
 		metadata,
@@ -2957,7 +2899,6 @@ export async function prepareHostSceneFrame(
 		providerResources,
 		decodedSamples,
 		frameIndex,
-		readbacks,
 		materializers,
 		preparedFrames,
 		scope,

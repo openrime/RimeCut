@@ -31,6 +31,8 @@ use tokio::sync::oneshot;
 
 use crate::plugins::plugin_search_paths;
 use crate::rendering::state::RenderState;
+#[cfg(target_os = "windows")]
+use crate::rendering::state::RenderRuntime;
 use crate::rendering::texture_bridge;
 #[cfg(target_os = "android")]
 use gpu::native_codec as native_gpu;
@@ -1098,6 +1100,190 @@ pub async fn native_plugin_invoke(
     payload: Value,
 ) -> Result<Value, String> {
     state.invoke(&plugin_id, &command, payload).await
+}
+
+#[tauri::command]
+pub async fn native_plugin_invoke_d3d12_program(
+    registry: State<'_, Arc<NativePluginRegistry>>,
+    render: State<'_, RenderState>,
+    plugin_id: String,
+    operation: String,
+    namespace: String,
+    buffers: Vec<String>,
+) -> Result<(), String> {
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (registry, render, plugin_id, operation, namespace, buffers);
+        Err("D3D12 program interop requires Windows".into())
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let registry = Arc::clone(registry.inner());
+        let render = render.inner().clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            invoke_d3d12_program(
+                &registry, &render, &plugin_id, &operation, &namespace, &buffers,
+            )
+        })
+        .await
+        .map_err(|error| error.to_string())?
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn invoke_d3d12_program(
+    registry: &Arc<NativePluginRegistry>,
+    render: &RenderState,
+    plugin_id: &str,
+    operation: &str,
+    namespace: &str,
+    ids: &[String],
+) -> Result<(), String> {
+    let runtime = render.gpu.lock();
+    let generation = render.runtime_epoch_unchecked();
+    let runtime = runtime.as_ref().ok_or("native compositor is unavailable")?;
+    let program = prepare_d3d12_program_locked(registry, runtime, plugin_id, namespace, ids)?;
+    invoke_d3d12_program_locked(program, runtime, generation, operation)
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) struct PreparedD3d12Program<'a> {
+    registry: &'a Arc<NativePluginRegistry>,
+    plugin_id: &'a str,
+    namespace: &'a str,
+    ids: &'a [String],
+    entry: libloading::Symbol<'a, rimecut_plugin_api::D3d12ProgramFn>,
+    free_buffer: NativePluginFreeFn,
+    device: windows::Win32::Graphics::Direct3D12::ID3D12Device,
+    queue: windows::Win32::Graphics::Direct3D12::ID3D12CommandQueue,
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn prepare_d3d12_program_locked<'a>(
+    registry: &'a Arc<NativePluginRegistry>,
+    runtime: &RenderRuntime,
+    plugin_id: &'a str,
+    namespace: &'a str,
+    ids: &'a [String],
+) -> Result<PreparedD3d12Program<'a>, String> {
+    use gpu::wgpu::hal::dx12::Api;
+    use rimecut_plugin_api::{D3d12ProgramFn, D3D12_PROGRAM_EXTENSION_V1};
+
+    if namespace.is_empty() || namespace == "default" || ids.len() > 32 {
+        return Err("invalid D3D12 program buffer request".into());
+    }
+    let plugin = registry
+        .plugins
+        .get(plugin_id)
+        .ok_or("native plugin is unavailable")?;
+    // SAFETY: only use the documented versioned extension of this loaded plugin.
+    let entry = unsafe { plugin._library.get::<D3d12ProgramFn>(D3D12_PROGRAM_EXTENSION_V1) }
+        .map_err(|_| "native plugin does not expose the D3D12 program extension")?;
+    // SAFETY: the caller holds the runtime lock through preparation and invocation.
+    // Clone the device and queue while the HAL guard is held.
+    let (device, queue) = unsafe {
+        let hal = runtime
+            .context
+            .device()
+            .as_hal::<Api>()
+            .ok_or("native compositor has no D3D12 device")?;
+        (hal.raw_device().clone(), hal.raw_queue().clone())
+    };
+    Ok(PreparedD3d12Program {
+        registry,
+        plugin_id,
+        namespace,
+        ids,
+        entry,
+        free_buffer: plugin.descriptor.free_buffer,
+        device,
+        queue,
+    })
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn invoke_d3d12_program_locked(
+    program: PreparedD3d12Program<'_>,
+    runtime: &RenderRuntime,
+    generation: u64,
+    operation: &str,
+) -> Result<(), String> {
+    use gpu::wgpu;
+    use windows::core::Interface;
+
+    // The leading passes can allocate these buffers after the backend and
+    // plugin checks, so resolve their handles only when invoking the extension.
+    let buffers: Vec<_> = program
+        .ids
+        .iter()
+        .map(|id| {
+            runtime
+                .compositor
+                .program_d3d12_buffer(program.namespace, id)
+                .ok_or_else(|| format!("missing program buffer {id} declared with nativeInterop"))
+        })
+        .collect::<Result<_, _>>()?;
+
+    // Place all tensors in UAV state and order any earlier writes on the
+    // same native queue before the extension records its commands.
+    if !buffers.is_empty() {
+        let mut encoder = runtime
+            .context
+            .device()
+            .create_command_encoder(&Default::default());
+        encoder.transition_resources(
+            buffers.iter().map(|&(buffer, _)| wgpu::BufferTransition {
+                buffer,
+                state: wgpu::BufferUses::STORAGE_READ_WRITE,
+            }),
+            std::iter::empty(),
+        );
+        runtime.context.queue().submit([encoder.finish()]);
+    }
+    let handles: Vec<_> = buffers.iter().map(|&(_, handle)| handle).collect();
+    // SAFETY: the extension may borrow the pointers during the callback. It
+    // must retain its own references for any queued work that outlives it.
+    let result = unsafe {
+        (program.entry)(
+            program.device.as_raw(),
+            program.queue.as_raw(),
+            generation,
+            ByteSlice {
+                ptr: operation.as_ptr(),
+                len: operation.len(),
+            },
+            handles.as_ptr(),
+            handles.len(),
+        )
+    };
+    let output = copy_plugin_result(
+        program.plugin_id,
+        NativeResultGuard {
+            result,
+            free_buffer: program.free_buffer,
+            _keepalive: Box::new(Arc::clone(program.registry)),
+        },
+    )?;
+    if output.status != NATIVE_CALL_OK {
+        return Err(format_native_error(output));
+    }
+    if !buffers.is_empty() {
+        // The plugin writes outside wgpu's tracker and leaves the buffers in
+        // UAV state. Force a transition before any wgpu consumer runs.
+        let mut encoder = runtime
+            .context
+            .device()
+            .create_command_encoder(&Default::default());
+        encoder.transition_resources(
+            buffers.iter().map(|&(buffer, _)| wgpu::BufferTransition {
+                buffer,
+                state: wgpu::BufferUses::STORAGE_READ_ONLY,
+            }),
+            std::iter::empty(),
+        );
+        runtime.context.queue().submit([encoder.finish()]);
+    }
+    Ok(())
 }
 
 #[tauri::command]

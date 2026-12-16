@@ -13,6 +13,8 @@ use tauri::Manager;
 use tauri::State;
 use tauri_plugin_fs::FsExt;
 
+use crate::native_plugins::NativePluginRegistry;
+
 use super::state::{RenderRuntime, RenderState};
 use super::texture_bridge;
 
@@ -1086,13 +1088,29 @@ pub async fn gpu_sample_output_tap(
     .map_err(|error| format!("scope sample task failed: {error}"))?
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeGpuProgramStep {
+    after_passes: usize,
+    plugin_id: String,
+    operation: String,
+    namespace: String,
+    buffers: Vec<String>,
+}
+
 #[tauri::command]
 pub async fn gpu_run_program_passes(
     state: State<'_, RenderState>,
-    submission: compositor::ProgramPassSubmission,
+    registry: State<'_, Arc<NativePluginRegistry>>,
+    mut submission: compositor::ProgramPassSubmission,
     request_id: Option<String>,
+    native_gpu_step: Option<NativeGpuProgramStep>,
 ) -> Result<Response, super::error::RenderCommandError> {
     let state = state.inner().clone();
+    #[cfg(target_os = "windows")]
+    let registry = Arc::clone(registry.inner());
+    #[cfg(not(target_os = "windows"))]
+    let _ = registry;
     tauri::async_runtime::spawn_blocking(move || {
         let readbacks = {
             let mut guard = state.gpu.lock();
@@ -1114,13 +1132,63 @@ pub async fn gpu_run_program_passes(
                     epoch,
                 )
             })?;
-            let result = rt.compositor
+            let core_error = |error| {
+                super::error::RenderCommandError::core(error, "gpu_run_program_passes", epoch)
+                    .with_request(request_id.as_deref())
+            };
+            if let Some(step) = native_gpu_step {
+                let step_error = |message: String| {
+                    super::error::RenderCommandError::host(
+                        "native-gpu-program-failed",
+                        message,
+                        "gpu_run_program_passes",
+                        epoch,
+                    )
+                    .with_request(request_id.as_deref())
+                };
+                #[cfg(not(target_os = "windows"))]
+                {
+                    let _ = step;
+                    return Err(step_error("Native GPU program interop requires Windows".into()));
+                }
+                #[cfg(target_os = "windows")]
+                {
+                    if step.after_passes == 0
+                        || step.after_passes >= submission.passes.len()
+                        || submission.passes.iter().any(|pass| {
+                            pass.readback.is_some() || pass.op == effects::PassOp::Readback
+                        })
+                    {
+                        return Err(step_error(
+                            "A native GPU step requires passes before and after it, without readbacks"
+                                .into(),
+                        ));
+                    }
+                    let program = crate::native_plugins::prepare_d3d12_program_locked(
+                        &registry,
+                        rt,
+                        &step.plugin_id,
+                        &step.namespace,
+                        &step.buffers,
+                    )
+                    .map_err(step_error)?;
+                    let remaining = submission.passes.split_off(step.after_passes);
+                    rt.compositor
+                        .run_program_passes(&rt.context, &submission)
+                        .map_err(core_error)?;
+                    crate::native_plugins::invoke_d3d12_program_locked(
+                        program,
+                        rt,
+                        epoch,
+                        &step.operation,
+                    )
+                    .map_err(step_error)?;
+                    submission.passes = remaining;
+                }
+            }
+            rt.compositor
                 .run_program_passes(&rt.context, &submission)
-                .map_err(|error| {
-                    super::error::RenderCommandError::core(error, "gpu_run_program_passes", epoch)
-                        .with_request(request_id.as_deref())
-                })?;
-            result
+                .map_err(core_error)?
         };
         super::readback_transport::encode_readbacks(&readbacks)
             .map(Response::new)
@@ -1139,55 +1207,6 @@ pub async fn gpu_run_program_passes(
             "task-failed",
             format!("GPU program task failed: {error}"),
             "gpu_run_program_passes",
-            0,
-        )
-    })?
-}
-
-/// Poll the readbacks a previous submission declared. Shared by every
-/// provider: Direct never declares any, so it returns an empty list.
-#[tauri::command]
-pub async fn gpu_take_frame_readbacks(
-    state: State<'_, RenderState>,
-    request_id: Option<String>,
-) -> Result<Response, super::error::RenderCommandError> {
-    let state = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let readbacks = {
-            let mut guard = state.gpu.lock();
-            let epoch = state.gpu_epoch.load(std::sync::atomic::Ordering::SeqCst);
-            let rt = guard.as_mut().ok_or_else(|| {
-                super::error::RenderCommandError::host(
-                    "runtime-unavailable",
-                    state.missing_runtime("gpu_take_frame_readbacks"),
-                    "gpu_take_frame_readbacks",
-                    epoch,
-                )
-            })?;
-            rt.compositor
-                .take_program_readbacks(&rt.context)
-                .map_err(|error| {
-                    super::error::RenderCommandError::core(error, "gpu_take_frame_readbacks", epoch)
-                        .with_request(request_id.as_deref())
-                })?
-        };
-        super::readback_transport::encode_readbacks(&readbacks)
-            .map(Response::new)
-            .map_err(|error| {
-                super::error::RenderCommandError::host(
-                    "readback-transport-failed",
-                    error,
-                    "gpu_take_frame_readbacks",
-                    0,
-                )
-            })
-    })
-    .await
-    .map_err(|error| {
-        super::error::RenderCommandError::host(
-            "task-failed",
-            format!("GPU readback task failed: {error}"),
-            "gpu_take_frame_readbacks",
             0,
         )
     })?

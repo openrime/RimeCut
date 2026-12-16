@@ -148,7 +148,6 @@ test("Worker presentation finalizes the prepared surface's provider and awaits i
 			outputWidth: 3840,
 			outputHeight: 1920,
 			frameIndex: 1,
-			readbacks: [],
 		};
 		await injectionDispatcher.dispatchAsync("render.prepareFrame", prepare);
 		await injectionDispatcher.dispatchAsync("render.prepareFrame", {

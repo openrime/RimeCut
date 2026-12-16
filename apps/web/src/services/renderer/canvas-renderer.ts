@@ -153,7 +153,6 @@ export class CanvasRenderer {
 				previewCaptureKey:
 					!canvas2d && compositorHost.nativeGpu ? previewCaptureKey : undefined,
 				canvas2d,
-				takeFrameReadbacks: () => compositorHost.takeFrameReadbacks(),
 				runProgramPasses: (submission, textures) =>
 					compositorHost.runProgramPasses(submission, textures),
 			},

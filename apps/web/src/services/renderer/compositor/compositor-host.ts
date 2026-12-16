@@ -62,8 +62,6 @@ export interface RendererCompositor {
 		height: number,
 	): Promise<CanvasImageSource | null>;
 	releaseIndependentNamespace?(namespace: string): void;
-	/** Drain readbacks declared by previous shared-pass submissions. */
-	takeFrameReadbacks?(): Promise<readonly FrameReadback[]>;
 	/** Release the named GPU resources a provider owns ("" clears all). */
 	resetProgramResources?(namespace?: string): void | Promise<void>;
 	/**
@@ -305,10 +303,6 @@ class CompositorHost implements RendererCompositor {
 
 	supportsExportSurface(size: { width: number; height: number }): boolean {
 		return this.provider.supportsExportSurface?.(size) ?? false;
-	}
-
-	async takeFrameReadbacks(): Promise<readonly FrameReadback[]> {
-		return (await this.provider.takeFrameReadbacks?.()) ?? [];
 	}
 
 	/**

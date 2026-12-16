@@ -406,6 +406,9 @@ impl GpuContext {
         {
             let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
             descriptor.backends = wgpu::Backends::DX12;
+            // Naga's workgroup-uniform loads in compute kernels require a
+            // compiler that can validate the resulting synchronization.
+            descriptor.backend_options.dx12.shader_compiler = wgpu::Dx12Compiler::Auto;
             let instance = wgpu::util::new_instance_with_webgpu_detection(descriptor).await;
             if instance
                 .request_adapter(&wgpu::RequestAdapterOptions::default())

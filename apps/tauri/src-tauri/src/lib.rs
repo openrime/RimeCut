@@ -29,8 +29,10 @@ use tauri::Manager;
 
 const E2E_ISOLATION_ENV: &str = "RIMECUT_E2E_ISOLATION";
 const E2E_DATA_DIR_ENV: &str = "RIMECUT_DATA_DIR";
-#[cfg(target_os = "windows")]
-const WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS_ENV: &str = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
+// Explicit browser arguments replace the Wry defaults for this WebView.
+#[cfg(any(target_os = "windows", test))]
+const WEBVIEW2_DEFAULT_BROWSER_ARGUMENTS: &str =
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
 #[cfg(any(target_os = "windows", test))]
 const PLATFORM_HEVC_ENCODER_FEATURE: &str = "PlatformHEVCEncoderSupport";
 #[cfg(any(target_os = "windows", test))]
@@ -39,12 +41,23 @@ const WEBVIEW_TEXTURE_STREAM_FEATURE: &str = "msWebView2TextureStream";
 const FORCE_HIGH_PERFORMANCE_GPU_SWITCH: &str = "--force_high_performance_gpu";
 
 #[cfg(any(target_os = "windows", test))]
-fn webview2_browser_arguments(existing: Option<&str>) -> String {
+fn webview2_browser_arguments(existing: Option<&str>, proxy: Option<&tauri::Url>) -> String {
     let mut arguments = existing
-        .unwrap_or_default()
+        .unwrap_or(WEBVIEW2_DEFAULT_BROWSER_ARGUMENTS)
         .split_whitespace()
         .map(str::to_owned)
         .collect::<Vec<_>>();
+    if let (None, Some(proxy)) = (existing, proxy) {
+        let host = proxy
+            .host()
+            .map(|host| host.to_string())
+            .unwrap_or_default();
+        let port = proxy
+            .port()
+            .map(|port| port.to_string())
+            .unwrap_or_default();
+        arguments.push(format!("--proxy-server={}://{host}:{port}", proxy.scheme()));
+    }
     let required_features = [
         PLATFORM_HEVC_ENCODER_FEATURE,
         WEBVIEW_TEXTURE_STREAM_FEATURE,
@@ -136,21 +149,20 @@ fn webview_data_store_identifier(path: &Path) -> [u8; 16] {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    #[cfg(target_os = "windows")]
-    {
-        let existing = std::env::var(WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS_ENV).ok();
-        let arguments = webview2_browser_arguments(existing.as_deref());
-        // WebView2 creates the browser/GPU processes after this startup step;
-        // the feature must be present in their inherited environment.
-        std::env::set_var(WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS_ENV, arguments);
-    }
-
     let e2e_webdriver = e2e_webdriver_enabled();
     let e2e_isolation = e2e_isolation_enabled();
     let _e2e_root = e2e_isolation.then(|| {
         e2e_data_dir().unwrap_or_else(|error| panic!("invalid E2E configuration: {error}"))
     });
     let mut context = tauri::generate_context!();
+    #[cfg(target_os = "windows")]
+    for window in &mut context.config_mut().app.windows {
+        // Configure WebView2 at creation, including when the host is elevated.
+        window.additional_browser_args = Some(webview2_browser_arguments(
+            window.additional_browser_args.as_deref(),
+            window.proxy_url.as_ref(),
+        ));
+    }
     let e2e_window_config = if e2e_isolation {
         context.config_mut().app.windows.first_mut().map(|config| {
             config.create = false;
@@ -218,7 +230,6 @@ pub fn run() {
                 commands::gpu_read_texture_rgba,
                 commands::gpu_sample_output_tap,
                 commands::gpu_upload_lut3d_texture,
-                commands::gpu_take_frame_readbacks,
                 commands::gpu_run_program_passes,
                 commands::gpu_set_analysis_luma,
                 commands::gpu_reset_program_resources,
@@ -231,6 +242,7 @@ pub fn run() {
                 native_plugins::native_plugin_invoke,
                 native_plugins::native_plugin_invoke_binary,
                 native_plugins::native_plugin_invoke_binary_base64,
+                native_plugins::native_plugin_invoke_d3d12_program,
                 native_plugins::native_plugin_status,
                 native_plugins::persist_codec_diagnostics,
                 plugins::discover_plugins,
@@ -350,7 +362,7 @@ pub fn run() {
 mod tests {
     use super::{
         should_enable_e2e_webdriver, should_install_webdriver_plugin, webview2_browser_arguments,
-        webview_data_store_identifier,
+        webview_data_store_identifier, WEBVIEW2_DEFAULT_BROWSER_ARGUMENTS,
     };
     use std::path::Path;
 
@@ -385,11 +397,11 @@ mod tests {
     #[test]
     fn webview_browser_arguments_enable_native_media_without_dropping_existing_flags() {
         assert_eq!(
-            webview2_browser_arguments(None),
-            "--enable-features=PlatformHEVCEncoderSupport,msWebView2TextureStream --force_high_performance_gpu"
+            webview2_browser_arguments(None, None),
+            format!("{WEBVIEW2_DEFAULT_BROWSER_ARGUMENTS} --enable-features=PlatformHEVCEncoderSupport,msWebView2TextureStream --force_high_performance_gpu")
         );
         assert_eq!(
-            webview2_browser_arguments(Some("--disable-gpu-vsync")),
+            webview2_browser_arguments(Some("--disable-gpu-vsync"), None),
             "--disable-gpu-vsync --enable-features=PlatformHEVCEncoderSupport,msWebView2TextureStream --force_high_performance_gpu"
         );
     }
@@ -397,33 +409,32 @@ mod tests {
     #[test]
     fn webview_browser_arguments_merge_native_media_into_existing_features() {
         assert_eq!(
-            webview2_browser_arguments(Some("--enable-features=Foo")),
+            webview2_browser_arguments(Some("--enable-features=Foo"), None),
             "--enable-features=Foo,PlatformHEVCEncoderSupport,msWebView2TextureStream --force_high_performance_gpu"
         );
         assert_eq!(
-            webview2_browser_arguments(Some(
-                "--enable-features=Foo,PlatformHEVCEncoderSupport --disable-gpu-vsync"
-            )),
+            webview2_browser_arguments(
+                Some("--enable-features=Foo,PlatformHEVCEncoderSupport --disable-gpu-vsync"),
+                None,
+            ),
             "--enable-features=Foo,PlatformHEVCEncoderSupport,msWebView2TextureStream --disable-gpu-vsync --force_high_performance_gpu"
         );
         assert_eq!(
-            webview2_browser_arguments(Some("--enable-features=msWebView2TextureStream")),
+            webview2_browser_arguments(Some("--enable-features=msWebView2TextureStream"), None),
             "--enable-features=msWebView2TextureStream,PlatformHEVCEncoderSupport --force_high_performance_gpu"
         );
         assert_eq!(
-            webview2_browser_arguments(Some("--enable-features=")),
+            webview2_browser_arguments(Some("--enable-features="), None),
             "--enable-features=PlatformHEVCEncoderSupport,msWebView2TextureStream --force_high_performance_gpu"
         );
     }
 
     #[test]
     fn webview_browser_arguments_are_idempotent() {
-        // Users may have preset both switches via WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS;
-        // running the merge again must not duplicate either flag.
         let already_configured =
             "--enable-features=PlatformHEVCEncoderSupport,msWebView2TextureStream --force_high_performance_gpu";
         assert_eq!(
-            webview2_browser_arguments(Some(already_configured)),
+            webview2_browser_arguments(Some(already_configured), None),
             already_configured
         );
     }

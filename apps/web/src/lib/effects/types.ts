@@ -89,6 +89,8 @@ export type EffectProgramResourceDecl =
 			sizeBytes: number;
 			persistent?: boolean;
 			zeroInitialize?: boolean;
+			/** Allocate for native plugin access. Set on the first declaration. */
+			nativeInterop?: boolean;
 	  };
 
 export interface EffectProgramTextureBinding {

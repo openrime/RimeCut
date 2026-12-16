@@ -440,8 +440,6 @@ test("session release drains in-flight program passes before dropping host resou
 				await passGate.promise;
 				return emptyReadbackPacket() as unknown as T;
 			}
-			if (command === "gpu_take_frame_readbacks")
-				return emptyReadbackPacket() as unknown as T;
 			if (command === "gpu_release_session_resources") return undefined as T;
 			return true as unknown as T;
 		},

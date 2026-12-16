@@ -118,7 +118,6 @@ describe("native compositor fallback", () => {
 			resetProgramResources: mock(async () =>
 				calls.push("fallback:reset-program"),
 			),
-			takeFrameReadbacks: mock(async () => []),
 			getLastRenderedFrame: mock(() => FRAME),
 		};
 		const invokeCommand = mock(async () => {
@@ -255,7 +254,6 @@ describe("native compositor fallback", () => {
 			beginExport: mock(async () => {}),
 			endExport: mock(() => {}),
 			resetProgramResources: mock(async () => {}),
-			takeFrameReadbacks: mock(async () => []),
 			getLastRenderedFrame: mock(() => FRAME),
 		};
 		const commands: string[] = [];
@@ -319,7 +317,7 @@ describe("native compositor fallback", () => {
 			calls.push({ command, args });
 			if (command === "gpu_init") return true;
 			if (command === "gpu_supports_storage_buffers") return true;
-			if (command === "gpu_take_frame_readbacks") {
+			if (command === "gpu_run_program_passes") {
 				return readbackPacket([
 					{
 						id: "controlpts",
@@ -352,7 +350,14 @@ describe("native compositor fallback", () => {
 				width: FRAME.width,
 				height: FRAME.height,
 			});
-			const readbacks = await compositor.takeFrameReadbacks();
+			const readbacks = await compositor.runProgramPasses({
+				instanceKey: "clip",
+				frameIndex: 12,
+				sourceTextureId: "source",
+				sourceWidth: FRAME.width,
+				sourceHeight: FRAME.height,
+				passes: [],
+			});
 			expect(readbacks).toEqual([
 				{
 					id: "controlpts",
@@ -558,7 +563,6 @@ describe("native program pass submission", () => {
 			beginExport: mock(async () => {}),
 			endExport: mock(() => {}),
 			resetProgramResources: mock(async () => {}),
-			takeFrameReadbacks: mock(async () => []),
 			getLastRenderedFrame: mock(() => FRAME),
 			runProgramPasses: fallbackRun,
 		};

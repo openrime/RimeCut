@@ -113,8 +113,6 @@ function runtimeInitContext({
 	return {
 		platform,
 		nativeCompositor: compositor.nativeGpu === true,
-		takeFrameReadbacks: () =>
-			compositor.takeFrameReadbacks?.() ?? Promise.resolve([]),
 		resetProgramResources: (namespace, surfaceId) =>
 			Promise.resolve(compositor.resetProgramResources?.(namespace, surfaceId)),
 		...(gpuCompositor.getProgramWebGpuInterop

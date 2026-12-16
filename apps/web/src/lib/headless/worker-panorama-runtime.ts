@@ -593,7 +593,6 @@ export function createWorkerPanoramaPrepare({
 										requestedStitchMode: next.mode,
 										sourcePtsUs: next.frame.sourcePtsUs,
 										frameIndex: id,
-										readbacks: [],
 										submitPreparePasses: (passes) =>
 											submit(passes.map((pass) => ({ ...pass }))),
 									},
@@ -615,7 +614,6 @@ export function createWorkerPanoramaPrepare({
 				: {}),
 			frame: built.frame,
 			requestedStitchMode: built.mode,
-			readbacks: ctx.readbacks ?? [],
 			prefetchedCaptureId: previewCapture?.captureId,
 			onCaptureReady,
 			...(submitPreparePasses

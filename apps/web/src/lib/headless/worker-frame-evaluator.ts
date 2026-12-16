@@ -113,8 +113,6 @@ export interface WorkerFrameEvaluationOptions {
 	readonly panoramaPreviewOverrides?: WorkerPanoramaPreviewOverrides;
 	readonly panoramaSphere?: PanoramaSphereTarget;
 	readonly panoramaOutputTapRequested?: boolean;
-	/** Shared readback seam; the Worker's compositor supplies it when present. */
-	readonly takeFrameReadbacks?: () => Promise<readonly FrameReadback[]>;
 	/** Same-frame prepare submission; supplied by the Worker's compositor. */
 	readonly runProgramPasses?: (
 		submission: ProgramPassSubmission,

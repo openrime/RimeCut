@@ -17,7 +17,23 @@ import { nativeCompositor } from "../shims/native-compositor";
 import { videoCache } from "../shims/native-video-cache";
 import { getNativePluginStatus, invokeNative } from "../tauri/native-plugin";
 import { NATIVE_CODEC_PROTOCOL_VERSION } from "../tauri/native-codec-protocol.generated";
+import { invokeCommand } from "../tauri/commands";
 export { invokeNative, invokeNativeBinary } from "../tauri/native-plugin";
+
+export function invokeNativeGpuProgram(
+	pluginId: string,
+	operation: string,
+	namespace: string,
+	buffers: readonly string[],
+	surfaceId?: string | null,
+): Promise<void> {
+	return invokeCommand("native_plugin_invoke_d3d12_program", {
+		pluginId,
+		operation,
+		namespace: surfaceId ? `${surfaceId}${namespace}` : namespace,
+		buffers,
+	});
+}
 
 export interface NativeHostFeatureOptions {
 	readonly id: string;

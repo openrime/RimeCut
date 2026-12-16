@@ -311,6 +311,24 @@ pub type NativePluginInvokeAsyncFn = unsafe extern "C" fn(
 pub type NativePluginFreeFn = unsafe extern "C" fn(buffer: OwnedBytes);
 pub type NativePluginEntryFn = unsafe extern "C" fn() -> NativePluginDescriptorV4;
 
+/// Optional synchronous extension for a native plugin that reads or writes
+/// compositor buffers on the compositor's D3D12 queue. The host enters this
+/// call with all buffers in UAV state. The plugin must leave them in that
+/// state, order submitted GPU work on the supplied queue, and must not call
+/// back into the compositor. All COM pointers are borrowed until return.
+/// The callback may return with work still queued. In that case the plugin
+/// retains the resources and any bindings that work uses until it completes.
+pub const D3D12_PROGRAM_EXTENSION_V1: &[u8] = b"rimecut_d3d12_program_v1\0";
+
+pub type D3d12ProgramFn = unsafe extern "C" fn(
+    device: *mut c_void,
+    queue: *mut c_void,
+    generation: u64,
+    operation: ByteSlice,
+    buffers: *const *mut c_void,
+    buffer_count: usize,
+) -> NativeCallResult;
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct NativePluginDescriptorV4 {

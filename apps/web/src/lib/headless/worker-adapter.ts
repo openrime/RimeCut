@@ -1608,7 +1608,6 @@ export function createHeadlessWorkerHandler(
 												payload.height,
 											])
 										: undefined,
-								takeFrameReadbacks: () => compositorHost.takeFrameReadbacks(),
 								runProgramPasses: (submission, textures) =>
 									compositorHost.runProgramPasses(submission, textures),
 							},
@@ -1785,8 +1784,6 @@ export function createHeadlessWorkerHandler(
 											panoramaRuntime,
 											rasterizer: resources.rasterizer,
 											resources: resources.tracking,
-											takeFrameReadbacks: () =>
-												compositorHost.takeFrameReadbacks(),
 											runProgramPasses: (submission, textures) =>
 												compositorHost.runProgramPasses(submission, textures),
 										},

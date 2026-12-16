@@ -67,17 +67,11 @@ const createGpuStub = () => {
 			events.push(`register-shader:${signature.id}`);
 		},
 		supportsStorageBuffers: () => true,
-		runProgramPasses: async () => {
-			requireSession("runProgramPasses");
-			events.push("run-program-passes");
-			return [];
-		},
-		takeFrameReadbacks: async (): Promise<
+		runProgramPasses: async (): Promise<
 			Array<{ id: string; bytes: Uint8Array; frameIndex: number }>
 		> => {
-			// Cold callers get an empty result, exactly like the Rust export.
-			if (!initialized) return [];
-			events.push("take-readbacks");
+			requireSession("runProgramPasses");
+			events.push("run-program-passes");
 			return [];
 		},
 		resetProgramResources: (namespace?: string | null) => {
@@ -359,7 +353,7 @@ test("a released session re-registers shaders and runs program passes on the sam
 test("release waits for an in-flight readback mapping before dropping the runtime", async () => {
 	const stub = createGpuStub();
 	const readbackGate = Promise.withResolvers<void>();
-	stub.takeFrameReadbacks = async () => {
+	stub.runProgramPasses = async () => {
 		expect(stub.isInitialized()).toBe(true);
 		stub.events.push("readback-start");
 		await readbackGate.promise;
@@ -369,7 +363,14 @@ test("release waits for an in-flight readback mapping before dropping the runtim
 	const compositor = new WasmCompositor(stub, testCanvas());
 	compositor.ensureInitialized({ width: 64, height: 36 });
 
-	const pendingReadback = compositor.takeFrameReadbacks();
+	const pendingReadback = compositor.runProgramPasses({
+		instanceKey: "clip",
+		frameIndex: 3,
+		sourceTextureId: "source",
+		sourceWidth: 64,
+		sourceHeight: 36,
+		passes: [],
+	});
 	const pendingRelease = compositor.releaseSessionResources();
 	await Promise.resolve();
 	expect(stub.events).not.toContain("release-compositor");
@@ -417,8 +418,6 @@ test("release before initialization does not throw and does not initialize", asy
 	expect(stub.events).toEqual(["release-compositor"]);
 	expect(stub.isInitialized()).toBe(false);
 
-	// Cold readback and reset calls stay defined as empty/no-op results.
-	expect(await compositor.takeFrameReadbacks()).toEqual([]);
 	compositor.resetProgramResources();
 
 	compositor.ensureInitialized({ width: 16, height: 9 });

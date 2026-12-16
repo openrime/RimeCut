@@ -117,6 +117,7 @@ export type {
 	MediaSource,
 	PrepareTextureRegistration,
 	ProgramPassSubmission,
+	NativeGpuProgramStep,
 	RollingShutterCorrectionOptions,
 	SourceOrientationFrame,
 	StabilizerCorrectionOptions,
