@@ -78,6 +78,8 @@ The parser source is now a pinned external Cargo dependency, so repository lint 
 
 ## Inspection and Verification Entries
 
+`windows-installer-handoff.test.mjs` executes the packaged PowerShell helper against compiled Windows process/installer probes. It covers the readiness acknowledgement, normal parent exit, the five-second timeout for an unresponsive parent and companion or a surviving same-path instance, exclusion of a same-name executable in another installation directory, rejection of a mismatched installation directory, and checksum rejection. The installer probe refuses to run while any tracked application process remains alive. This verifies process handoff rather than actual NSIS replacement or packaged UI behavior.
+
 The above was statically checked against complete source of same-named scripts and root command configuration. Brand scanning covers maintained text assets in the repository tree; generated, installed and private-checkout directories are excluded.
 Future artifact-chain entries: `bun run build:wasm`, `build:plugins:runtime`, `copy:models`, `copy:ort`.
 Evidence entries: `bun run test:contracts`, `test:cli`, `test:evidence`.
