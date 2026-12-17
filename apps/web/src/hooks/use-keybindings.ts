@@ -22,6 +22,14 @@ export function useKeybindingsListener() {
 	useEffect(() => {
 		const eventOptions: AddEventListenerOptions = { capture: true };
 		const handleKeyDown = (ev: KeyboardEvent) => {
+			// Embedded widgets own their editing, navigation, and clipboard shortcuts.
+			// Let their handlers receive Escape before any host-level blur or action.
+			if (
+				ev.target instanceof Element &&
+				ev.target.closest('[data-editor-keyboard-scope="local"], [role="menu"]')
+			) {
+				return;
+			}
 			const normalizedKey = (ev.key ?? "").toLowerCase();
 
 			if (overlayDepth > 0 || isLoadingProject || isRecording) {

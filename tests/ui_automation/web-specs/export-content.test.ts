@@ -7,6 +7,7 @@ import {
 	clearAppState,
 	clickTestId,
 	importMedia,
+	MEDIA_IMPORT_BUTTON_SELECTOR,
 	waitForMediaItem,
 } from "../helpers/editor";
 
@@ -123,7 +124,7 @@ describe("Public Web preview and export content", () => {
 			timeout: 30000,
 		});
 		await clickTestId("new-project-button");
-		await $('[data-testid="import-media-button"]').waitForExist({
+		await $(MEDIA_IMPORT_BUTTON_SELECTOR).waitForExist({
 			timeout: 30000,
 		});
 		const previousFixtureRoot = process.env.RIMECUT_E2E_FIXTURES;

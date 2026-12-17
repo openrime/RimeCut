@@ -3,7 +3,11 @@ import { expect } from "@wdio/globals";
 import type { ProjectDocument } from "@rimecut/api/headless";
 import type { EditorCore } from "../../../apps/web/src/core";
 import type { MediaAsset } from "../../../apps/web/src/lib/media/types";
-import { importMedia, waitForMediaItem } from "../helpers/editor";
+import {
+	importMedia,
+	waitForMediaItem,
+	MEDIA_IMPORT_BUTTON_SELECTOR,
+} from "../helpers/editor";
 import {
 	prepareWindowsProject,
 	WINDOWS_FIXTURE,
@@ -225,7 +229,7 @@ async function saveAndRefresh(): Promise<void> {
 	);
 	if (result.failure) throw new Error(result.failure);
 	await browser.refresh();
-	await $('[data-testid="import-media-button"]').waitForDisplayed({
+	await $(MEDIA_IMPORT_BUTTON_SELECTOR).waitForDisplayed({
 		timeout: 30_000,
 	});
 }

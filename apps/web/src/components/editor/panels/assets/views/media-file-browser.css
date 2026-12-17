@@ -1,0 +1,32 @@
+.rimecut-media-browser .chonky-theme {
+	--chonky-font: inherit;
+	--chonky-bg: var(--background);
+	--chonky-chrome-bg: var(--background);
+	--chonky-text: var(--foreground);
+	--chonky-text-secondary: var(--muted-foreground);
+	--chonky-border: var(--border);
+	--chonky-divider: var(--border);
+	--chonky-radius: 0;
+	border: 0;
+}
+
+.rimecut-media-browser-preview {
+	position: relative;
+	display: block;
+	width: 100%;
+	font-size: initial;
+}
+
+.rimecut-media-browser
+	.chonky-gridFileEntryPreview
+	.chonky-fileIcon:has(> .rimecut-media-browser-preview) {
+	min-width: 100%;
+}
+
+.rimecut-media-browser
+	.chonky-listFileEntry
+	.chonky-fileIcon:has(> .rimecut-media-browser-preview) {
+	min-width: 64px;
+	min-height: 36px;
+	flex-shrink: 0;
+}

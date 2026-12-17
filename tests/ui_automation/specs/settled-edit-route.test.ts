@@ -7,6 +7,7 @@ import {
 } from "../helpers/worker-observer";
 import {
 	clearAppState,
+	MEDIA_IMPORT_BUTTON_SELECTOR,
 	clickTestId,
 	createProjectAndOpenEditor,
 	getTestPlatform,
@@ -31,7 +32,7 @@ async function openDesktopProject() {
 	await createProjectAndOpenEditor();
 	await observeWorkerEdits();
 	await clickTestId("assets-tab-media", EDITOR_TIMEOUT);
-	await $('[data-testid="import-media-button"]').waitForExist({
+	await $(MEDIA_IMPORT_BUTTON_SELECTOR).waitForExist({
 		timeout: EDITOR_TIMEOUT,
 	});
 }
