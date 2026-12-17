@@ -11,6 +11,7 @@ import type { MediaTime } from "../../../apps/web/src/lib/wasm";
 import {
 	clearAppState,
 	importMedia,
+	MEDIA_IMPORT_BUTTON_SELECTOR,
 	waitForMediaItem,
 } from "../helpers/editor";
 import { WINDOWS_FIXTURE } from "../helpers/windows-history";
@@ -93,7 +94,7 @@ async function setupWithoutTimelineClip() {
 			/\/editor\/[^/]+/.test(new URL(await browser.getUrl()).pathname),
 		{ timeout: 30_000 },
 	);
-	await $('[data-testid="import-media-button"]').waitForExist({
+	await $(MEDIA_IMPORT_BUTTON_SELECTOR).waitForExist({
 		timeout: 30_000,
 	});
 	await importMedia(WINDOWS_FIXTURE, true);

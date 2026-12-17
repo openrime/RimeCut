@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+export const MEDIA_IMPORT_BUTTON_SELECTOR =
+	'[data-testid="media-file-browser"] .chonky-toolbar button:has([data-testid="media-import-icon"])';
+
 export function getTestPlatform(): string {
 	if (process.env.RIMECUT_E2E_PLATFORM) {
 		return process.env.RIMECUT_E2E_PLATFORM;
@@ -273,14 +276,16 @@ export async function openNewProject() {
 		await browser.waitUntil(
 			() =>
 				browser.execute(
-					() =>
-						document.querySelector('[data-testid="import-media-button"]') !==
-						null,
+					(selector: string) => document.querySelector(selector) !== null,
+					MEDIA_IMPORT_BUTTON_SELECTOR,
 				),
-			{ timeout: navTimeout, timeoutMsg: "import-media-button not found" },
+			{
+				timeout: navTimeout,
+				timeoutMsg: "media file manager import control not found",
+			},
 		);
 	} else {
-		const importBtn = await $('[data-testid="import-media-button"]');
+		const importBtn = await $(MEDIA_IMPORT_BUTTON_SELECTOR);
 		await importBtn.waitForExist({ timeout: 30000 });
 	}
 	await browser.pause(2000);

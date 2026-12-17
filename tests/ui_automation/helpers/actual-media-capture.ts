@@ -4,6 +4,7 @@ import {
 	addClipToTimeline,
 	clearAppState,
 	importMedia,
+	MEDIA_IMPORT_BUTTON_SELECTOR,
 	openNewProject,
 	waitForMediaItem,
 } from "./editor";
@@ -975,7 +976,7 @@ export function registerActualMediaCaptureSuite(
 			if (process.env.SEAM_IMPORT_MODE === "button") {
 				// The host was launched with VITE_RIMECUT_CAPTURE_MEDIA_PATH, so the
 				// import button resolves the fixture through the native picker path.
-				const importButton = await $('[data-testid="import-media-button"]');
+				const importButton = await $(MEDIA_IMPORT_BUTTON_SELECTOR);
 				await importButton.waitForClickable({ timeout: 30_000 });
 				await importButton.click();
 			} else {

@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { expect } from "@wdio/globals";
+import { MEDIA_IMPORT_BUTTON_SELECTOR } from "../helpers/editor";
 import type { ProjectDocument } from "@rimecut/api/headless";
 import type { EditorCore } from "../../../apps/web/src/core";
 import type {
@@ -354,7 +355,7 @@ async function saveAndRefresh(): Promise<State> {
 	if (result.failure) throw new Error(result.failure);
 	const durable = await state();
 	await browser.refresh();
-	await $('[data-testid="import-media-button"]').waitForDisplayed({
+	await $(MEDIA_IMPORT_BUTTON_SELECTOR).waitForDisplayed({
 		timeout: 30_000,
 	});
 	return durable;

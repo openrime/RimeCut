@@ -61,7 +61,7 @@ A single action may bind multiple handlers; invoke dispatches to all current han
 [useActionHandler](../hooks/actions/use-action-handler.ts) connects the latest handler through a stable callback, binds according to active state, and unbinds on unmount.
 [useEditorActions](../hooks/actions/use-editor-actions.ts) sends playback/edit/selection intent to managers rather than rebuilding deterministic editing algorithms directly.
 The [shortcut listener](../hooks/use-keybindings.ts) reads mappings from [keybindings-store](../stores/keybindings-store.ts) and marks keypress source.
-No dispatch occurs during dialogs, project loading, or recording; text input behavior is preserved, and Escape can first release input focus.
+No dispatch occurs during dialogs, project loading, or recording; text input behavior is preserved, and Escape can first release input focus. Embedded widgets declare `data-editor-keyboard-scope="local"` when they own editing, navigation and clipboard shortcuts. The capture listener yields to this scope and open menu roles before blurring inputs or dispatching editor actions. The shared media file manager uses this contract so Escape cancels its native rename and its folder/clipboard shortcuts do not affect the timeline.
 Keyboard listeners are cleaned up with effects; shortcut changes should use the existing migration entry rather than creating parallel mappings.
 
 ## Selection and Preview Data Boundaries

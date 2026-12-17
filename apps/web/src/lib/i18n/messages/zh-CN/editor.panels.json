@@ -408,14 +408,44 @@
 				"use_profile": "使用配置文件"
 			}
 		},
+		"browser": {
+			"delete": "删除所选项",
+			"back": "后退",
+			"forward": "前进",
+			"up": "上一级文件夹",
+			"search": "搜索素材",
+			"clear_search": "清除搜索",
+			"empty": "此文件夹中没有素材",
+			"loading": "正在加载素材…",
+			"failed": "素材操作失败",
+			"open": "打开",
+			"cut": "剪切",
+			"paste": "移动到此处",
+			"select_all": "全选",
+			"clear_selection": "取消选择",
+			"options": "选项",
+			"actions": "操作",
+			"folders_first": "文件夹优先",
+			"sort_name": "按名称排序",
+			"sort_size": "按大小排序",
+			"name": "名称",
+			"type": "类型",
+			"size": "大小",
+			"date": "修改时间",
+			"items": "{count} 项",
+			"items_one": "{count} 项",
+			"selected": "已选择 {count} 项",
+			"hidden": "已隐藏 {count} 项",
+			"cancel": "取消"
+		},
 		"folders": {
-			"new": "?????",
-			"delete": "?????",
-			"move": "???",
-			"root": "??",
-			"create_prompt": "?????",
-			"rename": "???",
-			"rename_prompt": "??????"
+			"new": "新建文件夹",
+			"delete": "删除文件夹",
+			"move": "移动到",
+			"root": "媒体",
+			"create_prompt": "文件夹名称",
+			"rename": "重命名",
+			"rename_prompt": "新的文件夹名称"
 		}
 	},
 	"properties": {
