@@ -19,6 +19,11 @@ interface License {
 
 const LICENSES: License[] = [
 	{
+		name: "Chonky2",
+		url: "https://github.com/owlpro/chonky2",
+		license: "MIT",
+	},
+	{
 		name: "@mediabunny/prores",
 		url: "https://github.com/Vanilagy/mediabunny/tree/main/packages/prores",
 		license: "MPL-2.0",

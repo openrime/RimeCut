@@ -25,6 +25,8 @@ The extension is host-owned project metadata, not a media source descriptor or R
 
 ## Public Entry Points and Sources
 
+The Media Assets list uses one full-width Name column with native name sorting and the existing thumbnail/badge renderer. Scoped host styles hide Type, Size and Date modified headers and row cells in both Web and Tauri.
+
 MediaBunny registers `@mediabunny/prores` before codec capability probes; imported ProRes files can therefore be identified without decoding their frames.
 
 Sources belong to [API pipelines](../../../../../packages/api/src/pipelines.ts): file, native-path, app-container-path, content-uri.

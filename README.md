@@ -79,6 +79,7 @@ RimeCut's current Web UI is forked from [OpenCut](https://github.com/OpenCut-app
 
 The editor's Open Source menu credits these projects; their upstream licenses and notices continue to apply:
 
+- [Chonky2](https://github.com/owlpro/chonky2) — MIT. Provides the shared Web/Tauri media file manager.
 - [OpenCut](https://github.com/OpenCut-app/OpenCut) — MIT. RimeCut's current Web UI is forked from OpenCut.
 - [gpmf-parser](https://github.com/gopro/gpmf-parser) ? Apache-2.0 / BSD-2-Clause.
 - [telemetry-parser](https://github.com/AdrianEddy/telemetry-parser) ? Apache-2.0 / MIT.
