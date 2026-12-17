@@ -10,6 +10,17 @@
 	border: 0;
 }
 
+.rimecut-media-browser .chonky-listHeader,
+.rimecut-media-browser .chonky-listFileEntry {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.rimecut-media-browser .chonky-listColumnType,
+.rimecut-media-browser .chonky-listColumnSize,
+.rimecut-media-browser .chonky-listColumnDate {
+	display: none;
+}
+
 .rimecut-media-browser-preview {
 	position: relative;
 	display: block;
