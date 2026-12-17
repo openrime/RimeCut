@@ -19,6 +19,8 @@ This directory is the Tauri Rust host, assembling Headless, shared GPU, file IO,
 Project/timeline/export-scheduling semantics belong to public Rust crates; it owns no second UI or vendor-specific domain model.
 See the [host spec](../SPEC.md) and [contribution rules](../../../AGENTS.md) for higher-level constraints, and the [transport spec](../src/headless/SPEC.md) for frontend boundaries.
 
+The Windows MSVC build script adds the target architecture's `atlmfc/lib` directory when it contains `atls.lib`. It prefers the selected toolset, then searches sibling toolsets exposed by `LIB`, `VCINSTALLDIR`, and `VSINSTALLDIR`, plus installed Visual Studio roots under `ProgramFiles(x86)`/`ProgramFiles`. This supplies the ATL default library embedded in the static DXC archive linked by wgpu even when the selected compiler toolset itself has no ATL component. If no ATL archive is installed for that architecture, the script leaves the toolchain untouched and emits a Cargo warning. This is build-time discovery; no local VS version or path is committed.
+
 ## Active Modules and Entry Points
 
 [lib.rs](src/lib.rs) declares `headless`, `rendering`, `native_plugins`, `plugins`, and `android_io`, registering actual IPC handlers.

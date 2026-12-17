@@ -51,6 +51,8 @@ Desktop releases are built by separate manual-only `windows-desktop-release` and
 
 Publication checks out the exact workflow commit and locates its single installer recursively inside the downloaded artifact, preserving nested build directories and spaces in filenames. Missing or duplicate installers fail before upload; a draft remains pending when the other platform has not uploaded its installer.
 
+Windows MSVC builds of the native host use the target architecture's ATL import/static library search directory. The Tauri Cargo build script first checks the selected MSVC toolset and linker `LIB` roots, then sibling toolsets under `VCINSTALLDIR`, `VSINSTALLDIR`, and the standard Visual Studio installation roots, selecting a directory only when its `atls.lib` exists. This covers the static DirectX Compiler archive used by `wgpu`, whose object directives request `atls.lib`; browser-only TurboRes is not in the Rust/Cargo dependency graph. The search path is Cargo-generated per build and does not pin a machine-specific Visual Studio version.
+
 All macOS CI and desktop release jobs use Apple Silicon only. The platform release workflows reject Intel macOS assets from the complete Public updater manifest.
 
 The Apple Silicon-only encoder probe uses macos-15 and asserts uname -m is arm64 before Chrome starts, so Intel runners cannot enter the evidence set. GitHub retired macos-14 on 2026-11-02.
