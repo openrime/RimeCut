@@ -37,7 +37,7 @@
 		"actions": {
 			"import": "Importar",
 			"delete_selected_tooltip": "{count, plural, one {Eliminar # elemento} other {Eliminar # elementos}}",
-			"switch_to_list": "Cambiar a vista de lista",
+			"switch_to_tree": "Cambiar a vista de árbol",
 			"switch_to_grid": "Cambiar a vista de cuadrícula",
 			"sort_by": "Ordenar por {key} ({order})"
 		},
@@ -377,7 +377,9 @@
 			"root": "Medios",
 			"create_prompt": "Nombre de carpeta",
 			"rename": "Renombrar",
-			"rename_prompt": "Nombre de la nueva carpeta"
+			"rename_prompt": "Nombre de la nueva carpeta",
+			"expand": "Expandir {name}",
+			"collapse": "Contraer {name}"
 		}
 	},
 	"properties": {

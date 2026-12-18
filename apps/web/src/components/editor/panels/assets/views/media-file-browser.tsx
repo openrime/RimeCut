@@ -3,8 +3,15 @@
 import {
 	ChonkyActions,
 	ChonkyIconName,
+	FileHelper,
 	FullFileBrowser,
+	reduxActions,
+	selectClipboard,
+	selectCurrentFolder,
+	selectInstanceId,
+	selectOptionValue,
 	selectSortOrder,
+	thunkRequestFileAction,
 } from "chonky2";
 import type {
 	ChonkyIconProps,
@@ -27,7 +34,7 @@ import {
 	FolderOpen,
 	FolderPlus,
 	Grid2X2,
-	List,
+	ListTree,
 	LoaderCircle,
 	Pencil,
 	Scissors,
@@ -39,23 +46,26 @@ import {
 import type { LucideIcon } from "lucide-react";
 import {
 	createContext,
+	useCallback,
 	useContext,
 	useEffect,
 	useMemo,
 	useRef,
 	useState,
 } from "react";
-import type { ReactNode } from "react";
+import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
 import { useLocale, useT } from "@/lib/i18n";
 import {
 	buildMediaBrowser,
+	collectAncestorFolderIds,
 	deleteMediaBrowserFolders,
 	mediaBrowserId,
 	moveMediaBrowserEntries,
 	renameMediaBrowserFolders,
 } from "@/lib/media/file-browser";
+import type { MediaBrowserEntry } from "@/lib/media/file-browser";
 import type { MediaOrganization } from "@/lib/media/folders";
 import { createMediaFolder, MEDIA_ROOT_FOLDER_ID } from "@/lib/media/folders";
 import type { MediaAsset } from "@/lib/media/types";
@@ -63,11 +73,17 @@ import { exportImageAsset } from "@/lib/media/export-image-asset";
 import { isExportSaveTargetPickerSupported } from "@/lib/export/save-target";
 import { activateScope } from "@/lib/selection/scope";
 import { useAssetsPanelStore } from "@/stores/assets-panel-store";
-import type { MediaSortKey } from "@/stores/assets-panel-store";
+import type { MediaSortKey, MediaViewMode } from "@/stores/assets-panel-store";
 import "./media-file-browser.css";
+
+const SHOW_FOLDERS_FIRST_OPTION_ID = "rimecut_show_folders_first";
 
 const PreviewContext = createContext<{
 	assets: Map<string, MediaAsset>;
+	treeEntries: Map<string, MediaBrowserEntry>;
+	isTreeView: boolean;
+	onToggleFolder: (folderId: string) => void;
+	formatExpandLabel: (name: string, expanded: boolean) => string;
 	renderPreview: (asset: MediaAsset) => ReactNode;
 } | null>(null);
 
@@ -91,7 +107,7 @@ const browserIcons: Record<string, LucideIcon | undefined> = {
 	[ChonkyIconName.close]: X,
 	[ChonkyIconName.clearSelection]: X,
 	[ChonkyIconName.selectAllFiles]: Check,
-	[ChonkyIconName.list]: List,
+	[ChonkyIconName.list]: ListTree,
 	[ChonkyIconName.smallThumbnail]: Grid2X2,
 	[ChonkyIconName.sortAsc]: ArrowUp,
 	[ChonkyIconName.sortDesc]: ArrowDown,
@@ -109,10 +125,78 @@ const sortActionIds: Record<MediaSortKey, string> = {
 const disabledDefaultActions = [
 	ChonkyActions.ToggleHiddenFiles.id,
 	ChonkyActions.SortFilesByDate.id,
+	ChonkyActions.ToggleShowFoldersFirst.id,
 ];
 
 function MediaBrowserIcon({ icon, className, style }: ChonkyIconProps) {
 	const previews = useContext(PreviewContext);
+	const treeEntry = previews?.isTreeView
+		? previews.treeEntries.get(icon)
+		: undefined;
+	if (treeEntry && previews) {
+		const isExpanded = Boolean(treeEntry.expanded);
+		const label = previews.formatExpandLabel(treeEntry.name, isExpanded);
+		const asset =
+			treeEntry.kind === "asset" ? previews.assets.get(icon) : undefined;
+		const FolderIcon =
+			isExpanded && treeEntry.hasChildren ? FolderOpen : Folder;
+		return (
+			<div
+				className="rimecut-media-tree-lead"
+				data-tree-depth={treeEntry.depth}
+				style={
+					{
+						"--rimecut-tree-depth": treeEntry.depth,
+					} as CSSProperties
+				}
+			>
+				{treeEntry.kind === "folder" && treeEntry.hasChildren ? (
+					<button
+						type="button"
+						className="rimecut-media-tree-toggle"
+						data-testid={`media-tree-toggle-${treeEntry.sourceId}`}
+						aria-label={label}
+						title={label}
+						aria-expanded={isExpanded}
+						onClick={(event) => {
+							event.preventDefault();
+							event.stopPropagation();
+							previews.onToggleFolder(treeEntry.sourceId);
+						}}
+						onDoubleClick={(event) => {
+							event.preventDefault();
+							event.stopPropagation();
+						}}
+						onMouseDown={(event) => {
+							event.stopPropagation();
+						}}
+					>
+						{isExpanded ? (
+							<ChevronDown size={14} aria-hidden />
+						) : (
+							<ChevronRight size={14} aria-hidden />
+						)}
+					</button>
+				) : (
+					<span className="rimecut-media-tree-spacer" aria-hidden />
+				)}
+				{asset ? (
+					<div
+						className="rimecut-media-browser-preview"
+						data-testid={`media-item-${asset.id}`}
+					>
+						{previews.renderPreview(asset)}
+					</div>
+				) : (
+					<FolderIcon
+						className="rimecut-media-tree-folder-icon"
+						size={18}
+						aria-hidden
+					/>
+				)}
+			</div>
+		);
+	}
 	const asset = previews?.assets.get(icon);
 	if (asset && previews) {
 		return (
@@ -156,7 +240,7 @@ export function MediaFileBrowser({
 	onOpenFolder: (folderId: string) => void;
 	onUpdateOrganization: (value: MediaOrganization) => Promise<void>;
 	onDeleteAssets: (ids: string[]) => void;
-	onImport: () => void;
+	onImport: (targetFolderId?: string) => void;
 	onDropFiles: (files: File[], folderId: string) => Promise<void>;
 	renderPreview: (asset: MediaAsset) => ReactNode;
 	isProcessing: boolean;
@@ -166,8 +250,14 @@ export function MediaFileBrowser({
 	const { resolvedTheme } = useTheme();
 	const browserRef = useRef<FileBrowserHandle>(null);
 	const mutationRef = useRef(false);
+	const pendingCreatedFolderIdRef = useRef<string | null>(null);
 	const [isMutating, setIsMutating] = useState(false);
 	const [hasSelection, setHasSelection] = useState(false);
+	const [foldersFirst, setFoldersFirst] = useState(true);
+	const [searchQuery, setSearchQuery] = useState("");
+	const [expandedFolderIds, setExpandedFolderIds] = useState<
+		ReadonlySet<string>
+	>(() => new Set());
 	const {
 		mediaViewMode,
 		setMediaViewMode,
@@ -177,8 +267,33 @@ export function MediaFileBrowser({
 		mediaSortOrder,
 		setMediaSort,
 	} = useAssetsPanelStore();
+	const mediaViewModeRef = useRef<MediaViewMode>(mediaViewMode);
+	mediaViewModeRef.current = mediaViewMode;
 	const initialSort = useRef({ key: mediaSortBy, order: mediaSortOrder });
 	const didRestoreSort = useRef(false);
+
+	const expandFolders = useCallback((folderIds: Iterable<string>) => {
+		setExpandedFolderIds((previous) => {
+			let next: Set<string> | undefined;
+			for (const id of folderIds) {
+				if (id === MEDIA_ROOT_FOLDER_ID || previous.has(id)) continue;
+				next ??= new Set(previous);
+				next.add(id);
+			}
+			return next ?? previous;
+		});
+	}, []);
+
+	const toggleFolderExpanded = useCallback((folderId: string) => {
+		if (folderId === MEDIA_ROOT_FOLDER_ID) return;
+		setExpandedFolderIds((previous) => {
+			const next = new Set(previous);
+			if (next.has(folderId)) next.delete(folderId);
+			else next.add(folderId);
+			return next;
+		});
+	}, []);
+
 	const model = useMemo(
 		() =>
 			buildMediaBrowser({
@@ -186,24 +301,67 @@ export function MediaFileBrowser({
 				assets,
 				currentFolderId,
 				rootName: t("assets.folders.root"),
+				viewMode: mediaViewMode,
+				expandedFolderIds,
+				sortBy: mediaSortBy,
+				sortOrder: mediaSortOrder,
+				foldersFirst,
+				searchQuery,
 			}),
-		[organization, assets, currentFolderId, t],
+		[
+			organization,
+			assets,
+			currentFolderId,
+			t,
+			mediaViewMode,
+			expandedFolderIds,
+			mediaSortBy,
+			mediaSortOrder,
+			foldersFirst,
+			searchQuery,
+		],
 	);
+	const modelRef = useRef(model);
+	modelRef.current = model;
+
+	const isTreeView = mediaViewMode === "tree";
 	const browserFiles = useMemo(
 		() =>
 			model.files.map((file) =>
-				file.kind === "asset" ? { ...file, icon: file.id } : file,
+				isTreeView || file.kind === "asset" ? { ...file, icon: file.id } : file,
 			),
+		[model.files, isTreeView],
+	);
+	const treeEntries = useMemo(
+		() => new Map(model.files.map((entry) => [entry.id, entry])),
 		[model.files],
+	);
+	const formatExpandLabel = useCallback(
+		(name: string, expanded: boolean) =>
+			t(expanded ? "assets.folders.collapse" : "assets.folders.expand", {
+				name,
+			}),
+		[t],
 	);
 	const previewContext = useMemo(
 		() => ({
 			assets: new Map(
 				assets.map((asset) => [mediaBrowserId("asset", asset.id), asset]),
 			),
+			treeEntries,
+			isTreeView,
+			onToggleFolder: toggleFolderExpanded,
+			formatExpandLabel,
 			renderPreview,
 		}),
-		[assets, renderPreview],
+		[
+			assets,
+			treeEntries,
+			isTreeView,
+			toggleFolderExpanded,
+			formatExpandLabel,
+			renderPreview,
+		],
 	);
 	const busy = isProcessing || isMutating;
 	const fileActions = useMemo<FileAction[]>(
@@ -225,8 +383,77 @@ export function MediaFileBrowser({
 					contextMenu: true,
 				},
 			},
-			ChonkyActions.CutFiles,
-			ChonkyActions.PasteFiles,
+			{
+				...ChonkyActions.CutFiles,
+				effect: ({ state, reduxDispatch }) => {
+					const files = state.selectedFilesForAction;
+					if (files.length === 0) return;
+					const entries = modelRef.current.entries;
+					const parentIds = new Set(
+						files.map((file) => entries.get(file.id)?.parentFolderId),
+					);
+					const commonParentId =
+						parentIds.size === 1 ? [...parentIds][0] : undefined;
+					const source = commonParentId
+						? (entries.get(mediaBrowserId("folder", commonParentId)) ?? null)
+						: null;
+					reduxDispatch(
+						reduxActions.setClipboard({
+							mode: "cut",
+							files,
+							source,
+						}),
+					);
+				},
+			},
+			{
+				...ChonkyActions.PasteFiles,
+				effect: ({ state, reduxDispatch, getReduxState }) => {
+					const reduxState = getReduxState();
+					const clipboard = selectClipboard(reduxState);
+					if (!clipboard) return true;
+					const currentFolder = selectCurrentFolder(reduxState) ?? null;
+					const trigger = state.contextMenuTriggerFile;
+					const selectedSingle =
+						mediaViewModeRef.current === "tree" &&
+						state.selectedFiles.length === 1
+							? state.selectedFiles[0]
+							: null;
+					const candidate =
+						trigger?.isDir && FileHelper.isDroppable(trigger)
+							? trigger
+							: selectedSingle?.isDir &&
+									FileHelper.isDroppable(selectedSingle) &&
+									!clipboard.files.some((file) => file.id === selectedSingle.id)
+								? selectedSingle
+								: currentFolder;
+					if (!FileHelper.isDroppable(candidate) || !candidate) return true;
+					const filesToMove = clipboard.files.filter(
+						(file) => file.id !== candidate.id,
+					);
+					if (filesToMove.length === 0) return true;
+					if (
+						clipboard.mode === "cut" &&
+						clipboard.source?.id === candidate.id
+					) {
+						reduxDispatch(reduxActions.setClipboard(null));
+						return true;
+					}
+					reduxDispatch(reduxActions.setClipboard(null));
+					reduxDispatch(
+						thunkRequestFileAction(ChonkyActions.MoveFiles, {
+							sourceInstanceId: selectInstanceId(reduxState),
+							source: clipboard.source ?? null,
+							draggedFile: filesToMove[0],
+							selectedFiles: filesToMove,
+							destination: candidate,
+							copy: false,
+							files: filesToMove,
+						}),
+					);
+					return true;
+				},
+			},
 			{
 				...ChonkyActions.EnableGridView,
 				fileViewConfig: {
@@ -242,17 +469,28 @@ export function MediaFileBrowser({
 					entryHeight: 64,
 				},
 			},
+			{
+				id: ChonkyActions.ToggleShowFoldersFirst.id,
+				option: {
+					id: SHOW_FOLDERS_FIRST_OPTION_ID,
+					defaultValue: true,
+				},
+				button: {
+					...ChonkyActions.ToggleShowFoldersFirst.button,
+				},
+				effect: ({ getReduxState }) => {
+					setFoldersFirst(
+						Boolean(
+							selectOptionValue(SHOW_FOLDERS_FIRST_OPTION_ID)(getReduxState()),
+						),
+					);
+				},
+			},
 			...(["name", "size", "type", "duration"] as const).map(
 				(key): FileAction => ({
 					id: sortActionIds[key],
-					sortKeySelector: (file) => {
-						if (key === "name") return file?.name.toLowerCase();
-						if (key === "size") return file?.size;
-						const asset = file && previewContext.assets.get(file.id);
-						return key === "type"
-							? (asset?.type ?? "")
-							: (asset?.duration ?? 0);
-					},
+					// Entries are hierarchically sorted per directory level in buildMediaBrowser.
+					sortKeySelector: () => 0,
 					button: {
 						name: t(`assets.sort_key.${key}`),
 						toolbar: true,
@@ -305,6 +543,22 @@ export function MediaFileBrowser({
 	}, [fileActions]);
 
 	useEffect(() => {
+		const createdId = pendingCreatedFolderIdRef.current;
+		if (!createdId) return;
+		if (!browserFiles.some((file) => file.id === createdId)) return;
+		pendingCreatedFolderIdRef.current = null;
+		const renameAction = fileActions.find(
+			(action) => action.id === ChonkyActions.RenameFile.id,
+		);
+		const browser = browserRef.current;
+		if (!browser || !renameAction) return;
+		queueMicrotask(() => {
+			browser.setFileSelection(new Set([createdId]));
+			void browser.requestFileAction(renameAction, undefined);
+		});
+	}, [browserFiles, fileActions]);
+
+	useEffect(() => {
 		if (!hasSelection) return;
 		return activateScope({
 			entry: {
@@ -323,37 +577,166 @@ export function MediaFileBrowser({
 		if (!asset) return;
 		const folderId =
 			organization.assetFolderIds[asset.id] ?? MEDIA_ROOT_FOLDER_ID;
+		const targetBrowserId = mediaBrowserId("asset", asset.id);
+		if (mediaViewMode === "tree") {
+			const { folderIds, withinStopFolder } = collectAncestorFolderIds(
+				organization,
+				folderId,
+				model.currentFolderId,
+			);
+			if (!withinStopFolder && model.currentFolderId !== MEDIA_ROOT_FOLDER_ID) {
+				const allAncestors = collectAncestorFolderIds(
+					organization,
+					folderId,
+					MEDIA_ROOT_FOLDER_ID,
+				).folderIds;
+				expandFolders(allAncestors);
+				onOpenFolder(MEDIA_ROOT_FOLDER_ID);
+				return;
+			}
+			const missingExpanded = folderIds.some(
+				(id) => !expandedFolderIds.has(id),
+			);
+			if (missingExpanded) {
+				expandFolders(folderIds);
+				return;
+			}
+			browserRef.current?.revealFiles([targetBrowserId]);
+			clearHighlight();
+			return;
+		}
 		if (folderId !== model.currentFolderId) {
 			onOpenFolder(folderId);
 			return;
 		}
-		browserRef.current?.revealFiles([mediaBrowserId("asset", asset.id)]);
+		browserRef.current?.revealFiles([targetBrowserId]);
 		clearHighlight();
 	}, [
 		highlightMediaId,
 		assets,
-		organization.assetFolderIds,
+		organization,
+		mediaViewMode,
+		expandedFolderIds,
+		expandFolders,
 		model.currentFolderId,
 		onOpenFolder,
 		clearHighlight,
 	]);
+
+	const resolveContextualFolderId = (selectedEntries: MediaBrowserEntry[]) => {
+		if (mediaViewMode !== "tree" || selectedEntries.length !== 1) {
+			return model.currentFolderId;
+		}
+		const single = selectedEntries[0];
+		return single.kind === "folder" ? single.sourceId : single.parentFolderId;
+	};
+
+	const handleTreeKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+		if (!isTreeView || busy) return;
+		if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+			return;
+		}
+		if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+		const target = event.target;
+		if (
+			target instanceof HTMLInputElement ||
+			target instanceof HTMLTextAreaElement ||
+			(target instanceof HTMLElement && target.isContentEditable)
+		) {
+			return;
+		}
+		const selection = browserRef.current?.getFileSelection();
+		if (!selection || selection.size !== 1) return;
+		const selectedId = [...selection][0];
+		const entry = treeEntries.get(selectedId);
+		if (!entry) return;
+		if (event.key === "ArrowRight") {
+			if (
+				entry.kind === "folder" &&
+				entry.hasChildren &&
+				!expandedFolderIds.has(entry.sourceId)
+			) {
+				event.preventDefault();
+				event.stopPropagation();
+				expandFolders([entry.sourceId]);
+			}
+			return;
+		}
+		if (
+			entry.kind === "folder" &&
+			entry.hasChildren &&
+			expandedFolderIds.has(entry.sourceId)
+		) {
+			event.preventDefault();
+			event.stopPropagation();
+			toggleFolderExpanded(entry.sourceId);
+			return;
+		}
+		if (entry.parentFolderId !== model.currentFolderId) {
+			const parentBrowserId = mediaBrowserId("folder", entry.parentFolderId);
+			if (treeEntries.has(parentBrowserId)) {
+				event.preventDefault();
+				event.stopPropagation();
+				browserRef.current?.revealFiles([parentBrowserId]);
+			}
+		}
+	};
 
 	const handleAction: FileActionHandler = async (data) => {
 		if (data.id === ChonkyActions.ChangeSelection.id) {
 			setHasSelection(data.payload.selection.size > 0);
 			return;
 		}
-		if (data.id === ChonkyActions.EnableGridView.id) setMediaViewMode("grid");
-		if (data.id === ChonkyActions.EnableListView.id) setMediaViewMode("list");
+		if (data.id === ChonkyActions.ChangeSearch.id) {
+			setSearchQuery(data.payload.searchString);
+			return;
+		}
+		if (data.id === ChonkyActions.EnableGridView.id) {
+			setMediaViewMode("grid");
+			return;
+		}
+		if (data.id === ChonkyActions.EnableListView.id) {
+			if (model.currentFolderId !== MEDIA_ROOT_FOLDER_ID) {
+				const ancestors = collectAncestorFolderIds(
+					organization,
+					model.currentFolderId,
+					MEDIA_ROOT_FOLDER_ID,
+				).folderIds;
+				expandFolders(ancestors);
+				onOpenFolder(MEDIA_ROOT_FOLDER_ID);
+			}
+			setMediaViewMode("tree");
+			return;
+		}
 		if (data.id === ChonkyActions.OpenFiles.id) {
 			const target = data.payload.targetFile ?? data.payload.files[0];
 			const entry = target && model.entries.get(target.id);
-			if (entry?.kind === "folder" && !busy) onOpenFolder(entry.sourceId);
+			if (entry?.kind !== "folder" || busy) return;
+			const isChainNavigation = model.folderChain.some(
+				(item) => item.id === entry.id,
+			);
+			if (mediaViewMode === "tree" && !isChainNavigation) {
+				if (entry.hasChildren) toggleFolderExpanded(entry.sourceId);
+				return;
+			}
+			onOpenFolder(entry.sourceId);
 			return;
 		}
 		if (busy || mutationRef.current) return;
+		const selected = data.state.selectedFilesForAction.flatMap((file) => {
+			const entry = model.entries.get(file.id);
+			return entry ? [entry] : [];
+		});
+		const selectedAll = data.state.selectedFiles.flatMap((file) => {
+			const entry = model.entries.get(file.id);
+			return entry ? [entry] : [];
+		});
 		if (data.id === ChonkyActions.UploadFiles.id) {
-			onImport();
+			const targetFolderId = resolveContextualFolderId(selectedAll);
+			if (mediaViewMode === "tree" && targetFolderId !== MEDIA_ROOT_FOLDER_ID) {
+				expandFolders([targetFolderId]);
+			}
+			onImport(targetFolderId);
 			return;
 		}
 		if (data.id === ChonkyActions.DropFiles.id) {
@@ -362,6 +745,12 @@ export function MediaFileBrowser({
 			mutationRef.current = true;
 			setIsMutating(true);
 			try {
+				if (
+					mediaViewMode === "tree" &&
+					destination.sourceId !== MEDIA_ROOT_FOLDER_ID
+				) {
+					expandFolders([destination.sourceId]);
+				}
 				await onDropFiles(data.payload.files, destination.sourceId);
 			} catch (error) {
 				toast.error(t("assets.browser.failed"), {
@@ -373,10 +762,6 @@ export function MediaFileBrowser({
 			}
 			return;
 		}
-		const selected = data.state.selectedFilesForAction.flatMap((file) => {
-			const entry = model.entries.get(file.id);
-			return entry ? [entry] : [];
-		});
 		let updated: MediaOrganization | undefined;
 		let deletedAssetIds: string[] = [];
 		try {
@@ -391,11 +776,27 @@ export function MediaFileBrowser({
 				}
 				return;
 			} else if (data.id === ChonkyActions.CreateFolder.id) {
+				const parentFolderId = resolveContextualFolderId(selectedAll);
+				const existingFolderIds = new Set(
+					organization.folders.map((folder) => folder.id),
+				);
 				updated = createMediaFolder(
 					organization,
 					t("assets.folders.new"),
-					model.currentFolderId,
+					parentFolderId,
 				);
+				const createdFolder = updated.folders.find(
+					(folder) => !existingFolderIds.has(folder.id),
+				);
+				pendingCreatedFolderIdRef.current = createdFolder
+					? mediaBrowserId("folder", createdFolder.id)
+					: null;
+				if (
+					mediaViewMode === "tree" &&
+					parentFolderId !== MEDIA_ROOT_FOLDER_ID
+				) {
+					expandFolders([parentFolderId]);
+				}
 			} else if (data.id === ChonkyActions.ChangeFileName.id) {
 				const entry = model.entries.get(data.payload.file.id);
 				if (entry)
@@ -405,10 +806,24 @@ export function MediaFileBrowser({
 						data.payload.name,
 					);
 			} else if (data.id === ChonkyActions.DeleteFiles.id) {
+				const deletedFolderIds = selected
+					.filter((entry) => entry.kind === "folder")
+					.map((entry) => entry.sourceId);
 				updated = deleteMediaBrowserFolders(organization, selected);
 				deletedAssetIds = selected
 					.filter((entry) => entry.kind === "asset")
 					.map((entry) => entry.sourceId);
+				if (deletedFolderIds.length > 0) {
+					setExpandedFolderIds((previous) => {
+						let next: Set<string> | undefined;
+						for (const id of deletedFolderIds) {
+							if (!previous.has(id)) continue;
+							next ??= new Set(previous);
+							next.delete(id);
+						}
+						return next ?? previous;
+					});
+				}
 			} else if (data.id === ChonkyActions.MoveFiles.id) {
 				const destination = model.entries.get(data.payload.destination.id);
 				if (destination?.kind !== "folder") return;
@@ -421,6 +836,12 @@ export function MediaFileBrowser({
 					entries,
 					destination.sourceId,
 				);
+				if (
+					mediaViewMode === "tree" &&
+					destination.sourceId !== MEDIA_ROOT_FOLDER_ID
+				) {
+					expandFolders([destination.sourceId]);
+				}
 			}
 			if (!updated) return;
 			mutationRef.current = true;
@@ -428,6 +849,7 @@ export function MediaFileBrowser({
 			if (updated !== organization) await onUpdateOrganization(updated);
 			if (deletedAssetIds.length > 0) onDeleteAssets(deletedAssetIds);
 		} catch (error) {
+			pendingCreatedFolderIdRef.current = null;
 			toast.error(t("assets.browser.failed"), {
 				description: error instanceof Error ? error.message : undefined,
 			});
@@ -453,7 +875,7 @@ export function MediaFileBrowser({
 				"chonky.actions.go_forward.button.name": t("assets.browser.forward"),
 				"chonky.actions.open_parent_folder.button.name": t("assets.browser.up"),
 				"chonky.actions.enable_list_view.button.name": t(
-					"assets.actions.switch_to_list",
+					"assets.actions.switch_to_tree",
 				),
 				"chonky.actions.enable_grid_view.button.name": t(
 					"assets.actions.switch_to_grid",
@@ -504,11 +926,14 @@ export function MediaFileBrowser({
 
 	return (
 		<PreviewContext.Provider value={previewContext}>
+			{/* biome-ignore lint/a11y/noStaticElementInteractions: delegates ArrowLeft/ArrowRight tree fold keys from focused Chonky entries */}
 			<div
 				className="rimecut-media-browser h-full min-h-0"
 				data-testid="media-file-browser"
 				data-editor-keyboard-scope="local"
+				data-view-mode={mediaViewMode}
 				aria-busy={busy}
+				onKeyDown={handleTreeKeyDown}
 			>
 				<FullFileBrowser
 					ref={browserRef}

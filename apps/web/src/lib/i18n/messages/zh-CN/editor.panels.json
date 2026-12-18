@@ -43,7 +43,7 @@
 		"actions": {
 			"import": "导入",
 			"delete_selected_tooltip": "{count, plural, one {删除 # 项} other {删除 # 项}}",
-			"switch_to_list": "切换到列表视图",
+			"switch_to_tree": "切换到树形视图",
 			"switch_to_grid": "切换到网格视图",
 			"sort_by": "按{key}排序（{order}）"
 		},
@@ -445,7 +445,9 @@
 			"root": "媒体",
 			"create_prompt": "文件夹名称",
 			"rename": "重命名",
-			"rename_prompt": "新的文件夹名称"
+			"rename_prompt": "新的文件夹名称",
+			"expand": "展开 {name}",
+			"collapse": "折叠 {name}"
 		}
 	},
 	"properties": {

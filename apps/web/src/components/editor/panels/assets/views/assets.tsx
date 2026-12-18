@@ -52,6 +52,7 @@ export function MediaView() {
 	const [isProcessing, setIsProcessing] = useState(false);
 	const processingRef = useRef(false);
 	const [currentFolderId, setCurrentFolderId] = useState(MEDIA_ROOT_FOLDER_ID);
+	const importFolderIdRef = useRef<string | undefined>(undefined);
 	const organization = useMemo(
 		() => readMediaOrganization(activeProject?.settings),
 		[activeProject?.settings],
@@ -152,9 +153,18 @@ export function MediaView() {
 		accept: fileAccept,
 		multiple: true,
 		onSourcesSelected: (sources) => {
-			void processSources({ sources });
+			const folderId = importFolderIdRef.current ?? currentFolderId;
+			importFolderIdRef.current = undefined;
+			void processSources({ sources, folderId });
 		},
 	});
+	const handleOpenImport = useCallback(
+		(targetFolderId?: string) => {
+			importFolderIdRef.current = targetFolderId ?? currentFolderId;
+			openFilePicker();
+		},
+		[currentFolderId, openFilePicker],
+	);
 	const renderPreview = useCallback(
 		(asset: MediaAsset) => (
 			<MediaAssetDraggable
@@ -175,7 +185,7 @@ export function MediaView() {
 				currentFolderId={currentFolderId}
 				onOpenFolder={setCurrentFolderId}
 				onUpdateOrganization={persistOrganization}
-				onImport={openFilePicker}
+				onImport={handleOpenImport}
 				onDropFiles={async (files, folderId) => {
 					const sources = await fileUploadSource.normalize(files);
 					await processSources({ sources, folderId });

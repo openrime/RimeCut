@@ -37,7 +37,7 @@
 		"actions": {
 			"import": "Importeren",
 			"delete_selected_tooltip": "{count, plural, one {# item verwijderen} other {# items verwijderen}}",
-			"switch_to_list": "Overschakelen naar lijstweergave",
+			"switch_to_tree": "Overschakelen naar structuurweergave",
 			"switch_to_grid": "Overschakelen naar rasterweergave",
 			"sort_by": "Sorteren op {key} ({order})"
 		},
@@ -377,7 +377,9 @@
 			"root": "Media",
 			"create_prompt": "Mapnaam",
 			"rename": "Hernoemen",
-			"rename_prompt": "Nieuwe mapnaam"
+			"rename_prompt": "Nieuwe mapnaam",
+			"expand": "{name} uitvouwen",
+			"collapse": "{name} samenvouwen"
 		}
 	},
 	"properties": {

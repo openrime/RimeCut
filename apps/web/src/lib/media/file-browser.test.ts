@@ -1,6 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import {
 	buildMediaBrowser,
+	collectAncestorFolderIds,
 	deleteMediaBrowserFolders,
 	mediaBrowserId,
 	moveMediaBrowserEntries,
@@ -8,6 +9,10 @@ import {
 } from "./file-browser";
 import type { MediaOrganization } from "./folders";
 import type { MediaAsset } from "./types";
+import {
+	normalizePersistedMediaViewMode,
+	useAssetsPanelStore,
+} from "@/stores/assets-panel-store";
 
 const organization: MediaOrganization = {
 	folders: [
@@ -156,5 +161,202 @@ describe("media file browser adapter", () => {
 			),
 		).toThrow("unavailable");
 		expect(assets[0]?.source.kind).toBe("file");
+	});
+
+	test("folds and unfolds nested directories and files across multiple tree depths", () => {
+		const nestedAssets: MediaAsset[] = [
+			...assets,
+			{
+				id: "shibuya",
+				name: "shibuya.mp4",
+				type: "video",
+				size: 512,
+				duration: 12,
+				lastModified: 0,
+				source: { kind: "file", file: new File(["s"], "shibuya.mp4") },
+			},
+		];
+		const nestedOrg: MediaOrganization = {
+			...organization,
+			assetFolderIds: { clip: "travel", shibuya: "japan" },
+		};
+
+		const collapsed = buildMediaBrowser({
+			organization: nestedOrg,
+			assets: nestedAssets,
+			currentFolderId: "root",
+			rootName: "Media",
+			viewMode: "tree",
+			expandedFolderIds: new Set(),
+		});
+		expect(
+			collapsed.files.map((file) => ({
+				id: file.id,
+				depth: file.depth,
+				hasChildren: file.hasChildren,
+				expanded: file.expanded,
+			})),
+		).toEqual([
+			{
+				id: "folder:empty",
+				depth: 0,
+				hasChildren: false,
+				expanded: false,
+			},
+			{
+				id: "folder:travel",
+				depth: 0,
+				hasChildren: true,
+				expanded: false,
+			},
+			{
+				id: "asset:legacy",
+				depth: 0,
+				hasChildren: false,
+				expanded: undefined,
+			},
+			{
+				id: "asset:travel",
+				depth: 0,
+				hasChildren: false,
+				expanded: undefined,
+			},
+		]);
+
+		const travelExpanded = buildMediaBrowser({
+			organization: nestedOrg,
+			assets: nestedAssets,
+			currentFolderId: "root",
+			rootName: "Media",
+			viewMode: "tree",
+			expandedFolderIds: new Set(["travel"]),
+		});
+		expect(
+			travelExpanded.files.map((file) => [file.id, file.depth, file.expanded]),
+		).toEqual([
+			["folder:empty", 0, false],
+			["folder:travel", 0, true],
+			["folder:japan", 1, false],
+			["asset:clip", 1, undefined],
+			["asset:legacy", 0, undefined],
+			["asset:travel", 0, undefined],
+		]);
+
+		const fullyExpanded = buildMediaBrowser({
+			organization: nestedOrg,
+			assets: nestedAssets,
+			currentFolderId: "root",
+			rootName: "Media",
+			viewMode: "tree",
+			expandedFolderIds: new Set(["travel", "japan"]),
+		});
+		expect(
+			fullyExpanded.files.map((file) => [file.id, file.depth, file.expanded]),
+		).toEqual([
+			["folder:empty", 0, false],
+			["folder:travel", 0, true],
+			["folder:japan", 1, true],
+			["asset:shibuya", 2, undefined],
+			["asset:clip", 1, undefined],
+			["asset:legacy", 0, undefined],
+			["asset:travel", 0, undefined],
+		]);
+
+		// Folding an ancestor hides deeper expanded descendants until unfolded again.
+		const refoldedAncestor = buildMediaBrowser({
+			organization: nestedOrg,
+			assets: nestedAssets,
+			currentFolderId: "root",
+			rootName: "Media",
+			viewMode: "tree",
+			expandedFolderIds: new Set(["japan"]),
+		});
+		expect(refoldedAncestor.files.map((file) => file.id)).not.toContain(
+			"folder:japan",
+		);
+		expect(refoldedAncestor.files.map((file) => file.id)).not.toContain(
+			"asset:shibuya",
+		);
+	});
+
+	test("sorts siblings within each directory level without breaking parent-child nesting", () => {
+		const sortedDesc = buildMediaBrowser({
+			organization,
+			assets,
+			currentFolderId: "root",
+			rootName: "Media",
+			viewMode: "tree",
+			expandedFolderIds: new Set(["travel"]),
+			sortBy: "name",
+			sortOrder: "desc",
+			foldersFirst: true,
+		});
+		expect(sortedDesc.files.map((file) => [file.id, file.depth])).toEqual([
+			["folder:travel", 0],
+			["folder:japan", 1],
+			["asset:clip", 1],
+			["folder:empty", 0],
+			["asset:travel", 0],
+			["asset:legacy", 0],
+		]);
+	});
+
+	test("reveals matching descendants inside folded directories during tree search", () => {
+		const searched = buildMediaBrowser({
+			organization,
+			assets,
+			currentFolderId: "root",
+			rootName: "Media",
+			viewMode: "tree",
+			expandedFolderIds: new Set(),
+			searchQuery: "clip",
+		});
+		expect(
+			searched.files.map((file) => [
+				file.id,
+				file.depth,
+				file.expanded,
+				file.searchText,
+			]),
+		).toEqual([
+			["folder:travel", 0, true, "clip.mp4"],
+			["asset:clip", 1, undefined, undefined],
+		]);
+
+		const unmatched = buildMediaBrowser({
+			organization,
+			assets,
+			currentFolderId: "root",
+			rootName: "Media",
+			viewMode: "tree",
+			expandedFolderIds: new Set(["travel"]),
+			searchQuery: "no-such-asset",
+		});
+		expect(unmatched.files).toEqual([]);
+	});
+
+	test("collects ancestor folders for reveal and normalizes persisted list mode to tree", () => {
+		expect(collectAncestorFolderIds(organization, "japan", "root")).toEqual({
+			folderIds: ["travel", "japan"],
+			withinStopFolder: true,
+		});
+		expect(collectAncestorFolderIds(organization, "japan", "empty")).toEqual({
+			folderIds: ["travel", "japan"],
+			withinStopFolder: false,
+		});
+
+		expect(normalizePersistedMediaViewMode("list")).toBe("tree");
+		expect(normalizePersistedMediaViewMode("tree")).toBe("tree");
+		expect(normalizePersistedMediaViewMode("grid")).toBe("grid");
+		expect(normalizePersistedMediaViewMode(undefined)).toBe("grid");
+		const warn = spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			useAssetsPanelStore.getState().setMediaViewMode("tree");
+			expect(useAssetsPanelStore.getState().mediaViewMode).toBe("tree");
+			useAssetsPanelStore.getState().setMediaViewMode("grid");
+			expect(useAssetsPanelStore.getState().mediaViewMode).toBe("grid");
+		} finally {
+			warn.mockRestore();
+		}
 	});
 });

@@ -37,7 +37,7 @@
 		"actions": {
 			"import": "Importer",
 			"delete_selected_tooltip": "{count, plural, one {Supprimer # élément} other {Supprimer # éléments}}",
-			"switch_to_list": "Passer en vue liste",
+			"switch_to_tree": "Passer en vue arborescente",
 			"switch_to_grid": "Passer en vue grille",
 			"sort_by": "Trier par {key} ({order})"
 		},
@@ -377,7 +377,9 @@
 			"root": "M?dias",
 			"create_prompt": "Nom du dossier",
 			"rename": "Renommer",
-			"rename_prompt": "Nom du nouveau dossier"
+			"rename_prompt": "Nom du nouveau dossier",
+			"expand": "Développer {name}",
+			"collapse": "Réduire {name}"
 		}
 	},
 	"properties": {

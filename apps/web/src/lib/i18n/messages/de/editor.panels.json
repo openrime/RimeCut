@@ -37,7 +37,7 @@
 		"actions": {
 			"import": "Importieren",
 			"delete_selected_tooltip": "{count, plural, one {# Element löschen} other {# Elemente löschen}}",
-			"switch_to_list": "Zur Listenansicht wechseln",
+			"switch_to_tree": "Zur Baumansicht wechseln",
 			"switch_to_grid": "Zur Rasteransicht wechseln",
 			"sort_by": "Sortieren nach {key} ({order})"
 		},
@@ -377,7 +377,9 @@
 			"root": "Medien",
 			"create_prompt": "Ordnername",
 			"rename": "Umbenennen",
-			"rename_prompt": "Neuer Ordnername"
+			"rename_prompt": "Neuer Ordnername",
+			"expand": "{name} ausklappen",
+			"collapse": "{name} einklappen"
 		}
 	},
 	"properties": {
