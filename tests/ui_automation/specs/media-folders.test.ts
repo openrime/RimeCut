@@ -47,6 +47,13 @@ describe("Media file manager", () => {
 			`${managerSelector} button[title="New folder"]`,
 		);
 		expect(await createButton.getText()).toBe("");
+		for (const title of ["Actions", "Options"]) {
+			const menuButton = await $(
+				`${managerSelector} .chonky-menuBarButton[title="${title}"]`,
+			);
+			expect(await menuButton.getText()).toBe("");
+			expect(await menuButton.getAttribute("title")).toBe(title);
+		}
 		expect(
 			await $$(`${managerSelector} .chonky-toolbar button[title="Rename"]`),
 		).toHaveLength(0);

@@ -32,7 +32,7 @@ Each maskable timeline element stores an ordered mask group in its existing mask
 
 ## Capabilities and Audiences
 
-The Media Assets list displays only the Name column, with its native name-sorting control, thumbnails and badge overlays. Type, Size and Date modified headers and cells are hidden, and Name uses the available row width. The shared Open Source acknowledgement dialog and README credit Chonky2, link to its upstream repository and identify its MIT license.
+The Media Assets list displays only the Name column, with its native name-sorting control, thumbnails and badge overlays. Type, Size and Date modified headers and cells are hidden, and Name uses the available row width. The Chonky2 Actions and Options menus are presented as icon-only buttons with their localized accessible names and tooltips. The shared Open Source acknowledgement dialog and README credit Chonky2, link to its upstream repository and identify its MIT license.
 
 - Editors manage projects and media, arrange video, audio, text, graphics and templates on multi-scene timelines, and complete their work through shared preview and export.
 - Mask groups are per-element timeline data, edited through the shared properties panel and rendered by the common frame/compositor contract. Mask IDs and parameters remain independent while the rendered coverage is their union.
