@@ -100,6 +100,7 @@ export class CanvasRenderer {
 		node,
 		time,
 		canvas2d = false,
+		projectCover = false,
 		exact = !node.params.isPreview,
 		panoramaSphere,
 		panoramaOutputTapRequested,
@@ -108,6 +109,7 @@ export class CanvasRenderer {
 		node: RootNode;
 		time: number;
 		canvas2d?: boolean;
+		projectCover?: boolean;
 		exact?: boolean;
 		panoramaSphere?: PrepareHostSceneFrameOptions["panoramaSphere"];
 		panoramaOutputTapRequested?: boolean;
@@ -143,6 +145,7 @@ export class CanvasRenderer {
 			mediaAssets,
 			{
 				rasterizer: this.sceneRasterizer,
+				independentWebCover: projectCover && !compositorHost.nativeGpu,
 				resources: this.sceneResources,
 				frameContributions,
 				projectId,

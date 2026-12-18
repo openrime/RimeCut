@@ -55,6 +55,7 @@
 	"params.spatial_audio.output": "Output",
 	"stitch_mode.direct": "Direct",
 	"stitch_mode.nn-features": "Adaptive Stitching - Feature Points",
+	"stitch_mode.opflow-fusion": "Adaptive Stitching - Test Mode",
 	"stitch_mode.opflow": "Adaptive Stitching - Optical Flow",
 	"mode.wide": "Wide",
 	"mode.ultra_wide": "Ultra wide",

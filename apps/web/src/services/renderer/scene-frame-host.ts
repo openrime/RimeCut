@@ -128,6 +128,7 @@ export interface PrepareHostSceneFrameOptions {
 	readonly exact?: boolean;
 	/** Presentation-only panorama overrides; geometry stays Rust-owned. */
 	readonly panoramaPreviewOverrides?: PanoramaPreviewOverrides;
+	readonly independentWebCover?: boolean;
 	readonly panoramaSphere?: PanoramaSphereTarget;
 	readonly motionGaugePoseSampler?: MotionGaugePoseSampler;
 	readonly strictMotionGauges?: boolean;
@@ -1522,7 +1523,7 @@ async function buildContributions({
 		const entryContribution: JsonRecord = { ...builtin };
 		if (entry.type === "video" && asset) {
 			const restoreSourceGamma22 = usesX5SourceGamma22(asset);
-			const context = contributionContext({
+			const contribution = contributionContext({
 				entry,
 				mediaAsset: asset,
 				overrides: options.panoramaPreviewOverrides,
@@ -1538,6 +1539,13 @@ async function buildContributions({
 				previewSessionId: options.previewSessionId,
 				sourceOwner: decoderOwner(options),
 			});
+			// The independent Web cover has no Worker detector interop. Override
+			// only this thumbnail, leaving the authored mode and live sessions intact.
+			const context =
+				options.independentWebCover &&
+				contribution.params["panorama.stitchMode"] === "opflow-fusion"
+					? { ...contribution, panoramaRenderTypeOverride: "direct" as const }
+					: contribution;
 			// Shared async preparation runs before any pass resolution. Direct
 			// registers no handler; a provider that needs readbacks or a CPU
 			// solve does its work here so `buildRenderFrame` stays data-only.

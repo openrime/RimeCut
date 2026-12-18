@@ -20,6 +20,7 @@
 	"params.spatial_audio.output": "出力",
 	"stitch_mode.direct": "ダイレクト",
 	"stitch_mode.nn-features": "適応型スティッチング - 特徴点モード",
+	"stitch_mode.opflow-fusion": "適応スティッチング - テストモード",
 	"stitch_mode.opflow": "適応型スティッチング - オプティカルフローモード",
 	"mode.wide": "ワイド",
 	"mode.ultra_wide": "超広角",

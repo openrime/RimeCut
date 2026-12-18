@@ -20,6 +20,7 @@
 	"params.spatial_audio.output": "Uscita",
 	"stitch_mode.direct": "Diretta",
 	"stitch_mode.nn-features": "Unione adattiva - Punti caratteristici",
+	"stitch_mode.opflow-fusion": "Stitching adattivo - Modalità di prova",
 	"stitch_mode.opflow": "Unione adattiva - Flusso ottico",
 	"mode.wide": "Grandangolo",
 	"mode.ultra_wide": "Ultra-grandangolo",

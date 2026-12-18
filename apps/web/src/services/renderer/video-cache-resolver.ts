@@ -16,7 +16,9 @@ export function needsPanoramaAnalysisLuma(
 ): boolean {
 	return (
 		asset.panoramic?.needsStitching === true &&
-		(stitchMode === "opflow" || stitchMode === "nn-features")
+		(stitchMode === "opflow" ||
+			stitchMode === "opflow-fusion" ||
+			stitchMode === "nn-features")
 	);
 }
 

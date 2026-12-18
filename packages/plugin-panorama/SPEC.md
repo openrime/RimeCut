@@ -16,6 +16,7 @@ depends-on: [package-api, package-panorama-contract, package-media-telemetry]
 - Recognizes panorama media, registers extensions, opens dual tracks, inserts default parameters, and contributes property tabs, skills, movement presets and render handlers.
 - Publishes `org.rimecut.panorama-framework`'s `render.frame.compositor/v1`, adapting the current host compositor.
 - Stitching algorithms and shaders are supplied by Providers of `panorama-contract`; the framework does not embed an adaptive solver.
+- When a provider advertises `opflow-fusion`, the stitch picker offers Adaptive Stitching - Test Mode. It shares frame-center corrections and color settings with `opflow`. The default mode is unchanged. Independent Web covers use direct stitching without changing the saved mode.
 - `src/runtime.ts` exposes detection, view/orientation and continuity utilities; it does not include UI initialization or automatic Provider runtime creation.
 
 ## Initialization and Rendering Lifecycle

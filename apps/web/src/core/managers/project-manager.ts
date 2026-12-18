@@ -420,6 +420,7 @@ export class ProjectManager {
 							fps: projectAtStart.settings.fps,
 						});
 						const prepared = await renderer.prepareAsync({
+							projectCover: true,
 							node: scene,
 							time: renderTime,
 						});
