@@ -20,6 +20,7 @@
 	"params.spatial_audio.output": "輸出",
 	"stitch_mode.direct": "直接拼接",
 	"stitch_mode.nn-features": "自適應拼接-特徵點模式",
+	"stitch_mode.opflow-fusion": "自適應拼接-測試方案",
 	"stitch_mode.opflow": "自適應拼接-光流模式",
 	"mode.wide": "廣角",
 	"mode.ultra_wide": "超廣角",

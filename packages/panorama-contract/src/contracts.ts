@@ -560,7 +560,9 @@ export type PanoramaProviderSetting = PanoramaProviderSettingBase &
 	);
 
 export function needsFrameCenterCorrections(mode: string): boolean {
-	return mode === "nn-features" || mode === "opflow";
+	return (
+		mode === "nn-features" || mode === "opflow" || mode === "opflow-fusion"
+	);
 }
 
 /** Keep the frame inputs identical for the main-thread preview and Worker. */
@@ -572,7 +574,7 @@ export function readPanoramaStitchSettings(
 	"colorCorrectionEnabled" | "colorCorrectionMethod" | "softAlphaMaskEnabled"
 > {
 	const colorPrefix =
-		mode === "opflow"
+		mode === "opflow" || mode === "opflow-fusion"
 			? "panorama.opflow.colorCorrection"
 			: "panorama.colorCorrection";
 	const method = params[`${colorPrefix}.method`];

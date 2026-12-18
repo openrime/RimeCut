@@ -20,6 +20,7 @@
 	"params.spatial_audio.output": "Uitvoer",
 	"stitch_mode.direct": "Direct",
 	"stitch_mode.nn-features": "Adaptieve stitching - Kenmerkpunten",
+	"stitch_mode.opflow-fusion": "Adaptief stitchen - Testmodus",
 	"stitch_mode.opflow": "Adaptieve stitching - Optische stroom",
 	"mode.wide": "Groothoek",
 	"mode.ultra_wide": "Extreem groothoek",
