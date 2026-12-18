@@ -66,8 +66,75 @@
 
 .rimecut-media-browser
 	.chonky-listFileEntry
-	.chonky-fileIcon:has(> .rimecut-media-browser-preview) {
+	.chonky-fileIcon:has(.rimecut-media-browser-preview) {
 	min-width: 64px;
 	min-height: 36px;
 	flex-shrink: 0;
+}
+
+.rimecut-media-browser
+	.chonky-listFileEntry
+	.chonky-fileIcon:has(> .rimecut-media-tree-lead) {
+	min-width: max-content;
+	flex-shrink: 0;
+}
+
+.rimecut-media-browser .chonky-listFileEntry .rimecut-media-browser-preview {
+	width: 64px;
+	min-height: 36px;
+	flex-shrink: 0;
+}
+
+.rimecut-media-tree-lead {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding-inline-start: calc(var(--rimecut-tree-depth, 0) * 16px);
+	font-size: initial;
+}
+
+.rimecut-media-tree-toggle {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 18px;
+	height: 18px;
+	padding: 0;
+	border: 0;
+	border-radius: 4px;
+	background: transparent;
+	color: var(--muted-foreground);
+	cursor: pointer;
+	flex-shrink: 0;
+}
+
+.rimecut-media-tree-toggle:hover {
+	background-color: var(--chonky-hover);
+	color: var(--foreground);
+}
+
+.rimecut-media-tree-toggle:focus-visible {
+	outline: 2px solid var(--chonky-focus-ring);
+	outline-offset: -1px;
+}
+
+.rimecut-media-tree-spacer {
+	display: inline-block;
+	width: 18px;
+	height: 18px;
+	flex-shrink: 0;
+}
+
+.rimecut-media-tree-folder-icon {
+	flex-shrink: 0;
+	color: var(--chonky-entry-color, currentColor);
+}
+
+.rimecut-media-browser .chonky-fileDragPreview .rimecut-media-tree-lead {
+	padding-inline-start: 0;
+}
+
+.rimecut-media-browser .chonky-fileDragPreview .rimecut-media-tree-toggle,
+.rimecut-media-browser .chonky-fileDragPreview .rimecut-media-tree-spacer {
+	display: none;
 }

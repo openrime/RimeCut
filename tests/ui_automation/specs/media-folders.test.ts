@@ -90,6 +90,36 @@ describe("Media file manager", () => {
 		await $(nameSelector("Tokyo")).waitForDisplayed();
 		await $(`${managerSelector} button[title="Forward"]`).click();
 		await $(nameSelector("Travel")).waitForDisplayed();
+		await $(`${managerSelector} button[title="Switch to tree view"]`).click();
+		await $(`${managerSelector} .chonky-listFileEntry`).waitForDisplayed();
+		const expandTravel = await $(
+			`${managerSelector} button[title="Expand Travel"]`,
+		);
+		await expandTravel.waitForDisplayed();
+		expect(await expandTravel.getAttribute("aria-expanded")).toBe("false");
+		expect(
+			await $$(`${managerSelector} .chonky-listFileEntryName[title="Tokyo"]`),
+		).toHaveLength(0);
+		await expandTravel.click();
+		const collapseTravel = await $(
+			`${managerSelector} button[title="Collapse Travel"]`,
+		);
+		await collapseTravel.waitForDisplayed();
+		expect(await collapseTravel.getAttribute("aria-expanded")).toBe("true");
+		await $(
+			`${managerSelector} .chonky-listFileEntryName[title="Tokyo"]`,
+		).waitForDisplayed();
+		await collapseTravel.click();
+		await browser.waitUntil(
+			async () =>
+				(
+					await $$(
+						`${managerSelector} .chonky-listFileEntryName[title="Tokyo"]`,
+					)
+				).length === 0,
+		);
+		await $(`${managerSelector} button[title="Switch to grid view"]`).click();
+		await $(nameSelector("Travel")).waitForDisplayed();
 		const deleteButton = await $(
 			`${managerSelector} button[title="Delete selected"]`,
 		);
@@ -99,10 +129,6 @@ describe("Media file manager", () => {
 		await deleteButton.click();
 		await $(nameSelector("Tokyo")).waitForDisplayed();
 		expect(await $$(nameSelector("Travel"))).toHaveLength(0);
-		await $(`${managerSelector} button[title="Switch to list view"]`).click();
-		await $(`${managerSelector} .chonky-listFileEntry`).waitForDisplayed();
-		await $(`${managerSelector} button[title="Switch to grid view"]`).click();
-		await $(nameSelector("Tokyo")).waitForDisplayed();
 	});
 
 	it("restores the saved sort direction after reopening the project", async () => {

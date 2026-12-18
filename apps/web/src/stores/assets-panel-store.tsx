@@ -100,9 +100,21 @@ export const tabs = {
 	{ icon: ElementType<{ className?: string }>; labelKey: string }
 >;
 
-export type MediaViewMode = "grid" | "list";
+export type MediaViewMode = "grid" | "tree";
 export type MediaSortKey = "name" | "type" | "duration" | "size";
 export type MediaSortOrder = "asc" | "desc";
+
+interface PersistedAssetsPanelState {
+	mediaViewMode?: string;
+	mediaSortBy?: MediaSortKey;
+	mediaSortOrder?: MediaSortOrder;
+}
+
+export function normalizePersistedMediaViewMode(
+	mode: string | undefined,
+): MediaViewMode {
+	return mode === "tree" || mode === "list" ? "tree" : "grid";
+}
 
 interface AssetsPanelStore {
 	activeTab: Tab;
@@ -137,6 +149,32 @@ export const useAssetsPanelStore = create<AssetsPanelStore>()(
 		}),
 		{
 			name: "assets-panel",
+			version: 1,
+			migrate: (persistedState) => {
+				const state = persistedState as PersistedAssetsPanelState | undefined;
+				return {
+					mediaViewMode: normalizePersistedMediaViewMode(state?.mediaViewMode),
+					mediaSortBy: state?.mediaSortBy ?? "name",
+					mediaSortOrder: state?.mediaSortOrder ?? "asc",
+				};
+			},
+			merge: (persistedState, currentState) => {
+				const state = persistedState as PersistedAssetsPanelState | undefined;
+				return {
+					...currentState,
+					...(state?.mediaSortBy ? { mediaSortBy: state.mediaSortBy } : {}),
+					...(state?.mediaSortOrder
+						? { mediaSortOrder: state.mediaSortOrder }
+						: {}),
+					...(state?.mediaViewMode
+						? {
+								mediaViewMode: normalizePersistedMediaViewMode(
+									state.mediaViewMode,
+								),
+							}
+						: {}),
+				};
+			},
 			partialize: (state) => ({
 				mediaViewMode: state.mediaViewMode,
 				mediaSortBy: state.mediaSortBy,

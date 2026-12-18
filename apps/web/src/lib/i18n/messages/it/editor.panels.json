@@ -37,7 +37,7 @@
 		"actions": {
 			"import": "Importa",
 			"delete_selected_tooltip": "{count, plural, one {Elimina # elemento} other {Elimina # elementi}}",
-			"switch_to_list": "Passa alla vista elenco",
+			"switch_to_tree": "Passa alla vista ad albero",
 			"switch_to_grid": "Passa alla vista griglia",
 			"sort_by": "Ordina per {key} ({order})"
 		},
@@ -377,7 +377,9 @@
 			"root": "Media",
 			"create_prompt": "Nome cartella",
 			"rename": "Rinomina",
-			"rename_prompt": "Nome nuova cartella"
+			"rename_prompt": "Nome nuova cartella",
+			"expand": "Espandi {name}",
+			"collapse": "Comprimi {name}"
 		}
 	},
 	"properties": {

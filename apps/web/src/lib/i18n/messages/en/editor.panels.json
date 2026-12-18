@@ -43,7 +43,7 @@
 		"actions": {
 			"import": "Import",
 			"delete_selected_tooltip": "{count, plural, one {Delete # item} other {Delete # items}}",
-			"switch_to_list": "Switch to list view",
+			"switch_to_tree": "Switch to tree view",
 			"switch_to_grid": "Switch to grid view",
 			"sort_by": "Sort by {key} ({order})"
 		},
@@ -445,7 +445,9 @@
 			"root": "Media",
 			"create_prompt": "Folder name",
 			"rename": "Rename",
-			"rename_prompt": "New folder name"
+			"rename_prompt": "New folder name",
+			"expand": "Expand {name}",
+			"collapse": "Collapse {name}"
 		}
 	},
 	"properties": {

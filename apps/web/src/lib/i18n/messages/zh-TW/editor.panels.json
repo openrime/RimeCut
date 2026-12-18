@@ -37,7 +37,7 @@
 		"actions": {
 			"import": "匯入",
 			"delete_selected_tooltip": "{count, plural, one {刪除 # 個項目} other {刪除 # 個項目}}",
-			"switch_to_list": "切換為清單檢視",
+			"switch_to_tree": "切換為樹狀檢視",
 			"switch_to_grid": "切換為格狀檢視",
 			"sort_by": "依 {key} 排序（{order}）"
 		},
@@ -377,7 +377,9 @@
 			"root": "??",
 			"create_prompt": "?????",
 			"rename": "????",
-			"rename_prompt": "??????"
+			"rename_prompt": "??????",
+			"expand": "展開 {name}",
+			"collapse": "摺疊 {name}"
 		}
 	},
 	"properties": {
