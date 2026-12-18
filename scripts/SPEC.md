@@ -80,6 +80,8 @@ The parser source is now a pinned external Cargo dependency, so repository lint 
 
 `windows-installer-handoff.test.mjs` executes the packaged PowerShell helper against compiled Windows process/installer probes. It covers the readiness acknowledgement, normal parent exit, the five-second timeout for an unresponsive parent and companion or a surviving same-path instance, exclusion of a same-name executable in another installation directory, rejection of a mismatched installation directory, and checksum rejection. The installer probe refuses to run while any tracked application process remains alive. This verifies process handoff rather than actual NSIS replacement or packaged UI behavior.
 
+windows-installer-file-readiness.test.mjs checks the Tauri NSIS hook wiring and, on Windows with RIMECUT_NSIS_MAKENSIS or the existing Tauri NSIS cache, compiles a minimal real NSIS installer with the production hook. It reproduces a write-denying file lock held by another process, verifies automatic replacement after a transient lock, a bounded diagnostic failure preserving the original file for a persistent lock, and successful fresh installation. The fixture stubs Tauri's process-check macro; process termination remains covered by the helper tests. It does not prove the full packaged application update on affected machines.
+
 The above was statically checked against complete source of same-named scripts and root command configuration. Brand scanning covers maintained text assets in the repository tree; generated, installed and private-checkout directories are excluded.
 Future artifact-chain entries: `bun run build:wasm`, `build:plugins:runtime`, `copy:models`, `copy:ort`.
 Evidence entries: `bun run test:contracts`, `test:cli`, `test:evidence`.
