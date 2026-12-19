@@ -34,13 +34,13 @@ import {
 	FolderOpen,
 	FolderPlus,
 	Grid2X2,
+	Import,
 	ListTree,
 	LoaderCircle,
 	Pencil,
 	Scissors,
 	Search,
 	Trash2,
-	Upload,
 	X,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -99,7 +99,7 @@ const browserIcons: Record<string, LucideIcon | undefined> = {
 	[ChonkyIconName.openFiles]: FolderOpen,
 	[ChonkyIconName.rename]: Pencil,
 	[ChonkyIconName.trash]: Trash2,
-	[ChonkyIconName.upload]: Upload,
+	[ChonkyIconName.upload]: Import,
 	[ChonkyIconName.download]: Download,
 	[ChonkyIconName.cut]: Scissors,
 	[ChonkyIconName.paste]: ClipboardPaste,
@@ -128,7 +128,7 @@ const disabledDefaultActions = [
 	ChonkyActions.ToggleShowFoldersFirst.id,
 ];
 
-function MediaBrowserIcon({ icon, className, style }: ChonkyIconProps) {
+export function MediaBrowserIcon({ icon, className, style }: ChonkyIconProps) {
 	const previews = useContext(PreviewContext);
 	const treeEntry = previews?.isTreeView
 		? previews.treeEntries.get(icon)
