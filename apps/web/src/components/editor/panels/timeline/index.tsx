@@ -69,6 +69,8 @@ import {
 import { TIMELINE_HORIZONTAL_WHEEL_STEP_PX } from "./interaction";
 import { TimelineToolbar } from "./timeline-toolbar";
 import { AudioMeterPanel } from "./audio-meter-panel";
+import { PanoramaSpherePanel } from "./panorama-sphere-panel";
+import { usePanoramaSphere } from "@/components/editor/panels/preview/panorama-sphere-context";
 import { useElementSelection } from "@/hooks/timeline/element/use-element-selection";
 import { useTimelineSeek } from "@/hooks/timeline/use-timeline-seek";
 import { useTimelineDragDrop } from "@/hooks/timeline/use-timeline-drag-drop";
@@ -122,6 +124,12 @@ const TRACK_ICONS: Record<TimelineTrack["type"], ReactNode> = {
 
 export function Timeline() {
 	const snappingEnabled = useTimelineStore((s) => s.snappingEnabled);
+	const {
+		sphereOpen,
+		sphereSelectionKey,
+		selectedClip: sphereClip,
+		sphereAsset,
+	} = usePanoramaSphere();
 	const {
 		selectedElements,
 		clearElementSelection,
@@ -608,6 +616,14 @@ export function Timeline() {
 					/>
 				</div>
 				<AudioMeterPanel />
+				{sphereOpen && sphereSelectionKey && sphereClip && sphereAsset && (
+					<PanoramaSpherePanel
+						key={sphereSelectionKey}
+						trackId={sphereClip.track.id}
+						elementId={sphereClip.element.id}
+						mediaAsset={sphereAsset}
+					/>
+				)}
 			</div>
 		</section>
 	);

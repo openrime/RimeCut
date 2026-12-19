@@ -8,9 +8,8 @@ import { useEditor } from "@/hooks/use-editor";
 import { useRafLoop } from "@/hooks/use-raf-loop";
 import { useContainerSize } from "@/hooks/use-container-size";
 import { useFullscreen } from "@/hooks/use-fullscreen";
-import { type MediaSource, normalizeRenderError } from "@rimecut/api";
+import { normalizeRenderError } from "@rimecut/api";
 import { toast } from "sonner";
-import { hasEquirectangularVideoMetadata } from "@/lib/panorama/spherical-video";
 import {
 	CanvasRenderer,
 	presentPreparedFrame,
@@ -41,9 +40,6 @@ import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { usePreviewStore } from "@/stores/preview-store";
 import { PreviewContextMenu } from "./context-menu";
 import { PreviewToolbar } from "./toolbar";
-import { PanoramaSphereOverlay } from "./panorama-sphere-overlay";
-import { resolvePanoramaSphereSelection } from "./panorama-sphere-selection";
-import { PanoramaCameraControlsProvider } from "./panorama-handles";
 import { ScopePanel } from "./scope-panel";
 import { scopeService } from "@/services/scopes/scope-service";
 import {
@@ -290,41 +286,6 @@ function PreviewCanvas({
 	const activeProject = useEditor((e) => e.project.getActive());
 	const isDegraded = useEditor((e) => e.renderer.isDegraded);
 	const activeScene = useEditor((e) => e.scenes.getActiveScene());
-	const mediaAssets = useEditor((e) => e.media.getAssets());
-	const selectedElements = useEditor((e) => e.selection.getSelectedElements());
-	const selectedTransition = useEditor((e) =>
-		e.selection.getSelectedTransition(),
-	);
-	const [verifiedErp, setVerifiedErp] = useState<MediaSource>();
-	const { selectedClip, erpSource, sphereAsset, sphereSelectionKey } =
-		resolvePanoramaSphereSelection({
-			projectId: activeProject.metadata.id,
-			sceneId: activeScene.id,
-			selectedElements,
-			selectedTransition,
-			resolveSelectedClip: (elements) =>
-				editor.timeline.getElementsWithTracks({ elements })[0],
-			mediaAssets,
-			verifiedErp,
-		});
-	useEffect(() => {
-		if (!erpSource) return;
-		let current = true;
-		void hasEquirectangularVideoMetadata(erpSource).then((verified) => {
-			if (current) setVerifiedErp(verified ? erpSource : undefined);
-		});
-		return () => {
-			current = false;
-		};
-	}, [erpSource]);
-	const [sphere, setSphere] = useState({
-		key: sphereSelectionKey,
-		open: false,
-	});
-	const [preferredSphereSize, setPreferredSphereSize] = useState<number>();
-	if (sphere.key !== sphereSelectionKey)
-		setSphere({ key: sphereSelectionKey, open: false });
-	const sphereOpen = sphere.key === sphereSelectionKey && sphere.open;
 	const { overlays } = usePreviewStore();
 	const scopePanelVisible = usePreviewStore((s) => s.scopePanelVisible);
 	const codecRouter = featureRegistry.getCodecBackendRouter();
@@ -1340,83 +1301,61 @@ function PreviewCanvas({
 
 	return (
 		<PreviewViewportProvider value={viewport}>
-			<PanoramaCameraControlsProvider enabled={sphereSelectionKey !== null}>
-				<div className="flex size-full min-h-0 min-w-0 flex-col">
-					<div className="flex min-h-0 min-w-0 flex-1 p-2 pb-0">
-						<div className="relative min-h-0 min-w-0 flex-1">
-							<ContextMenu>
-								<ContextMenuTrigger asChild>
+			<div className="flex size-full min-h-0 min-w-0 flex-col">
+				<div className="flex min-h-0 min-w-0 flex-1 p-2 pb-0">
+					<div className="relative min-h-0 min-w-0 flex-1">
+						<ContextMenu>
+							<ContextMenuTrigger asChild>
+								<div
+									ref={viewportRef}
+									className="relative flex size-full min-h-0 min-w-0 items-center justify-center overflow-hidden"
+								>
 									<div
-										ref={viewportRef}
-										className="relative flex size-full min-h-0 min-w-0 items-center justify-center overflow-hidden"
+										ref={canvasWrapperRef}
+										className="absolute block overflow-hidden border"
+										style={{
+											left: viewport.sceneLeft,
+											top: viewport.sceneTop,
+											width: viewport.sceneWidth,
+											height: viewport.sceneHeight,
+											background:
+												activeProject.settings.background.type === "blur"
+													? "transparent"
+													: activeProject?.settings.background.color,
+										}}
+									/>
+									<div
+										className="pointer-events-none absolute z-20 overflow-hidden"
+										style={{
+											left: viewport.sceneLeft,
+											top: viewport.sceneTop,
+											width: viewport.sceneWidth,
+											height: viewport.sceneHeight,
+										}}
 									>
-										<div
-											ref={canvasWrapperRef}
-											className="absolute block overflow-hidden border"
-											style={{
-												left: viewport.sceneLeft,
-												top: viewport.sceneTop,
-												width: viewport.sceneWidth,
-												height: viewport.sceneHeight,
-												background:
-													activeProject.settings.background.type === "blur"
-														? "transparent"
-														: activeProject?.settings.background.color,
-											}}
-										/>
-										<div
-											className="pointer-events-none absolute z-20 overflow-hidden"
-											style={{
-												left: viewport.sceneLeft,
-												top: viewport.sceneTop,
-												width: viewport.sceneWidth,
-												height: viewport.sceneHeight,
-											}}
-										>
-											{overlays.temporalEmaTelemetry && (
-												<StaticEmaTelemetryOverlay
-													previewSessionId={previewSessionId}
-													frames={presentedSourceFrames}
-												/>
-											)}
-										</div>
-										<GuideOverlay />
-										<PreviewInteractionOverlay />
-										{overlays.bookmarks && <BookmarkNoteOverlay />}
-										<PixelMaskSelectionOverlay />
+										{overlays.temporalEmaTelemetry && (
+											<StaticEmaTelemetryOverlay
+												previewSessionId={previewSessionId}
+												frames={presentedSourceFrames}
+											/>
+										)}
 									</div>
-								</ContextMenuTrigger>
-								<PreviewContextMenu
-									onToggleFullscreen={onToggleFullscreen}
-									containerRef={containerRef}
-								/>
-							</ContextMenu>
-						</div>
+									<GuideOverlay />
+									<PreviewInteractionOverlay />
+									{overlays.bookmarks && <BookmarkNoteOverlay />}
+									<PixelMaskSelectionOverlay />
+								</div>
+							</ContextMenuTrigger>
+							<PreviewContextMenu
+								onToggleFullscreen={onToggleFullscreen}
+								containerRef={containerRef}
+							/>
+						</ContextMenu>
 					</div>
-					{sphereOpen && sphereSelectionKey && selectedClip && sphereAsset && (
-						<PanoramaSphereOverlay
-							key={sphereSelectionKey}
-							trackId={selectedClip.track.id}
-							elementId={selectedClip.element.id}
-							mediaAsset={sphereAsset}
-							preferredSize={preferredSphereSize}
-							onSizeChange={setPreferredSphereSize}
-							onClose={() =>
-								setSphere({ key: sphereSelectionKey, open: false })
-							}
-						/>
-					)}
-					{scopePanelVisible && <ScopePanel />}
-					<PreviewToolbar
-						onToggleFullscreen={onToggleFullscreen}
-						sphereAvailable={sphereSelectionKey !== null}
-						sphereOpen={sphereOpen}
-						onToggleSphere={() =>
-							setSphere({ key: sphereSelectionKey, open: !sphereOpen })
-						}
-					/>
 				</div>
-			</PanoramaCameraControlsProvider>
+				{scopePanelVisible && <ScopePanel />}
+				<PreviewToolbar onToggleFullscreen={onToggleFullscreen} />
+			</div>
 		</PreviewViewportProvider>
 	);
 }

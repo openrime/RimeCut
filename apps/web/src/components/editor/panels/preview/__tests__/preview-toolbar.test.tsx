@@ -2,6 +2,12 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { MediaSource } from "@rimecut/api";
+import { AudioMeterPanel } from "@/components/editor/panels/timeline/audio-meter-panel";
+import {
+	computeDockedPanoramaSphereLayout,
+	PanoramaSpherePanel,
+} from "@/components/editor/panels/timeline/panorama-sphere-panel";
+import { TimelineToolbarRightSection } from "@/components/editor/panels/timeline/timeline-toolbar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { EditorCore } from "@/core";
 import type { MediaAsset } from "@/lib/media/types";
@@ -13,6 +19,11 @@ import type {
 	VideoElement,
 } from "@/lib/timeline/types";
 import { mediaTimeFromSeconds, ZERO_MEDIA_TIME } from "@/lib/wasm";
+import { PanoramaCameraControlsProvider } from "../panorama-handles";
+import {
+	PanoramaSphereContext,
+	type PanoramaSphereState,
+} from "../panorama-sphere-context";
 import { resolvePanoramaSphereSelection } from "../panorama-sphere-selection";
 import { PreviewViewportProvider } from "../preview-viewport";
 import { PreviewToolbar } from "../toolbar";
@@ -64,7 +75,7 @@ function createProjectFixture(): TProject {
 	return {
 		metadata: {
 			id: "project-1",
-			name: "Preview toolbar test",
+			name: "Panorama sphere docked test",
 			duration: ZERO_MEDIA_TIME,
 			createdAt: now,
 			updatedAt: now,
@@ -80,17 +91,30 @@ function createProjectFixture(): TProject {
 	};
 }
 
-function renderToolbar({
-	sphereAvailable,
-	sphereOpen = false,
-}: {
-	sphereAvailable: boolean;
-	sphereOpen?: boolean;
-}): string {
+function mockEditorState() {
 	const project = createProjectFixture();
+	const mainScene = project.scenes[0];
 	const activeProject = spyOn(editor.project, "getActive").mockReturnValue(
 		project,
 	);
+	const activeProjectOrNull = spyOn(
+		editor.project,
+		"getActiveOrNull",
+	).mockReturnValue(project);
+	const activeScene = spyOn(editor.scenes, "getActiveScene").mockReturnValue(
+		mainScene,
+	);
+	const activeSceneOrNull = spyOn(
+		editor.scenes,
+		"getActiveSceneOrNull",
+	).mockReturnValue(mainScene);
+	const getScenes = spyOn(editor.scenes, "getScenes").mockReturnValue([
+		mainScene,
+	]);
+	const getOrderedScenes = spyOn(
+		editor.scenes,
+		"getOrderedScenes",
+	).mockReturnValue([mainScene]);
 	const totalDuration = spyOn(
 		editor.timeline,
 		"getTotalDuration",
@@ -103,22 +127,67 @@ function renderToolbar({
 	);
 	restores.push(
 		() => activeProject.mockRestore(),
+		() => activeProjectOrNull.mockRestore(),
+		() => activeScene.mockRestore(),
+		() => activeSceneOrNull.mockRestore(),
+		() => getScenes.mockRestore(),
+		() => getOrderedScenes.mockRestore(),
 		() => totalDuration.mockRestore(),
 		() => currentTime.mockRestore(),
 		() => isPlaying.mockRestore(),
 	);
+}
 
+function createSphereState({
+	sphereAvailable,
+	sphereOpen = false,
+}: {
+	sphereAvailable: boolean;
+	sphereOpen?: boolean;
+}): PanoramaSphereState {
+	return {
+		sphereAvailable,
+		sphereOpen,
+		sphereSelectionKey: sphereAvailable ? "selection-1" : null,
+		selectedClip: undefined,
+		sphereAsset: undefined,
+		toggleSphere: () => {},
+		closeSphere: () => {},
+	};
+}
+
+function renderPreviewToolbar(): string {
+	mockEditorState();
 	return renderToStaticMarkup(
 		<TooltipProvider>
 			<PreviewViewportProvider value={viewportFixture}>
-				<PreviewToolbar
-					onToggleFullscreen={() => {}}
-					sphereAvailable={sphereAvailable}
-					sphereOpen={sphereOpen}
-					onToggleSphere={() => {}}
-				/>
+				<PreviewToolbar onToggleFullscreen={() => {}} />
 			</PreviewViewportProvider>
 		</TooltipProvider>,
+	);
+}
+
+function renderTimelineToolbar({
+	sphereAvailable,
+	sphereOpen = false,
+}: {
+	sphereAvailable: boolean;
+	sphereOpen?: boolean;
+}): string {
+	mockEditorState();
+	return renderToStaticMarkup(
+		<PanoramaSphereContext.Provider
+			value={createSphereState({ sphereAvailable, sphereOpen })}
+		>
+			<TooltipProvider>
+				<TimelineToolbarRightSection
+					zoomLevel={1}
+					minZoom={0.25}
+					onZoomChange={() => {}}
+					onZoom={() => {}}
+				/>
+			</TooltipProvider>
+		</PanoramaSphereContext.Provider>,
 	);
 }
 
@@ -177,32 +246,112 @@ afterEach(() => {
 	for (const restore of restores.splice(0).reverse()) restore();
 });
 
-describe("PreviewToolbar panorama sphere visibility", () => {
-	test("omits the panorama sphere icon button when the clip is ineligible", () => {
-		const html = renderToolbar({ sphereAvailable: false });
-		expect(html).not.toContain('data-testid="preview-panorama-sphere"');
+describe("Panorama sphere toolbar toggle placement and auto-hide", () => {
+	test("removes the panorama sphere button from PreviewToolbar", () => {
+		const html = renderPreviewToolbar();
+		expect(html).not.toContain("panorama-sphere");
 		expect(html).toContain('data-testid="preview-scope-monitor"');
 		expect(html).toContain('data-testid="preview-play-pause"');
 	});
 
-	test("renders an enabled panorama sphere icon button when eligible", () => {
-		const closedHtml = renderToolbar({
+	test("omits the timeline toolbar panorama sphere button when the clip is ineligible", () => {
+		const html = renderTimelineToolbar({ sphereAvailable: false });
+		expect(html).not.toContain('data-testid="timeline-panorama-sphere"');
+	});
+
+	test("renders an enabled panorama sphere toggle as the rightmost button in TimelineToolbar when eligible", () => {
+		const closedHtml = renderTimelineToolbar({
 			sphereAvailable: true,
 			sphereOpen: false,
 		});
-		expect(closedHtml).toContain('data-testid="preview-panorama-sphere"');
+		const sphereIndex = closedHtml.indexOf(
+			'data-testid="timeline-panorama-sphere"',
+		);
+		const zoomInIndex = closedHtml.lastIndexOf("timeline.zoom_in");
+		expect(sphereIndex).toBeGreaterThan(zoomInIndex);
+		expect(closedHtml.slice(sphereIndex)).not.toContain("<button");
+
 		const buttonMatch = closedHtml.match(
-			/<button[^>]*data-testid="preview-panorama-sphere"[^>]*>/,
+			/<button[^>]*data-testid="timeline-panorama-sphere"[^>]*>/,
 		);
 		expect(buttonMatch).not.toBeNull();
 		expect(buttonMatch?.[0]).not.toContain(" disabled=");
 		expect(buttonMatch?.[0]).toContain('aria-pressed="false"');
 
-		const openHtml = renderToolbar({
+		const openHtml = renderTimelineToolbar({
 			sphereAvailable: true,
 			sphereOpen: true,
 		});
 		expect(openHtml).toContain('aria-pressed="true"');
+	});
+});
+
+describe("Docked PanoramaSpherePanel beside AudioMeterPanel", () => {
+	test("docks directly to the right of AudioMeterPanel without floating move or resize controls", () => {
+		mockEditorState();
+		const asset = createVideoAsset({
+			id: "asset-1",
+			name: "clip.osv",
+			panoramic: {
+				projection: "fisheye",
+				needsStitching: true,
+			},
+		});
+		const html = renderToStaticMarkup(
+			<PanoramaCameraControlsProvider enabled={true}>
+				<div className="flex min-h-0 flex-1 overflow-hidden">
+					<AudioMeterPanel />
+					<PanoramaSpherePanel
+						trackId={mainTrack.id}
+						elementId="clip-1"
+						mediaAsset={asset}
+					/>
+				</div>
+			</PanoramaCameraControlsProvider>,
+		);
+
+		const audioIndex = html.indexOf("audioMeter.label");
+		const spherePanelIndex = html.indexOf(
+			'data-testid="panorama-sphere-panel"',
+		);
+		expect(audioIndex).toBeGreaterThan(-1);
+		expect(spherePanelIndex).toBeGreaterThan(audioIndex);
+		expect(html).toContain('data-testid="panorama-sphere-reset"');
+		expect(html).not.toContain('data-testid="panorama-sphere-move"');
+		expect(html).not.toContain('data-testid="panorama-sphere-resize"');
+		expect(html).not.toContain('data-testid="panorama-sphere-close"');
+	});
+
+	test("scales the square sphere stage with main-window and timeline container changes", () => {
+		const standard = computeDockedPanoramaSphereLayout({
+			rowWidth: 1200,
+			rowHeight: 220,
+			headerHeight: 22,
+		});
+		expect(standard).toEqual({ sphereSize: 190, panelWidth: 198 });
+
+		const tallerTimeline = computeDockedPanoramaSphereLayout({
+			rowWidth: 1200,
+			rowHeight: 340,
+			headerHeight: 22,
+		});
+		expect(tallerTimeline.sphereSize).toBeGreaterThan(standard.sphereSize);
+		expect(tallerTimeline.panelWidth).toBe(tallerTimeline.sphereSize + 8);
+
+		const shorterTimeline = computeDockedPanoramaSphereLayout({
+			rowWidth: 1200,
+			rowHeight: 130,
+			headerHeight: 22,
+		});
+		expect(shorterTimeline.sphereSize).toBeLessThan(standard.sphereSize);
+		expect(shorterTimeline).toEqual({ sphereSize: 100, panelWidth: 108 });
+
+		const narrowViewport = computeDockedPanoramaSphereLayout({
+			rowWidth: 400,
+			rowHeight: 300,
+			headerHeight: 22,
+		});
+		expect(narrowViewport).toEqual({ sphereSize: 132, panelWidth: 140 });
 	});
 });
 
