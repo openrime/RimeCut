@@ -78,6 +78,70 @@ test("only configured Windows releases with complete installer metadata offer in
 	).toBe(false);
 	expect(
 		releaseOffer(
+			ready,
+			{
+				...installConfig,
+				endpoint: "http://example.test/latest.json",
+				downloadBaseUrl: "http://example.test/releases/download",
+				allowHttp: true,
+			},
+			"0.1.14",
+		)?.canInstall,
+	).toBe(true);
+	expect(
+		releaseOffer(
+			ready,
+			{
+				...installConfig,
+				endpoint: "https://example.test/latest.json",
+				downloadBaseUrl: "http://example.test/releases/download",
+				allowHttp: true,
+			},
+			"0.1.14",
+		)?.canInstall,
+	).toBe(false);
+	expect(
+		releaseOffer(
+			{
+				...notice,
+				tag: "daily-202612121200",
+				installers: {
+					"windows-x86_64": {
+						file: "RimeCut-Setup-x64-202612121200.exe",
+						size: 1024,
+						sha256: "a".repeat(64),
+					},
+				},
+			},
+			installConfig,
+			"0.1.14",
+		)?.canInstall,
+	).toBe(true);
+	for (const badFile of [
+		"RimeCut-Setup-x64-202612121201.exe",
+		"rimecut-cli-x64-202612121200.exe",
+		"../RimeCut-Setup-x64-202612121200.exe",
+	]) {
+		expect(
+			releaseOffer(
+				{
+					...notice,
+					tag: "build-202612121200",
+					installers: {
+						"windows-x86_64": {
+							file: badFile,
+							size: 1024,
+							sha256: "a".repeat(64),
+						},
+					},
+				},
+				installConfig,
+				"0.1.14",
+			)?.canInstall,
+		).toBe(false);
+	}
+	expect(
+		releaseOffer(
 			{ ...ready, platforms: ["darwin-aarch64"] },
 			{ ...installConfig, platform: "darwin-aarch64" },
 			"0.1.14",

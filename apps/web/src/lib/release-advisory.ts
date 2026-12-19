@@ -4,6 +4,7 @@ export interface ReleaseAdvisoryConfig {
 	builtAt: number;
 	platform: string;
 	downloadBaseUrl?: string | null;
+	allowHttp?: boolean;
 }
 export interface ReleaseNotice {
 	version: string;
@@ -11,6 +12,24 @@ export interface ReleaseNotice {
 	tag: string;
 	platforms: string[];
 	installers?: Record<string, { file: string; size: number; sha256: string }>;
+}
+
+function validWindowsInstallerFile(
+	tag: string,
+	version: string,
+	file: string,
+): boolean {
+	if (!/^[A-Za-z0-9][A-Za-z0-9._-]*\.exe$/.test(file) || file.includes(".."))
+		return false;
+	if (tag === `v${version}`) return file.endsWith(`_${version}_x64-setup.exe`);
+	const timestampMatch = /^(?:daily|build)-(\d{12})$/.exec(tag);
+	if (!timestampMatch) return false;
+	const lower = file.toLowerCase();
+	return (
+		lower.includes("setup") &&
+		lower.includes("x64") &&
+		file.endsWith(`-${timestampMatch[1]}.exe`)
+	);
 }
 
 function versionBase(version: string): number[] | null {
@@ -73,28 +92,39 @@ export function releaseOffer(
 	)
 		throw new Error("invalid release page configuration");
 	const installer = value.installers?.["windows-x86_64"];
+	const allowedProtocols = config.allowHttp ? ["https:", "http:"] : ["https:"];
 	let secureDistributor = false;
 	if (config.downloadBaseUrl) {
 		const downloadBase = new URL(config.downloadBaseUrl);
+		const endpointUrl = new URL(config.endpoint);
 		secureDistributor =
-			downloadBase.protocol === "https:" &&
-			new URL(config.endpoint).protocol === "https:" &&
+			allowedProtocols.includes(downloadBase.protocol) &&
+			allowedProtocols.includes(endpointUrl.protocol) &&
+			(endpointUrl.protocol !== "https:" ||
+				downloadBase.protocol === "https:") &&
 			!downloadBase.username &&
 			!downloadBase.password &&
 			!downloadBase.search &&
-			!downloadBase.hash;
+			!downloadBase.hash &&
+			!endpointUrl.username &&
+			!endpointUrl.password &&
+			!endpointUrl.search &&
+			!endpointUrl.hash;
 	}
 	return {
 		version: value.version,
 		url: `${base.href.replace(/\/$/, "")}/${encodeURIComponent(value.tag)}`,
 		canInstall:
 			config.platform === "windows-x86_64" &&
-			value.tag === `v${value.version}` &&
 			secureDistributor &&
 			Boolean(
 				installer &&
 					typeof installer.file === "string" &&
-					installer.file.endsWith(`_${value.version}_x64-setup.exe`) &&
+					validWindowsInstallerFile(
+						value.tag,
+						value.version,
+						installer.file,
+					) &&
 					Number.isSafeInteger(installer.size) &&
 					installer.size > 0 &&
 					installer.size <= 2 * 1024 ** 3 &&
