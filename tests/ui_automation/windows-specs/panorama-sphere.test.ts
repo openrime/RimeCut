@@ -294,7 +294,7 @@ describe("Panorama sphere and scopes", () => {
 			(sample) => sample.main !== null && sample.time === "00:00:00:00",
 			"ERP first frame was not presented",
 		);
-		await browser.waitUntil(() => $(sphereButton).isEnabled(), {
+		await $(sphereButton).waitForClickable({
 			timeout: 15_000,
 		});
 		await $(sphereButton).click();
@@ -394,13 +394,13 @@ describe("Panorama sphere and scopes", () => {
 		expect(await $(sphereButton).getAttribute("aria-pressed")).toBe("false");
 	});
 
-	it("keeps the sphere disabled for an untagged 2:1 MP4", async () => {
+	it("hides the sphere button for an untagged 2:1 MP4", async () => {
 		await openClip(fixture);
 		await waitForPreview(
 			(sample) => sample.main !== null,
 			"Untagged 2:1 fixture did not render",
 		);
-		expect(await $(sphereButton).isEnabled()).toBe(false);
+		expect(await $(sphereButton).isExisting()).toBe(false);
 		expect(await $(sphereOverlay).isExisting()).toBe(false);
 	});
 });
