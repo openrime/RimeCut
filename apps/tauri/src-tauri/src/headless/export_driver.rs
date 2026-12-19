@@ -450,6 +450,12 @@ pub(super) fn resolve_native_export_config(
             "native export bitrate must be nonzero",
         ));
     }
+    if bitrate > u64::from(u32::MAX) {
+        return Err(EngineError::new(
+            EngineErrorCode::ExportFailed,
+            "native export bitrate exceeds the 32-bit codec protocol limit",
+        ));
+    }
 
     let include_audio = config
         .and_then(|config| config.get("includeAudio"))
@@ -831,6 +837,28 @@ pub(super) trait NativeExportSink: Send + Sync {
 pub(super) struct MaterializeReport {
     pub(super) cacheable: Vec<String>,
     pub(super) ephemeral: Vec<String>,
+    pub(super) media_occurrences: HashSet<String>,
+}
+
+#[derive(Clone)]
+pub(super) enum NativeCodecClient {
+    Registry(Arc<NativePluginRegistry>),
+    #[cfg(test)]
+    Test(Arc<dyn Fn(&str, Value) -> Result<Value, String> + Send + Sync>),
+}
+
+impl NativeCodecClient {
+    async fn invoke(&self, command: &str, payload: Value) -> Result<Value, String> {
+        match self {
+            Self::Registry(registry) => {
+                registry
+                    .invoke(NATIVE_CODEC_PLUGIN_ID, command, payload)
+                    .await
+            }
+            #[cfg(test)]
+            Self::Test(handler) => handler(command, payload),
+        }
+    }
 }
 
 /// Where a materializer resolves a session media descriptor.
@@ -860,13 +888,14 @@ impl MediaSourceCatalog {
 /// upload and render targets the single attached `RenderState`.
 pub(super) struct NativeResourceMaterializer {
     sources: MediaSourceCatalog,
-    registry: Arc<NativePluginRegistry>,
+    codec: NativeCodecClient,
     render_state: RenderState,
     session_id: String,
     role: &'static str,
     decoder_prefix: String,
     media_is_video: HashMap<String, bool>,
     opened_media: Mutex<HashMap<String, String>>,
+    decoded_textures: Mutex<HashMap<String, HashSet<String>>>,
     uploaded: Mutex<HashMap<String, String>>,
 }
 
@@ -880,15 +909,36 @@ impl NativeResourceMaterializer {
         decoder_prefix: impl Into<String>,
         role: &'static str,
     ) -> Self {
+        Self::with_codec(
+            sources,
+            NativeCodecClient::Registry(registry),
+            render_state,
+            session_id,
+            media_is_video,
+            decoder_prefix,
+            role,
+        )
+    }
+
+    pub(super) fn with_codec(
+        sources: MediaSourceCatalog,
+        codec: NativeCodecClient,
+        render_state: RenderState,
+        session_id: impl Into<String>,
+        media_is_video: HashMap<String, bool>,
+        decoder_prefix: impl Into<String>,
+        role: &'static str,
+    ) -> Self {
         Self {
             sources,
-            registry,
+            codec,
             render_state,
             session_id: session_id.into(),
             role,
             decoder_prefix: decoder_prefix.into(),
             media_is_video,
             opened_media: Mutex::new(HashMap::new()),
+            decoded_textures: Mutex::new(HashMap::new()),
             uploaded: Mutex::new(HashMap::new()),
         }
     }
@@ -908,10 +958,10 @@ impl NativeResourceMaterializer {
         &self,
         media_id: &str,
         occurrence_id: &str,
-    ) -> Result<String, EngineError> {
+    ) -> Result<(String, String), EngineError> {
         let occurrence_key = format!("{occurrence_id}@{media_id}");
         if let Some(native_id) = self.opened_media.lock().get(&occurrence_key).cloned() {
-            return Ok(native_id);
+            return Ok((occurrence_key, native_id));
         }
         let source = self.sources.get(&self.media_key(media_id)).ok_or_else(|| {
             EngineError::new(
@@ -936,9 +986,8 @@ impl NativeResourceMaterializer {
             .with_detail("fallback", PUBLIC_WEB_FALLBACK));
         }
         let native_id = format!("{}:{occurrence_key}", self.decoder_prefix);
-        self.registry
+        self.codec
             .invoke(
-                NATIVE_CODEC_PLUGIN_ID,
                 "media_open",
                 json!({
                     "mediaId": native_id,
@@ -961,11 +1010,31 @@ impl NativeResourceMaterializer {
             })?;
         self.opened_media
             .lock()
-            .insert(occurrence_key, native_id.clone());
-        Ok(native_id)
+            .insert(occurrence_key.clone(), native_id.clone());
+        Ok((occurrence_key, native_id))
     }
 
-    async fn decode_texture(&self, texture: &SceneFrameTexture) -> Result<String, EngineError> {
+    fn drain_pending_publications(&self) -> Result<(), EngineError> {
+        #[cfg(target_os = "windows")]
+        {
+            let mut guard = self.render_state.gpu.lock();
+            if let Some(runtime) = guard.as_mut() {
+                crate::rendering::commands::drain_windows_publications(&self.render_state, runtime)
+                    .map_err(|error| {
+                        EngineError::new(
+                            EngineErrorCode::ProviderRuntimeError,
+                            format!("native {} publication drain failed: {error}", self.role),
+                        )
+                    })?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn decode_texture(
+        &self,
+        texture: &SceneFrameTexture,
+    ) -> Result<(String, String), EngineError> {
         let media_id = texture.media_id.as_deref().ok_or_else(|| {
             EngineError::new(
                 EngineErrorCode::HostUnsupported,
@@ -976,15 +1045,14 @@ impl NativeResourceMaterializer {
             )
             .with_detail("textureId", texture.id.clone())
         })?;
-        let native_id = self
+        let (occurrence_key, native_id) = self
             .open_media_for(media_id, &texture.occurrence_id)
             .await?;
         let source_ticks = decoded_source_ticks(texture)?;
         let time_secs = source_ticks / TICKS_PER_SECOND as f64;
         let decoded = decode_until_ready(
             || {
-                self.registry.invoke(
-                    NATIVE_CODEC_PLUGIN_ID,
+                self.codec.invoke(
                     "media_decode_frame",
                     json!({ "mediaId": native_id, "timeSecs": time_secs, "exact": true }),
                 )
@@ -1003,7 +1071,7 @@ impl NativeResourceMaterializer {
             .with_detail("textureId", texture.id.clone())
             .with_detail("mediaId", media_id.to_owned())
         })?;
-        decoded
+        let texture_id = decoded
             .get("textureId")
             .and_then(serde_json::Value::as_str)
             .filter(|value| !value.is_empty())
@@ -1017,7 +1085,14 @@ impl NativeResourceMaterializer {
                     ),
                 )
                 .with_detail("textureId", texture.id.clone())
-            })
+            })?;
+        self.decoded_textures
+            .lock()
+            .entry(occurrence_key.clone())
+            .or_default()
+            .insert(texture_id.clone());
+        self.drain_pending_publications()?;
+        Ok((occurrence_key, texture_id))
     }
 
     fn load_image(&self, texture: &SceneFrameTexture, upload_id: &str) -> Result<(), EngineError> {
@@ -1239,6 +1314,18 @@ impl NativeResourceMaterializer {
                 ),
             )
         })?;
+        #[cfg(target_os = "windows")]
+        crate::rendering::commands::drain_windows_publications(&self.render_state, runtime)
+            .map_err(|error| {
+                EngineError::new(
+                    EngineErrorCode::RenderFailed,
+                    format!(
+                        "native {} nested scene publication drain failed for {}: {error}",
+                        self.role, texture.id
+                    ),
+                )
+                .with_detail("textureId", texture.id.clone())
+            })?;
         let rendered = runtime
             .compositor
             .render_frame_to_texture(&runtime.context, frame)
@@ -1362,7 +1449,8 @@ impl NativeResourceMaterializer {
                         .copied()
                         .unwrap_or(false);
                 if is_video {
-                    let native_texture_id = self.decode_texture(texture).await?;
+                    let (occurrence_key, native_texture_id) = self.decode_texture(texture).await?;
+                    report.media_occurrences.insert(occurrence_key);
                     aliases.insert(texture.id.clone(), native_texture_id);
                 } else if texture.media_id.is_some() {
                     let owned_id = self.owned_id(&texture.id);
@@ -1392,14 +1480,8 @@ impl NativeResourceMaterializer {
         if ids.is_empty() {
             return;
         }
-        let mut guard = self.render_state.gpu.lock();
-        let Some(runtime) = guard.as_mut() else {
-            return;
-        };
-        for id in ids {
-            runtime.compositor.release_texture(id);
-        }
-        drop(guard);
+        self.render_state
+            .release_textures(ids.iter().map(String::as_str));
         let mut uploaded = self.uploaded.lock();
         for id in ids {
             uploaded.remove(id);
@@ -1425,25 +1507,65 @@ impl NativeResourceMaterializer {
         if uploaded.is_empty() {
             return;
         }
-        let mut guard = self.render_state.gpu.lock();
-        if let Some(runtime) = guard.as_mut() {
-            for id in uploaded {
-                runtime.compositor.release_texture(&id);
+        self.render_state
+            .release_textures(uploaded.iter().map(String::as_str));
+    }
+
+    /// Close decoders and release GPU video textures for clip occurrences no
+    /// longer referenced by the current export frame, keeping hardware decoder
+    /// sessions and VRAM bounded across multi-cut timelines.
+    pub(super) async fn purge_unused_media(&self, keep: &HashSet<String>) {
+        let stale: Vec<(String, String)> = {
+            let mut opened = self.opened_media.lock();
+            let keys: Vec<String> = opened
+                .keys()
+                .filter(|key| !keep.contains(*key))
+                .cloned()
+                .collect();
+            keys.into_iter()
+                .filter_map(|key| opened.remove(&key).map(|native_id| (key, native_id)))
+                .collect()
+        };
+        self.close_media_entries(stale).await;
+    }
+
+    async fn close_media_entries(&self, entries: Vec<(String, String)>) {
+        if entries.is_empty() {
+            return;
+        }
+        let mut texture_ids = Vec::new();
+        {
+            let mut decoded = self.decoded_textures.lock();
+            for (occurrence_key, _) in &entries {
+                if let Some(ids) = decoded.remove(occurrence_key) {
+                    texture_ids.extend(ids);
+                }
             }
+        }
+        for (_, native_id) in entries {
+            let _ = self
+                .codec
+                .invoke("media_close", json!({ "mediaId": native_id }))
+                .await;
+        }
+        if !texture_ids.is_empty() {
+            self.render_state
+                .release_textures(texture_ids.iter().map(String::as_str));
         }
     }
 
     pub(super) async fn close_open_media(&self) {
-        let ids: Vec<String> = self.opened_media.lock().drain().map(|(_, id)| id).collect();
-        for id in ids {
-            let _ = self
-                .registry
-                .invoke(
-                    NATIVE_CODEC_PLUGIN_ID,
-                    "media_close",
-                    json!({ "mediaId": id }),
-                )
-                .await;
+        let entries: Vec<(String, String)> = self.opened_media.lock().drain().collect();
+        self.close_media_entries(entries).await;
+        let remaining_textures: Vec<String> = self
+            .decoded_textures
+            .lock()
+            .drain()
+            .flat_map(|(_, ids)| ids)
+            .collect();
+        if !remaining_textures.is_empty() {
+            self.render_state
+                .release_textures(remaining_textures.iter().map(String::as_str));
         }
     }
 }
@@ -1531,9 +1653,10 @@ fn text_recipe_json(
 struct NativeExportIo {
     config: Arc<NativeExportConfig>,
     resources: NativeResourceMaterializer,
-    registry: Arc<NativePluginRegistry>,
+    codec: NativeCodecClient,
     encoder_started: AtomicBool,
     frame_textures: Mutex<HashSet<String>>,
+    frame_media_occurrences: Mutex<HashSet<String>>,
 }
 
 impl NativeExportIo {
@@ -1543,9 +1666,23 @@ impl NativeExportIo {
         registry: Arc<NativePluginRegistry>,
         render_state: RenderState,
     ) -> Self {
-        let resources = NativeResourceMaterializer::new(
+        Self::with_codec(
+            config,
+            sources,
+            NativeCodecClient::Registry(registry),
+            render_state,
+        )
+    }
+
+    fn with_codec(
+        config: Arc<NativeExportConfig>,
+        sources: HashMap<String, MediaSourceDescriptor>,
+        codec: NativeCodecClient,
+        render_state: RenderState,
+    ) -> Self {
+        let resources = NativeResourceMaterializer::with_codec(
             MediaSourceCatalog::Captured(sources),
-            registry.clone(),
+            codec.clone(),
             render_state,
             config.request.session_id.clone(),
             config.media_is_video.clone(),
@@ -1555,9 +1692,10 @@ impl NativeExportIo {
         Self {
             config,
             resources,
-            registry,
+            codec,
             encoder_started: AtomicBool::new(false),
             frame_textures: Mutex::new(HashSet::new()),
+            frame_media_occurrences: Mutex::new(HashSet::new()),
         }
     }
 
@@ -1605,8 +1743,8 @@ impl NativeExportSink for NativeExportIo {
     fn begin<'a>(&'a self, config: &'a NativeExportConfig) -> BoxedFuture<'a, ()> {
         Box::pin(async move {
             let capabilities = self
-                .registry
-                .invoke(NATIVE_CODEC_PLUGIN_ID, "codec_capabilities", Value::Null)
+                .codec
+                .invoke("codec_capabilities", Value::Null)
                 .await
                 .map_err(|error| {
                     EngineError::new(
@@ -1669,9 +1807,8 @@ impl NativeExportSink for NativeExportIo {
                 return Err(missing_native_audio_source());
             }
             self.prepare_stage_output()?;
-            self.registry
+            self.codec
                 .invoke(
-                    NATIVE_CODEC_PLUGIN_ID,
                     "export_begin",
                     json!({
                         "config": {
@@ -1703,9 +1840,8 @@ impl NativeExportSink for NativeExportIo {
 
     fn feed<'a>(&'a self, frame: Value, timestamp_secs: f64) -> BoxedFuture<'a, ()> {
         Box::pin(async move {
-            self.registry
+            self.codec
                 .invoke(
-                    NATIVE_CODEC_PLUGIN_ID,
                     "export_feed_frame",
                     json!({ "frame": frame, "timestampSecs": timestamp_secs }),
                 )
@@ -1718,10 +1854,13 @@ impl NativeExportSink for NativeExportIo {
                     .with_detail("timestampSecs", timestamp_secs)
                 })?;
             // After the codec has consumed this frame, only the current
-            // frame's uploads are still needed. This bounds GPU memory for
-            // long exports whose text/recipe IDs change per frame.
+            // frame's uploads and active media decoders are still needed.
+            // Pruning both bounds GPU memory and hardware decoder sessions for
+            // long multi-cut exports.
             let keep = self.frame_textures.lock().clone();
             self.resources.purge_unused(&keep);
+            let keep_media = self.frame_media_occurrences.lock().clone();
+            self.resources.purge_unused_media(&keep_media).await;
             Ok(())
         })
     }
@@ -1729,8 +1868,8 @@ impl NativeExportSink for NativeExportIo {
     fn finish<'a>(&'a self) -> BoxedFuture<'a, Option<u64>> {
         Box::pin(async move {
             let output = self
-                .registry
-                .invoke(NATIVE_CODEC_PLUGIN_ID, "export_finish", json!({}))
+                .codec
+                .invoke("export_finish", json!({}))
                 .await
                 .map_err(|error| {
                     EngineError::new(
@@ -1746,9 +1885,8 @@ impl NativeExportSink for NativeExportIo {
                 // saving the stage to Photos would claim an output the caller
                 // never asked for.
                 if self.config.output_kind == MediaSourceKind::ContentUri {
-                    self.registry
+                    self.codec
                         .invoke(
-                            NATIVE_CODEC_PLUGIN_ID,
                             "export_save_to_photos",
                             json!({ "path": self.config.output_path }),
                         )
@@ -1761,6 +1899,8 @@ impl NativeExportSink for NativeExportIo {
                         })?;
                 }
             }
+            self.frame_textures.lock().clear();
+            self.frame_media_occurrences.lock().clear();
             self.release_textures();
             self.close_open_media().await;
             Ok(output.get("byteLength").and_then(Value::as_u64))
@@ -1771,8 +1911,8 @@ impl NativeExportSink for NativeExportIo {
         Box::pin(async move {
             let cancellation = if self.encoder_started.swap(false, Ordering::AcqRel) {
                 // The codec removes its partial output on cancel.
-                self.registry
-                    .invoke(NATIVE_CODEC_PLUGIN_ID, "export_cancel", json!({}))
+                self.codec
+                    .invoke("export_cancel", json!({}))
                     .await
                     .map(|_| ())
                     .map_err(|error| {
@@ -1787,6 +1927,8 @@ impl NativeExportSink for NativeExportIo {
             // Cancellation owns only this job's staged file; a sibling job in
             // the same pool directory keeps its bytes.
             self.discard_stage_output();
+            self.frame_textures.lock().clear();
+            self.frame_media_occurrences.lock().clear();
             self.release_textures();
             self.close_open_media().await;
             cancellation
@@ -1799,8 +1941,8 @@ impl NativeExportSink for NativeExportIo {
         frame: &'a mut FrameDescriptor,
     ) -> BoxedFuture<'a, ()> {
         Box::pin(async move {
-            // Export keeps only the current frame's uploads and releases every
-            // remaining id in finish/cancel.
+            // Export keeps only the current frame's uploads and active media
+            // decoders, releasing every remaining id in finish/cancel.
             let mut report = MaterializeReport::default();
             self.resources
                 .materialize_into(textures, frame, &mut report)
@@ -1808,6 +1950,7 @@ impl NativeExportSink for NativeExportIo {
             let mut keep: HashSet<String> = report.cacheable.into_iter().collect();
             keep.extend(report.ephemeral);
             *self.frame_textures.lock() = keep;
+            *self.frame_media_occurrences.lock() = report.media_occurrences;
             Ok(())
         })
     }
@@ -1916,10 +2059,7 @@ fn rewrite_id(target: &mut String, aliases: &HashMap<String, String>) {
     }
 }
 
-fn rewrite_masks(
-    masks: &mut [compositor::LayerMaskDescriptor],
-    aliases: &HashMap<String, String>,
-) {
+fn rewrite_masks(masks: &mut [compositor::LayerMaskDescriptor], aliases: &HashMap<String, String>) {
     for mask in masks {
         rewrite_id(&mut mask.texture_id, aliases);
     }
@@ -3473,5 +3613,567 @@ mod tests {
             opaque_pixels(&at_start) < opaque_pixels(&at_end),
             "authored animation timing must reach the shared rasterizer"
         );
+    }
+
+    #[test]
+    fn bitrate_above_u32_protocol_limit_is_rejected_before_sink_begin() {
+        let mut request = request_at(MediaSourceKind::NativePath, None);
+        if let Some(config) = request
+            .encoder_config
+            .as_mut()
+            .and_then(Value::as_object_mut)
+        {
+            config.insert(
+                "bitrate".into(),
+                Value::from(u64::from(u32::MAX) + 1_000_000),
+            );
+        }
+        let snapshot = document_json("unused", false);
+        let error = resolve_native_export_config(
+            &request,
+            &plan(2),
+            &snapshot,
+            "org.rimecut.native-windows",
+            None,
+        )
+        .expect_err("bitrate exceeding u32 protocol limit must fail upfront");
+        assert_eq!(error.code, EngineErrorCode::ExportFailed);
+        assert!(error.message.contains("32-bit"));
+    }
+
+    #[tokio::test]
+    async fn multi_cut_export_closes_inactive_media_decoders_and_releases_video_textures_per_frame()
+    {
+        let path = std::env::temp_dir().join(format!(
+            "rimecut-export-multicut-{}.mp4",
+            std::process::id()
+        ));
+        let path_text = path.to_string_lossy().into_owned();
+        let mut config =
+            resolve_at(MediaSourceKind::NativePath, false, Some(path_text.clone())).expect("cfg");
+        config.media_is_video.insert("media-a".into(), true);
+        config.media_is_video.insert("media-b".into(), true);
+        let config = Arc::new(config);
+
+        let mut sources = HashMap::new();
+        for (id, file) in [("media-a", "/tmp/a.mp4"), ("media-b", "/tmp/b.mp4")] {
+            sources.insert(
+                format!("session:{id}"),
+                MediaSourceDescriptor {
+                    media_id: id.into(),
+                    kind: MediaSourceKind::NativePath,
+                    locator: file.into(),
+                    mime_type: Some("video/mp4".into()),
+                    telemetry: None,
+                },
+            );
+        }
+
+        let render_state = RenderState::new();
+        let has_gpu = pollster::block_on(async {
+            let instance = gpu::GpuContext::create_instance().await;
+            gpu::GpuContext::new_with_instance_and_surface(instance, None).await
+        })
+        .ok()
+        .map(|context| {
+            #[cfg(target_os = "windows")]
+            render_state.windows_publications.bind_context(&context);
+            *render_state.gpu.lock() =
+                Some(crate::rendering::state::RenderRuntime::from_context_for_test(context));
+            true
+        })
+        .unwrap_or(false);
+
+        let events: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let state_for_codec = render_state.clone();
+        let events_for_codec = events.clone();
+        let out_for_codec = path.clone();
+        let codec = NativeCodecClient::Test(Arc::new(move |command, payload| match command {
+            "codec_capabilities" => Ok(json!({
+                "encode": {
+                    "available": true,
+                    "codecs": ["h264"],
+                    "containers": ["mp4"]
+                }
+            })),
+            "export_begin" => {
+                events_for_codec.lock().push("export_begin".into());
+                std::fs::write(&out_for_codec, [0x11_u8; 64]).map_err(|e| e.to_string())?;
+                Ok(Value::Null)
+            }
+            "media_open" => {
+                let id = payload["mediaId"].as_str().unwrap_or_default();
+                events_for_codec.lock().push(format!("open:{id}"));
+                Ok(json!({
+                    "width": 16,
+                    "height": 16,
+                    "durationSecs": 2.0,
+                    "frameRate": 30.0,
+                    "videoTrackCount": 1
+                }))
+            }
+            "media_decode_frame" => {
+                let id = payload["mediaId"].as_str().unwrap_or_default();
+                let tex_id = format!("video:{id}:frame:0");
+                events_for_codec.lock().push(format!("decode:{id}"));
+                let mut guard = state_for_codec.gpu.lock();
+                if let Some(runtime) = guard.as_mut() {
+                    let texture = runtime.context.create_render_texture(16, 16, "test-video");
+                    runtime
+                        .compositor
+                        .upsert_texture(tex_id.clone(), texture, 16, 16);
+                }
+                Ok(json!({
+                    "textureId": tex_id,
+                    "timestampSecs": 0.0
+                }))
+            }
+            "export_feed_frame" => {
+                events_for_codec.lock().push("feed".into());
+                Ok(Value::Null)
+            }
+            "media_close" => {
+                let id = payload["mediaId"].as_str().unwrap_or_default();
+                events_for_codec.lock().push(format!("close:{id}"));
+                Ok(Value::Null)
+            }
+            "export_finish" => {
+                events_for_codec.lock().push("export_finish".into());
+                Ok(Value::Null)
+            }
+            "export_cancel" => {
+                events_for_codec.lock().push("export_cancel".into());
+                let _ = std::fs::remove_file(&out_for_codec);
+                Ok(Value::Null)
+            }
+            other => Err(format!("unexpected test command: {other}")),
+        }));
+
+        let io = NativeExportIo::with_codec(config.clone(), sources, codec, render_state.clone());
+        io.begin(&config).await.expect("begin export");
+
+        let make_frame = |tex_id: &str| FrameDescriptor {
+            width: 640,
+            height: 360,
+            clear: compositor::CanvasClearDescriptor {
+                color: [0.0, 0.0, 0.0, 1.0],
+            },
+            items: vec![FrameItemDescriptor::Layer(LayerDescriptor {
+                texture_id: tex_id.into(),
+                transform: compositor::QuadTransformDescriptor {
+                    center_x: 320.0,
+                    center_y: 180.0,
+                    width: 640.0,
+                    height: 360.0,
+                    rotation_degrees: 0.0,
+                    flip_x: false,
+                    flip_y: false,
+                },
+                opacity: 1.0,
+                blend_mode: compositor::BlendMode::Normal,
+                effect_pass_groups: Vec::new(),
+                masks: Vec::new(),
+                pre_transform_passes: Vec::new(),
+                globe: None,
+                motion: None,
+            })],
+            time: 0.0,
+            frame_index: 0,
+        };
+
+        // Frame 0 uses cut-a@media-a.
+        let cut_a = SceneFrameTexture {
+            id: "source:cut-a".into(),
+            kind: "video".into(),
+            occurrence_id: "main/cut-a".into(),
+            media_id: Some("media-a".into()),
+            source_time: Some(json!(0.0)),
+            local_time: 0,
+            width: 16,
+            height: 16,
+            params: Map::new(),
+            recipe: None,
+            scene: None,
+        };
+        let mut frame0 = make_frame("source:cut-a");
+        io.materialize(&[cut_a], &mut frame0)
+            .await
+            .expect("materialize frame 0");
+        io.feed(serde_json::to_value(&frame0).expect("json"), 0.0)
+            .await
+            .expect("feed frame 0");
+        if has_gpu {
+            let mut guard = render_state.gpu.lock();
+            assert!(
+                guard
+                    .as_mut()
+                    .expect("runtime")
+                    .compositor
+                    .reusable_texture("video:export:job:main/cut-a@media-a:frame:0", 16, 16)
+                    .is_some(),
+                "active cut texture stays live while its cut is still active"
+            );
+        }
+
+        // Frame 1 advances to cut-b@media-b; cut-a must close and release its GPU texture
+        // immediately after frame 1 is fed, without waiting for export_finish.
+        let cut_b = SceneFrameTexture {
+            id: "source:cut-b".into(),
+            kind: "video".into(),
+            occurrence_id: "main/cut-b".into(),
+            media_id: Some("media-b".into()),
+            source_time: Some(json!(0.0)),
+            local_time: 0,
+            width: 16,
+            height: 16,
+            params: Map::new(),
+            recipe: None,
+            scene: None,
+        };
+        let mut frame1 = make_frame("source:cut-b");
+        io.materialize(&[cut_b], &mut frame1)
+            .await
+            .expect("materialize frame 1");
+        io.feed(serde_json::to_value(&frame1).expect("json"), 1.0)
+            .await
+            .expect("feed frame 1");
+        if has_gpu {
+            let mut guard = render_state.gpu.lock();
+            let runtime = guard.as_mut().expect("runtime");
+            assert!(
+                runtime
+                    .compositor
+                    .reusable_texture("video:export:job:main/cut-a@media-a:frame:0", 16, 16)
+                    .is_none(),
+                "finished cut's decoded GPU texture must be released mid-export"
+            );
+            assert!(
+                runtime
+                    .compositor
+                    .reusable_texture("video:export:job:main/cut-b@media-b:frame:0", 16, 16)
+                    .is_some(),
+                "active cut's decoded GPU texture remains live"
+            );
+        }
+
+        io.finish().await.expect("finish export");
+        let _ = std::fs::remove_file(&path);
+        if has_gpu {
+            let mut guard = render_state.gpu.lock();
+            let runtime = guard.as_mut().expect("runtime");
+            assert!(
+                runtime
+                    .compositor
+                    .reusable_texture("video:export:job:main/cut-b@media-b:frame:0", 16, 16)
+                    .is_none(),
+                "final cut's decoded GPU texture must be released on export finish"
+            );
+            let _ = runtime.context.device().poll(gpu::wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: Some(std::time::Duration::from_secs(5)),
+            });
+        }
+        assert_eq!(
+            *events.lock(),
+            vec![
+                "export_begin",
+                "open:export:job:main/cut-a@media-a",
+                "decode:export:job:main/cut-a@media-a",
+                "feed",
+                "open:export:job:main/cut-b@media-b",
+                "decode:export:job:main/cut-b@media-b",
+                "feed",
+                "close:export:job:main/cut-a@media-a",
+                "export_finish",
+                "close:export:job:main/cut-b@media-b",
+            ]
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[tokio::test]
+    async fn windows_planar_publications_drain_across_multi_video_frames_nested_scenes_and_session_render(
+    ) -> Result<(), String> {
+        use gpu::{wgpu, GpuContext};
+        use rimecut_plugin_api::D3d12PlanarTextureLease;
+        use std::sync::atomic::AtomicU64;
+        use windows::core::Interface;
+        use windows::Win32::Graphics::Direct3D12::{ID3D12Fence, D3D12_FENCE_FLAG_NONE};
+
+        let Ok(context) = pollster::block_on(async {
+            let instance = GpuContext::create_instance().await;
+            GpuContext::new_with_instance_and_surface(instance, None).await
+        }) else {
+            return Ok(());
+        };
+        if context.backend() != wgpu::Backend::Dx12 {
+            return Ok(());
+        }
+
+        let nv12_texture = context.device().create_texture(&wgpu::TextureDescriptor {
+            label: Some("export-planar-drain-test"),
+            size: wgpu::Extent3d {
+                width: 64,
+                height: 64,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::NV12,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        // SAFETY: `context` and `nv12_texture` remain alive for the entire test, so the
+        // extracted DX12 device, resource, and created fences stay valid across callbacks.
+        let (resource, submitted, consumer) = unsafe {
+            let device = context
+                .device()
+                .as_hal::<wgpu::hal::dx12::Api>()
+                .ok_or("DX12 HAL device required")?
+                .raw_device()
+                .clone();
+            let resource = nv12_texture
+                .as_hal::<wgpu::hal::dx12::Api>()
+                .ok_or("DX12 HAL texture required")?
+                .raw_resource()
+                .clone();
+            let submitted: ID3D12Fence = device
+                .CreateFence(0, D3D12_FENCE_FLAG_NONE)
+                .map_err(|e| e.to_string())?;
+            let consumer: ID3D12Fence = device
+                .CreateFence(0, D3D12_FENCE_FLAG_NONE)
+                .map_err(|e| e.to_string())?;
+            (resource, submitted, consumer)
+        };
+
+        let render_state = RenderState::new();
+        render_state.windows_publications.bind_context(&context);
+        *render_state.gpu.lock() =
+            Some(crate::rendering::state::RenderRuntime::from_context_for_test(context));
+
+        let mut sources = HashMap::new();
+        let mut media_is_video = HashMap::new();
+        for index in 0..11 {
+            let id = format!("vid-{index}");
+            sources.insert(
+                format!("session:{id}"),
+                MediaSourceDescriptor {
+                    media_id: id.clone(),
+                    kind: MediaSourceKind::NativePath,
+                    locator: format!("C:/fixtures/{id}.mp4"),
+                    mime_type: Some("video/mp4".into()),
+                    telemetry: None,
+                },
+            );
+            media_is_video.insert(id, true);
+        }
+
+        let next_gen = Arc::new(AtomicU64::new(1));
+        let state_for_codec = render_state.clone();
+        let gen_for_codec = next_gen.clone();
+        let resource_for_codec = resource.clone();
+        let submitted_for_codec = submitted.clone();
+        let consumer_for_codec = consumer.clone();
+        let codec = NativeCodecClient::Test(Arc::new(move |command, payload| match command {
+            "media_open" => Ok(json!({
+                "width": 64,
+                "height": 64,
+                "durationSecs": 1.0,
+                "frameRate": 30.0,
+                "videoTrackCount": 1
+            })),
+            "media_decode_frame" => {
+                let id = payload["mediaId"].as_str().unwrap_or_default();
+                let tex_id = format!("video:{id}:frame:0");
+                let generation = gen_for_codec.fetch_add(1, Ordering::Relaxed);
+                state_for_codec.windows_publications.enqueue_planar(
+                    tex_id.clone(),
+                    D3d12PlanarTextureLease {
+                        resource: resource_for_codec.as_raw() as usize as u64,
+                        submitted_fence: submitted_for_codec.as_raw() as usize as u64,
+                        consumer_fence: consumer_for_codec.as_raw() as usize as u64,
+                        fence_value: generation,
+                        generation,
+                        array_layer: 0,
+                        reserved: 0,
+                    },
+                    64,
+                    64,
+                )?;
+                Ok(json!({ "textureId": tex_id, "timestampSecs": 0.0 }))
+            }
+            "media_close" => Ok(Value::Null),
+            other => Err(format!("unexpected command: {other}")),
+        }));
+
+        let materializer = NativeResourceMaterializer::with_codec(
+            MediaSourceCatalog::Captured(sources),
+            codec,
+            render_state.clone(),
+            "session",
+            media_is_video,
+            "export:job-win",
+            "export",
+        );
+
+        let make_layer = |tex_id: &str| {
+            FrameItemDescriptor::Layer(LayerDescriptor {
+                texture_id: tex_id.into(),
+                transform: compositor::QuadTransformDescriptor {
+                    center_x: 32.0,
+                    center_y: 32.0,
+                    width: 64.0,
+                    height: 64.0,
+                    rotation_degrees: 0.0,
+                    flip_x: false,
+                    flip_y: false,
+                },
+                opacity: 1.0,
+                blend_mode: compositor::BlendMode::Normal,
+                effect_pass_groups: Vec::new(),
+                masks: Vec::new(),
+                pre_transform_passes: Vec::new(),
+                globe: None,
+                motion: None,
+            })
+        };
+
+        // 1. Ten video layers (> MAX_PENDING_PUBLICATIONS = 8) plus one nested scene
+        // containing an eleventh planar-decoded video layer must materialize and render
+        // offscreen without overflowing the 8-slot publication ring or missing textures.
+        let mut textures = Vec::new();
+        let mut items = Vec::new();
+        for index in 0..10 {
+            let id = format!("source:layer-{index}");
+            textures.push(SceneFrameTexture {
+                id: id.clone(),
+                kind: "video".into(),
+                occurrence_id: format!("main/occ-{index}"),
+                media_id: Some(format!("vid-{index}")),
+                source_time: Some(json!(0.0)),
+                local_time: 0,
+                width: 64,
+                height: 64,
+                params: Map::new(),
+                recipe: None,
+                scene: None,
+            });
+            items.push(make_layer(&id));
+        }
+        let nested_video_id = "source:nested-vid";
+        textures.push(SceneFrameTexture {
+            id: "scene:nested".into(),
+            kind: "scene".into(),
+            occurrence_id: "main/template-1".into(),
+            media_id: None,
+            source_time: None,
+            local_time: 0,
+            width: 64,
+            height: 64,
+            params: Map::new(),
+            recipe: None,
+            scene: Some(Box::new(rimecut_timeline::scene_frame::SceneFrameOutput {
+                frame: FrameDescriptor {
+                    width: 64,
+                    height: 64,
+                    clear: compositor::CanvasClearDescriptor {
+                        color: [0.0, 0.0, 0.0, 1.0],
+                    },
+                    items: vec![make_layer(nested_video_id)],
+                    time: 0.0,
+                    frame_index: 0,
+                },
+                textures: vec![SceneFrameTexture {
+                    id: nested_video_id.into(),
+                    kind: "video".into(),
+                    occurrence_id: "template/occ-10".into(),
+                    media_id: Some("vid-10".into()),
+                    source_time: Some(json!(0.0)),
+                    local_time: 0,
+                    width: 64,
+                    height: 64,
+                    params: Map::new(),
+                    recipe: None,
+                    scene: None,
+                }],
+                audio: Vec::new(),
+                diagnostics: Vec::new(),
+            })),
+        });
+        items.push(make_layer("scene:nested"));
+
+        let mut frame = FrameDescriptor {
+            width: 64,
+            height: 64,
+            clear: compositor::CanvasClearDescriptor {
+                color: [0.0, 0.0, 0.0, 1.0],
+            },
+            items,
+            time: 0.0,
+            frame_index: 0,
+        };
+        let mut report = MaterializeReport::default();
+        materializer
+            .materialize_into(&textures, &mut frame, &mut report)
+            .await
+            .map_err(|e| e.to_string())?;
+        assert_eq!(report.media_occurrences.len(), 11);
+
+        // 2. Also verify NativeSessionRenderDriver::render_texture drains a newly
+        // enqueued planar publication before calling render_frame_to_texture.
+        let direct_tex_id = "video:render:session:direct@vid-0:frame:0";
+        let direct_gen = next_gen.fetch_add(1, Ordering::Relaxed);
+        render_state.windows_publications.enqueue_planar(
+            direct_tex_id.into(),
+            D3d12PlanarTextureLease {
+                resource: resource.as_raw() as usize as u64,
+                submitted_fence: submitted.as_raw() as usize as u64,
+                consumer_fence: consumer.as_raw() as usize as u64,
+                fence_value: direct_gen,
+                generation: direct_gen,
+                array_layer: 0,
+                reserved: 0,
+            },
+            64,
+            64,
+        )?;
+        let direct_frame = FrameDescriptor {
+            width: 64,
+            height: 64,
+            clear: compositor::CanvasClearDescriptor {
+                color: [0.0, 0.0, 0.0, 1.0],
+            },
+            items: vec![make_layer(direct_tex_id)],
+            time: 0.0,
+            frame_index: 1,
+        };
+        let rendered = super::super::render_driver::NativeSessionRenderDriver::render_texture(
+            &render_state,
+            &direct_frame,
+        )
+        .map_err(|e| e.to_string())?;
+        assert_eq!((rendered.width(), rendered.height()), (64, 64));
+
+        // 3. Closing open media and releasing uploaded textures must remove all
+        // export-owned planar generations and textures.
+        materializer.release_textures();
+        materializer.close_open_media().await;
+        render_state.release_textures([direct_tex_id]);
+        {
+            let guard = render_state.gpu.lock();
+            let runtime = guard.as_ref().ok_or("runtime missing")?;
+            let _ = runtime.context.device().poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: Some(std::time::Duration::from_secs(5)),
+            });
+            assert!(
+                runtime.planar_generations.is_empty(),
+                "planar_generations must be cleared when media occurrences close: {:?}",
+                runtime.planar_generations
+            );
+        }
+        let _ = &nv12_texture;
+        Ok(())
     }
 }

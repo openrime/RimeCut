@@ -15,14 +15,15 @@ use libloading::Library;
 use rimecut_plugin_api::AndroidContext;
 use rimecut_plugin_api::{
     supports_native_binary_payload_abi, supports_native_plugin_abi, BinaryPayloadV2, ByteSlice,
-    D3d12TextureLease, D3d12PlanarTextureLease, GpuResourceHandle, NativeCallResult, NativeHostV2, NativePluginDescriptorV4,
-    NativePluginEntryFn, NativePluginFreeFn, NativePluginInvokeAsyncFn, NativePluginInvokeFn,
-    GPU_RESOURCE_AHARDWARE_BUFFER, GPU_RESOURCE_D3D11_DEVICE, GPU_RESOURCE_D3D11_TEXTURE,
-    GPU_RESOURCE_D3D12_DEVICE, GPU_RESOURCE_D3D12_TEXTURE, GPU_RESOURCE_D3D12_TEXTURE_LEASE,
-    GPU_RESOURCE_D3D11_ON12_DEVICE, GPU_RESOURCE_D3D12_PLANAR_TEXTURE_LEASE,
-    GPU_RESOURCE_GL_TEXTURE, GPU_RESOURCE_METAL_DEVICE, GPU_RESOURCE_METAL_TEXTURE,
-    GPU_RESOURCE_NONE, GPU_RESOURCE_VULKAN_IMAGE, HOST_CALL_OK, NATIVE_BINARY_PAYLOAD_ABI_VERSION,
-    NATIVE_CALL_OK, NATIVE_CALL_PENDING, NATIVE_PLUGIN_ABI_VERSION, NATIVE_PLUGIN_ENTRY_SYMBOL,
+    D3d12PlanarTextureLease, D3d12TextureLease, GpuResourceHandle, NativeCallResult, NativeHostV2,
+    NativePluginDescriptorV4, NativePluginEntryFn, NativePluginFreeFn, NativePluginInvokeAsyncFn,
+    NativePluginInvokeFn, GPU_RESOURCE_AHARDWARE_BUFFER, GPU_RESOURCE_D3D11_DEVICE,
+    GPU_RESOURCE_D3D11_ON12_DEVICE, GPU_RESOURCE_D3D11_TEXTURE, GPU_RESOURCE_D3D12_DEVICE,
+    GPU_RESOURCE_D3D12_PLANAR_TEXTURE_LEASE, GPU_RESOURCE_D3D12_TEXTURE,
+    GPU_RESOURCE_D3D12_TEXTURE_LEASE, GPU_RESOURCE_GL_TEXTURE, GPU_RESOURCE_METAL_DEVICE,
+    GPU_RESOURCE_METAL_TEXTURE, GPU_RESOURCE_NONE, GPU_RESOURCE_VULKAN_IMAGE, HOST_CALL_OK,
+    NATIVE_BINARY_PAYLOAD_ABI_VERSION, NATIVE_CALL_OK, NATIVE_CALL_PENDING,
+    NATIVE_PLUGIN_ABI_VERSION, NATIVE_PLUGIN_ENTRY_SYMBOL,
 };
 use serde_json::Value;
 use tauri::ipc::{InvokeBody, Request, Response};
@@ -30,9 +31,9 @@ use tauri::{AppHandle, Manager, State};
 use tokio::sync::oneshot;
 
 use crate::plugins::plugin_search_paths;
-use crate::rendering::state::RenderState;
 #[cfg(target_os = "windows")]
 use crate::rendering::state::RenderRuntime;
+use crate::rendering::state::RenderState;
 use crate::rendering::texture_bridge;
 #[cfg(target_os = "android")]
 use gpu::native_codec as native_gpu;
@@ -338,7 +339,7 @@ impl NativePluginRegistry {
         // command name is only needed for post-call bookkeeping, captured here
         // before the owned copy moves into the blocking call.
         #[cfg(target_os = "windows")]
-        let clear_export_targets = matches!(command, "export_finish" | "export_cancel");
+        let invoked_command = command.to_owned();
         #[cfg(target_os = "android")]
         let android_command = command.to_owned();
         let command = command.to_owned();
@@ -349,7 +350,7 @@ impl NativePluginRegistry {
             host: std::ptr::from_ref(&self.host_api),
             keepalive: Arc::clone(self),
         };
-        let guard = call_native_entry(
+        let call_result = call_native_entry(
             plugin_id,
             invoke,
             invoke_async,
@@ -358,15 +359,21 @@ impl NativePluginRegistry {
             command,
             payload,
         )
-        .await?;
+        .await;
         #[cfg(target_os = "windows")]
-        if clear_export_targets {
-            let state = self._host_context.handle.state::<RenderState>();
-            let mut gpu = state.gpu.lock();
-            if let Some(runtime) = gpu.as_mut() {
-                runtime.export_targets.clear();
+        {
+            let call_succeeded = call_result
+                .as_ref()
+                .is_ok_and(|guard| guard.result.status == NATIVE_CALL_OK);
+            if should_clear_export_targets(&invoked_command, call_succeeded) {
+                let state = self._host_context.handle.state::<RenderState>();
+                let mut gpu = state.gpu.lock();
+                if let Some(runtime) = gpu.as_mut() {
+                    runtime.export_targets.clear();
+                }
             }
         }
+        let guard = call_result?;
         let output = copy_plugin_result(plugin_id, guard)?;
         #[cfg(target_os = "android")]
         let output =
@@ -550,8 +557,8 @@ impl NativePluginRegistry {
             Err(_) => None,
         };
         use rimecut_plugin_api::recording::{
-            RECORDING_EXTENSION_ABI_VERSION, RECORDING_EXTENSION_ENTRY_SYMBOL,
-            RecordingExtensionEntryFn,
+            RecordingExtensionEntryFn, RECORDING_EXTENSION_ABI_VERSION,
+            RECORDING_EXTENSION_ENTRY_SYMBOL,
         };
         // SAFETY: the optional symbol's signature is versioned and the library
         // stays loaded with its descriptor in the registry.
@@ -1177,8 +1184,12 @@ pub(crate) fn prepare_d3d12_program_locked<'a>(
         .get(plugin_id)
         .ok_or("native plugin is unavailable")?;
     // SAFETY: only use the documented versioned extension of this loaded plugin.
-    let entry = unsafe { plugin._library.get::<D3d12ProgramFn>(D3D12_PROGRAM_EXTENSION_V1) }
-        .map_err(|_| "native plugin does not expose the D3D12 program extension")?;
+    let entry = unsafe {
+        plugin
+            ._library
+            .get::<D3d12ProgramFn>(D3D12_PROGRAM_EXTENSION_V1)
+    }
+    .map_err(|_| "native plugin does not expose the D3D12 program extension")?;
     // SAFETY: the caller holds the runtime lock through preparation and invocation.
     // Clone the device and queue while the HAL guard is held.
     let (device, queue) = unsafe {
@@ -1781,19 +1792,28 @@ unsafe extern "C" fn host_upsert_gpu_texture(
         GPU_RESOURCE_D3D12_PLANAR_TEXTURE_LEASE => {
             #[cfg(target_os = "windows")]
             {
-                if resource.primary == 0 { return Err("planar lease payload missing".into()); }
+                if resource.primary == 0 {
+                    return Err("planar lease payload missing".into());
+                }
                 // SAFETY: plugin borrows its repr(C) descriptor for this call;
                 // enqueue_planar clones COM ownership and the event before return.
-                let lease = unsafe { *(resource.primary as usize as *const D3d12PlanarTextureLease) };
+                let lease =
+                    unsafe { *(resource.primary as usize as *const D3d12PlanarTextureLease) };
                 // SAFETY: this callback borrows the live plugin HostContext.
                 let context = unsafe { &*(context.cast::<HostContext>()) };
                 // SAFETY: texture_id is borrowed for this synchronous ABI call.
-                let texture_id = std::str::from_utf8(unsafe { texture_id.as_slice() }).map_err(|e| e.to_string())?;
-                context.handle.state::<RenderState>().windows_publications
+                let texture_id = std::str::from_utf8(unsafe { texture_id.as_slice() })
+                    .map_err(|e| e.to_string())?;
+                context
+                    .handle
+                    .state::<RenderState>()
+                    .windows_publications
                     .enqueue_planar(texture_id.to_owned(), lease, width, height)
             }
             #[cfg(not(target_os = "windows"))]
-            { Err("planar D3D12 leases are unavailable on this platform".into()) }
+            {
+                Err("planar D3D12 leases are unavailable on this platform".into())
+            }
         }
         GPU_RESOURCE_D3D12_TEXTURE_LEASE => {
             #[cfg(target_os = "windows")]
@@ -2789,4 +2809,21 @@ mod telemetry_capability_tests {
         assert!(validate_telemetry_claims(&[*b"rimv"], [&[*b"rimv"][..]]).is_err());
         assert!(validate_telemetry_claims(&[*b"rimv"], [&[*b"isom"][..]]).is_ok());
     }
+
+    #[test]
+    fn export_target_cache_clears_on_terminal_and_failed_feed_boundaries() {
+        assert!(should_clear_export_targets("export_finish", true));
+        assert!(should_clear_export_targets("export_finish", false));
+        assert!(should_clear_export_targets("export_cancel", true));
+        assert!(should_clear_export_targets("export_cancel", false));
+        assert!(!should_clear_export_targets("export_feed_frame", true));
+        assert!(should_clear_export_targets("export_feed_frame", false));
+        assert!(!should_clear_export_targets("media_decode_frame", false));
+    }
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn should_clear_export_targets(command: &str, call_succeeded: bool) -> bool {
+    matches!(command, "export_finish" | "export_cancel")
+        || (command == "export_feed_frame" && !call_succeeded)
 }
