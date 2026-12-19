@@ -57,6 +57,13 @@ const PANORAMA_COMMIT_TIME_TOLERANCE = 2;
 const FOV_AXES = ["fov", "distortion"] as const;
 
 type CameraSurface = "preview" | "sphere";
+type PreviewSurfaceViewport = Pick<
+	ReturnType<typeof usePreviewViewport>,
+	| "screenToCanvas"
+	| "handlePanPointerDown"
+	| "handlePanPointerMove"
+	| "handlePanPointerUp"
+>;
 
 interface DragAnchor {
 	uv: [number, number];
@@ -105,7 +112,6 @@ function readParamNumber({
 }
 
 function useCameraControls(enabled: boolean) {
-	const viewport = usePreviewViewport();
 	const editor = useEditor();
 	const { selectedElements } = useElementSelection();
 	const isPlaying = useEditor((e) => e.playback.getIsPlaying());
@@ -683,6 +689,7 @@ function useCameraControls(enabled: boolean) {
 			canvasSize: { width: number; height: number };
 			transform: Transform;
 		},
+		previewViewport?: PreviewSurfaceViewport,
 	) => {
 		if (surface === "sphere") {
 			const { left, top, width, height } =
@@ -694,7 +701,8 @@ function useCameraControls(enabled: boolean) {
 					])
 				: null;
 		}
-		const point = viewport.screenToCanvas({
+		if (!previewViewport) return null;
+		const point = previewViewport.screenToCanvas({
 			clientX: event.clientX,
 			clientY: event.clientY,
 		});
@@ -709,13 +717,17 @@ function useCameraControls(enabled: boolean) {
 	const onPointerDown = (
 		event: ReactPointerEvent<HTMLElement>,
 		surface: CameraSurface,
+		previewViewport?: PreviewSurfaceViewport,
 	) => {
 		// A second touch cancels even when the browser marks it non-primary.
 		if (dragRef.current && dragRef.current.pointerId !== event.pointerId) {
 			cancelGesture();
 			return;
 		}
-		if (surface === "preview" && viewport.handlePanPointerDown({ event }))
+		if (
+			surface === "preview" &&
+			previewViewport?.handlePanPointerDown({ event })
+		)
 			return;
 		if (
 			event.button !== 0 ||
@@ -728,7 +740,7 @@ function useCameraControls(enabled: boolean) {
 			const selected = selectedRefRef.current;
 			const context = getViewContext();
 			if (!selected || !context) return;
-			const uv = getUv(event, surface, context);
+			const uv = getUv(event, surface, context, previewViewport);
 			if (!uv) return;
 			if (fovPreviewRef.current) {
 				finishZoom();
@@ -769,8 +781,12 @@ function useCameraControls(enabled: boolean) {
 	const onPointerMove = (
 		event: ReactPointerEvent<HTMLElement>,
 		surface: CameraSurface,
+		previewViewport?: PreviewSurfaceViewport,
 	) => {
-		if (surface === "preview" && viewport.handlePanPointerMove({ event }))
+		if (
+			surface === "preview" &&
+			previewViewport?.handlePanPointerMove({ event })
+		)
 			return;
 		const drag = dragRef.current;
 		if (
@@ -786,7 +802,7 @@ function useCameraControls(enabled: boolean) {
 				cancelGesture();
 				return;
 			}
-			const uv = getUv(event, surface, drag.anchor ?? context);
+			const uv = getUv(event, surface, drag.anchor ?? context, previewViewport);
 			// Only an explicit interruption starts a new segment. Ordinary
 			// moves always resolve against the captured pose and pointer UV.
 			if (!uv) {
@@ -883,8 +899,10 @@ function useCameraControls(enabled: boolean) {
 	const onPointerUp = (
 		event: ReactPointerEvent<HTMLElement>,
 		surface: CameraSurface,
+		previewViewport?: PreviewSurfaceViewport,
 	) => {
-		if (surface === "preview" && viewport.handlePanPointerUp({ event })) return;
+		if (surface === "preview" && previewViewport?.handlePanPointerUp({ event }))
+			return;
 		const drag = dragRef.current;
 		if (
 			!drag ||
@@ -893,7 +911,7 @@ function useCameraControls(enabled: boolean) {
 		)
 			return;
 		// Apply the final coordinate even if no move event preceded pointerup.
-		onPointerMove(event, surface);
+		onPointerMove(event, surface, previewViewport);
 		if (dragRef.current !== drag) return;
 		dragRef.current = null;
 		if (drag.target.hasPointerCapture(drag.pointerId))
@@ -908,8 +926,10 @@ function useCameraControls(enabled: boolean) {
 	const onPointerCancel = (
 		event: ReactPointerEvent<HTMLElement>,
 		surface: CameraSurface,
+		previewViewport?: PreviewSurfaceViewport,
 	) => {
-		if (surface === "preview" && viewport.handlePanPointerUp({ event })) return;
+		if (surface === "preview" && previewViewport?.handlePanPointerUp({ event }))
+			return;
 		if (dragRef.current?.pointerId === event.pointerId) cancelSurface(surface);
 	};
 	const onLostPointerCapture = (
@@ -1032,10 +1052,16 @@ export function PanoramaHandles() {
 			aria-label="Panorama view controls"
 			className="pointer-events-auto absolute inset-0"
 			style={{ cursor, touchAction: "none" }}
-			onPointerDown={(event) => controls.onPointerDown(event, "preview")}
-			onPointerMove={(event) => controls.onPointerMove(event, "preview")}
-			onPointerUp={(event) => controls.onPointerUp(event, "preview")}
-			onPointerCancel={(event) => controls.onPointerCancel(event, "preview")}
+			onPointerDown={(event) =>
+				controls.onPointerDown(event, "preview", viewport)
+			}
+			onPointerMove={(event) =>
+				controls.onPointerMove(event, "preview", viewport)
+			}
+			onPointerUp={(event) => controls.onPointerUp(event, "preview", viewport)}
+			onPointerCancel={(event) =>
+				controls.onPointerCancel(event, "preview", viewport)
+			}
 			onLostPointerCapture={(event) =>
 				controls.onLostPointerCapture(event, "preview")
 			}

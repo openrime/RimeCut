@@ -48,7 +48,9 @@ import {
 	Unlink02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import { Globe } from "lucide-react";
 import { OcRippleIcon } from "@/components/icons";
+import { usePanoramaSphere } from "@/components/editor/panels/preview/panorama-sphere-context";
 import { GraphEditorPopover } from "./graph-editor/popover";
 import { PopoverTrigger } from "@/components/ui/popover";
 import { useGraphEditorController } from "./graph-editor/use-controller";
@@ -79,7 +81,7 @@ export function TimelineToolbar({
 				<div className="order-3 flex w-full items-center justify-between gap-1 lg:order-none lg:w-auto">
 					<SceneSelector />
 
-					<ToolbarRightSection
+					<TimelineToolbarRightSection
 						zoomLevel={zoomLevel}
 						minZoom={minZoom}
 						onZoomChange={(zoom) => setZoomLevel({ zoom })}
@@ -354,7 +356,7 @@ function SceneSelector() {
 	);
 }
 
-function ToolbarRightSection({
+export function TimelineToolbarRightSection({
 	zoomLevel,
 	minZoom,
 	onZoomChange,
@@ -370,6 +372,7 @@ function ToolbarRightSection({
 	const rippleEditingEnabled = useTimelineStore((s) => s.rippleEditingEnabled);
 	const toggleSnapping = useTimelineStore((s) => s.toggleSnapping);
 	const toggleRippleEditing = useTimelineStore((s) => s.toggleRippleEditing);
+	const { sphereAvailable, sphereOpen, toggleSphere } = usePanoramaSphere();
 
 	return (
 		<div className="flex items-center gap-1">
@@ -433,6 +436,30 @@ function ToolbarRightSection({
 					</Tooltip>
 				</div>
 			</TooltipProvider>
+
+			{sphereAvailable && (
+				<>
+					<div className="bg-border mx-1 h-6 w-px" />
+					<TooltipProvider delayDuration={500}>
+						<Tooltip delayDuration={200}>
+							<TooltipTrigger asChild>
+								<Button
+									data-testid="timeline-panorama-sphere"
+									variant={sphereOpen ? "secondary" : "text"}
+									size="icon"
+									className="rounded-sm"
+									onClick={toggleSphere}
+									aria-label={t("mediaInspector.sphere")}
+									aria-pressed={sphereOpen}
+								>
+									<Globe size={16} />
+								</Button>
+							</TooltipTrigger>
+							<TooltipContent>{t("mediaInspector.sphere")}</TooltipContent>
+						</Tooltip>
+					</TooltipProvider>
+				</>
+			)}
 		</div>
 	);
 }

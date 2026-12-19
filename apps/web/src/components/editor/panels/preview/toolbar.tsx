@@ -15,8 +15,6 @@ import {
 	PlayIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Globe } from "lucide-react";
-import { useT } from "@/lib/i18n";
 import { getGuideById } from "@/lib/guides";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -38,16 +36,9 @@ import {
 
 export function PreviewToolbar({
 	onToggleFullscreen,
-	sphereAvailable,
-	sphereOpen,
-	onToggleSphere,
 }: {
 	onToggleFullscreen: () => void;
-	sphereAvailable: boolean;
-	sphereOpen: boolean;
-	onToggleSphere: () => void;
 }) {
-	const t = useT("editor.panels");
 	const activeGuide = usePreviewStore((state) => state.activeGuide);
 	const activeGuideDefinition = getGuideById(activeGuide);
 	const scopePanelVisible = usePreviewStore((s) => s.scopePanelVisible);
@@ -88,23 +79,6 @@ export function PreviewToolbar({
 					</TooltipTrigger>
 					<TooltipContent>Scope monitor</TooltipContent>
 				</Tooltip>
-				{sphereAvailable && (
-					<Tooltip>
-						<TooltipTrigger asChild>
-							<Button
-								data-testid="preview-panorama-sphere"
-								variant={sphereOpen ? "secondary" : "text"}
-								size="icon"
-								onClick={onToggleSphere}
-								aria-label={t("mediaInspector.sphere")}
-								aria-pressed={sphereOpen}
-							>
-								<Globe size={16} />
-							</Button>
-						</TooltipTrigger>
-						<TooltipContent>{t("mediaInspector.sphere")}</TooltipContent>
-					</Tooltip>
-				)}
 				<Button variant="text" onClick={onToggleFullscreen}>
 					<HugeiconsIcon icon={FullScreenIcon} />
 				</Button>

@@ -14,8 +14,8 @@ const fixtures = resolve(
 	process.env.RIMECUT_E2E_RESULTS ?? "./e2e-results",
 	"panorama-fixtures",
 );
-const sphereButton = '[data-testid="preview-panorama-sphere"]';
-const sphereOverlay = '[data-testid="panorama-sphere-overlay"]';
+const sphereButton = '[data-testid="timeline-panorama-sphere"]';
+const spherePanel = '[data-testid="panorama-sphere-panel"]';
 const scopeButton = '[data-testid="preview-scope-monitor"]';
 const fixture = "preview-2to1.mp4";
 const taggedFixture = "preview-erp.mp4";
@@ -211,7 +211,7 @@ async function samplePreview() {
 			time: panel?.querySelector('button[title="Click to edit time"]')
 				?.textContent,
 		};
-	}, sphereOverlay);
+	}, spherePanel);
 }
 
 async function waitForPreview(
@@ -303,25 +303,26 @@ describe("Panorama sphere and scopes", () => {
 				sample.alpha === 0 && (!sample.hasEditor || sample.pose !== null),
 			"Sphere needs visible pixels and transparent corners",
 		);
-		const popup = $(sphereOverlay);
-		const initialLocation = await popup.getLocation();
-		await dragControl('[data-testid="panorama-sphere-move"]', -48, 22);
-		await browser.waitUntil(
-			async () => (await popup.getLocation()).x < initialLocation.x - 20,
+		expect(await $(sphereButton).getAttribute("aria-pressed")).toBe("true");
+		expect(await $('[data-testid="panorama-sphere-move"]').isExisting()).toBe(
+			false,
 		);
-		const moved = await samplePreview();
-		expect(moved.main).toBe(opened.main);
-		expect(moved.pose).toEqual(opened.pose);
-		const resizeSelector = '[data-testid="panorama-sphere-resize"]';
-		const resize = $(resizeSelector);
-		const initialSize = Number(await resize.getAttribute("aria-valuenow"));
-		const maxSize = Number(await resize.getAttribute("aria-valuemax"));
-		await dragControl(resizeSelector, initialSize < maxSize ? -24 : 24, 0);
-		await browser.waitUntil(
-			async () =>
-				Number(await resize.getAttribute("aria-valuenow")) !== initialSize,
+		expect(await $('[data-testid="panorama-sphere-resize"]').isExisting()).toBe(
+			false,
 		);
-		await dragControl(`${sphereOverlay} canvas`, 22, -6);
+		const dockedToRightOfAudio = await browser.execute((panelSelector) => {
+			const timeline = document.querySelector('section[aria-label="Timeline"]');
+			const audio = timeline?.querySelector("aside");
+			const sphere = timeline?.querySelector<HTMLElement>(panelSelector);
+			if (!audio || !sphere || audio === sphere) return false;
+			return (
+				audio.getBoundingClientRect().right <=
+				sphere.getBoundingClientRect().left + 2
+			);
+		}, spherePanel);
+		expect(dockedToRightOfAudio).toBe(true);
+
+		await dragControl(`${spherePanel} canvas`, 22, -6);
 		await waitForPreview(
 			(sample) =>
 				sample.main !== null &&
@@ -389,8 +390,8 @@ describe("Panorama sphere and scopes", () => {
 				sample.sameCanvas && sample.scopes.length === 0 && sample.alpha === 0,
 			"Closing scopes replaced the preview or closed the sphere",
 		);
-		await $('[data-testid="panorama-sphere-close"]').click();
-		await $(sphereOverlay).waitForExist({ reverse: true });
+		await $(sphereButton).click();
+		await $(spherePanel).waitForExist({ reverse: true });
 		expect(await $(sphereButton).getAttribute("aria-pressed")).toBe("false");
 	});
 
@@ -401,6 +402,6 @@ describe("Panorama sphere and scopes", () => {
 			"Untagged 2:1 fixture did not render",
 		);
 		expect(await $(sphereButton).isExisting()).toBe(false);
-		expect(await $(sphereOverlay).isExisting()).toBe(false);
+		expect(await $(spherePanel).isExisting()).toBe(false);
 	});
 });

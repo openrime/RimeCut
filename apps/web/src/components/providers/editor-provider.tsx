@@ -36,6 +36,7 @@ import { storageService } from "@/services/storage/service";
 import { featureRegistry } from "@/lib/plugins/registry";
 import { projectDecodePreferenceForMedia } from "@/lib/codecs/project-codec-policy";
 import { probeVideoCodec } from "@/lib/media/mediabunny";
+import { PanoramaSphereProvider } from "@/components/editor/panels/preview/panorama-sphere-context";
 
 interface EditorProviderProps {
 	projectId: string;
@@ -286,10 +287,10 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 	}
 
 	return (
-		<>
+		<PanoramaSphereProvider>
 			<EditorRuntimeBindings />
 			{children}
-		</>
+		</PanoramaSphereProvider>
 	);
 }
 
