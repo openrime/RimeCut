@@ -8,7 +8,6 @@ import { useEditor } from "@/hooks/use-editor";
 import { useRafLoop } from "@/hooks/use-raf-loop";
 import { useContainerSize } from "@/hooks/use-container-size";
 import { useFullscreen } from "@/hooks/use-fullscreen";
-import { resolvePanoramicMetadata } from "@rimecut/plugin-panorama/runtime";
 import { type MediaSource, normalizeRenderError } from "@rimecut/api";
 import { toast } from "sonner";
 import { hasEquirectangularVideoMetadata } from "@/lib/panorama/spherical-video";
@@ -43,6 +42,7 @@ import { usePreviewStore } from "@/stores/preview-store";
 import { PreviewContextMenu } from "./context-menu";
 import { PreviewToolbar } from "./toolbar";
 import { PanoramaSphereOverlay } from "./panorama-sphere-overlay";
+import { resolvePanoramaSphereSelection } from "./panorama-sphere-selection";
 import { PanoramaCameraControlsProvider } from "./panorama-handles";
 import { ScopePanel } from "./scope-panel";
 import { scopeService } from "@/services/scopes/scope-service";
@@ -295,20 +295,18 @@ function PreviewCanvas({
 	const selectedTransition = useEditor((e) =>
 		e.selection.getSelectedTransition(),
 	);
-	const selectedClip =
-		selectedElements.length === 1 && !selectedTransition
-			? editor.timeline.getElementsWithTracks({ elements: selectedElements })[0]
-			: undefined;
-	const clip = selectedClip?.element;
-	const selectedAsset =
-		clip?.type === "video"
-			? mediaAssets.find((asset) => asset.id === clip.mediaId)
-			: undefined;
-	const projection =
-		selectedAsset && resolvePanoramicMetadata(selectedAsset)?.projection;
-	const erpSource =
-		projection === "equirectangular" ? selectedAsset?.source : undefined;
 	const [verifiedErp, setVerifiedErp] = useState<MediaSource>();
+	const { selectedClip, erpSource, sphereAsset, sphereSelectionKey } =
+		resolvePanoramaSphereSelection({
+			projectId: activeProject.metadata.id,
+			sceneId: activeScene.id,
+			selectedElements,
+			selectedTransition,
+			resolveSelectedClip: (elements) =>
+				editor.timeline.getElementsWithTracks({ elements })[0],
+			mediaAssets,
+			verifiedErp,
+		});
 	useEffect(() => {
 		if (!erpSource) return;
 		let current = true;
@@ -319,20 +317,6 @@ function PreviewCanvas({
 			current = false;
 		};
 	}, [erpSource]);
-	const sphereAsset =
-		projection === "fisheye" || (erpSource && erpSource === verifiedErp)
-			? selectedAsset
-			: undefined;
-	const sphereSelectionKey =
-		selectedClip && sphereAsset
-			? JSON.stringify([
-					activeProject.metadata.id,
-					activeScene.id,
-					selectedClip.track.id,
-					selectedClip.element.id,
-					sphereAsset.id,
-				])
-			: null;
 	const [sphere, setSphere] = useState({
 		key: sphereSelectionKey,
 		open: false,

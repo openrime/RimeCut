@@ -88,22 +88,23 @@ export function PreviewToolbar({
 					</TooltipTrigger>
 					<TooltipContent>Scope monitor</TooltipContent>
 				</Tooltip>
-				<Tooltip>
-					<TooltipTrigger asChild>
-						<Button
-							data-testid="preview-panorama-sphere"
-							variant={sphereOpen ? "secondary" : "text"}
-							size="icon"
-							disabled={!sphereAvailable}
-							onClick={onToggleSphere}
-							aria-label={t("mediaInspector.sphere")}
-							aria-pressed={sphereOpen}
-						>
-							<Globe size={16} />
-						</Button>
-					</TooltipTrigger>
-					<TooltipContent>{t("mediaInspector.sphere")}</TooltipContent>
-				</Tooltip>
+				{sphereAvailable && (
+					<Tooltip>
+						<TooltipTrigger asChild>
+							<Button
+								data-testid="preview-panorama-sphere"
+								variant={sphereOpen ? "secondary" : "text"}
+								size="icon"
+								onClick={onToggleSphere}
+								aria-label={t("mediaInspector.sphere")}
+								aria-pressed={sphereOpen}
+							>
+								<Globe size={16} />
+							</Button>
+						</TooltipTrigger>
+						<TooltipContent>{t("mediaInspector.sphere")}</TooltipContent>
+					</Tooltip>
+				)}
 				<Button variant="text" onClick={onToggleFullscreen}>
 					<HugeiconsIcon icon={FullScreenIcon} />
 				</Button>

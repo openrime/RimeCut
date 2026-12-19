@@ -76,6 +76,7 @@ Generic list selection maintains IDs, ranges, and marquee selection; editor elem
 Drag preview is not commit; cancellation should discard preview, async commit failures are diagnosed, and unmount destroys the controller and removes interaction resources.
 When Headless preview encounters a WASM compositor trap, playback pauses and the original diagnostic is retained rather than treating the invalidated instance as a temporary missing frame; see [renderer](../services/renderer/SPEC.md) for Worker shutdown/recovery boundaries.
 [preview-viewport](editor/panels/preview/preview-viewport.tsx) provides zoom, pan, and coordinate conversion shared by pointer controls and handles.
+[PreviewToolbar](editor/panels/preview/toolbar.tsx) renders the Panorama Sphere toggle icon button only while [resolvePanoramaSphereSelection](editor/panels/preview/panorama-sphere-selection.ts) identifies a single selected video clip with recognized fisheye or verified equirectangular MP4 projection metadata, omitting the button whenever the selection is ineligible.
 [preview-coords](../lib/preview/preview-coords.ts) distinguishes screen client, canvas, overlay, and center-relative coordinates.
 Hit thresholds convert screen pixels to logical units by dividing by viewport scale; CSS display dimensions and project canvas dimensions must not be mixed.
 These functions serve UI hit testing/display and do not replace Rust timeline evaluation or compositor geometry contracts.
@@ -104,6 +105,7 @@ Font bytes, host fallback, and limits on canonical family not implying identical
 
 - [preview-coords.test](../lib/preview/__tests__/preview-coords.test.ts): coordinate conversion and viewport scaling local contract.
 - [preview-pointer-interactions.test](editor/panels/preview/__tests__/preview-pointer-interactions.test.ts): pointer-controller interaction entry point.
+- [preview-toolbar.test](editor/panels/preview/__tests__/preview-toolbar.test.tsx): Panorama Sphere toolbar button auto-hide and clip-eligibility contract.
 - [preview-surface-lifecycle.test](editor/panels/preview/preview-surface-lifecycle.test.ts): stale attach, cleanup, and fallback isolation; unrelated errors still propagate.
 - [Selection manager tests](../core/managers/__tests__/timeline-manager-selection.test.ts): selection state coordinated by the manager after editing.
 This review statically checked interfaces, implementation, route consumers, and existing test entry points only; no tests, builds, or Web/Tauri interaction acceptance were run. This spec remains draft.
