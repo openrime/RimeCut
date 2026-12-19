@@ -464,6 +464,13 @@ impl WindowsPublicationQueue {
             .retain(|publication| publication.texture_id != texture_id);
     }
 
+    /// Discard pending publications and generation tracking when an owner closes
+    /// a texture permanently.
+    pub fn forget_texture(&self, texture_id: &str) {
+        self.discard_texture(texture_id);
+        self.state.lock().newest_generations.remove(texture_id);
+    }
+
     /// Discard every accepted-but-imported publication. Dropping the leases
     /// signals each decoder producer so a closed session cannot keep a slot.
     pub fn release_pending(&self) {
@@ -618,24 +625,29 @@ fn import_and_convert(
             } else {
                 gpu::wgpu::TextureFormat::R16Float
             };
-            runtime.compositor.reusable_frame_luma(&texture_id, width, height, format).unwrap_or_else(|| runtime
-                .context
-                .device()
-                .create_texture(&gpu::wgpu::TextureDescriptor {
-                    label: Some("native-frame-analysis-luma"),
-                    size: gpu::wgpu::Extent3d {
-                        width,
-                        height,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: gpu::wgpu::TextureDimension::D2,
-                    format,
-                    usage: gpu::wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | gpu::wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                }))
+            runtime
+                .compositor
+                .reusable_frame_luma(&texture_id, width, height, format)
+                .unwrap_or_else(|| {
+                    runtime
+                        .context
+                        .device()
+                        .create_texture(&gpu::wgpu::TextureDescriptor {
+                            label: Some("native-frame-analysis-luma"),
+                            size: gpu::wgpu::Extent3d {
+                                width,
+                                height,
+                                depth_or_array_layers: 1,
+                            },
+                            mip_level_count: 1,
+                            sample_count: 1,
+                            dimension: gpu::wgpu::TextureDimension::D2,
+                            format,
+                            usage: gpu::wgpu::TextureUsages::RENDER_ATTACHMENT
+                                | gpu::wgpu::TextureUsages::TEXTURE_BINDING,
+                            view_formats: &[],
+                        })
+                })
         });
         runtime.yuv_converter.encode_publication(
             &runtime.context,

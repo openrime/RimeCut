@@ -1,7 +1,7 @@
 use parking_lot::Mutex;
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::Arc;
 
 use super::overlay::SurfaceOverlay;
 use super::texture_bridge::ReadbackRing;
@@ -117,6 +117,19 @@ impl RenderState {
         }
         "GPU not initialized".to_owned()
     }
+
+    /// Permanently dispose a set of texture IDs from both the pending
+    /// publication queue and the active GPU runtime.
+    pub fn release_textures<'a>(&self, ids: impl IntoIterator<Item = &'a str>) {
+        let mut guard = self.gpu.lock();
+        for id in ids {
+            #[cfg(target_os = "windows")]
+            self.windows_publications.forget_texture(id);
+            if let Some(runtime) = guard.as_mut() {
+                runtime.release_texture(id);
+            }
+        }
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -157,8 +170,38 @@ impl RenderRuntime {
         {
             self.planar_imports
                 .retain(|_, imported| imported.owner != texture_id);
+            self.planar_generations.remove(texture_id);
         }
         self.compositor.release_texture(texture_id);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_context_for_test(context: GpuContext) -> Self {
+        let compositor = Compositor::new(&context);
+        let effects = EffectPipeline::new(&context);
+        let masks = MaskFeatherPipeline::new(&context);
+        #[cfg(target_os = "windows")]
+        let yuv_converter = YuvConverter::new(&context);
+        Self {
+            context,
+            compositor,
+            effects,
+            masks,
+            readback_ring: None,
+            overlay: None,
+            #[cfg(target_os = "windows")]
+            yuv_converter,
+            #[cfg(target_os = "windows")]
+            video_device: None,
+            #[cfg(target_os = "windows")]
+            planar_generations: HashMap::new(),
+            #[cfg(target_os = "windows")]
+            analysis_luma_owners: Default::default(),
+            #[cfg(target_os = "windows")]
+            planar_imports: HashMap::new(),
+            #[cfg(target_os = "windows")]
+            export_targets: Vec::new(),
+        }
     }
 
     /// Builds the single GPU runtime. Plugin shaders and passes arrive through

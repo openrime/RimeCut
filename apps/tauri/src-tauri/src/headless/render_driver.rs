@@ -148,7 +148,7 @@ impl NativeSessionRenderDriver {
         Ok(resources)
     }
 
-    fn render_texture(
+    pub(super) fn render_texture(
         state: &RenderState,
         frame: &compositor::FrameDescriptor,
     ) -> Result<gpu::wgpu::Texture, EngineError> {
@@ -159,6 +159,9 @@ impl NativeSessionRenderDriver {
                 "native GPU has not been initialized",
             )
         })?;
+        #[cfg(target_os = "windows")]
+        crate::rendering::commands::drain_windows_publications(state, runtime)
+            .map_err(|error| EngineError::new(EngineErrorCode::RenderFailed, error))?;
         let texture = runtime
             .compositor
             .render_frame_to_texture(&runtime.context, frame)
@@ -276,13 +279,7 @@ fn release_textures(state: &RenderState, ids: &[String]) {
     if ids.is_empty() {
         return;
     }
-    let mut guard = state.gpu.lock();
-    let Some(runtime) = guard.as_mut() else {
-        return;
-    };
-    for id in ids {
-        runtime.compositor.release_texture(id);
-    }
+    state.release_textures(ids.iter().map(String::as_str));
 }
 
 fn is_portable_frame(payload: &Value) -> bool {
@@ -376,13 +373,14 @@ impl SessionRenderDriver for NativeSessionRenderDriver {
                 document.timeline.frame_rate_numerator,
                 document.timeline.frame_rate_denominator,
             );
-            let policy = time::native_frame_policy(request.time_us as f64 / 1_000_000.0, fps, None,None)
-                .ok_or_else(|| {
-                    EngineError::new(
-                        EngineErrorCode::RenderFailed,
-                        "invalid render timestamp or frame rate",
-                    )
-                })?;
+            let policy =
+                time::native_frame_policy(request.time_us as f64 / 1_000_000.0, fps, None, None)
+                    .ok_or_else(|| {
+                        EngineError::new(
+                            EngineErrorCode::RenderFailed,
+                            "invalid render timestamp or frame rate",
+                        )
+                    })?;
             let state = self.render_state()?;
 
             // Worker-authored portable descriptor: the shared TS evaluator
