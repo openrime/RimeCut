@@ -1,4 +1,8 @@
-import { clearAppState, openNewProject } from "../helpers/editor";
+import {
+	clearAppState,
+	MEDIA_IMPORT_BUTTON_SELECTOR,
+	openNewProject,
+} from "../helpers/editor";
 
 const managerSelector = '[data-testid="media-file-browser"]';
 const nameSelector = (name: string) =>
@@ -47,6 +51,15 @@ describe("Media file manager", () => {
 			`${managerSelector} button[title="New folder"]`,
 		);
 		expect(await createButton.getText()).toBe("");
+		const importButton = await $(MEDIA_IMPORT_BUTTON_SELECTOR);
+		expect(await importButton.getText()).toBe("");
+		expect(await importButton.getAttribute("title")).toBe("Import");
+		const importIconClass =
+			(await importButton
+				.$('[data-testid="media-import-icon"]')
+				.getAttribute("class")) ?? "";
+		expect(importIconClass).toContain("lucide-import");
+		expect(importIconClass).not.toContain("lucide-upload");
 		for (const title of ["Actions", "Options"]) {
 			const menuButton = await $(
 				`${managerSelector} .chonky-menuBarButton[title="${title}"]`,
