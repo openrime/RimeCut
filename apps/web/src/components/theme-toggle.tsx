@@ -3,7 +3,7 @@
 import { Button } from "./ui/button";
 import { useTheme } from "next-themes";
 import { cn } from "@/utils/ui";
-import { Sun03Icon } from "@hugeicons/core-free-icons";
+import { Moon02Icon, Sun03Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 
 interface ThemeToggleProps {
@@ -17,7 +17,7 @@ export function ThemeToggle({
 	iconClassName,
 	onToggle,
 }: ThemeToggleProps) {
-	const { theme, setTheme } = useTheme();
+	const { resolvedTheme, setTheme } = useTheme();
 
 	return (
 		<Button
@@ -25,15 +25,23 @@ export function ThemeToggle({
 			variant="ghost"
 			className={cn("size-8", className)}
 			onClick={(e) => {
-				setTheme(theme === "dark" ? "light" : "dark");
+				setTheme(resolvedTheme === "dark" ? "light" : "dark");
 				onToggle?.(e);
 			}}
 		>
+			{/* Theme classes keep the icons and labels stable during hydration. */}
 			<HugeiconsIcon
 				icon={Sun03Icon}
-				className={cn("!size-[1.1rem]", iconClassName)}
+				aria-hidden="true"
+				className={cn("hidden !size-[1.1rem] dark:block", iconClassName)}
 			/>
-			<span className="sr-only">{theme === "dark" ? "Light" : "Dark"}</span>
+			<HugeiconsIcon
+				icon={Moon02Icon}
+				aria-hidden="true"
+				className={cn("!size-[1.1rem] dark:hidden", iconClassName)}
+			/>
+			<span className="sr-only dark:hidden">Dark</span>
+			<span className="sr-only hidden dark:inline">Light</span>
 		</Button>
 	);
 }
