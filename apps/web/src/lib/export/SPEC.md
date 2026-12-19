@@ -64,9 +64,9 @@ The following remain future acceptance gates and are not closed without measurem
 
 ## Host Differences, Evidence, and Limitations
 
-Aliases are in `../../../../tauri/vite.config.ts`, with corresponding `../../../../tauri/src/shims/native-streaming-output.ts`.
-That shim writes to string paths, deletes partial output on abort, and toBlob calls readFile; Web's no-whole-file-read claim does not apply.
+Aliases are in `../../../../tauri/vite.config.ts`, with corresponding `../../../../tauri/src/shims/native-streaming-output.ts` and `../../../../tauri/src/shims/native-save-target.ts`.
+Those shims write string-path targets in bounded 4 MiB `FileHandle.write` slices (draining partial OS writes so JSON-serialized `plugin:fs|write` payloads never exceed V8 array limits on multi-minute exports, and committing `writeExportBlob` local paths via sibling temporary files and rename without a whole-Blob `arrayBuffer()` read), delete partial output on abort/failure, and call `readFile` only when `toBlob` is requested.
 `encoder.test.ts`/`bitrate.test.ts`/`availability.test.ts` check policy and probe routing.
-`streaming-output.test.ts`/`save-target.test.ts` check absolute positions, abort, picker behavior, and rejection of host paths.
+`streaming-output.test.ts`/`save-target.test.ts` and `../../../../tauri/src/shims/native-save-target.test.ts` check absolute positions, bounded >128 MiB streaming writes, partial-write draining, abort, picker behavior, and rejection of host paths.
 `../headless/worker-exporter.test.ts` checks revision, valid Provider projection, setup-failure cleanup, and cancellation priority.
 This was static source/test/reference inspection only, without tests, encoding, disk-failure, or Tauri device verification; end-to-end export is not claimed.

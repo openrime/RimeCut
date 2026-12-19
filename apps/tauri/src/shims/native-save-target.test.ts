@@ -236,6 +236,98 @@ describe("PNG save target (Tauri)", () => {
 		expect(removedPaths).toEqual([openedFiles[0].path]);
 		expect(openedFiles[0].closed).toBe(true);
 	});
+
+	test("streams >2min MP4 export blobs (>128 MiB) in bounded chunks without hitting V8 Invalid array length", async () => {
+		// Tauri 2's IPC JSON serializer converts nested Uint8Array fields in
+		// `plugin:fs|write` ({ rid, data }) via `Array.from(data)`, which throws
+		// `RangeError: Invalid array length` in Chromium/V8 past ~112–128 MiB.
+		const v8FixedArrayMax = 112_813_858;
+		const segmentSize = 4 * 1024 * 1024;
+		const segmentCount = 35; // 140 MiB (~2+ min 1080p MP4)
+		const firstSegment = new Uint8Array(segmentSize);
+		firstSegment[0] = 0xaa;
+		firstSegment[segmentSize - 1] = 0xbb;
+		const middleSegment = new Uint8Array(segmentSize);
+		const lastSegment = new Uint8Array(segmentSize);
+		lastSegment[0] = 0xcc;
+		lastSegment[segmentSize - 1] = 0xdd;
+		const parts: BlobPart[] = [firstSegment];
+		for (let i = 1; i < segmentCount - 1; i++) {
+			parts.push(middleSegment);
+		}
+		parts.push(lastSegment);
+		const blob = new Blob(parts, { type: "video/mp4" });
+		let fullArrayBufferCalled = false;
+		const originalArrayBuffer = blob.arrayBuffer.bind(blob);
+		blob.arrayBuffer = async () => {
+			fullArrayBufferCalled = true;
+			return originalArrayBuffer();
+		};
+
+		let totalWritten = 0;
+		let maxWriteChunk = 0;
+		let firstByte = -1;
+		let firstSegmentEndByte = -1;
+		let lastSegmentStartByte = -1;
+		let lastByte = -1;
+		const close = mock(async () => undefined);
+		openMock.mockImplementationOnce(async (filePath, options) => {
+			const entry = {
+				path: filePath,
+				options,
+				writes: [] as Array<{ position: number; data: Uint8Array }>,
+				closed: false,
+			};
+			openedFiles.push(entry);
+			return {
+				write: async (data: Uint8Array) => {
+					if (data.byteLength > v8FixedArrayMax) {
+						throw new RangeError("Invalid array length");
+					}
+					maxWriteChunk = Math.max(maxWriteChunk, data.byteLength);
+					if (totalWritten === 0 && data.byteLength > 0) {
+						firstByte = data[0];
+					}
+					const startOffset = totalWritten;
+					const endOffset = totalWritten + data.byteLength;
+					const firstEndIndex = segmentSize - 1;
+					if (firstEndIndex >= startOffset && firstEndIndex < endOffset) {
+						firstSegmentEndByte = data[firstEndIndex - startOffset];
+					}
+					const lastStartIndex = (segmentCount - 1) * segmentSize;
+					if (lastStartIndex >= startOffset && lastStartIndex < endOffset) {
+						lastSegmentStartByte = data[lastStartIndex - startOffset];
+					}
+					if (data.byteLength > 0) {
+						lastByte = data[data.byteLength - 1];
+					}
+					totalWritten = endOffset;
+					return data.byteLength;
+				},
+				seek: async () => undefined,
+				close: async () => {
+					entry.closed = true;
+					await close();
+				},
+			};
+		});
+
+		const path = "C:/Videos/long-export.mp4";
+		await writeExportBlob({
+			target: { filename: "long-export.mp4", handle: path },
+			blob,
+		});
+
+		expect(fullArrayBufferCalled).toBe(false);
+		expect(totalWritten).toBe(segmentSize * segmentCount);
+		expect(maxWriteChunk).toBeLessThanOrEqual(4 * 1024 * 1024);
+		expect(firstByte).toBe(0xaa);
+		expect(firstSegmentEndByte).toBe(0xbb);
+		expect(lastSegmentStartByte).toBe(0xcc);
+		expect(lastByte).toBe(0xdd);
+		expect(close).toHaveBeenCalledTimes(1);
+		expect(renameMock).toHaveBeenCalledWith(openedFiles[0].path, path);
+	});
 });
 
 describe("PathChunkSink destination (Tauri)", () => {
@@ -319,5 +411,49 @@ describe("PathChunkSink destination (Tauri)", () => {
 		await writer.abort();
 		expect(removedPaths).toEqual(["C:/tmp/out.mp4"]);
 		expect(openedFiles[0].closed).toBe(true);
+	});
+
+	test("splits oversized chunks and drains partial OS writes", async () => {
+		const chunkLengths: number[] = [];
+		const assembled = new Uint8Array(9 * 1024 * 1024);
+		let cursor = 0;
+		openMock.mockImplementationOnce(async () => ({
+			write: async (data: Uint8Array) => {
+				if (data.byteLength > 4 * 1024 * 1024) {
+					throw new RangeError("Invalid array length");
+				}
+				chunkLengths.push(data.byteLength);
+				// Simulate partial OS write on slices larger than 2 MiB.
+				const count = Math.min(data.byteLength, 3 * 1024 * 1024);
+				assembled.set(data.subarray(0, count), cursor);
+				cursor += count;
+				return count;
+			},
+			seek: async (offset: number) => {
+				cursor = offset;
+			},
+			close: async () => undefined,
+		}));
+
+		const destination = await createStreamingExportDestination({
+			format: "mp4",
+			projectName: "p",
+			saveTarget: { filename: "out.mp4", handle: "C:/tmp/out.mp4" },
+		});
+		const source = new Uint8Array(9 * 1024 * 1024);
+		source[0] = 0x11;
+		source[4 * 1024 * 1024] = 0x22;
+		source[source.byteLength - 1] = 0x33;
+
+		const writer = destination.writable.getWriter();
+		await writer.write({ type: "write", data: source, position: 0 });
+		await writer.close();
+
+		expect(cursor).toBe(source.byteLength);
+		expect(destination.output.byteLength()).toBe(source.byteLength);
+		expect(chunkLengths.every((len) => len <= 4 * 1024 * 1024)).toBe(true);
+		expect(assembled[0]).toBe(0x11);
+		expect(assembled[4 * 1024 * 1024]).toBe(0x22);
+		expect(assembled[assembled.byteLength - 1]).toBe(0x33);
 	});
 });

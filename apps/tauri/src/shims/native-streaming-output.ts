@@ -9,6 +9,7 @@ import type {
 	StreamingExportOutput,
 } from "@/lib/export/streaming-output";
 import { createStreamingExportDestination as createWebDestination } from "../../../web/src/lib/export/streaming-output";
+import { writeNativeFileBytes } from "./native-fs-write";
 
 /**
  * Tauri override of the Web streaming destination.
@@ -58,7 +59,12 @@ class PathChunkSink implements UnderlyingSink<ChunkWrite> {
 		if (chunk.position !== this.position) {
 			await file.seek(chunk.position, SeekMode.Start);
 		}
-		await file.write(chunk.data);
+		try {
+			await writeNativeFileBytes(file, chunk.data);
+		} catch (error) {
+			this.position = -1;
+			throw error;
+		}
 		this.position = chunk.position + chunk.data.byteLength;
 		this.bytesWritten = Math.max(this.bytesWritten, this.position);
 	}
