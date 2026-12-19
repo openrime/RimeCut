@@ -46,8 +46,40 @@ test("optional downloads never weaken required distributor URL validation", () =
 	expect(() =>
 		releaseConfiguration({ ...settings, downloadBaseUrl: "file:///tmp" }),
 	).toThrow();
+	expect(() =>
+		releaseConfiguration({
+			...settings,
+			endpoint: "http://example.test/latest.json",
+			downloadBaseUrl: "http://example.test/releases/download",
+		}),
+	).toThrow();
+	expect(() =>
+		releaseConfiguration({
+			...settings,
+			endpoint: "https://example.test/latest.json",
+			downloadBaseUrl: "http://example.test/releases/download",
+			allowHttp: true,
+		}),
+	).toThrow();
+	expect(
+		releaseConfiguration({
+			...settings,
+			endpoint: "http://example.test/latest.json",
+			releaseBaseUrl: "http://example.test/releases",
+			downloadBaseUrl: "http://example.test/releases/download",
+			allowHttp: true,
+		}).plugins["release-advisory"],
+	).toEqual({
+		endpoint: "http://example.test/latest.json",
+		releaseBaseUrl: "http://example.test/releases",
+		downloadBaseUrl: "http://example.test/releases/download",
+		allowHttp: true,
+	});
 	expect(
 		releaseConfiguration(settings).plugins["release-advisory"].downloadBaseUrl,
+	).toBeUndefined();
+	expect(
+		releaseConfiguration(settings).plugins["release-advisory"].allowHttp,
 	).toBeUndefined();
 });
 

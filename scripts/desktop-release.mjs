@@ -13,13 +13,15 @@ export function releaseConfiguration({
 	endpoint,
 	releaseBaseUrl,
 	downloadBaseUrl,
+	allowHttp = false,
 }) {
 	if (
 		!/^\d+\.\d+\.\d+$/.test(baseVersion) ||
 		!Number.isSafeInteger(builtAt) ||
 		builtAt <= 0 ||
 		!/^[0-9A-Za-z-]+$/.test(suffix) ||
-		/^0\d+$/.test(suffix)
+		/^0\d+$/.test(suffix) ||
+		typeof allowHttp !== "boolean"
 	)
 		throw new Error("invalid release identity");
 	const urls = [endpoint, releaseBaseUrl];
@@ -35,6 +37,16 @@ export function releaseConfiguration({
 		)
 			throw new Error("invalid release advisory URL");
 	}
+	if (downloadBaseUrl !== undefined) {
+		const endpointProtocol = new URL(endpoint).protocol;
+		const downloadProtocol = new URL(downloadBaseUrl).protocol;
+		if (
+			(!allowHttp &&
+				(endpointProtocol !== "https:" || downloadProtocol !== "https:")) ||
+			(endpointProtocol === "https:" && downloadProtocol !== "https:")
+		)
+			throw new Error("invalid release advisory URL");
+	}
 	return {
 		version: `${baseVersion}-${suffix}`,
 		bundle: { createUpdaterArtifacts: false },
@@ -43,6 +55,7 @@ export function releaseConfiguration({
 				endpoint,
 				releaseBaseUrl,
 				...(downloadBaseUrl ? { downloadBaseUrl } : {}),
+				...(allowHttp ? { allowHttp: true } : {}),
 			},
 		},
 	};

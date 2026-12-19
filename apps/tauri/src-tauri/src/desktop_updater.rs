@@ -6,6 +6,7 @@ pub struct ReleaseAdvisoryConfig {
     built_at: i64,
     platform: String,
     download_base_url: Option<String>,
+    allow_http: bool,
 }
 
 #[derive(serde::Deserialize)]
@@ -14,6 +15,8 @@ struct DistributorSettings {
     endpoint: String,
     release_base_url: String,
     download_base_url: Option<String>,
+    #[serde(default)]
+    allow_http: bool,
 }
 
 fn distributor_settings(value: Option<&serde_json::Value>) -> Result<DistributorSettings, String> {
@@ -25,6 +28,7 @@ fn distributor_settings(value: Option<&serde_json::Value>) -> Result<Distributor
                 .into(),
             release_base_url: "https://github.com/openrime/rimecut/releases/tag".into(),
             download_base_url: Some("https://github.com/openrime/rimecut/releases/download".into()),
+            allow_http: false,
         }),
     }
 }
@@ -54,6 +58,7 @@ pub fn desktop_release_advisory(
         built_at,
         platform: platform.into(),
         download_base_url: advisory.download_base_url,
+        allow_http: advisory.allow_http,
     }))
 }
 
@@ -64,18 +69,27 @@ mod tests {
     #[test]
     fn distributor_config_never_silently_falls_back_to_public_when_malformed() {
         assert!(distributor_settings(Some(
-            &serde_json::json!({"endpoint":"http://gitlab.invalid/latest.json"})
+            &serde_json::json!({"endpoint":"http://releases.invalid/latest.json"})
         ))
         .is_err());
         let configured = distributor_settings(Some(
-            &serde_json::json!({"endpoint":"http://gitlab.invalid/latest.json", "releaseBaseUrl":"http://gitlab.invalid/project/-/releases"}),
+            &serde_json::json!({"endpoint":"http://releases.invalid/latest.json", "releaseBaseUrl":"http://releases.invalid/releases"}),
         ));
         assert!(configured.is_ok_and(|settings| settings.endpoint
-            == "http://gitlab.invalid/latest.json"
-            && settings.download_base_url.is_none()));
+            == "http://releases.invalid/latest.json"
+            && settings.download_base_url.is_none()
+            && !settings.allow_http));
+        let explicit_http = distributor_settings(Some(&serde_json::json!({
+            "endpoint": "http://releases.invalid/latest.json",
+            "releaseBaseUrl": "http://releases.invalid/releases",
+            "downloadBaseUrl": "http://releases.invalid/download",
+            "allowHttp": true
+        })));
+        assert!(explicit_http.is_ok_and(|settings| settings.allow_http));
         assert!(distributor_settings(None).is_ok_and(|settings| settings
             .endpoint
-            .starts_with("https://github.com/openrime/")));
+            .starts_with("https://github.com/openrime/")
+            && !settings.allow_http));
     }
 }
 #[cfg(target_os = "windows")]

@@ -35,9 +35,10 @@ struct Installer {
     sha256: String,
 }
 
-fn https_url(value: &str) -> Result<Url, String> {
+fn distributor_url(value: &str, allow_http: bool) -> Result<Url, String> {
     let url = Url::parse(value).map_err(|_| "Invalid distributor download URL")?;
-    if url.scheme() != "https"
+    let allowed_scheme = url.scheme() == "https" || (allow_http && url.scheme() == "http");
+    if !allowed_scheme
         || !url.username().is_empty()
         || url.password().is_some()
         || url.query().is_some()
@@ -48,14 +49,17 @@ fn https_url(value: &str) -> Result<Url, String> {
     Ok(url)
 }
 
-fn client() -> Result<Client, String> {
+fn client(allow_http: bool) -> Result<Client, String> {
     Client::builder()
         .user_agent("RimeCut desktop installer")
         .connect_timeout(Duration::from_secs(15))
         .read_timeout(Duration::from_secs(30))
         .timeout(Duration::from_secs(600))
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.url().scheme() != "https" || attempt.previous().len() >= 10 {
+        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+            let previous_https = attempt.previous().iter().any(|url| url.scheme() == "https");
+            let allowed_scheme = attempt.url().scheme() == "https"
+                || (allow_http && !previous_https && attempt.url().scheme() == "http");
+            if !allowed_scheme || attempt.previous().len() >= 10 {
                 attempt.error("Unsafe installer redirect")
             } else {
                 attempt.follow()
@@ -63,6 +67,37 @@ fn client() -> Result<Client, String> {
         }))
         .build()
         .map_err(|error| format!("Create installer client: {error}"))
+}
+
+fn release_tag_timestamp(tag: &str) -> Option<&str> {
+    let timestamp = tag
+        .strip_prefix("daily-")
+        .or_else(|| tag.strip_prefix("build-"))?;
+    (timestamp.len() == 12 && timestamp.bytes().all(|c| c.is_ascii_digit())).then_some(timestamp)
+}
+
+fn valid_release_tag(tag: &str, version: &str) -> bool {
+    tag == format!("v{version}") || release_tag_timestamp(tag).is_some()
+}
+
+fn valid_installer_file(notice: &Notice, file: &str, product: &str) -> bool {
+    if notice.tag == format!("v{}", notice.version) {
+        return file == format!("{product}_{}_x64-setup.exe", notice.version);
+    }
+    let Some(timestamp) = release_tag_timestamp(&notice.tag) else {
+        return false;
+    };
+    let lower = file.to_ascii_lowercase();
+    file.bytes()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphanumeric())
+        && file
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+        && !file.contains("..")
+        && lower.contains("setup")
+        && lower.contains("x64")
+        && file.ends_with(&format!("-{timestamp}.exe"))
 }
 
 fn version_base(value: &str) -> Result<[u64; 3], String> {
@@ -99,7 +134,7 @@ fn select_installer<'a>(
         .all(|c| c.is_ascii_alphanumeric() || b".-".contains(&c));
     if notice.version != requested
         || !valid_identity
-        || notice.tag != format!("v{}", notice.version)
+        || !valid_release_tag(&notice.tag, &notice.version)
         || notice.version == current
         || next_base < current_base
         || (next_base == current_base && published <= built_at)
@@ -111,7 +146,7 @@ fn select_installer<'a>(
         .installers
         .get("windows-x86_64")
         .ok_or("Release has no Windows installer checksum")?;
-    if installer.file != format!("{product}_{}_x64-setup.exe", notice.version)
+    if !valid_installer_file(notice, &installer.file, product)
         || installer.size == 0
         || installer.size > MAX_INSTALLER_BYTES
         || installer.sha256.len() != 64
@@ -161,14 +196,19 @@ pub async fn download(
     if config.platform != "windows-x86_64" {
         return Err("Unsupported installer platform".into());
     }
-    let mut base = https_url(
+    let endpoint = distributor_url(&config.endpoint, config.allow_http)?;
+    let mut base = distributor_url(
         config
             .download_base_url
             .as_deref()
             .ok_or("No distributor download URL configured")?,
+        config.allow_http,
     )?;
-    let client = client()?;
-    let notice = manifest(&client, https_url(&config.endpoint)?).await?;
+    if endpoint.scheme() == "https" && base.scheme() != "https" {
+        return Err("Automatic installation requires a configured HTTPS distributor".into());
+    }
+    let client = client(config.allow_http && endpoint.scheme() == "http")?;
+    let notice = manifest(&client, endpoint).await?;
     let installer = select_installer(
         &notice,
         &version,
@@ -386,9 +426,34 @@ mod tests {
         value = notice();
         value.installers.get_mut("windows-x86_64").unwrap().size = MAX_INSTALLER_BYTES + 1;
         assert!(!select(&value));
-        assert!(https_url("http://example.test/download").is_err());
-        assert!(https_url("https://user:password@example.test/download").is_err());
-        assert!(https_url("https://example.test/download").is_ok());
+        value = notice();
+        value.installers.get_mut("windows-x86_64").unwrap().file =
+            "RimeCut-Setup-x64-202612140000.exe".into();
+        assert!(!select(&value));
+
+        for tag in ["daily-202612140000", "build-202612140000"] {
+            value = notice();
+            value.tag = tag.into();
+            value.installers.get_mut("windows-x86_64").unwrap().file =
+                "RimeCut-Setup-x64-202612140000.exe".into();
+            assert!(select(&value));
+            for bad_file in [
+                "RimeCut-Setup-x64-202612140001.exe",
+                "rimecut-cli-x64-202612140000.exe",
+                "RimeCut-Setup-aarch64-202612140000.exe",
+                "../../RimeCut-Setup-x64-202612140000.exe",
+            ] {
+                value.installers.get_mut("windows-x86_64").unwrap().file = bad_file.into();
+                assert!(!select(&value), "unexpectedly accepted {bad_file}");
+            }
+        }
+
+        assert!(distributor_url("http://example.test/download", false).is_err());
+        assert!(distributor_url("http://example.test/download", true).is_ok());
+        assert!(distributor_url("http://user:password@example.test/download", true).is_err());
+        assert!(distributor_url("http://example.test/download?q=1", true).is_err());
+        assert!(distributor_url("https://user:password@example.test/download", false).is_err());
+        assert!(distributor_url("https://example.test/download", false).is_ok());
     }
 
     #[test]
