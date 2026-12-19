@@ -53,3 +53,23 @@ test("write failures propagate to the caller", async () => {
 	await expect(sink.write(new Uint8Array([1]))).rejects.toThrow("disk full");
 	writeError = null;
 });
+
+test("splits >4 MiB archive chunks and drains partial writes", async () => {
+	written.length = 0;
+	const source = new Uint8Array(5 * 1024 * 1024 + 7);
+	source[0] = 0x5a;
+	source[source.byteLength - 1] = 0xa5;
+	const sink = await openTemplateArchiveSink("large.rimt");
+	await sink.write(source);
+	await sink.commit();
+
+	expect(written.every((chunk) => chunk.byteLength <= 4 * 1024 * 1024)).toBe(
+		true,
+	);
+	const total = written.reduce((sum, chunk) => sum + chunk.byteLength, 0);
+	expect(total).toBe(source.byteLength);
+	expect(written[0][0]).toBe(0x5a);
+	expect(
+		written[written.length - 1][written[written.length - 1].length - 1],
+	).toBe(0xa5);
+});

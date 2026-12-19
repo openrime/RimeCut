@@ -1,6 +1,7 @@
 import { save } from "@tauri-apps/plugin-dialog";
 import { open, remove } from "@tauri-apps/plugin-fs";
 import type { TemplateArchiveSink } from "../../../web/src/services/template/template-file-saver";
+import { writeNativeFileBytes } from "./native-fs-write";
 
 /**
  * Tauri override of the `.rimt` archive destination.
@@ -32,7 +33,7 @@ export async function openTemplateArchiveSink(
 	});
 	return {
 		async write(chunk) {
-			await handle.write(chunk);
+			await writeNativeFileBytes(handle, chunk);
 		},
 		async commit() {
 			await handle.close();

@@ -2,6 +2,7 @@ import { open, remove, rename } from "@tauri-apps/plugin-fs";
 import type { ExportSaveTarget } from "@/lib/export/save-target";
 import { saveExportDialog } from "../tauri/file-dialog";
 import { invokeCommand } from "../tauri/commands";
+import { writeNativeFileBlob } from "./native-fs-write";
 
 export function isExportSaveTargetPickerSupported(): boolean {
 	return true;
@@ -37,9 +38,8 @@ export async function writeExportBlob({
 	blob: Blob;
 }): Promise<void> {
 	if (typeof target.handle !== "string") {
-		throw new Error("PNG save target requires a native file path");
+		throw new Error("Export save target requires a native file path");
 	}
-	const bytes = new Uint8Array(await blob.arrayBuffer());
 	const path = target.handle;
 	// Content URIs are granted documents, not filesystem paths with siblings.
 	const temporaryPath = path.startsWith("content://")
@@ -55,12 +55,7 @@ export async function writeExportBlob({
 	});
 	let closed = false;
 	try {
-		let offset = 0;
-		while (offset < bytes.byteLength) {
-			const written = await file.write(bytes.subarray(offset));
-			if (written <= 0) throw new Error("PNG file write made no progress");
-			offset += written;
-		}
+		await writeNativeFileBlob(file, blob);
 		await file.close();
 		closed = true;
 		if (temporaryPath) await rename(temporaryPath, path);
