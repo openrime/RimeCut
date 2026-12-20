@@ -56,7 +56,8 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4f {
     var v_obs = vec3f(px, py, sqrt(max(0.0, 1.0 - r_sq)));
     var z_obs = v_obs.z;
 
-    if (uniforms.inspector_params.w > 0.5) {
+    let inspector = uniforms.inspector_params.w > 0.5;
+    if (inspector) {
         // The observer sees canonical +Z; preserve the existing Y-down ERP convention.
         let distance = uniforms.inspector_params.x;
         let tan_half_fov = tan(uniforms.inspector_params.y * 0.5);
@@ -78,10 +79,6 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4f {
     let pixel_width = max(fwidth(r), 0.002);
     let edge_aa = clamp((1.0 - r) / pixel_width, 0.0, 1.0);
 
-    if (edge_aa <= 0.0 || r_sq >= 1.0) {
-        return vec4f(0.0, 0.0, 0.0, 0.0);
-    }
-
     var q = uniforms.observer_quaternion;
     let q_len_sq = dot(q, q);
     if (q_len_sq > 1e-12) {
@@ -94,6 +91,13 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4f {
     let q_w = q.x;
     let t = 2.0 * cross(q_vec, v_obs);
     let v_can = v_obs + q_w * t + cross(q_vec, t);
+    // Evaluate derivatives before the non-uniform silhouette return.
+    let dx = dpdx(v_can);
+    let dy = dpdy(v_can);
+
+    if (edge_aa <= 0.0 || r_sq >= 1.0) {
+        return vec4f(0.0, 0.0, 0.0, 0.0);
+    }
 
     let lon = atan2(v_can.x, v_can.z);
     let lat = asin(clamp(v_can.y, -1.0, 1.0));
@@ -108,15 +112,16 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4f {
     let lon_dist = abs(fract(lon / lon_step + 0.5) - 0.5) * lon_step;
     let lat_dist = abs(fract(lat / lat_step + 0.5) - 0.5) * lat_step;
     let grid_threshold = 0.015;
-    if (lon_dist < grid_threshold || lat_dist < grid_threshold) {
+    if (!inspector && (lon_dist < grid_threshold || lat_dist < grid_threshold)) {
         color = mix(color, vec3f(1.0, 1.0, 1.0), 0.12);
     }
-    if (abs(lat) < 0.02 || abs(lon) < 0.02) {
+    if (!inspector && (abs(lat) < 0.02 || abs(lon) < 0.02)) {
         color = mix(color, vec3f(0.85, 0.9, 1.0), 0.18);
     }
 
     let front_angle = acos(clamp(v_can.z, -1.0, 1.0));
-    if (abs(front_angle - 0.08) < 0.015 || front_angle < 0.025) {
+    let front_marker = abs(front_angle - 0.08) < 0.015 || front_angle < 0.025;
+    if (!inspector && front_marker) {
         color = mix(color, vec3f(0.3, 0.85, 1.0), 0.35);
     }
 
@@ -166,10 +171,14 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4f {
         in_view = u_cam >= 0.0 && u_cam <= 1.0 && v_cam_coord >= 0.0 && v_cam_coord <= 1.0;
     }
 
+    var footprint_edge = false;
     if (in_view) {
         let dist_to_edge = min(min(u_cam, 1.0 - u_cam), min(v_cam_coord, 1.0 - v_cam_coord));
         if (dist_to_edge < 0.02) {
-            color = mix(color, vec3f(1.0, 0.85, 0.2), 0.85);
+            footprint_edge = true;
+            if (!inspector) {
+                color = mix(color, vec3f(1.0, 0.85, 0.2), 0.85);
+            }
         } else {
             color = color * 1.25 + vec3f(0.06, 0.06, 0.03);
         }
@@ -184,6 +193,30 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4f {
 
     let fresnel = pow(1.0 - z_obs, 3.0) * 0.15;
     color = color + vec3f(fresnel);
+
+    if (inspector) {
+        // Differentiate the direction, not atan2, so the +/-PI seam stays thin.
+        let lon_scale = max(dot(v_can.xz, v_can.xz), 1e-6);
+        let lon_pixel = max(length(vec2f(
+            v_can.z * dx.x - v_can.x * dx.z,
+            v_can.z * dy.x - v_can.x * dy.z
+        )) / lon_scale, 1e-6);
+        let lat_pixel = max(length(vec2f(dx.y, dy.y)) / sqrt(lon_scale), 1e-6);
+        let grid_distance = min(lon_dist / lon_pixel, lat_dist / lat_pixel);
+        let grid_coverage = 1.0 - smoothstep(0.5, 1.25, grid_distance);
+        // abs(lon), rather than a great-circle plane, excludes the 180-degree meridian.
+        let zero_distance = min(abs(lon) / lon_pixel, abs(lat) / lat_pixel);
+        let zero_coverage = 1.0 - smoothstep(0.5, 1.25, zero_distance);
+        // Share one coverage/alpha so intersections never accumulate opacity.
+        let red_weight = clamp(zero_coverage / max(grid_coverage, 1e-6), 0.0, 1.0);
+        color = mix(color, vec3f(1.0, 1.0 - red_weight, 0.0), 0.5 * grid_coverage);
+        if (front_marker) {
+            color = mix(color, vec3f(0.3, 0.85, 1.0), 0.35);
+        }
+        if (footprint_edge) {
+            color = mix(color, vec3f(1.0, 0.85, 0.2), 0.85);
+        }
+    }
 
     return vec4f(color, edge_aa);
 }

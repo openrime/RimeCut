@@ -1068,6 +1068,68 @@ fn inspector_layer(texture_id: &str, w: u32, h: u32, distance: f32) -> LayerDesc
 }
 
 #[test]
+fn inspector_grid_distinguishes_zero_axes_at_half_opacity() {
+    let Some((context, mut compositor)) = setup() else {
+        return;
+    };
+    let source = make_solid_texture(&context, 4, 2, [0, 0, 0, 255]);
+    compositor.upsert_texture("grid-source".into(), source, 4, 2);
+    for size in [129, 257, 385] {
+        for (lon, lat, red) in [
+            (0.0_f32, 15.0_f32, true),
+            (15.0, 0.0, true),
+            (0.0, 30.0, true),
+            (30.0, 15.0, false),
+            (15.0, 30.0, false),
+            (180.0, 15.0, false),
+        ] {
+            let mut layer = inspector_layer("grid-source", size, size, 3.0);
+            let (sy, cy) = (lon.to_radians() * 0.5).sin_cos();
+            let (sp, cp) = (lat.to_radians() * 0.5).sin_cos();
+            layer.globe.as_mut().unwrap().observer_quaternion =
+                [cy * cp, -cy * sp, sy * cp, sy * sp];
+            let frame = make_frame(
+                size,
+                size,
+                [0.0; 4],
+                vec![FrameItemDescriptor::Layer(layer)],
+            );
+            let output = compositor
+                .render_frame_to_texture(&context, &frame)
+                .unwrap();
+            let pixel = |x, y| {
+                to_rgba(
+                    read_pixel(&context, &output, x, y),
+                    context.texture_format(),
+                )
+            };
+            let middle = size / 2;
+            let center = pixel(middle, middle);
+            assert_eq!(center[3], 255, "grid overlays opaque media");
+            assert!(
+                (125..=140).contains(&center[0]),
+                "50% red at {lon}/{lat}, {size}: {center:?}"
+            );
+            if red {
+                assert!(center[1] < 12, "zero axes are red: {center:?}");
+            } else {
+                assert!(
+                    (125..=140).contains(&center[1]),
+                    "other lines are yellow: {center:?}"
+                );
+            }
+            assert!(center[2] < 12, "50% blue attenuation: {center:?}");
+            // Move diagonally off either axis, including their intersections.
+            let off_line = pixel(middle + 3, middle + 3);
+            assert!(
+                off_line[0] < 30,
+                "thin line at {lon}/{lat}, {size}: {off_line:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn inspector_perspective_nearest_surface_orientation_and_distance() {
     let Some((context, mut compositor)) = setup() else {
         return;
@@ -1125,7 +1187,8 @@ fn inspector_perspective_nearest_surface_orientation_and_distance() {
             context.texture_format(),
         )
     };
-    let center = pixel(&near, w / 2, h / 2);
+    // Sample off the orientation grid to isolate source orientation and shading.
+    let center = pixel(&near, w / 2 + 12, h / 2 + 12);
     assert!(
         center[3] > 240 && center[1] > 150,
         "nearest +Z front: {center:?}"
@@ -1179,7 +1242,7 @@ fn inspector_perspective_nearest_surface_orientation_and_distance() {
     let orbited = compositor
         .render_frame_to_texture(&context, &frame)
         .unwrap();
-    let back = pixel(&orbited, w / 2, h / 2);
+    let back = pixel(&orbited, w / 2 + 12, h / 2 + 12);
     assert!(
         back[1] + 80 < center[1],
         "WXYZ orbit samples back hemisphere: {back:?}"
@@ -1229,8 +1292,9 @@ fn inspector_footprint_matches_output_camera_center_and_corners_and_full_erp() {
             (h as f64 / 2.0 + y * scale).floor() as u32,
         )
     };
+    // Keep the coverage probe away from the grid and forward marker.
     let center = to_rgba(
-        read_pixel(&context, &output, w / 2, h / 2),
+        read_pixel(&context, &output, w / 2 + 25, h / 2 + 20),
         context.texture_format(),
     );
     assert!(center[3] > 240 && center[1] > 160);
