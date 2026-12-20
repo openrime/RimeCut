@@ -114,15 +114,14 @@ const dispatch = async (
 				providerHost,
 			});
 			relay = relayEngine;
-			const gyroProviderModule = await startupTimer.measure(
-				"tauri-worker.gyro-providers",
-				loadWorkerGyroProviders,
-			);
 			// The Tauri host owns the native binary ABI; providers that ship a
 			// native solver reach it through the worker→main invoke bridge.
-			const panoramaProviderModule = await startupTimer.measure(
-				"tauri-worker.panorama-providers",
-				() =>
+			const [gyroProviderModule, panoramaProviderModule] = await Promise.all([
+				startupTimer.measure(
+					"tauri-worker.gyro-providers",
+					loadWorkerGyroProviders,
+				),
+				startupTimer.measure("tauri-worker.panorama-providers", () =>
 					loadWorkerPanoramaProviders({
 						reportTelemetry: (telemetry) =>
 							self.postMessage({
@@ -132,7 +131,8 @@ const dispatch = async (
 						nativeBinarySupported: true,
 						...(data.platform ? { platform: data.platform } : {}),
 					}),
-			);
+				),
+			]);
 			// Host-only bitmaps (gauges, stickers, nested snapshots, pixel
 			// masks) cross to the shell GPU store as binary uploads; the render
 			// payload only carries the resulting native texture id.

@@ -38,6 +38,34 @@ export function telemetrySourcePath(source: MediaSource): string | undefined {
 
 /** The host validates source identity on every prepare; only concurrent work is shared. */
 const preparing = new Map<string, Promise<PreparedTelemetry>>();
+const preparedBySource = new WeakMap<
+	MediaSource,
+	{ readonly path: string; readonly prepared: PreparedTelemetry }
+>();
+
+/**
+ * Retain one host-validated preparation across `checkMediaAdmission` ->
+ * `restoreMediaAssetBackgroundTasks` for the exact same `MediaSource` object.
+ * Consumed at most once so subsequent admissions or restores always re-verify
+ * the live file fingerprint on disk.
+ */
+export function stashPreparedSourceTelemetry(
+	source: MediaSource,
+	path: string,
+	prepared: PreparedTelemetry,
+): void {
+	preparedBySource.set(source, { path, prepared });
+}
+
+export function takePreparedSourceTelemetry(
+	source: MediaSource,
+	path: string,
+): PreparedTelemetry | undefined {
+	const entry = preparedBySource.get(source);
+	if (!entry) return undefined;
+	preparedBySource.delete(source);
+	return entry.path === path ? entry.prepared : undefined;
+}
 type TelemetryInvoke = <T>(
 	command: string,
 	payload?: Record<string, unknown>,

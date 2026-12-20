@@ -22,7 +22,7 @@ The constructor in [index.ts](index.ts) starts save subscriptions and playback t
 Cache input maps Rust occurrence `mediaId/instanceKey` to actual asset sources, rather than including all imported videos.
 Timeline, scene, and media notifications trigger recomputation; the cache service still owns pipeline addition/removal and release.
 `ensureRegistries()` reuses an in-progress Promise; on failure it clears this layer's Promise, permitting another attempt at the initialization chain. Its optional empty-project hint comes only from a read-only storage preflight that rejects unknown project fields, nonempty tracks/bookmarks/provider state, or persisted media; uncertain and legacy project shapes retain eager plugin activation. Safe optional content activation may finish after editor readiness without changing provider selection.
-The chain registers default effects/masks/transitions before loading plugins, parameters, and templates; downstream loader retries are not guaranteed.
+The chain registers default effects/masks/transitions before concurrently loading plugins and builtin/user templates; downstream loader retries are not guaranteed.
 `bindHeadlessSession()` creates the same adapter for project, scenes, and media, passing null on unbind.
 Codec selection projects into codec/GPU Provider locks; currently two commands are queued separately, not an atomic dual-lock transaction.
 Provider subscriptions read authored snapshots rather than overwriting persisted user intent with actual runtime-descriptor fallback.
@@ -55,12 +55,12 @@ TimelineManager shares an H/e path origin between panel buttons and canvas wheel
 
 ## Media and Persistence Lifecycle
 
-[media-manager.ts](managers/media-manager.ts) owns host assets, archive resources, and background-task generations; sessions own canonical membership.
+[media-manager.ts](managers/media-manager.ts) owns host assets, archive resources, and background-task generations; sessions own canonical membership. Project media restoration reads stored assets, runs admission checks and telemetry restoration with bounded concurrency while preserving deterministic asset order and discarding background tasks on superseding generations, and publishes basename progress updates; `acquireRuntimeSession` likewise opens session media handles with bounded concurrency and drains in-flight opens before teardown.
 The media participant prepares source open/close before canonical transactions; failure rolls back preparation without publishing the asset catalog early.
 After transaction success only target membership is published; publication-listener exceptions are logged without undoing successful canonical commits.
 Deleted source bytes remain for undo; runtime close is not permanent deletion, and generation/project/adapter guards prevent late tasks from contaminating new projects.
 [save-manager.ts](managers/save-manager.ts) debounces saves and coalesces in-flight writes, restoring dirty on failure; `stop()` does not drain saving.
-[project-manager.ts](managers/project-manager.ts) coalesces concurrent exits: cancels background tasks, attempts flush, then awaits compositor invalidation before closing.
+[project-manager.ts](managers/project-manager.ts) preloads remote Google Fonts asynchronously during restoration (invalidating the renderer on completion instead of blocking project open on remote font timeouts), defers missing/blank project-cover regeneration or cleared-cover persistence to post-session `refreshProjectCoverIfNeeded`, and coalesces concurrent exits: cancels background tasks, attempts flush, then awaits compositor invalidation before closing.
 Exit flush exceptions are logged and closing continues; successful disk writes are not guaranteed on every exit, and beforeunload cannot guarantee asynchronous save completion.
 [editor-provider.tsx](../components/providers/editor-provider.tsx) coordinates acquisition/release: unbind first, then dispose session, finally release the runtime lease.
 

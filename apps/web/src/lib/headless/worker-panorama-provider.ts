@@ -166,47 +166,56 @@ export async function loadWorkerPanoramaProviders({
 	const modules: RimeCutFeatureModule[] = [];
 	const providers: PanoramaStitchProvider[] = [];
 	const seen = new Set<string>();
-	for (const candidate of candidates) {
-		if (
-			!candidate.loadWorker ||
-			!(candidate.manifest.provides ?? []).some(
+	const eligibleCandidates = candidates.filter(
+		(candidate) =>
+			Boolean(candidate.loadWorker) &&
+			(candidate.manifest.provides ?? []).some(
 				({ capability }) => capability === PANORAMA_CAPABILITY,
-			)
-		) {
-			continue;
-		}
-		let featureModule: RimeCutFeatureModule | undefined;
-		try {
-			featureModule = await candidate.loadWorker();
-			await featureModule.initWorker?.({ assets: createAssets(candidate) });
-			const moduleProviders = (featureModule.getProviders?.() ?? [])
-				.filter((entry) => entry.capability === PANORAMA_CAPABILITY)
-				.map((entry) => entry.implementation as PanoramaStitchProvider);
-			for (const provider of moduleProviders) {
-				if (provider.outputCameraContract !== PANORAMA_OUTPUT_CAMERA_CONTRACT) {
-					console.warn(
-						`[panorama] Worker provider "${provider.id}" rejected: incompatible output-camera contract`,
-					);
-					continue;
+			),
+	);
+	const loadedCandidates = await Promise.all(
+		eligibleCandidates.map(async (candidate) => {
+			const loadWorker = candidate.loadWorker;
+			if (!loadWorker) return null;
+			let featureModule: RimeCutFeatureModule | undefined;
+			try {
+				featureModule = await loadWorker();
+				await featureModule.initWorker?.({ assets: createAssets(candidate) });
+				return { candidate, featureModule };
+			} catch (error) {
+				if (featureModule) {
+					try {
+						await featureModule.dispose?.();
+					} catch {
+						// Preserve the load failure; this candidate was never selected.
+					}
 				}
-				if (seen.has(provider.id)) continue;
-				seen.add(provider.id);
-				providers.push(provider);
+				console.warn(
+					`[panorama] Worker provider "${candidate.manifest.id}" unavailable:`,
+					error,
+				);
+				return null;
 			}
-			modules.push(featureModule);
-		} catch (error) {
-			if (featureModule) {
-				try {
-					await featureModule.dispose?.();
-				} catch {
-					// Preserve the load failure; this candidate was never selected.
-				}
+		}),
+	);
+	for (const entry of loadedCandidates) {
+		if (!entry) continue;
+		const { featureModule } = entry;
+		const moduleProviders = (featureModule.getProviders?.() ?? [])
+			.filter((item) => item.capability === PANORAMA_CAPABILITY)
+			.map((item) => item.implementation as PanoramaStitchProvider);
+		for (const provider of moduleProviders) {
+			if (provider.outputCameraContract !== PANORAMA_OUTPUT_CAMERA_CONTRACT) {
+				console.warn(
+					`[panorama] Worker provider "${provider.id}" rejected: incompatible output-camera contract`,
+				);
+				continue;
 			}
-			console.warn(
-				`[panorama] Worker provider "${candidate.manifest.id}" unavailable:`,
-				error,
-			);
+			if (seen.has(provider.id)) continue;
+			seen.add(provider.id);
+			providers.push(provider);
 		}
+		modules.push(featureModule);
 	}
 	// The stateless base must exist in every build: it is the Worker path's
 	// fallback for `direct` and the only provider without a runtime. A build

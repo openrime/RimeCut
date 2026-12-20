@@ -98,6 +98,7 @@ function buildEditor(): {
 			clearScenes: () => selectionCalls.push("scenes:clear"),
 			initializeScenes: () => selectionCalls.push("scenes:init"),
 			getActiveScene: () => project.scenes[0],
+			getActiveSceneOrNull: () => project.scenes[0],
 			getScenes: () => project.scenes,
 		},
 		selection: {
@@ -216,4 +217,32 @@ test("a failed restore can be retried and a later reopen reads the media again",
 
 	expect(load).toHaveBeenCalledTimes(3);
 	expect(media).toHaveBeenCalledTimes(2);
+});
+
+test("defers missing project cover generation until post-session refreshProjectCoverIfNeeded", async () => {
+	const { editor } = buildEditor();
+	const manager = new ProjectManager(editor);
+	const save = spyOn(manager, "saveCurrentProject").mockResolvedValue(
+		undefined,
+	);
+	spyOn(storageService, "loadProject").mockResolvedValue({
+		project: {
+			...project,
+			metadata: {
+				...project.metadata,
+				id: "prj-missing-cover",
+				thumbnail: undefined,
+			},
+		},
+	});
+
+	await manager.loadProject({ id: "prj-missing-cover" });
+	expect(save).not.toHaveBeenCalled();
+
+	await manager.refreshProjectCoverIfNeeded("prj-missing-cover");
+	expect(save).toHaveBeenCalledTimes(1);
+
+	// Subsequent calls for the same open are a no-op
+	await manager.refreshProjectCoverIfNeeded("prj-missing-cover");
+	expect(save).toHaveBeenCalledTimes(1);
 });

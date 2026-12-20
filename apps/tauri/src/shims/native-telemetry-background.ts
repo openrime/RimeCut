@@ -19,6 +19,7 @@ import { invalidateGaugeChannels } from "@/lib/gauge/data-service";
 import {
 	preparePathTelemetry,
 	readPreparedTelemetry,
+	takePreparedSourceTelemetry,
 	telemetrySourcePath,
 	type PreparedTelemetry,
 } from "./native-telemetry";
@@ -243,7 +244,9 @@ export async function restoreMediaAssetBackgroundTasks(
 	const path = telemetrySourcePath(asset.source);
 	if (asset.type !== "video" || !path) return asset;
 	try {
-		const prepared = await preparePathTelemetry(path);
+		const prepared =
+			takePreparedSourceTelemetry(asset.source, path) ??
+			(await preparePathTelemetry(path));
 		signal?.throwIfAborted();
 		const stored = await loadTelemetryMeta(asset.id);
 		signal?.throwIfAborted();

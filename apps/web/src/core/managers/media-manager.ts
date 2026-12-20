@@ -30,6 +30,11 @@ import { portableMediaMetadata } from "@/lib/headless/portable-media-metadata";
 import { initializeVideoFrameTimes } from "@rimecut/media-telemetry";
 import { checkMediaAdmission } from "@/lib/media/media-admission";
 import { restoreMediaAssetBackgroundTasks } from "@/lib/media/processing";
+import {
+	formatLoadingItemLabel,
+	mapWithConcurrency,
+	reportProjectLoadingProgress,
+} from "@/lib/project/loading-progress";
 import { registerVideoPosterBackgroundTask } from "@/lib/media/video-poster";
 import { useMediaAdmissionStore } from "@/stores/media-admission-store";
 import { injectionDispatcher } from "@/lib/plugins/dispatcher";
@@ -822,6 +827,7 @@ export class MediaManager {
 		this.isLoading = true;
 		this.notify();
 		try {
+			reportProjectLoadingProgress("Reading media catalog...");
 			const bundle =
 				this.editor.project.getActiveOrNull?.()?.headlessDocumentBundle;
 			const canonicalIds = bundle
@@ -829,37 +835,77 @@ export class MediaManager {
 				: undefined;
 			const rawAssets = canonicalIds
 				? (
-						await Promise.all(
-							[...canonicalIds].map(async (id) => {
-								try {
-									return await storageService.loadMediaAsset({ projectId, id });
-								} catch (error) {
-									console.warn(`Media ${id} is offline`, error);
-									return null;
-								}
-							}),
-						)
+						await mapWithConcurrency([...canonicalIds], 8, async (id) => {
+							try {
+								return await storageService.loadMediaAsset({ projectId, id });
+							} catch (error) {
+								console.warn(`Media ${id} is offline`, error);
+								return null;
+							}
+						})
 					).filter((asset): asset is MediaAsset => asset !== null)
 				: await storageService.loadAllMediaAssets({ projectId });
 			const current = () =>
 				generation === this.backgroundTaskGeneration &&
 				this.editor.project.getActiveOrNull?.()?.metadata.id === projectId;
 			if (!current()) return;
+			const totalAssets = rawAssets.length;
+			let startedAssets = 0;
+			let finishedAssets = 0;
+			type AssetRestoreOutcome =
+				| { readonly kind: "cancelled" }
+				| {
+						readonly kind: "rejected";
+						readonly rejection?: MediaRejectionItem;
+				  }
+				| { readonly kind: "admitted"; readonly restored: MediaAsset };
+			const outcomes = await mapWithConcurrency(
+				rawAssets,
+				4,
+				async (raw): Promise<AssetRestoreOutcome> => {
+					if (!current()) return { kind: "cancelled" };
+					startedAssets++;
+					const label = formatLoadingItemLabel(raw.name, raw.id);
+					reportProjectLoadingProgress(
+						`Loading media: ${label} (${startedAssets}/${totalAssets})`,
+					);
+					const admission = await checkMediaAdmission(raw.source);
+					if (!current()) return { kind: "cancelled" };
+					if (!admission.admitted) {
+						finishedAssets++;
+						return { kind: "rejected", rejection: admission.rejection };
+					}
+					const restored = await restoreMediaAssetBackgroundTasks(raw, signal);
+					if (!current()) {
+						discardMediaAssetBackgroundTask({ asset: restored });
+						return { kind: "cancelled" };
+					}
+					finishedAssets++;
+					reportProjectLoadingProgress(
+						`Loaded media: ${label} (${finishedAssets}/${totalAssets})`,
+					);
+					return { kind: "admitted", restored };
+				},
+				{ isCancelled: () => !current() },
+			);
+			if (!current()) {
+				for (const outcome of outcomes) {
+					if (outcome?.kind === "admitted") {
+						discardMediaAssetBackgroundTask({ asset: outcome.restored });
+					}
+				}
+				return;
+			}
 			const admittedAssets: MediaAsset[] = [];
 			const rejections: MediaRejectionItem[] = [];
 			const restoredSources = new Map<string, MediaAsset>();
-			for (const raw of rawAssets) {
-				const admission = await checkMediaAdmission(raw.source);
-				if (!current()) return;
-				if (!admission.admitted) {
-					if (admission.rejection) rejections.push(admission.rejection);
+			for (const outcome of outcomes) {
+				if (!outcome || outcome.kind === "cancelled") continue;
+				if (outcome.kind === "rejected") {
+					if (outcome.rejection) rejections.push(outcome.rejection);
 					continue;
 				}
-				const restored = await restoreMediaAssetBackgroundTasks(raw, signal);
-				if (!current()) {
-					discardMediaAssetBackgroundTask({ asset: restored });
-					return;
-				}
+				const restored = outcome.restored;
 				// Native hosts alias restoration to their telemetry pipeline. Register
 				// the shared poster stage too; Web restoration already registers it.
 				if (mediaInputSourceAdapter.prepareWorkerSource)

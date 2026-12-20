@@ -1,5 +1,6 @@
 import type { EditorCore } from "@/core";
 import { startupTimer } from "@/lib/plugins/startup-timing";
+import { reportProjectLoadingProgress } from "@/lib/project/loading-progress";
 import type {
 	TProject,
 	TProjectMetadata,
@@ -158,6 +159,8 @@ export class ProjectManager {
 	private pendingTimelineViewState: TTimelineViewState | null = null;
 	private exitPromise: Promise<void> | null = null;
 	private exitPreparationPromise: Promise<void> | null = null;
+	private pendingCoverCheckProjectId: string | null = null;
+	private pendingCoverClearSaveProjectId: string | null = null;
 	private migrationState: MigrationState = {
 		isMigrating: false,
 		fromVersion: null,
@@ -277,6 +280,7 @@ export class ProjectManager {
 		}
 
 		this.editor.save.pause();
+		reportProjectLoadingProgress("Checking storage migrations...");
 		await startupTimer.measure("restore.storage-migrations", () =>
 			this.ensureStorageMigrations(),
 		);
@@ -291,12 +295,14 @@ export class ProjectManager {
 		if (previousProjectId) releaseProjectLutAssets(previousProjectId);
 
 		try {
+			reportProjectLoadingProgress("Reading project document...");
 			const result = await storageService.loadProject({ id });
 			if (!result) {
 				throw new Error(`Project with id ${id} not found`);
 			}
 
 			const project = result.project;
+			reportProjectLoadingProgress("Loading LUT assets...");
 			await loadProjectLutAssets({ projectId: id }).catch((error) =>
 				console.error(`Failed to load LUT assets for project ${id}`, error),
 			);
@@ -316,36 +322,39 @@ export class ProjectManager {
 				this.editor.media.loadProjectMedia({ projectId: id }),
 			);
 
-			await loadFonts({
-				families: [
-					...new Set(
-						(project.scenes ?? []).flatMap((scene) =>
-							getElementFontFamilies({ tracks: scene.tracks }),
-						),
+			const fontFamilies = [
+				...new Set(
+					(project.scenes ?? []).flatMap((scene) =>
+						getElementFontFamilies({ tracks: scene.tracks }),
 					),
-				],
-			});
+				),
+			];
+			if (fontFamilies.length > 0) {
+				void loadFonts({ families: fontFamilies })
+					.then(() => {
+						if (this.active?.metadata.id === id && !this.isExiting) {
+							this.editor.renderer.invalidate();
+						}
+					})
+					.catch((error) => {
+						console.warn("Failed to preload project fonts:", error);
+					});
+			}
 
 			const hasTimelineVideo =
 				collectTimelineVideoMediaIds(this.editor.scenes.getActiveScene().tracks)
 					.size > 0;
-			if (
-				(!project.metadata.thumbnail ||
-					(await isBlankProjectThumbnail(project.metadata.thumbnail))) &&
-				hasTimelineVideo
-			) {
-				try {
-					await this.saveCurrentProject();
-				} catch (error) {
-					console.error("Failed to generate project thumbnail:", error);
-				}
-			} else if (!hasTimelineVideo && project.metadata.thumbnail) {
+			this.pendingCoverCheckProjectId = null;
+			this.pendingCoverClearSaveProjectId = null;
+			if (hasTimelineVideo) {
+				this.pendingCoverCheckProjectId = id;
+			} else if (project.metadata.thumbnail) {
 				this.active = {
 					...this.active,
 					metadata: { ...this.active.metadata, thumbnail: undefined },
 				};
 				this.notify();
-				await this.saveCurrentProject();
+				this.pendingCoverClearSaveProjectId = id;
 			}
 
 			// Undo history belongs to the newly opened Session. The saved canonical
@@ -372,6 +381,42 @@ export class ProjectManager {
 			this.isLoading = false;
 			this.notify();
 			this.editor.save.resume();
+		}
+	}
+
+	async refreshProjectCoverIfNeeded(projectId: string): Promise<void> {
+		const needsCoverCheck = this.pendingCoverCheckProjectId === projectId;
+		const needsClearSave = this.pendingCoverClearSaveProjectId === projectId;
+		if (!needsCoverCheck && !needsClearSave) return;
+		if (needsCoverCheck) this.pendingCoverCheckProjectId = null;
+		if (needsClearSave) this.pendingCoverClearSaveProjectId = null;
+		const active = this.active;
+		if (!active || active.metadata.id !== projectId || this.isExiting) return;
+		if (needsClearSave) {
+			try {
+				await this.saveCurrentProject();
+			} catch (error) {
+				console.error("Failed to clear stale project thumbnail:", error);
+			}
+			return;
+		}
+		const activeScene = this.editor.scenes.getActiveSceneOrNull();
+		if (
+			!activeScene ||
+			collectTimelineVideoMediaIds(activeScene.tracks).size === 0
+		) {
+			return;
+		}
+		if (
+			!active.metadata.thumbnail ||
+			(await isBlankProjectThumbnail(active.metadata.thumbnail))
+		) {
+			if (this.active?.metadata.id !== projectId || this.isExiting) return;
+			try {
+				await this.saveCurrentProject();
+			} catch (error) {
+				console.error("Failed to generate project thumbnail:", error);
+			}
 		}
 	}
 

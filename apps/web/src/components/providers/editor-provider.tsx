@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { EditorCore } from "@/core";
@@ -37,6 +37,14 @@ import { featureRegistry } from "@/lib/plugins/registry";
 import { projectDecodePreferenceForMedia } from "@/lib/codecs/project-codec-policy";
 import { probeVideoCodec } from "@/lib/media/mediabunny";
 import { PanoramaSphereProvider } from "@/components/editor/panels/preview/panorama-sphere-context";
+import {
+	formatLoadingItemLabel,
+	getLatestProjectLoadingProgress,
+	mapWithConcurrency,
+	reportProjectLoadingProgress,
+	resetProjectLoadingProgress,
+	subscribeProjectLoadingProgress,
+} from "@/lib/project/loading-progress";
 
 interface EditorProviderProps {
 	projectId: string;
@@ -69,6 +77,11 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 	]);
 	const router = useRouter();
 	const [isLoading, setIsLoading] = useState(true);
+	const loadingDetail = useSyncExternalStore(
+		subscribeProjectLoadingProgress,
+		getLatestProjectLoadingProgress,
+		() => null,
+	);
 	const [error, setError] = useState<string | null>(null);
 	const { setLoadingProject } = useKeybindingsStore();
 	const headlessLeaseRef = useRef<RuntimeEngineLease | null>(null);
@@ -83,6 +96,7 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 
 	useEffect(() => {
 		let cancelled = false;
+		resetProjectLoadingProgress();
 		const editor = EditorCore.getInstance();
 		const unsubscribeGpuAvailability = subscribeGpuAvailability(() => {
 			if (getCurrentPlatform() !== "android") {
@@ -95,9 +109,13 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 			try {
 				setIsLoading(true);
 				setError(null);
-				await startupTimer.measure("editor.gpu", initializeGpuRenderer);
-				if (cancelled) return;
-				console.log("[editor-provider] initializeGpuRenderer done");
+				reportProjectLoadingProgress(
+					"Initializing GPU and project preflight...",
+				);
+				const gpuPromise = startupTimer.measure(
+					"editor.gpu",
+					initializeGpuRenderer,
+				);
 				const emptyProject = await startupTimer.measure(
 					"project.preflight",
 					() => storageService.canDeferEmptyProjectPlugins(projectId),
@@ -108,6 +126,9 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 				);
 				if (cancelled) return;
 				console.log("[editor-provider] ensureRegistries done");
+				await gpuPromise;
+				if (cancelled) return;
+				console.log("[editor-provider] initializeGpuRenderer done");
 				editor.renderer.setDegraded(
 					!isGpuAvailable() && getCurrentPlatform() !== "android",
 				);
@@ -118,43 +139,87 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 				if (cancelled) return;
 				const project = editor.project.getActive();
 				const storedAssets = editor.media.getAssets();
-				const assets: typeof storedAssets = [];
-				for (const asset of storedAssets) {
-					if (cancelled) return;
-					if (asset.type !== "video" || asset.videoCodec) {
-						assets.push(asset);
-						continue;
-					}
-					try {
-						const videoCodec = await probeVideoCodec(asset.source);
-						assets.push(videoCodec ? { ...asset, videoCodec } : asset);
-					} catch (error) {
-						console.debug(
-							"[editor-provider] legacy media codec probe skipped:",
-							error,
+				const unprobedCount = storedAssets.filter(
+					(asset) => asset.type === "video" && !asset.videoCodec,
+				).length;
+				let probedCount = 0;
+				const assets = await mapWithConcurrency(
+					storedAssets,
+					4,
+					async (asset) => {
+						if (cancelled) return asset;
+						if (asset.type !== "video" || asset.videoCodec) {
+							return asset;
+						}
+						probedCount++;
+						const label = formatLoadingItemLabel(asset.name, asset.id);
+						reportProjectLoadingProgress(
+							`Probing video codec: ${label} (${probedCount}/${unprobedCount})`,
 						);
-						assets.push(asset);
-					}
-				}
+						try {
+							const videoCodec = await probeVideoCodec(asset.source);
+							return videoCodec ? { ...asset, videoCodec } : asset;
+						} catch (error) {
+							console.debug(
+								"[editor-provider] legacy media codec probe skipped:",
+								error,
+							);
+							return asset;
+						}
+					},
+					{ isCancelled: () => cancelled },
+				);
+				if (cancelled) return;
+				reportProjectLoadingProgress("Preparing project document...");
 				const document = await startupTimer.measure(
 					"project.headless-document",
 					() =>
 						projectToHeadlessDocument(project, getCurrentPlatform(), assets),
 				);
 				if (cancelled) return;
-				const media: MediaSourceDescriptor[] = [];
-				for (const asset of assets) {
-					const source = asset.source;
-					const workerLocator =
+				const workerLocatorByPath = new Map<
+					string,
+					Promise<string | undefined>
+				>();
+				const totalLocators = assets.filter(
+					({ source }) =>
 						source.kind === "native-path" ||
-						source.kind === "app-container-path"
-							? await startupTimer.measure("project.worker-locator", () =>
-									mediaInputSourceAdapter.prepareWorkerSource?.(source.path),
-								)
-							: undefined;
-					if (cancelled) return;
-					media.push(mediaAssetToDescriptor(projectId, asset, workerLocator));
-				}
+						source.kind === "app-container-path",
+				).length;
+				let preparedLocators = 0;
+				const media = await mapWithConcurrency(
+					assets,
+					8,
+					async (asset): Promise<MediaSourceDescriptor> => {
+						const source = asset.source;
+						let workerLocator: string | undefined;
+						if (
+							(source.kind === "native-path" ||
+								source.kind === "app-container-path") &&
+							mediaInputSourceAdapter.prepareWorkerSource
+						) {
+							const prepare = mediaInputSourceAdapter.prepareWorkerSource.bind(
+								mediaInputSourceAdapter,
+							);
+							let pending = workerLocatorByPath.get(source.path);
+							if (!pending) {
+								preparedLocators++;
+								const label = formatLoadingItemLabel(asset.name, asset.id);
+								reportProjectLoadingProgress(
+									`Preparing media source: ${label} (${preparedLocators}/${totalLocators})`,
+								);
+								pending = startupTimer.measure("project.worker-locator", () =>
+									prepare(source.path),
+								);
+								workerLocatorByPath.set(source.path, pending);
+							}
+							workerLocator = await pending;
+						}
+						return mediaAssetToDescriptor(projectId, asset, workerLocator);
+					},
+					{ isCancelled: () => cancelled },
+				);
+				if (cancelled) return;
 				const codecPreference = projectDecodePreferenceForMedia({
 					platform: getCurrentPlatform(),
 					media: assets.map((asset) => ({ videoCodec: asset.videoCodec })),
@@ -164,6 +229,9 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 					featureRegistry.getCodecBackendRouter().getSnapshot().decode
 						.selected !== codecPreference
 				) {
+					reportProjectLoadingProgress(
+						`Switching decode backend (${codecPreference})...`,
+					);
 					if (
 						!(await featureRegistry.selectCodecBackend(
 							"decode",
@@ -189,6 +257,7 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 					}),
 				);
 				if (!acquisition) return;
+				reportProjectLoadingProgress("Verifying project scenes...");
 				await startupTimer.measure("editor.repair", () =>
 					editor.scenes.repairScenes(),
 				);
@@ -199,6 +268,7 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 					console.error("[plugins] background activation failed:", error),
 				);
 				loadFontAtlas();
+				void editor.project.refreshProjectCoverIfNeeded(projectId);
 			} catch (err) {
 				if (cancelled) return;
 
@@ -265,14 +335,7 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 	}
 
 	if (isLoading) {
-		return (
-			<div className="bg-background flex h-screen w-screen items-center justify-center">
-				<div className="flex flex-col items-center gap-4">
-					<Loader2 className="text-muted-foreground size-8 animate-spin" />
-					<p className="text-muted-foreground text-sm">Loading project...</p>
-				</div>
-			</div>
-		);
+		return <ProjectLoadingScreen detail={loadingDetail} />;
 	}
 
 	if (isExiting || !activeProject) {
@@ -321,4 +384,28 @@ function EditorRuntimeBindings() {
 	useEditorActions();
 	useKeybindingsListener();
 	return null;
+}
+
+export function ProjectLoadingScreen({
+	detail,
+}: {
+	readonly detail: string | null;
+}) {
+	return (
+		<div className="bg-background flex h-screen w-screen items-center justify-center">
+			<div className="flex max-w-md flex-col items-center gap-3 px-6 text-center">
+				<Loader2 className="text-muted-foreground size-8 animate-spin" />
+				<p className="text-muted-foreground text-sm">Loading project...</p>
+				{detail ? (
+					<p
+						data-testid="project-loading-status"
+						aria-live="polite"
+						className="text-muted-foreground/80 max-w-full truncate font-mono text-xs"
+					>
+						{detail}
+					</p>
+				) : null}
+			</div>
+		</div>
+	);
 }

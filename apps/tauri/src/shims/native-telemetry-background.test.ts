@@ -302,3 +302,26 @@ test("fresh imports adopt recognized timestamp anchors without changing restored
 	const ready = await preparedTelemetryMetadata(prepared, legacy, true);
 	expect(ready.gyro).not.toHaveProperty("frameTimestampAnchor");
 });
+
+test("reuses one-shot admission telemetry preparation once without skipping subsequent revalidation", async () => {
+	const item = asset("one-shot-rimv");
+	storedTelemetry();
+	const prepare = spyOn(native, "preparePathTelemetry").mockResolvedValue(
+		prepared,
+	);
+	restores.push(() => prepare.mockRestore());
+
+	native.stashPreparedSourceTelemetry(
+		item.source,
+		"C:/fixture/one-shot-rimv.mp4",
+		prepared,
+	);
+	const firstRestore = await restoreMediaAssetBackgroundTasks(item);
+	expect(firstRestore.telemetryFingerprint).toBe(prepared.token);
+	expect(prepare).not.toHaveBeenCalled();
+
+	// Subsequent restoration on the same source object must re-verify disk identity
+	const secondRestore = await restoreMediaAssetBackgroundTasks(item);
+	expect(secondRestore.telemetryFingerprint).toBe(prepared.token);
+	expect(prepare).toHaveBeenCalledTimes(1);
+});
