@@ -24,6 +24,10 @@ import { featureRegistry } from "./registry";
 import { getCurrentPlatform } from "./platform";
 import { startupTimer } from "./startup-timing";
 import { DEFERRED_PLUGIN_IDS, planPluginActivation } from "./activation-plan";
+import {
+	formatLoadingItemLabel,
+	reportProjectLoadingProgress,
+} from "@/lib/project/loading-progress";
 
 import { applyPluginParams } from "./param-integration";
 
@@ -204,6 +208,7 @@ export function loadPlugins(emptyProject = false): Promise<void> {
 
 async function loadPluginsOnce(emptyProject: boolean): Promise<void> {
 	console.log("[plugins] loading feature modules");
+	reportProjectLoadingProgress("Discovering plugins...");
 	const localPlugins = await startupTimer.measure(
 		"plugins.discovery",
 		discoverLocalPlugins,
@@ -259,6 +264,7 @@ async function activateCandidates(
 	const pending = await loadAndValidateCandidates(
 		candidates,
 		getCurrentPlatform(),
+		selectCodec,
 	);
 	const preflight = preflightCapabilityRequirements(
 		pending.map((candidate) => ({
@@ -291,6 +297,8 @@ async function activateCandidates(
 	);
 	const blocked = [...resolution.blocked];
 	let waiting = [...resolution.ordered];
+	let initializedCount = 0;
+	const totalToInitialize = resolution.ordered.length;
 	while (waiting.length > 0) {
 		const deferred = [] as typeof waiting;
 		let registered = false;
@@ -304,6 +312,16 @@ async function activateCandidates(
 			if (missingFeatures.length > 0 || missingCapabilities.length > 0) {
 				deferred.push(feature);
 				continue;
+			}
+			initializedCount++;
+			if (selectCodec) {
+				const label = formatLoadingItemLabel(
+					feature.candidate.module.name || feature.id,
+					feature.id,
+				);
+				reportProjectLoadingProgress(
+					`Initializing plugin: ${label} (${initializedCount}/${totalToInitialize})`,
+				);
 			}
 			registered =
 				(await startupTimer.measure(
@@ -357,12 +375,14 @@ async function activateCandidates(
 		);
 	}
 
-	if (selectCodec)
+	if (selectCodec) {
+		reportProjectLoadingProgress("Activating codec backend...");
 		await startupTimer.measure("plugins.codec-selection", () =>
 			featureRegistry.initializeCodecBackends(
 				usePreferencesStore.getState().codec,
 			),
 		);
+	}
 
 	mergePluginI18n();
 	mediaFormatRegistry.build();
@@ -375,9 +395,10 @@ async function activateCandidates(
 	}
 }
 
-async function loadAndValidateCandidates(
+export async function loadAndValidateCandidates(
 	candidates: readonly PluginCandidate[],
 	platform: RimeCutPlatform,
+	reportProgress = false,
 ): Promise<
 	Array<{
 		manifest: PluginManifest;
@@ -387,15 +408,13 @@ async function loadAndValidateCandidates(
 		resolveAsset?: PluginAssetResolver;
 	}>
 > {
-	const accepted: Array<{
-		manifest: PluginManifest;
-		module: RimeCutFeatureModule;
-		source: string;
-		providers: readonly CapabilityProvider[];
-		resolveAsset?: PluginAssetResolver;
-	}> = [];
-	const seen = new Set<string>();
-	for (const candidate of candidates) {
+	interface IndexedCandidate {
+		readonly index: number;
+		readonly candidate: PluginCandidate;
+	}
+	const groupsById = new Map<string, IndexedCandidate[]>();
+	for (let index = 0; index < candidates.length; index++) {
+		const candidate = candidates[index];
 		const validation = validatePluginManifest(candidate.manifest);
 		if (!validation.valid) {
 			console.warn(
@@ -412,31 +431,70 @@ async function loadAndValidateCandidates(
 			);
 			continue;
 		}
-		if (seen.has(candidate.manifest.id)) {
-			console.info(
-				`[plugins] ignoring lower-priority duplicate "${candidate.manifest.id}" from ${candidate.source}`,
-			);
-			continue;
-		}
-		try {
-			const feature = await startupTimer.measure(
-				"plugins.import",
-				() => candidate.load(),
-				candidate.manifest.id,
-			);
-			seen.add(candidate.manifest.id);
-			accepted.push({
-				manifest: candidate.manifest,
-				module: feature,
-				source: candidate.source,
-				providers: feature.getProviders?.() ?? [],
-				resolveAsset: candidate.resolveAsset,
-			});
-		} catch (error) {
-			console.error(`[plugins] failed to load ${candidate.source}:`, error);
+		const group = groupsById.get(candidate.manifest.id);
+		if (group) {
+			group.push({ index, candidate });
+		} else {
+			groupsById.set(candidate.manifest.id, [{ index, candidate }]);
 		}
 	}
-	return accepted;
+
+	const totalGroups = groupsById.size;
+	let completedGroups = 0;
+	const resolved = await Promise.all(
+		Array.from(groupsById.entries(), async ([manifestId, group]) => {
+			if (reportProgress) {
+				reportProjectLoadingProgress(
+					`Loading plugin: ${manifestId} (${completedGroups + 1}/${totalGroups})`,
+				);
+			}
+			for (let pos = 0; pos < group.length; pos++) {
+				const { index, candidate } = group[pos];
+				try {
+					const feature = await startupTimer.measure(
+						"plugins.import",
+						() => candidate.load(),
+						candidate.manifest.id,
+					);
+					for (let rest = pos + 1; rest < group.length; rest++) {
+						const duplicate = group[rest].candidate;
+						console.info(
+							`[plugins] ignoring lower-priority duplicate "${duplicate.manifest.id}" from ${duplicate.source}`,
+						);
+					}
+					completedGroups++;
+					if (reportProgress) {
+						const label = formatLoadingItemLabel(
+							feature.name || manifestId,
+							manifestId,
+						);
+						reportProjectLoadingProgress(
+							`Loaded plugin: ${label} (${completedGroups}/${totalGroups})`,
+						);
+					}
+					return {
+						index,
+						accepted: {
+							manifest: candidate.manifest,
+							module: feature,
+							source: candidate.source,
+							providers: feature.getProviders?.() ?? [],
+							resolveAsset: candidate.resolveAsset,
+						},
+					};
+				} catch (error) {
+					console.error(`[plugins] failed to load ${candidate.source}:`, error);
+				}
+			}
+			completedGroups++;
+			return null;
+		}),
+	);
+
+	return resolved
+		.filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+		.sort((a, b) => a.index - b.index)
+		.map((entry) => entry.accepted);
 }
 
 function mergePluginI18n(): void {

@@ -5,7 +5,11 @@ import { remove } from "@tauri-apps/plugin-fs";
 import { writeToTemp } from "./native-file-source";
 import { isRecordingSource } from "./recording-source";
 import { invokeCommand as invokeHostCommand } from "../tauri/commands";
-import { preparePathTelemetry, telemetrySourcePath } from "./native-telemetry";
+import {
+	preparePathTelemetry,
+	stashPreparedSourceTelemetry,
+	telemetrySourcePath,
+} from "./native-telemetry";
 
 let workerInvoke:
 	| (<T>(command: string, payload?: Record<string, unknown>) => Promise<T>)
@@ -52,7 +56,12 @@ export const mediaInputSourceAdapter: MediaInputSourceAdapter = {
 		const path = telemetrySourcePath(source);
 		if (!path)
 			throw new Error("Native telemetry preparation requires a local source");
-		await preparePathTelemetry(path, requiredBrand, invokeCommand);
+		const prepared = await preparePathTelemetry(
+			path,
+			requiredBrand,
+			invokeCommand,
+		);
+		stashPreparedSourceTelemetry(source, path, prepared);
 	},
 	setWorkerInvoke(invoke) {
 		workerInvoke = invoke;

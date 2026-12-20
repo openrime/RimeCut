@@ -20,8 +20,8 @@ Plugin code executes in the same realm as the host, not a security sandbox; UI/W
 ## Candidate Priority and Loading Stages
 
 Candidate order in [loader.ts](loader.ts) is bundled → local discovery → static; an already loaded copy with the same manifest ID takes precedence.
-Invalid manifests/unsupported platforms are skipped first; module load failures do not mark seen, permitting later candidates with the same ID.
-Successful load immediately marks seen; if capability preflight later rejects it, a lower-priority same-ID candidate is not enabled automatically.
+Invalid manifests/unsupported platforms are skipped first; distinct manifest IDs import their candidate modules concurrently, while candidates sharing a manifest ID try `load()` sequentially in priority order so module load failures fall through to lower-priority same-ID candidates and accepted modules reassemble in original declaration order.
+Successful load immediately wins its manifest-ID group; if capability preflight later rejects it, a lower-priority same-ID candidate is not enabled automatically. Foreground plugin imports and `featureRegistry.register` initialization steps publish plugin labels and `(current/total)` counts to the project-loading progress channel.
 Candidate priority and runtime registration ID conflict are separate stages, not later loads overwriting earlier ones.
 `NEXT_PUBLIC_DISABLE_PLUGINS` retains Web codec/GPU static candidates and disables local/optional static lists; explicit bundled lists still precede them.
 This provides a baseline, not a promise that all NN/compute features remain after optional modules are disabled.
@@ -57,7 +57,7 @@ unregister attempts dispose, then removes handlers, capabilities, owned codec ba
 ## UI and Worker Realms
 
 [plugin-candidates.ts](plugin-candidates.ts) declares optional loadWorker; successful main-thread loading does not mean the Worker registry or module instance exists in sync.
-[worker-panorama-provider.ts](../headless/worker-panorama-provider.ts) loads only stitch candidates with loadWorker, serving worker placement and available modes through initWorker/assets.
+[worker-panorama-provider.ts](../headless/worker-panorama-provider.ts) loads only stitch candidates with loadWorker concurrently while preserving candidate priority order, serving worker placement and available modes through initWorker/assets; Web and Tauri headless Workers initialize their Gyro and Panorama Worker provider sets in parallel.
 The runtime starts after the native bridge is installed and resets when compositor changes; implicit state from an old GPU store cannot be reused.
 [worker-gyro-provider.ts](../headless/worker-gyro-provider.ts) is an exception: it filters pipelines by two capabilities then calls load, rather than uniformly requiring loadWorker.
 It requires fusion/filter to share providerId and methodCatalog and support Worker; on failure it attempts dispose and continues, throwing if all fail.

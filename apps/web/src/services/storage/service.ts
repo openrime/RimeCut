@@ -18,6 +18,7 @@ import { mediaInputSourceAdapter } from "@/lib/media/input-source";
 import { loadTelemetryMeta } from "@rimecut/media-telemetry";
 import { IndexedDBAdapter } from "./indexeddb-adapter";
 import { OPFSAdapter } from "./opfs-adapter";
+import { mapWithConcurrency } from "@/lib/project/loading-progress";
 import {
 	type StorageCapacityCheckResult,
 	StorageQuotaExceededError,
@@ -657,16 +658,11 @@ class StorageService {
 		});
 
 		const mediaIds = await mediaMetadataAdapter.list();
-		const mediaItems: MediaAsset[] = [];
+		const loaded = await mapWithConcurrency(mediaIds, 8, (id) =>
+			this.loadMediaAsset({ projectId, id }),
+		);
 
-		for (const id of mediaIds) {
-			const item = await this.loadMediaAsset({ projectId, id });
-			if (item) {
-				mediaItems.push(item);
-			}
-		}
-
-		return mediaItems;
+		return loaded.filter((item): item is MediaAsset => item !== null);
 	}
 
 	async deleteMediaAsset({

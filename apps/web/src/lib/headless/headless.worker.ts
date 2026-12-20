@@ -36,28 +36,29 @@ self.onmessage = async (event) => {
 				"web-worker.dynamic-imports",
 				() => modulesPromise,
 			);
-			const gyroProviderModule = await startupTimer.measure(
-				"web-worker.gyro-providers",
-				loadWorkerGyroProviders,
-			);
-			const panoramaProviderModule = await startupTimer.measure(
-				"web-worker.panorama-providers",
-				() =>
-					loadWorkerPanoramaProviders({
-						reportTelemetry: (telemetry) =>
-							self.postMessage({
-								kind: "panorama-runtime-telemetry",
-								telemetry,
-							}),
-						nativeBinarySupported: binaryHostPlatform !== undefined,
-						platform: binaryHostPlatform,
-					}),
-			);
-			const engine = await startupTimer.measure("web-worker.host-engine", () =>
-				createWorkerHostEngine({
-					createExportAudio: createWorkerExportAudioFactory(self),
-				}),
-			);
+			const [gyroProviderModule, panoramaProviderModule, engine] =
+				await Promise.all([
+					startupTimer.measure(
+						"web-worker.gyro-providers",
+						loadWorkerGyroProviders,
+					),
+					startupTimer.measure("web-worker.panorama-providers", () =>
+						loadWorkerPanoramaProviders({
+							reportTelemetry: (telemetry) =>
+								self.postMessage({
+									kind: "panorama-runtime-telemetry",
+									telemetry,
+								}),
+							nativeBinarySupported: binaryHostPlatform !== undefined,
+							platform: binaryHostPlatform,
+						}),
+					),
+					startupTimer.measure("web-worker.host-engine", () =>
+						createWorkerHostEngine({
+							createExportAudio: createWorkerExportAudioFactory(self),
+						}),
+					),
+				]);
 			createHeadlessWorkerHandler(self, engine, {
 				gyroProviderModule,
 				panoramaProviderModule,

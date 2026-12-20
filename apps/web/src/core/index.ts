@@ -22,6 +22,7 @@ import { featureRegistry } from "@/lib/plugins/registry";
 import { getCurrentPlatform } from "@/lib/plugins/platform";
 import { bindThumbnailWorkerSession } from "@/services/thumbnail-cache/worker-client";
 import { startupTimer } from "@/lib/plugins/startup-timing";
+import { reportProjectLoadingProgress } from "@/lib/project/loading-progress";
 
 export class EditorCore {
 	private headlessSession: HeadlessSession | null = null;
@@ -172,25 +173,30 @@ export class EditorCore {
 		registerTranscriptionDiagnostics({ diagnostics: this.diagnostics });
 
 		console.log("[core] Calling loadPlugins()");
-		await startupTimer.measure("registries.plugins", () =>
-			loadPlugins(emptyProject),
-		);
-		setPluginDerivedPublisher(applyPluginParams);
-		applyPluginParams();
-		console.log("[core] loadPlugins() finished");
+		const [, jsonTemplates] = await Promise.all([
+			(async () => {
+				await startupTimer.measure("registries.plugins", () =>
+					loadPlugins(emptyProject),
+				);
+				setPluginDerivedPublisher(applyPluginParams);
+				applyPluginParams();
+				console.log("[core] loadPlugins() finished");
+			})(),
+			startupTimer.measure(
+				"registries.builtin-templates",
+				loadBuiltinTemplates,
+			),
+			startupTimer.measure("registries.user-templates", () =>
+				this.templates.loadUserTemplatesFromDB(),
+			),
+		]);
 
-		const jsonTemplates = await startupTimer.measure(
-			"registries.builtin-templates",
-			loadBuiltinTemplates,
-		);
+		reportProjectLoadingProgress("Registering templates...");
 		if (jsonTemplates.length > 0) {
 			this.templates.registerBuiltinTemplates(jsonTemplates);
 		} else {
 			this.templates.registerBuiltinTemplates(getAllBuiltinTemplates());
 		}
-		await startupTimer.measure("registries.user-templates", () =>
-			this.templates.loadUserTemplatesFromDB(),
-		);
 		console.log("[core] ensureRegistries finished");
 	}
 
