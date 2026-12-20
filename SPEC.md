@@ -11,6 +11,8 @@ references: [rimecut-architecture]
 
 ## Product Goals
 
+The Panorama Sphere panel uses a thin, antialiased 30° graticule to distinguish orientation: the equator and 0° meridian are red, and all other latitude/longitude lines, including the 180° meridian, are yellow. Both colors overlay the shaded sphere at 50% opacity, with red taking precedence at grid intersections. The forward marker and output-camera footprint remain visible above the grid in the shared Web/Tauri rendering path.
+
 The shared Web/Tauri theme toggle shows the action for the effective appearance: a moon in light mode switches to dark, and a sun in dark mode switches to light. Its accessible name follows that action, including when the preference follows the system. Initial server rendering and client hydration use the same markup so saved dark preferences do not cause theme-control hydration mismatches.
 
 Project canvas settings offer a 3:4 portrait preset at 1080×1440. Saved templates also accept 3:4, and template preview and instantiation resolve that ratio to the same canvas dimensions.
