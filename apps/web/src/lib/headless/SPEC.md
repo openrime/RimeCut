@@ -82,7 +82,7 @@ Failure/cancellation cleans partial resources and attempts deletion of uncommitt
 
 All items below are reading evidence; tests were not run in this review and do not represent cross-platform real-media verification.
 - [runtime-session-acquisition.test.ts](runtime-session-acquisition.test.ts): late sessions are not published; lease release is awaited despite release failure.
-- [worker-adapter.test.ts](worker-adapter.test.ts): startup errors, surface replacement, dispose, relay error codes, and export cancellation entry points.
+- [worker-adapter.test.ts](worker-adapter.test.ts): startup errors, surface replacement, dispose, relay error codes, export cancellation, and asynchronous `panorama-sphere-frame` Worker capture/subscription entry points using an explicitly injected `panoramaProviderModule` without relying on ambient global provider initialization.
 - [worker-host-engine.test.ts](worker-host-engine.test.ts): canonical edit, atomic transaction, and history replay wiring entry points.
 - [portable-frame-materialize.test.ts](__tests__/portable-frame-materialize.test.ts): binary upload, caching, failure release, and scope cleanup.
 - [worker-exporter.test.ts](worker-exporter.test.ts): pool restrictions, initialization failure, early cancellation, revision binding, and terminal-state consistency.

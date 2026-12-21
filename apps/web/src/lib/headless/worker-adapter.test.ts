@@ -31,6 +31,8 @@ import type { RenderPrepareContext } from "@rimecut/api";
 import {
 	clearPanoramaRuntimeTelemetry,
 	getPanoramaRuntimeTelemetrySnapshot,
+	PANORAMA_OUTPUT_CAMERA_CONTRACT,
+	type PanoramaStitchProvider,
 	type PanoramaStitchRuntime,
 } from "@rimecut/panorama-contract";
 import { directPanoramaStitchProvider } from "@rimecut/provider-panorama-direct";
@@ -496,8 +498,45 @@ test("panorama sphere bitmap completion never gates Worker preview render", asyn
 				}
 			},
 		} as never;
+		const testDirectProvider: PanoramaStitchProvider = {
+			outputCameraContract: PANORAMA_OUTPUT_CAMERA_CONTRACT,
+			id: "test-direct",
+			label: "Test Direct",
+			stitchModes: ["direct"],
+			createCalibration: () => ({
+				kind: "equirectangular",
+				packed: [],
+			}),
+			registerShaders: () => [],
+			buildStitchPasses: (projection) => [
+				{
+					shader: "test-panorama-direct",
+					packedParams: [projection.fov],
+					packedCalibration: [],
+				},
+			],
+			buildRenderFrame: (frame) => ({
+				passes: [
+					{
+						shader: "test-panorama-direct",
+						packedParams: [frame.projection.fov],
+						packedCalibration: [],
+					},
+				],
+			}),
+		};
 		const engine = createInMemoryEngine();
-		createHeadlessWorkerHandler(scope, engine, {
+		const cleanup = createHeadlessWorkerHandler(scope, engine, {
+			panoramaProviderModule: {
+				modes: new Map([
+					["direct", { provider: testDirectProvider, runtime: null }],
+				]),
+				providers: [testDirectProvider],
+				shaders: [],
+				initializeRuntimes: async () => undefined,
+				resetRuntimes: async () => undefined,
+				dispose: async () => undefined,
+			},
 			createCompositor: async () => ({
 				initialize: async () => undefined,
 				provider: () => provider,
@@ -510,117 +549,121 @@ test("panorama sphere bitmap completion never gates Worker preview render", asyn
 				},
 			}),
 		});
-		const send = async (id: number, method: string, payload: unknown) => {
-			const start = responses.length;
-			await scope.onmessage?.({
-				data: { id, method, payload },
-			} as MessageEvent);
-			return responses
-				.slice(start)
-				.find(
+		try {
+			const send = async (id: number, method: string, payload: unknown) => {
+				const start = responses.length;
+				await scope.onmessage?.({
+					data: { id, method, payload },
+				} as MessageEvent);
+				return responses
+					.slice(start)
+					.find(
+						(entry) =>
+							typeof entry === "object" &&
+							entry !== null &&
+							"kind" in entry &&
+							entry.kind === "response",
+					) as { ok: boolean; value?: unknown };
+			};
+			const panoElement = videoElement({
+				id: "pano-clip",
+				mediaId: "pano-media",
+				params: {
+					"panorama.mode": "little-planet",
+					"panorama.fov": 110,
+					"panorama.distortion": 0.5,
+					"panorama.pan": 0,
+					"panorama.tilt": 0,
+					"panorama.roll": 0,
+				},
+			});
+			const panoScene = sceneWithTracks({ mainElements: [panoElement] });
+			const seed: ProjectDocument = {
+				...cleanupDocument,
+				scenes: [
+					{
+						...cleanupDocument.scenes[0],
+						sceneId: panoScene.id,
+						payload: panoScene as never,
+					},
+				],
+			};
+			const panoSource = {
+				mediaId: "pano-media",
+				kind: "native-path" as const,
+				locator: "/tmp/pano.mp4",
+				telemetry: {
+					type: "video",
+					width: 2048,
+					height: 1024,
+					panoramic: {
+						projection: "equirectangular",
+						needsStitching: false,
+					},
+				},
+			};
+			const opened = await send(1, "openSession", { document: seed });
+			const sessionId = (opened.value as { sessionId: string }).sessionId;
+			await send(2, "openMedia", { sessionId, source: panoSource });
+			await send(3, "attachSurface", {
+				sessionId,
+				surface: {
+					surfaceId: "preview",
+					kind: "offscreen-canvas",
+					width: 320,
+					height: 180,
+					version: 1,
+				},
+				canvas: {} as OffscreenCanvas,
+			});
+			const sphereRequest = {
+				trackId: panoScene.tracks.main.id,
+				elementId: "pano-clip",
+				mediaId: "pano-media",
+				namespace: "sphere-inspector:1:",
+				width: 192,
+				height: 192,
+			};
+			// `spherePending` is intentionally unresolved here: `render` must still
+			// resolve immediately after synchronous GPU submission without stalling.
+			const rendered = await send(4, "render", {
+				sessionId,
+				surfaceId: "preview",
+				sceneId: panoScene.id,
+				timeMicroseconds: 0,
+				width: 320,
+				height: 180,
+				sources: [panoSource],
+				panoramaSphere: sphereRequest,
+			});
+			expect(rendered).toMatchObject({ ok: true });
+			expect(rendered.value).not.toHaveProperty("panoramaSphere");
+			expect(events).toEqual(["preview:render", "sphere:submit"]);
+			expect(
+				responses.some(
 					(entry) =>
 						typeof entry === "object" &&
 						entry !== null &&
 						"kind" in entry &&
-						entry.kind === "response",
-				) as { ok: boolean; value?: unknown };
-		};
-		const panoElement = videoElement({
-			id: "pano-clip",
-			mediaId: "pano-media",
-			params: {
-				"panorama.mode": "little-planet",
-				"panorama.fov": 110,
-				"panorama.distortion": 0.5,
-				"panorama.pan": 0,
-				"panorama.tilt": 0,
-				"panorama.roll": 0,
-			},
-		});
-		const panoScene = sceneWithTracks({ mainElements: [panoElement] });
-		const seed: ProjectDocument = {
-			...cleanupDocument,
-			scenes: [
-				{
-					...cleanupDocument.scenes[0],
-					sceneId: panoScene.id,
-					payload: panoScene as never,
-				},
-			],
-		};
-		const panoSource = {
-			mediaId: "pano-media",
-			kind: "native-path" as const,
-			locator: "/tmp/pano.mp4",
-			telemetry: {
-				type: "video",
-				width: 2048,
-				height: 1024,
-				panoramic: {
-					projection: "equirectangular",
-					needsStitching: false,
-				},
-			},
-		};
-		const opened = await send(1, "openSession", { document: seed });
-		const sessionId = (opened.value as { sessionId: string }).sessionId;
-		await send(2, "openMedia", { sessionId, source: panoSource });
-		await send(3, "attachSurface", {
-			sessionId,
-			surface: {
-				surfaceId: "preview",
-				kind: "offscreen-canvas",
-				width: 320,
-				height: 180,
-				version: 1,
-			},
-			canvas: {} as OffscreenCanvas,
-		});
-		const sphereRequest = {
-			trackId: panoScene.tracks.main.id,
-			elementId: "pano-clip",
-			mediaId: "pano-media",
-			namespace: "sphere-inspector:1:",
-			width: 192,
-			height: 192,
-		};
-		// `spherePending` is intentionally unresolved here: `render` must still
-		// resolve immediately after synchronous GPU submission without stalling.
-		const rendered = await send(4, "render", {
-			sessionId,
-			surfaceId: "preview",
-			sceneId: panoScene.id,
-			timeMicroseconds: 0,
-			width: 320,
-			height: 180,
-			sources: [panoSource],
-			panoramaSphere: sphereRequest,
-		});
-		expect(rendered).toMatchObject({ ok: true });
-		expect(rendered.value).not.toHaveProperty("panoramaSphere");
-		expect(events).toEqual(["preview:render", "sphere:submit"]);
-		expect(
-			responses.some(
-				(entry) =>
-					typeof entry === "object" &&
-					entry !== null &&
-					"kind" in entry &&
-					entry.kind === "panorama-sphere-frame",
-			),
-		).toBe(false);
+						entry.kind === "panorama-sphere-frame",
+				),
+			).toBe(false);
 
-		spherePending.resolve(bitmap);
-		await new Promise((resolve) => setTimeout(resolve, 0));
-		expect(responses).toContainEqual(
-			expect.objectContaining({
-				kind: "panorama-sphere-frame",
-				sessionId,
-				surfaceId: "preview",
-				request: sphereRequest,
-				result: { bitmap, fov: 110 },
-			}),
-		);
-		await send(5, "dispose", sessionId);
+			spherePending.resolve(bitmap);
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			expect(responses).toContainEqual(
+				expect.objectContaining({
+					kind: "panorama-sphere-frame",
+					sessionId,
+					surfaceId: "preview",
+					request: sphereRequest,
+					result: { bitmap, fov: 110 },
+				}),
+			);
+			await send(5, "dispose", sessionId);
+		} finally {
+			await cleanup();
+		}
 	} finally {
 		sampleSpy.mockRestore();
 		if (originalImageBitmap) {
