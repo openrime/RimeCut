@@ -1,9 +1,11 @@
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { tempDir } from "@tauri-apps/api/path";
 import { mediaFormatRegistry } from "@/lib/plugins/format-registry";
+import { invokeCommand } from "./commands";
 
 declare const __TAURI_PLATFORM__: string;
 const IS_IOS = __TAURI_PLATFORM__ === "ios";
+const IS_ANDROID = __TAURI_PLATFORM__ === "android";
 
 const AUDIO_FILTERS = [
 	{ name: "Audio", extensions: ["mp3", "wav", "ogg", "aac", "flac"] },
@@ -101,6 +103,29 @@ export async function saveExportDialog(
 			document.body.dataset.testExportPath = outputPath;
 		}
 		return outputPath;
+	}
+	if (IS_ANDROID) {
+		const normalizedImageExt = imageExtension?.toLowerCase();
+		const mimeType = normalizedImageExt
+			? normalizedImageExt === "jpg" || normalizedImageExt === "jpeg"
+				? "image/jpeg"
+				: `image/${normalizedImageExt}`
+			: "video/mp4";
+		try {
+			return await invokeCommand<string>("android_pick_export", {
+				defaultName,
+				mimeType,
+			});
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			if (
+				message.includes("export target cancelled") ||
+				message.includes("stale activity callback")
+			) {
+				return null;
+			}
+			throw error;
+		}
 	}
 	return save({
 		defaultPath: defaultName,

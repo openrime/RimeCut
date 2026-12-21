@@ -16,6 +16,7 @@ import {
 	createWebCodecRuntime,
 } from "./provider-runtime";
 import { createPublicExportFallback } from "./public-export-fallback";
+import { createTauriExportAudioBridge } from "./native-export-audio";
 import { createRelayHost } from "./relay-host";
 import { invokeNative, invokeNativeBinary } from "../tauri/native-plugin";
 import { getCurrentPlatform } from "@/lib/plugins/platform";
@@ -118,7 +119,8 @@ export async function createRuntimeEngine(): Promise<RuntimeEngineLease> {
 			event,
 			(message) => handler(message.payload),
 			event.startsWith("rimecut:headless:worker-provider:") ||
-				event.startsWith("rimecut:headless:worker-open:")
+				event.startsWith("rimecut:headless:worker-open:") ||
+				event.startsWith("rimecut:headless:export-audio:")
 				? { target: { kind: "Webview", label: getCurrentWebview().label } }
 				: undefined,
 		);
@@ -139,6 +141,10 @@ export async function createRuntimeEngine(): Promise<RuntimeEngineLease> {
 					// every decode backend.
 					capabilityFilter: capabilitiesForWebCodec,
 					publicExportFallback: createPublicExportFallback(createPublicRuntime),
+					exportAudioBridge: createTauriExportAudioBridge({
+						invokeRaw: invokeCommand,
+						listen,
+					}),
 				}),
 		);
 		const host = createRelayHost(

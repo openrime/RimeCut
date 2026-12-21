@@ -59,6 +59,7 @@ Relay close rejects pending requests and cleans up local mirrors; it does not it
 ## Export Commit and Errors
 
 The direct adapter polls progress while nonterminal; `start`/`result` determine terminal state, and a transient progress failure does not override the result.
+When `encoderConfig.includeAudio === true` and the active native codec backend advertises `encode.audioMux === true`, [native-export-audio.ts](native-export-audio.ts) opens a job-scoped `createPageExportAudioSource` mixer against the captured invocation document and media descriptors, subscribes to WebView-targeted `rimecut:headless:export-audio:<jobId>` requests, encodes planar `Float32Array` renders into little-endian interleaved `RCA1` binary packets via `headless_complete_export_audio` (or reports `x-audio-error`), forwards `hostAudioChannels` on `headless_export_start`, and disposes the mixer and listener on completion, cancellation, or fallback.
 Only diagnostics with `detail.fallback = public-web` enter the [public export fallback](public-export-fallback.ts).
 Fallback is bound to the document/media sources at invocation time; a revision mismatch fails rather than replacing them with a newer project.
 A successful native pool stage is marked as staging; the public fallback has already written to OPFS and is not staged a second time.

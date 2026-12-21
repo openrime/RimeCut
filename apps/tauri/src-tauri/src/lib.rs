@@ -15,8 +15,8 @@ mod android_io;
 pub mod headless;
 mod native_plugins;
 pub mod plugins;
-pub mod rendering;
 mod recording;
+pub mod rendering;
 mod telemetry;
 
 use rendering::commands;
@@ -275,6 +275,7 @@ pub fn run() {
                 headless::headless_drain_events,
                 headless::headless_register_worker_providers,
                 headless::headless_complete_worker_provider,
+                headless::headless_complete_export_audio,
             ];
             move |invoke| {
                 if invoke.message.command() == "headless_open_session" {

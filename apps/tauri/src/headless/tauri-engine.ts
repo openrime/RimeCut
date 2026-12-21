@@ -26,6 +26,10 @@ import type {
 	TimelineEditResult,
 } from "@rimecut/api/headless";
 import { HEADLESS_API_VERSION } from "@rimecut/api/headless";
+import type {
+	TauriExportAudioBridge,
+	TauriExportAudioLease,
+} from "./native-export-audio";
 import { nativeMediaSource } from "./native-media-source";
 
 export type TauriInvoke = <T>(
@@ -152,6 +156,7 @@ export interface TauriHeadlessEngineOptions {
 	readonly capabilities: readonly CapabilityDescriptor[];
 	readonly listen?: TauriEventListen;
 	readonly publicExportFallback?: TauriPublicExportFallback;
+	readonly exportAudioBridge?: TauriExportAudioBridge;
 	readonly exportTimers?: TauriExportTimers;
 	readonly capabilityFilter?: (
 		capabilities: readonly CapabilityDescriptor[],
@@ -210,6 +215,7 @@ export class TauriHeadlessEngine implements HeadlessEngine {
 			this.listen,
 			() => this.sessions.delete(descriptor.sessionId),
 			this.options.publicExportFallback,
+			this.options.exportAudioBridge,
 			this.options.exportTimers ?? defaultExportTimers,
 		);
 		this.sessions.set(descriptor.sessionId, session);
@@ -245,6 +251,7 @@ class TauriHeadlessSession implements HeadlessSession {
 		private readonly publicExportFallback:
 			| TauriPublicExportFallback
 			| undefined,
+		private readonly exportAudioBridge: TauriExportAudioBridge | undefined,
 		private readonly exportTimers: TauriExportTimers,
 	) {
 		this.descriptor = descriptor;
@@ -446,15 +453,26 @@ class TauriHeadlessSession implements HeadlessSession {
 		let nativeStarted = false;
 		let fallbackJob: ExportJob | null = null;
 		const listeners = new Set<(update: ExportProgressUpdate) => void>();
+		const wantsHostAudio =
+			request.encoderConfig?.includeAudio === true &&
+			this.exportAudioBridge !== undefined &&
+			(this.exportAudioBridge.shouldBind?.() ?? true);
 		// Bind the document and source descriptors at invocation. A fallback
 		// started later must never substitute a newer revision or source set.
-		const capturedDocument = this.publicExportFallback
-			? invoke<ProjectDocument>("headless_snapshot", { sessionId })
-			: null;
+		const capturedDocument =
+			this.publicExportFallback || wantsHostAudio
+				? invoke<ProjectDocument>("headless_snapshot", { sessionId })
+				: null;
 		if (capturedDocument) void capturedDocument.catch(() => undefined);
 		const mediaSources = [...this.mediaSources.values()].map((source) =>
 			structuredClone(source),
 		);
+		let audioLease: TauriExportAudioLease | null = null;
+		const releaseAudioLease = async (): Promise<void> => {
+			const owned = audioLease;
+			audioLease = null;
+			if (owned) await owned.dispose().catch(() => undefined);
+		};
 		const stop = (): void => {
 			stopped = true;
 			this.exportTimers.cancel(pollTimer);
@@ -575,10 +593,34 @@ class TauriHeadlessSession implements HeadlessSession {
 			if (resultPromise) return resultPromise;
 			resultPromise = (async () => {
 				try {
-					status = await invoke<ExportJobStatus>("headless_export_start", {
-						sessionId,
-						request,
-					});
+					if (wantsHostAudio && this.exportAudioBridge && capturedDocument) {
+						const doc = await capturedDocument;
+						const sampleRate =
+							typeof request.encoderConfig?.audioSampleRate === "number"
+								? request.encoderConfig.audioSampleRate
+								: doc.timeline.sampleRate;
+						audioLease = await this.exportAudioBridge.open({
+							sessionId,
+							jobId: request.jobId,
+							sceneId: request.sceneId,
+							sampleRate,
+							document: doc,
+							mediaSources,
+						});
+					}
+					status = await invoke<ExportJobStatus>(
+						"headless_export_start",
+						audioLease
+							? {
+									sessionId,
+									request,
+									hostAudioChannels: audioLease.channels,
+								}
+							: {
+									sessionId,
+									request,
+								},
+					);
 					nativeStarted = true;
 					if (cancelRequested)
 						await invoke<void>("headless_export_cancel", {
@@ -588,8 +630,10 @@ class TauriHeadlessSession implements HeadlessSession {
 					const result = await invoke<ExportResult>("headless_export_result", {
 						jobId: request.jobId,
 					});
-					if (result.status === "failed" && isPublicWebFallback(result.error))
+					if (result.status === "failed" && isPublicWebFallback(result.error)) {
+						await releaseAudioLease();
 						return await runPublicFallback();
+					}
 					notify({
 						...latest,
 						status: result.status,
@@ -613,11 +657,13 @@ class TauriHeadlessSession implements HeadlessSession {
 						});
 					return nativeResult;
 				} catch (error) {
+					await releaseAudioLease();
 					if (isPublicWebFallback(error) && this.publicExportFallback)
 						return await runPublicFallback();
 					publishFailure(error);
 					throw error;
 				} finally {
+					await releaseAudioLease();
 					stop();
 				}
 			})();

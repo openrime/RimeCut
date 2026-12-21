@@ -1,13 +1,24 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import {
+	CODEC_BACKEND_API_VERSION,
+	type CodecBackendExtension,
+	type CodecCapabilities,
+} from "@rimecut/api/plugin";
+import { featureRegistry } from "@/lib/plugins/registry";
 import { probeExportEncoder } from "./availability";
 
 const originalVideoEncoder = globalThis.VideoEncoder;
 
-afterEach(() => {
+afterEach(async () => {
 	Object.defineProperty(globalThis, "VideoEncoder", {
 		configurable: true,
 		value: originalVideoEncoder,
 	});
+	const router = featureRegistry.getCodecBackendRouter();
+	if (router.get("native")) {
+		await router.unregister("native");
+	}
+	await router.selectEncode("web");
 });
 
 describe("probeExportEncoder", () => {
@@ -78,5 +89,79 @@ describe("probeExportEncoder", () => {
 				fps: { numerator: 30, denominator: 1 },
 			}),
 		).toEqual({ status: "unsupported", reason: "probe-failed" });
+	});
+
+	test("uses native capabilities for video-only export and probes WebCodecs fallback when native audioMux is false", async () => {
+		const capabilities: CodecCapabilities = {
+			protocolVersion: 4,
+			platform: "android",
+			decode: {
+				available: true,
+				codecs: ["h264", "hevc"],
+				sourceKinds: ["file", "content-uri"],
+				gpuInterop: "ahardwarebuffer",
+				dualTrack: false,
+			},
+			encode: {
+				available: true,
+				codecs: ["h264"],
+				containers: ["mp4"],
+				audioMux: false,
+				gpuInput: true,
+			},
+		};
+		const nativeBackend: CodecBackendExtension = {
+			id: "native",
+			apiVersion: CODEC_BACKEND_API_VERSION,
+			capabilities: () => capabilities,
+		};
+		const router = featureRegistry.getCodecBackendRouter();
+		expect(router.register(nativeBackend)).toBe(true);
+		expect(await router.selectEncode("native")).toBe(true);
+
+		let webProbeCalls = 0;
+		Object.defineProperty(globalThis, "VideoEncoder", {
+			configurable: true,
+			value: {
+				isConfigSupported: async (config: VideoEncoderConfig) => {
+					webProbeCalls += 1;
+					return { config, supported: config.codec.startsWith("hev1") };
+				},
+			},
+		});
+
+		expect(
+			await probeExportEncoder({
+				format: "mp4",
+				quality: "balanced",
+				width: 1920,
+				height: 1080,
+				fps: { numerator: 30, denominator: 1 },
+				includeAudio: false,
+			}),
+		).toEqual({ status: "available" });
+		expect(
+			await probeExportEncoder({
+				format: "mp4-hevc",
+				quality: "balanced",
+				width: 1920,
+				height: 1080,
+				fps: { numerator: 30, denominator: 1 },
+				includeAudio: false,
+			}),
+		).toEqual({ status: "unsupported", reason: "unavailable" });
+		expect(webProbeCalls).toBe(0);
+
+		expect(
+			await probeExportEncoder({
+				format: "mp4-hevc",
+				quality: "balanced",
+				width: 1920,
+				height: 1080,
+				fps: { numerator: 30, denominator: 1 },
+				includeAudio: true,
+			}),
+		).toEqual({ status: "available" });
+		expect(webProbeCalls).toBe(1);
 	});
 });

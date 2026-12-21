@@ -80,6 +80,7 @@ impl Drop for HostContext {
 }
 
 struct LoadedNativePlugin {
+    capabilities: Value,
     recording: Option<rimecut_plugin_api::recording::RecordingExtensionV1>,
     descriptor: NativePluginDescriptorV4,
     telemetry: Option<rimecut_plugin_api::telemetry::TelemetryExtensionV1>,
@@ -196,23 +197,31 @@ impl NativePluginRegistry {
             load_errors: HashMap::new(),
         };
         let e2e_diagnostics = std::env::var_os("RIMECUT_E2E_WEBDRIVER").is_some();
+        let current_exe = std::env::current_exe().ok();
         for root in plugin_search_paths(app) {
-            let library_paths = native_library_paths(&root);
+            let candidates = discover_native_plugin_candidates(&root, current_exe.as_deref());
             if e2e_diagnostics {
                 eprintln!(
                     "[native-plugins] scanning {}: {} candidate(s)",
                     root.display(),
-                    library_paths.len()
+                    candidates.len()
                 );
             }
-            for library_path in library_paths {
-                let plugin_key = native_plugin_manifest_id(&library_path)
+            for candidate in candidates {
+                let library_path = candidate.library_path;
+                let plugin_key = candidate
+                    .manifest_id
+                    .or_else(|| native_plugin_manifest_id(&library_path))
                     .unwrap_or_else(|| library_path.display().to_string());
                 #[cfg(target_os = "android")]
-                let plugin_root = match native_plugin_root(&library_path) {
-                    Some(root) => root,
-                    None => {
-                        let error = "Android native plugin package root is missing".to_owned();
+                let plugin_root = candidate
+                    .plugin_root
+                    .or_else(|| native_plugin_root(&library_path))
+                    .ok_or_else(|| "Android native plugin package root is missing".to_owned());
+                #[cfg(target_os = "android")]
+                let plugin_root = match plugin_root {
+                    Ok(root) => root,
+                    Err(error) => {
                         registry
                             .load_errors
                             .insert(plugin_key.clone(), error.clone());
@@ -598,6 +607,7 @@ impl NativePluginRegistry {
         self.plugins.insert(
             id.clone(),
             LoadedNativePlugin {
+                capabilities,
                 descriptor,
                 recording,
                 telemetry,
@@ -792,6 +802,12 @@ impl NativePluginRegistry {
                     .map(|error| sanitize_status_detail(error)),
             }
         }
+    }
+
+    pub fn static_capabilities(&self, plugin_id: &str) -> Option<&Value> {
+        self.plugins
+            .get(plugin_id)
+            .map(|plugin| &plugin.capabilities)
     }
 
     pub fn release_texture(&self, texture_id: &str) -> Result<(), String> {
@@ -1378,21 +1394,55 @@ fn validate_binary_payload_abi(abi_version: u32) -> Result<(), String> {
     ))
 }
 
-fn native_library_paths(root: &Path) -> Vec<PathBuf> {
+#[derive(Debug, Clone)]
+struct DiscoveredNativeCandidate {
+    library_path: PathBuf,
+    manifest_id: Option<String>,
+    #[cfg(target_os = "android")]
+    plugin_root: Option<PathBuf>,
+}
+
+fn discover_native_plugin_candidates(
+    root: &Path,
+    current_exe: Option<&Path>,
+) -> Vec<DiscoveredNativeCandidate> {
     let Ok(plugin_directories) = std::fs::read_dir(root) else {
         return Vec::new();
     };
-    let mut paths = plugin_directories
+    let mut candidates = plugin_directories
         .flatten()
-        .filter_map(|plugin_directory| native_library_path(&plugin_directory.path()))
+        .filter_map(|plugin_directory| {
+            resolve_native_plugin_candidate(
+                &plugin_directory.path(),
+                current_exe,
+                cfg!(target_os = "ios"),
+            )
+        })
         .collect::<Vec<_>>();
-    paths.sort();
-    paths
+    candidates.sort_by(|left, right| left.library_path.cmp(&right.library_path));
+    candidates
 }
 
-fn native_library_path(plugin_directory: &Path) -> Option<PathBuf> {
+#[cfg(test)]
+fn native_library_paths(root: &Path) -> Vec<PathBuf> {
+    discover_native_plugin_candidates(root, None)
+        .into_iter()
+        .map(|candidate| candidate.library_path)
+        .collect()
+}
+
+fn resolve_native_plugin_candidate(
+    plugin_directory: &Path,
+    current_exe: Option<&Path>,
+    prefer_ios_framework: bool,
+) -> Option<DiscoveredNativeCandidate> {
     let package = std::fs::read(plugin_directory.join("package.json")).ok()?;
     let package: Value = serde_json::from_slice(&package).ok()?;
+    let manifest_id = package
+        .get("rimecut-plugin")
+        .and_then(|manifest| manifest.get("id"))
+        .and_then(Value::as_str)
+        .map(str::to_owned);
     let artifact = package
         .get("rimecut-native")?
         .get("artifact")?
@@ -1406,8 +1456,92 @@ fn native_library_path(plugin_directory: &Path) -> Option<PathBuf> {
     }) {
         return None;
     }
+    if prefer_ios_framework {
+        if let Some(executable) = current_exe {
+            if let Some(framework_binary) =
+                resolve_ios_embedded_framework_binary(executable, &artifact)
+            {
+                return Some(DiscoveredNativeCandidate {
+                    library_path: framework_binary,
+                    manifest_id,
+                    #[cfg(target_os = "android")]
+                    plugin_root: Some(plugin_directory.to_path_buf()),
+                });
+            }
+        }
+    }
     let path = plugin_directory.join(artifact);
-    (path.is_file() && is_native_library(&path)).then_some(path)
+    (path.is_file() && is_native_library(&path)).then(|| DiscoveredNativeCandidate {
+        library_path: path,
+        manifest_id,
+        #[cfg(target_os = "android")]
+        plugin_root: Some(plugin_directory.to_path_buf()),
+    })
+}
+
+/// On signed iOS device/App Store bundles, `dlopen` is permitted on embedded
+/// signed `.framework` binaries under `<App>.app/Frameworks/<Name>.framework/<Name>`,
+/// whereas loose `.dylib` files in bundle resource directories are rejected by
+/// the iOS sandbox. Check `<exe_dir>/Frameworks/<stem>.framework/<stem>` first.
+fn resolve_ios_embedded_framework_binary(executable: &Path, artifact: &Path) -> Option<PathBuf> {
+    let exe_dir = executable.parent()?;
+    let frameworks_dir = exe_dir.join("Frameworks");
+    let raw_stem = artifact.file_stem()?.to_str()?;
+    if raw_stem.is_empty()
+        || raw_stem.contains(['/', '\\', '.'])
+        || raw_stem.contains(char::is_control)
+    {
+        return None;
+    }
+    let stripped = raw_stem.strip_prefix("lib").filter(|s| !s.is_empty());
+    for candidate_name in stripped.into_iter().chain(std::iter::once(raw_stem)) {
+        let binary = frameworks_dir
+            .join(format!("{candidate_name}.framework"))
+            .join(candidate_name);
+        if binary.is_file() {
+            return Some(binary);
+        }
+    }
+    None
+}
+
+#[cfg(any(target_os = "android", test))]
+fn mark_staged_library_readonly(path: &Path) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o444))
+            .map_err(|error| format!("mark staged library read-only {}: {error}", path.display()))
+    }
+    #[cfg(not(unix))]
+    {
+        let mut permissions = std::fs::metadata(path)
+            .map_err(|error| format!("stat staged library {}: {error}", path.display()))?
+            .permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(path, permissions)
+            .map_err(|error| format!("mark staged library read-only {}: {error}", path.display()))
+    }
+}
+
+#[cfg(any(target_os = "android", test))]
+fn remove_possibly_readonly_file(path: &Path) {
+    if let Ok(metadata) = std::fs::metadata(path) {
+        let mut permissions = metadata.permissions();
+        if permissions.readonly() {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+            }
+            #[cfg(not(unix))]
+            {
+                permissions.set_readonly(false);
+                let _ = std::fs::set_permissions(path, permissions);
+            }
+        }
+    }
+    let _ = std::fs::remove_file(path);
 }
 
 #[cfg(target_os = "android")]
@@ -1431,15 +1565,16 @@ fn prepare_android_native_library(app: &AppHandle, source: &Path) -> Result<Path
     let destination = cache.join(format!("native-codec-{digest_hex}.so"));
     if let Ok(existing) = std::fs::read(&destination) {
         if Sha256::digest(&existing).as_slice() == digest.as_slice() {
+            mark_staged_library_readonly(&destination)?;
             return Ok(destination);
         }
-        let _ = std::fs::remove_file(&destination);
+        remove_possibly_readonly_file(&destination);
     }
     let temporary = cache.join(format!(
         ".native-codec-{digest_hex}-{}.tmp",
         std::process::id()
     ));
-    let _ = std::fs::remove_file(&temporary);
+    remove_possibly_readonly_file(&temporary);
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -1449,6 +1584,9 @@ fn prepare_android_native_library(app: &AppHandle, source: &Path) -> Result<Path
         .and_then(|_| file.sync_all())
         .map_err(|error| format!("sync Android native plugin staging file: {error}"))?;
     drop(file);
+    // Android 14+ (targetSdk >= 34) enforces W^X read-only permissions on
+    // dynamically loaded code files inside app-writable directories.
+    mark_staged_library_readonly(&temporary)?;
     std::fs::rename(&temporary, &destination)
         .map_err(|error| format!("publish Android native plugin artifact: {error}"))?;
     Ok(destination)
@@ -1569,13 +1707,37 @@ fn preload_android_runtime_libraries(
             .filter(|name| !name.as_bytes().is_empty())
             .ok_or_else(|| format!("Android runtimeLibraries[{index}] filename is missing"))?;
         let destination = cache.join(format!("{}-{}", actual_sha, filename.to_string_lossy()));
-        if !destination.is_file() {
-            std::fs::write(&destination, &bytes).map_err(|error| {
+        let needs_stage = match std::fs::read(&destination) {
+            Ok(existing) if format!("{:x}", Sha256::digest(&existing)) == actual_sha => false,
+            Ok(_) => {
+                remove_possibly_readonly_file(&destination);
+                true
+            }
+            Err(_) => true,
+        };
+        if needs_stage {
+            let temporary = cache.join(format!(
+                ".{}-{}-{}.tmp",
+                actual_sha,
+                filename.to_string_lossy(),
+                std::process::id()
+            ));
+            remove_possibly_readonly_file(&temporary);
+            std::fs::write(&temporary, &bytes).map_err(|error| {
                 format!(
                     "stage Android LiteRT runtime {}: {error}",
                     destination.display()
                 )
             })?;
+            mark_staged_library_readonly(&temporary)?;
+            std::fs::rename(&temporary, &destination).map_err(|error| {
+                format!(
+                    "publish Android LiteRT runtime {}: {error}",
+                    destination.display()
+                )
+            })?;
+        } else {
+            mark_staged_library_readonly(&destination)?;
         }
         // SAFETY: the staged runtime was digest-verified and is loaded with
         // global visibility so the tracking plugin's LiteRT symbols resolve.
@@ -2046,7 +2208,7 @@ unsafe extern "C" fn host_render_frame_to_gpu(
                     &target,
                     _width,
                     _height,
-                );
+                )?;
                 Ok(())
             }
             #[cfg(not(target_vendor = "apple"))]
@@ -2093,7 +2255,7 @@ unsafe extern "C" fn host_render_frame_to_gpu(
                     .compositor
                     .render_frame_to_texture(&runtime.context, &frame)
                     .map_err(|error| error.to_string())?;
-                texture_bridge::blit_to_texture(
+                let blit_result = texture_bridge::blit_to_texture(
                     &runtime.context,
                     &source,
                     &target,
@@ -2101,9 +2263,11 @@ unsafe extern "C" fn host_render_frame_to_gpu(
                     _height,
                 );
                 drop(target);
-                image
+                let release_result = image
                     .release_to_foreign(&runtime.context)
-                    .map_err(|error| error.to_string())?;
+                    .map_err(|error| error.to_string());
+                blit_result?;
+                release_result?;
                 Ok(())
             }
             #[cfg(not(target_os = "android"))]
@@ -2819,6 +2983,61 @@ mod telemetry_capability_tests {
         assert!(!should_clear_export_targets("export_feed_frame", true));
         assert!(should_clear_export_targets("export_feed_frame", false));
         assert!(!should_clear_export_targets("media_decode_frame", false));
+    }
+
+    #[test]
+    fn ios_framework_discovery_prefers_signed_embedded_framework_and_keeps_manifest_id() {
+        let root = std::env::temp_dir().join(format!(
+            "rimecut-ios-framework-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let app_dir = root.join("RimeCut.app");
+        let exe_path = app_dir.join("rimecut");
+        let framework_bin = app_dir
+            .join("Frameworks")
+            .join("native_codec_apple.framework")
+            .join("native_codec_apple");
+        let plugin_dir = app_dir.join("plugins").join("provider-native-apple");
+        std::fs::create_dir_all(framework_bin.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(&plugin_dir).unwrap();
+        std::fs::write(&exe_path, b"exe").unwrap();
+        std::fs::write(&framework_bin, b"mach-o").unwrap();
+        std::fs::write(
+            plugin_dir.join("package.json"),
+            r#"{"rimecut-plugin":{"id":"org.rimecut.native-apple"},"rimecut-native":{"artifact":"dist/native/{prefix}native_codec_apple.{ext}"}}"#,
+        )
+        .unwrap();
+
+        let resolved =
+            resolve_native_plugin_candidate(&plugin_dir, Some(&exe_path), true).expect("resolved");
+        assert_eq!(resolved.library_path, framework_bin);
+        assert_eq!(
+            resolved.manifest_id.as_deref(),
+            Some("org.rimecut.native-apple")
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn staged_android_library_permissions_become_readonly_and_removable() {
+        let path = std::env::temp_dir().join(format!(
+            "rimecut-readonly-lib-test-{}-{}.so",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::write(&path, b"\x7fELFtest").unwrap();
+        mark_staged_library_readonly(&path).unwrap();
+        assert!(std::fs::metadata(&path).unwrap().permissions().readonly());
+        remove_possibly_readonly_file(&path);
+        assert!(!path.exists());
     }
 }
 
