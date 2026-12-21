@@ -30,14 +30,19 @@ import {
 	ClipboardPaste,
 	Download,
 	File,
+	Film,
 	Folder,
 	FolderOpen,
 	FolderPlus,
+	Globe,
 	Grid2X2,
+	Image as ImageIcon,
 	Import,
 	ListTree,
 	LoaderCircle,
+	Music,
 	Pencil,
+	RefreshCw,
 	Scissors,
 	Search,
 	Trash2,
@@ -61,25 +66,40 @@ import {
 	buildMediaBrowser,
 	collectAncestorFolderIds,
 	deleteMediaBrowserFolders,
+	isFolderEntryKind,
 	mediaBrowserId,
 	moveMediaBrowserEntries,
+	parseNetworkFolderSourceId,
 	renameMediaBrowserFolders,
 } from "@/lib/media/file-browser";
 import type { MediaBrowserEntry } from "@/lib/media/file-browser";
 import type { MediaOrganization } from "@/lib/media/folders";
 import { createMediaFolder, MEDIA_ROOT_FOLDER_ID } from "@/lib/media/folders";
+import { inferNetworkFileMediaType } from "@/lib/media/network-source-utils";
+import type {
+	NetworkRemoteEntry,
+	NetworkSourceSummary,
+} from "@/lib/media/network-source-utils";
 import type { MediaAsset } from "@/lib/media/types";
 import { exportImageAsset } from "@/lib/media/export-image-asset";
 import { isExportSaveTargetPickerSupported } from "@/lib/export/save-target";
+import { mediaFormatRegistry } from "@/lib/plugins/format-registry";
 import { activateScope } from "@/lib/selection/scope";
 import { useAssetsPanelStore } from "@/stores/assets-panel-store";
 import type { MediaSortKey, MediaViewMode } from "@/stores/assets-panel-store";
 import "./media-file-browser.css";
 
 const SHOW_FOLDERS_FIRST_OPTION_ID = "rimecut_show_folders_first";
+export const ADD_NETWORK_SOURCE_ICON = "rimecut-network-add";
+export const REFRESH_NETWORK_SOURCE_ICON = "rimecut-network-refresh";
+const ADD_NETWORK_SOURCE_ACTION_ID = "rimecut-add-network-source";
+const IMPORT_NETWORK_FILES_ACTION_ID = "rimecut-import-network-files";
+const REFRESH_NETWORK_SOURCE_ACTION_ID = "rimecut-refresh-network-source";
+const EDIT_NETWORK_SOURCE_ACTION_ID = "rimecut-edit-network-source";
 
 const PreviewContext = createContext<{
 	assets: Map<string, MediaAsset>;
+	entries: Map<string, MediaBrowserEntry>;
 	treeEntries: Map<string, MediaBrowserEntry>;
 	isTreeView: boolean;
 	onToggleFolder: (folderId: string) => void;
@@ -114,6 +134,8 @@ const browserIcons: Record<string, LucideIcon | undefined> = {
 	[ChonkyIconName.toggleOn]: Check,
 	[ChonkyIconName.toggleOff]: X,
 	[ChonkyIconName.loading]: LoaderCircle,
+	[ADD_NETWORK_SOURCE_ICON]: Globe,
+	[REFRESH_NETWORK_SOURCE_ICON]: RefreshCw,
 };
 
 const sortActionIds: Record<MediaSortKey, string> = {
@@ -128,6 +150,22 @@ const disabledDefaultActions = [
 	ChonkyActions.ToggleShowFoldersFirst.id,
 ];
 
+function NetworkFilePreviewTile({ name }: { name: string }) {
+	const mediaType = inferNetworkFileMediaType(name, (fileName) =>
+		mediaFormatRegistry.getMediaType(fileName),
+	);
+	const MediaTypeIcon =
+		mediaType === "audio" ? Music : mediaType === "image" ? ImageIcon : Film;
+	return (
+		<div className="rimecut-media-network-file-tile">
+			<MediaTypeIcon size={20} aria-hidden />
+			<span className="rimecut-media-network-badge" aria-hidden>
+				<Globe size={10} />
+			</span>
+		</div>
+	);
+}
+
 export function MediaBrowserIcon({ icon, className, style }: ChonkyIconProps) {
 	const previews = useContext(PreviewContext);
 	const treeEntry = previews?.isTreeView
@@ -138,8 +176,14 @@ export function MediaBrowserIcon({ icon, className, style }: ChonkyIconProps) {
 		const label = previews.formatExpandLabel(treeEntry.name, isExpanded);
 		const asset =
 			treeEntry.kind === "asset" ? previews.assets.get(icon) : undefined;
-		const FolderIcon =
-			isExpanded && treeEntry.hasChildren ? FolderOpen : Folder;
+		const isDirEntry = isFolderEntryKind(treeEntry.kind);
+		const FolderIcon = treeEntry.networkLoading
+			? LoaderCircle
+			: treeEntry.kind === "network-folder" && treeEntry.isNetworkRoot
+				? Globe
+				: isExpanded && treeEntry.hasChildren
+					? FolderOpen
+					: Folder;
 		return (
 			<div
 				className="rimecut-media-tree-lead"
@@ -150,7 +194,7 @@ export function MediaBrowserIcon({ icon, className, style }: ChonkyIconProps) {
 					} as CSSProperties
 				}
 			>
-				{treeEntry.kind === "folder" && treeEntry.hasChildren ? (
+				{isDirEntry && treeEntry.hasChildren ? (
 					<button
 						type="button"
 						className="rimecut-media-tree-toggle"
@@ -187,9 +231,16 @@ export function MediaBrowserIcon({ icon, className, style }: ChonkyIconProps) {
 					>
 						{previews.renderPreview(asset)}
 					</div>
+				) : treeEntry.kind === "network-file" ? (
+					<div
+						className="rimecut-media-browser-preview"
+						data-testid={`media-network-file-${treeEntry.sourceId}`}
+					>
+						<NetworkFilePreviewTile name={treeEntry.name} />
+					</div>
 				) : (
 					<FolderIcon
-						className="rimecut-media-tree-folder-icon"
+						className={`rimecut-media-tree-folder-icon${treeEntry.networkLoading ? " animate-spin" : ""}`}
 						size={18}
 						aria-hidden
 					/>
@@ -208,6 +259,37 @@ export function MediaBrowserIcon({ icon, className, style }: ChonkyIconProps) {
 			</div>
 		);
 	}
+	const entry = previews?.entries.get(icon);
+	if (entry?.kind === "network-file") {
+		return (
+			<div
+				className="rimecut-media-browser-preview"
+				data-testid={`media-network-file-${entry.sourceId}`}
+			>
+				<NetworkFilePreviewTile name={entry.name} />
+			</div>
+		);
+	}
+	if (entry?.kind === "network-folder") {
+		const GridNetIcon = entry.networkLoading
+			? LoaderCircle
+			: entry.isNetworkRoot
+				? Globe
+				: Folder;
+		return (
+			<GridNetIcon
+				className={`${className ?? ""}${entry.networkLoading ? " animate-spin" : ""}`.trim()}
+				style={style}
+				size="1em"
+				aria-hidden
+				data-testid={
+					entry.isNetworkRoot
+						? `media-network-root-${entry.networkSourceId}`
+						: undefined
+				}
+			/>
+		);
+	}
 	const Icon = browserIcons[icon] ?? File;
 	return (
 		<Icon
@@ -216,10 +298,20 @@ export function MediaBrowserIcon({ icon, className, style }: ChonkyIconProps) {
 			size="1em"
 			aria-hidden
 			data-testid={
-				icon === ChonkyIconName.upload ? "media-import-icon" : undefined
+				icon === ChonkyIconName.upload
+					? "media-import-icon"
+					: icon === ADD_NETWORK_SOURCE_ICON
+						? "media-network-add-icon"
+						: undefined
 			}
 		/>
 	);
+}
+
+export interface SelectedNetworkFileImport {
+	readonly networkSourceId: string;
+	readonly remotePath: string;
+	readonly name: string;
 }
 
 export function MediaFileBrowser({
@@ -233,6 +325,15 @@ export function MediaFileBrowser({
 	onDropFiles,
 	renderPreview,
 	isProcessing,
+	networkSupported = false,
+	networkSources = [],
+	networkDirectories,
+	loadingNetworkFolderIds,
+	onAddNetworkSource,
+	onEditNetworkSource,
+	onRemoveNetworkSources,
+	onLoadNetworkFolder,
+	onImportNetworkFiles,
 }: {
 	organization: MediaOrganization;
 	assets: MediaAsset[];
@@ -244,6 +345,21 @@ export function MediaFileBrowser({
 	onDropFiles: (files: File[], folderId: string) => Promise<void>;
 	renderPreview: (asset: MediaAsset) => ReactNode;
 	isProcessing: boolean;
+	networkSupported?: boolean;
+	networkSources?: readonly NetworkSourceSummary[];
+	networkDirectories?: ReadonlyMap<string, readonly NetworkRemoteEntry[]>;
+	loadingNetworkFolderIds?: ReadonlySet<string>;
+	onAddNetworkSource?: () => void;
+	onEditNetworkSource?: (networkSourceId: string) => void;
+	onRemoveNetworkSources?: (networkSourceIds: string[]) => Promise<void>;
+	onLoadNetworkFolder?: (
+		folderId: string,
+		options?: { force?: boolean },
+	) => Promise<boolean>;
+	onImportNetworkFiles?: (
+		files: SelectedNetworkFileImport[],
+		targetLocalFolderId: string,
+	) => Promise<void>;
 }) {
 	const t = useT("editor.panels");
 	const locale = useLocale();
@@ -272,27 +388,64 @@ export function MediaFileBrowser({
 	const initialSort = useRef({ key: mediaSortBy, order: mediaSortOrder });
 	const didRestoreSort = useRef(false);
 
-	const expandFolders = useCallback((folderIds: Iterable<string>) => {
-		setExpandedFolderIds((previous) => {
-			let next: Set<string> | undefined;
-			for (const id of folderIds) {
-				if (id === MEDIA_ROOT_FOLDER_ID || previous.has(id)) continue;
-				next ??= new Set(previous);
-				next.add(id);
-			}
-			return next ?? previous;
-		});
-	}, []);
+	const requestNetworkFolderLoad = useCallback(
+		(folderId: string, force = false) => {
+			if (!onLoadNetworkFolder || !parseNetworkFolderSourceId(folderId)) return;
+			void onLoadNetworkFolder(folderId, { force }).then((ok) => {
+				if (!ok) {
+					setExpandedFolderIds((previous) => {
+						if (!previous.has(folderId)) return previous;
+						const next = new Set(previous);
+						next.delete(folderId);
+						return next;
+					});
+				}
+			});
+		},
+		[onLoadNetworkFolder],
+	);
 
-	const toggleFolderExpanded = useCallback((folderId: string) => {
-		if (folderId === MEDIA_ROOT_FOLDER_ID) return;
-		setExpandedFolderIds((previous) => {
-			const next = new Set(previous);
-			if (next.has(folderId)) next.delete(folderId);
-			else next.add(folderId);
-			return next;
-		});
-	}, []);
+	const expandFolders = useCallback(
+		(folderIds: Iterable<string>) => {
+			const toLoad: string[] = [];
+			setExpandedFolderIds((previous) => {
+				let next: Set<string> | undefined;
+				for (const id of folderIds) {
+					if (id === MEDIA_ROOT_FOLDER_ID) continue;
+					if (parseNetworkFolderSourceId(id)) toLoad.push(id);
+					if (previous.has(id)) continue;
+					next ??= new Set(previous);
+					next.add(id);
+				}
+				return next ?? previous;
+			});
+			for (const id of toLoad) {
+				requestNetworkFolderLoad(id);
+			}
+		},
+		[requestNetworkFolderLoad],
+	);
+
+	const toggleFolderExpanded = useCallback(
+		(folderId: string) => {
+			if (folderId === MEDIA_ROOT_FOLDER_ID) return;
+			let willExpand = false;
+			setExpandedFolderIds((previous) => {
+				const next = new Set(previous);
+				if (next.has(folderId)) {
+					next.delete(folderId);
+				} else {
+					next.add(folderId);
+					willExpand = true;
+				}
+				return next;
+			});
+			if (willExpand && parseNetworkFolderSourceId(folderId)) {
+				requestNetworkFolderLoad(folderId);
+			}
+		},
+		[requestNetworkFolderLoad],
+	);
 
 	const model = useMemo(
 		() =>
@@ -307,6 +460,9 @@ export function MediaFileBrowser({
 				sortOrder: mediaSortOrder,
 				foldersFirst,
 				searchQuery,
+				networkSources,
+				networkDirectories,
+				loadingNetworkFolderIds,
 			}),
 		[
 			organization,
@@ -319,6 +475,9 @@ export function MediaFileBrowser({
 			mediaSortOrder,
 			foldersFirst,
 			searchQuery,
+			networkSources,
+			networkDirectories,
+			loadingNetworkFolderIds,
 		],
 	);
 	const modelRef = useRef(model);
@@ -328,7 +487,12 @@ export function MediaFileBrowser({
 	const browserFiles = useMemo(
 		() =>
 			model.files.map((file) =>
-				isTreeView || file.kind === "asset" ? { ...file, icon: file.id } : file,
+				isTreeView ||
+				file.kind === "asset" ||
+				file.kind === "network-folder" ||
+				file.kind === "network-file"
+					? { ...file, icon: file.id }
+					: file,
 			),
 		[model.files, isTreeView],
 	);
@@ -343,11 +507,17 @@ export function MediaFileBrowser({
 			}),
 		[t],
 	);
-	const previewContext = useMemo(
-		() => ({
-			assets: new Map(
+	const assetMapByBrowserId = useMemo(
+		() =>
+			new Map(
 				assets.map((asset) => [mediaBrowserId("asset", asset.id), asset]),
 			),
+		[assets],
+	);
+	const previewContext = useMemo(
+		() => ({
+			assets: assetMapByBrowserId,
+			entries: model.entries,
 			treeEntries,
 			isTreeView,
 			onToggleFolder: toggleFolderExpanded,
@@ -355,7 +525,8 @@ export function MediaFileBrowser({
 			renderPreview,
 		}),
 		[
-			assets,
+			assetMapByBrowserId,
+			model.entries,
 			treeEntries,
 			isTreeView,
 			toggleFolderExpanded,
@@ -364,16 +535,98 @@ export function MediaFileBrowser({
 		],
 	);
 	const busy = isProcessing || isMutating;
-	const fileActions = useMemo<FileAction[]>(
-		() => [
+	const fileActions = useMemo<FileAction[]>(() => {
+		const networkToolbarActions: FileAction[] = networkSupported
+			? [
+					{
+						id: ADD_NETWORK_SOURCE_ACTION_ID,
+						button: {
+							name: t("assets.network.add_button"),
+							tooltip: t("assets.network.add_button"),
+							icon: ADD_NETWORK_SOURCE_ICON,
+							iconOnly: true,
+							toolbar: true,
+							contextMenu: false,
+						},
+					},
+				]
+			: [];
+		const networkContextActions: FileAction[] = networkSupported
+			? [
+					{
+						id: IMPORT_NETWORK_FILES_ACTION_ID,
+						requiresSelection: true,
+						fileFilter: (file) =>
+							Boolean(
+								file &&
+									modelRef.current.entries.get(file.id)?.kind ===
+										"network-file",
+							),
+						button: {
+							name: t("assets.network.import_selected"),
+							icon: ChonkyIconName.upload,
+							toolbar: false,
+							contextMenu: true,
+						},
+					},
+					{
+						id: REFRESH_NETWORK_SOURCE_ACTION_ID,
+						requiresSelection: true,
+						fileFilter: (file) => {
+							const entry = file && modelRef.current.entries.get(file.id);
+							return Boolean(
+								entry?.kind === "network-folder" ||
+									entry?.kind === "network-file",
+							);
+						},
+						button: {
+							name: t("assets.network.refresh"),
+							icon: REFRESH_NETWORK_SOURCE_ICON,
+							toolbar: false,
+							contextMenu: true,
+						},
+					},
+					{
+						id: EDIT_NETWORK_SOURCE_ACTION_ID,
+						requiresSelection: true,
+						fileFilter: (file) => {
+							const entry = file && modelRef.current.entries.get(file.id);
+							return Boolean(
+								entry?.kind === "network-folder" && entry.isNetworkRoot,
+							);
+						},
+						button: {
+							name: t("assets.network.edit_button"),
+							icon: ChonkyIconName.rename,
+							toolbar: false,
+							contextMenu: true,
+						},
+					},
+				]
+			: [];
+
+		return [
 			ChonkyActions.CreateFolder,
 			ChonkyActions.UploadFiles,
+			...networkToolbarActions,
 			{
 				...ChonkyActions.RenameFile,
 				button: { ...ChonkyActions.RenameFile.button, toolbar: false },
 			},
 			{
 				...ChonkyActions.DeleteFiles,
+				fileFilter: (file) => {
+					const entry = file && modelRef.current.entries.get(file.id);
+					if (!entry) return false;
+					if (entry.kind === "folder") {
+						return entry.sourceId !== MEDIA_ROOT_FOLDER_ID;
+					}
+					if (entry.kind === "asset") return true;
+					if (entry.kind === "network-folder") {
+						return Boolean(entry.isNetworkRoot);
+					}
+					return false;
+				},
 				button: {
 					name: t("assets.browser.delete"),
 					tooltip: t("assets.browser.delete"),
@@ -383,8 +636,18 @@ export function MediaFileBrowser({
 					contextMenu: true,
 				},
 			},
+			...networkContextActions,
 			{
 				...ChonkyActions.CutFiles,
+				fileFilter: (file) => {
+					const entry = file && modelRef.current.entries.get(file.id);
+					return Boolean(
+						entry &&
+							((entry.kind === "folder" &&
+								entry.sourceId !== MEDIA_ROOT_FOLDER_ID) ||
+								entry.kind === "asset"),
+					);
+				},
 				effect: ({ state, reduxDispatch }) => {
 					const files = state.selectedFilesForAction;
 					if (files.length === 0) return;
@@ -507,7 +770,7 @@ export function MediaFileBrowser({
 			{
 				...ChonkyActions.DownloadFiles,
 				fileFilter: (file) => {
-					const asset = file && previewContext.assets.get(file.id);
+					const asset = file && assetMapByBrowserId.get(file.id);
 					return Boolean(
 						asset?.type === "image" && isExportSaveTargetPickerSupported(),
 					);
@@ -517,9 +780,9 @@ export function MediaFileBrowser({
 					name: t("assets.context_menu.export_clips"),
 				},
 			},
-		],
-		[t, previewContext.assets, setMediaSort],
-	);
+		];
+	}, [t, networkSupported, assetMapByBrowserId, setMediaSort]);
+
 	useEffect(() => {
 		if (didRestoreSort.current || !browserRef.current) return;
 		let cancelled = false;
@@ -583,12 +846,14 @@ export function MediaFileBrowser({
 				organization,
 				folderId,
 				model.currentFolderId,
+				networkSources,
 			);
 			if (!withinStopFolder && model.currentFolderId !== MEDIA_ROOT_FOLDER_ID) {
 				const allAncestors = collectAncestorFolderIds(
 					organization,
 					folderId,
 					MEDIA_ROOT_FOLDER_ID,
+					networkSources,
 				).folderIds;
 				expandFolders(allAncestors);
 				onOpenFolder(MEDIA_ROOT_FOLDER_ID);
@@ -615,6 +880,7 @@ export function MediaFileBrowser({
 		highlightMediaId,
 		assets,
 		organization,
+		networkSources,
 		mediaViewMode,
 		expandedFolderIds,
 		expandFolders,
@@ -623,12 +889,19 @@ export function MediaFileBrowser({
 		clearHighlight,
 	]);
 
-	const resolveContextualFolderId = (selectedEntries: MediaBrowserEntry[]) => {
+	const resolveContextualLocalFolderId = (
+		selectedEntries: MediaBrowserEntry[],
+	) => {
+		const fallbackLocal = parseNetworkFolderSourceId(model.currentFolderId)
+			? MEDIA_ROOT_FOLDER_ID
+			: model.currentFolderId;
 		if (mediaViewMode !== "tree" || selectedEntries.length !== 1) {
-			return model.currentFolderId;
+			return fallbackLocal;
 		}
 		const single = selectedEntries[0];
-		return single.kind === "folder" ? single.sourceId : single.parentFolderId;
+		if (single.kind === "folder") return single.sourceId;
+		if (single.kind === "asset") return single.parentFolderId;
+		return fallbackLocal;
 	};
 
 	const handleTreeKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -650,9 +923,10 @@ export function MediaFileBrowser({
 		const selectedId = [...selection][0];
 		const entry = treeEntries.get(selectedId);
 		if (!entry) return;
+		const isDirEntry = isFolderEntryKind(entry.kind);
 		if (event.key === "ArrowRight") {
 			if (
-				entry.kind === "folder" &&
+				isDirEntry &&
 				entry.hasChildren &&
 				!expandedFolderIds.has(entry.sourceId)
 			) {
@@ -663,7 +937,7 @@ export function MediaFileBrowser({
 			return;
 		}
 		if (
-			entry.kind === "folder" &&
+			isDirEntry &&
 			entry.hasChildren &&
 			expandedFolderIds.has(entry.sourceId)
 		) {
@@ -673,14 +947,33 @@ export function MediaFileBrowser({
 			return;
 		}
 		if (entry.parentFolderId !== model.currentFolderId) {
-			const parentBrowserId = mediaBrowserId("folder", entry.parentFolderId);
-			if (treeEntries.has(parentBrowserId)) {
+			const parentFolderBrowserId = parseNetworkFolderSourceId(
+				entry.parentFolderId,
+			)
+				? mediaBrowserId("network-folder", entry.parentFolderId)
+				: mediaBrowserId("folder", entry.parentFolderId);
+			if (treeEntries.has(parentFolderBrowserId)) {
 				event.preventDefault();
 				event.stopPropagation();
-				browserRef.current?.revealFiles([parentBrowserId]);
+				browserRef.current?.revealFiles([parentFolderBrowserId]);
 			}
 		}
 	};
+
+	const extractNetworkFilesToImport = (
+		entries: readonly MediaBrowserEntry[],
+	): SelectedNetworkFileImport[] =>
+		entries.flatMap((entry) =>
+			entry.kind === "network-file" && entry.networkSourceId && entry.remotePath
+				? [
+						{
+							networkSourceId: entry.networkSourceId,
+							remotePath: entry.remotePath,
+							name: entry.name,
+						},
+					]
+				: [],
+		);
 
 	const handleAction: FileActionHandler = async (data) => {
 		if (data.id === ChonkyActions.ChangeSelection.id) {
@@ -701,6 +994,7 @@ export function MediaFileBrowser({
 					organization,
 					model.currentFolderId,
 					MEDIA_ROOT_FOLDER_ID,
+					networkSources,
 				).folderIds;
 				expandFolders(ancestors);
 				onOpenFolder(MEDIA_ROOT_FOLDER_ID);
@@ -711,18 +1005,43 @@ export function MediaFileBrowser({
 		if (data.id === ChonkyActions.OpenFiles.id) {
 			const target = data.payload.targetFile ?? data.payload.files[0];
 			const entry = target && model.entries.get(target.id);
-			if (entry?.kind !== "folder" || busy) return;
-			const isChainNavigation = model.folderChain.some(
-				(item) => item.id === entry.id,
-			);
-			if (mediaViewMode === "tree" && !isChainNavigation) {
-				if (entry.hasChildren) toggleFolderExpanded(entry.sourceId);
+			if (!entry || busy) return;
+			if (isFolderEntryKind(entry.kind)) {
+				const isChainNavigation = model.folderChain.some(
+					(item) => item.id === entry.id,
+				);
+				if (mediaViewMode === "tree" && !isChainNavigation) {
+					if (entry.hasChildren) toggleFolderExpanded(entry.sourceId);
+					return;
+				}
+				onOpenFolder(entry.sourceId);
+				if (entry.kind === "network-folder") {
+					requestNetworkFolderLoad(entry.sourceId);
+				}
 				return;
 			}
-			onOpenFolder(entry.sourceId);
+			if (entry.kind === "network-file" && onImportNetworkFiles) {
+				const openedEntries = data.payload.files.flatMap((file) => {
+					const found = model.entries.get(file.id);
+					return found ? [found] : [];
+				});
+				const networkFiles = extractNetworkFilesToImport(
+					openedEntries.length > 0 ? openedEntries : [entry],
+				);
+				if (networkFiles.length > 0) {
+					await onImportNetworkFiles(networkFiles, MEDIA_ROOT_FOLDER_ID);
+				}
+			}
 			return;
 		}
 		if (busy || mutationRef.current) return;
+
+		const customActionId: string = data.id;
+		if (customActionId === ADD_NETWORK_SOURCE_ACTION_ID) {
+			onAddNetworkSource?.();
+			return;
+		}
+
 		const selected = data.state.selectedFilesForAction.flatMap((file) => {
 			const entry = model.entries.get(file.id);
 			return entry ? [entry] : [];
@@ -731,8 +1050,52 @@ export function MediaFileBrowser({
 			const entry = model.entries.get(file.id);
 			return entry ? [entry] : [];
 		});
+
+		if (customActionId === IMPORT_NETWORK_FILES_ACTION_ID) {
+			const networkFiles = extractNetworkFilesToImport(selected);
+			if (networkFiles.length > 0 && onImportNetworkFiles) {
+				const targetLocal = resolveContextualLocalFolderId(selectedAll);
+				await onImportNetworkFiles(networkFiles, targetLocal);
+			}
+			return;
+		}
+		if (customActionId === REFRESH_NETWORK_SOURCE_ACTION_ID) {
+			const targetIds = new Set<string>();
+			for (const entry of selected) {
+				if (entry.kind === "network-folder") targetIds.add(entry.sourceId);
+				else if (entry.kind === "network-file")
+					targetIds.add(entry.parentFolderId);
+			}
+			if (
+				targetIds.size === 0 &&
+				parseNetworkFolderSourceId(model.currentFolderId)
+			) {
+				targetIds.add(model.currentFolderId);
+			}
+			for (const folderId of targetIds) {
+				requestNetworkFolderLoad(folderId, true);
+			}
+			return;
+		}
+		if (customActionId === EDIT_NETWORK_SOURCE_ACTION_ID) {
+			const rootNet = selected.find(
+				(entry) =>
+					entry.kind === "network-folder" &&
+					entry.isNetworkRoot &&
+					entry.networkSourceId,
+			);
+			if (rootNet?.networkSourceId) {
+				onEditNetworkSource?.(rootNet.networkSourceId);
+			}
+			return;
+		}
 		if (data.id === ChonkyActions.UploadFiles.id) {
-			const targetFolderId = resolveContextualFolderId(selectedAll);
+			const selectedNetworkFiles = extractNetworkFilesToImport(selectedAll);
+			if (selectedNetworkFiles.length > 0 && onImportNetworkFiles) {
+				await onImportNetworkFiles(selectedNetworkFiles, MEDIA_ROOT_FOLDER_ID);
+				return;
+			}
+			const targetFolderId = resolveContextualLocalFolderId(selectedAll);
 			if (mediaViewMode === "tree" && targetFolderId !== MEDIA_ROOT_FOLDER_ID) {
 				expandFolders([targetFolderId]);
 			}
@@ -764,19 +1127,23 @@ export function MediaFileBrowser({
 		}
 		let updated: MediaOrganization | undefined;
 		let deletedAssetIds: string[] = [];
+		let deletedNetworkSourceIds: string[] = [];
 		try {
 			if (data.id === ChonkyActions.DownloadFiles.id) {
 				mutationRef.current = true;
 				setIsMutating(true);
 				for (const entry of selected) {
-					const asset = previewContext.assets.get(entry.id);
+					const asset = assetMapByBrowserId.get(entry.id);
 					if (asset?.type !== "image") continue;
 					const filename = await exportImageAsset(asset);
 					if (filename) toast.success(t("assets.context_menu.export_saved"));
 				}
 				return;
 			} else if (data.id === ChonkyActions.CreateFolder.id) {
-				const parentFolderId = resolveContextualFolderId(selectedAll);
+				const parentFolderId = resolveContextualLocalFolderId(selectedAll);
+				if (parseNetworkFolderSourceId(model.currentFolderId)) {
+					onOpenFolder(MEDIA_ROOT_FOLDER_ID);
+				}
 				const existingFolderIds = new Set(
 					organization.folders.map((folder) => folder.id),
 				);
@@ -809,15 +1176,28 @@ export function MediaFileBrowser({
 				const deletedFolderIds = selected
 					.filter((entry) => entry.kind === "folder")
 					.map((entry) => entry.sourceId);
+				deletedNetworkSourceIds = selected.flatMap((entry) =>
+					entry.kind === "network-folder" &&
+					entry.isNetworkRoot &&
+					entry.networkSourceId
+						? [entry.networkSourceId]
+						: [],
+				);
 				updated = deleteMediaBrowserFolders(organization, selected);
 				deletedAssetIds = selected
 					.filter((entry) => entry.kind === "asset")
 					.map((entry) => entry.sourceId);
-				if (deletedFolderIds.length > 0) {
+				if (deletedFolderIds.length > 0 || deletedNetworkSourceIds.length > 0) {
+					const removedNetPrefixes = deletedNetworkSourceIds.map(
+						(id) => `netdir:${encodeURIComponent(id)}:`,
+					);
 					setExpandedFolderIds((previous) => {
 						let next: Set<string> | undefined;
-						for (const id of deletedFolderIds) {
-							if (!previous.has(id)) continue;
+						for (const id of previous) {
+							const shouldRemove =
+								deletedFolderIds.includes(id) ||
+								removedNetPrefixes.some((prefix) => id.startsWith(prefix));
+							if (!shouldRemove) continue;
 							next ??= new Set(previous);
 							next.delete(id);
 						}
@@ -843,10 +1223,21 @@ export function MediaFileBrowser({
 					expandFolders([destination.sourceId]);
 				}
 			}
-			if (!updated) return;
+			if (
+				!updated &&
+				deletedAssetIds.length === 0 &&
+				deletedNetworkSourceIds.length === 0
+			) {
+				return;
+			}
 			mutationRef.current = true;
 			setIsMutating(true);
-			if (updated !== organization) await onUpdateOrganization(updated);
+			if (updated && updated !== organization) {
+				await onUpdateOrganization(updated);
+			}
+			if (deletedNetworkSourceIds.length > 0 && onRemoveNetworkSources) {
+				await onRemoveNetworkSources(deletedNetworkSourceIds);
+			}
 			if (deletedAssetIds.length > 0) onDeleteAssets(deletedAssetIds);
 		} catch (error) {
 			pendingCreatedFolderIdRef.current = null;

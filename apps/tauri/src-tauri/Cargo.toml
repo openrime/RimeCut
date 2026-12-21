@@ -28,7 +28,8 @@ tauri-plugin-process = "2"
 serde = { workspace = true }
 serde_json = { workspace = true }
 parking_lot = { workspace = true }
-tokio = { version = "1", features = ["sync", "time"] }
+tokio = { version = "1", features = ["io-util", "net", "sync", "time"] }
+quick-xml = "0.41"
 gpu = { workspace = true }
 compositor = { workspace = true }
 effects = { workspace = true }
@@ -77,4 +78,4 @@ e2e-webdriver = []
 font-kit = "0.14"
 
 [dev-dependencies]
-tokio = { version = "1", features = ["rt"] }
+tokio = { version = "1", features = ["macros", "rt"] }

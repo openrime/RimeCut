@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { ChonkyIconName } from "chonky2";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MediaBrowserIcon } from "./media-file-browser";
+import {
+	ADD_NETWORK_SOURCE_ICON,
+	MediaBrowserIcon,
+} from "./media-file-browser";
 
 describe("MediaBrowserIcon", () => {
 	test("renders an inward Import icon rather than an outward Upload/Export icon for media import", () => {
@@ -21,5 +24,14 @@ describe("MediaBrowserIcon", () => {
 		);
 		expect(html).toContain("lucide-download");
 		expect(html).not.toContain('data-testid="media-import-icon"');
+	});
+
+	test("renders the Globe icon for Tauri network source registration", () => {
+		const html = renderToStaticMarkup(
+			<MediaBrowserIcon icon={ADD_NETWORK_SOURCE_ICON} />,
+		);
+		expect(html).toContain('data-testid="media-network-add-icon"');
+		expect(html).toContain("lucide-globe");
+		expect(html).toContain('aria-hidden="true"');
 	});
 });

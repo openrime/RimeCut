@@ -210,6 +210,13 @@ export default defineConfig({
 				find: "@/lib/media/file-upload-source",
 				replacement: path.resolve(__dirname, "src/shims/native-file-upload.ts"),
 			},
+			{
+				find: "@/lib/media/network-source",
+				replacement: path.resolve(
+					__dirname,
+					"src/shims/native-network-source.ts",
+				),
+			},
 			// Path-backed media always needs the Tauri Mediabunny source adapter,
 			// independently of whether frame decoding is native or WebCodecs-based.
 			{

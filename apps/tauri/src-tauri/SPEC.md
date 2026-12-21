@@ -23,8 +23,9 @@ The Windows MSVC build script adds the target architecture's `atlmfc/lib` direct
 
 ## Active Modules and Entry Points
 
-[lib.rs](src/lib.rs) declares `headless`, `rendering`, `native_plugins`, `plugins`, and `android_io`, registering actual IPC handlers.
+[lib.rs](src/lib.rs) declares `headless`, `rendering`, `native_plugins`, `network_source`, `plugins`, and `android_io`, registering actual IPC handlers.
 `headless_open_session` uses a custom invoke branch to capture WebView identity; generate_handler dispatches the rest.
+[network_source](src/network_source/mod.rs) manages app-local `network_sources.json` configurations under `NetworkSourceState` (returning password-free summaries with `hasPassword`), lists remote directories, and downloads static media files over passive TCP `FTP` ([ftp.rs](src/network_source/ftp.rs): `EPSV`/`PASV`, `MLSD`/`LIST`, `SIZE`, `RETR`), `WebDAV` (`PROPFIND` Multi-Status and `GET`), and `HTTP/HTTPS` ([http_webdav.rs](src/network_source/http_webdav.rs): HTML/JSON autoindex and single-file inspection). Remote paths are confined to each source's normalized `basePath` without `..` traversal or control characters; streaming playlists/MIME types (`.m3u8`, `.mpd`, HLS/DASH/event-stream) and HTML error payloads are rejected, and downloads stream bounded chunks to sibling `.part` files in `persistent_data_dir/media` before atomic rename and `fs_scope`/`asset_protocol_scope` authorization.
 The active rendering module is referenced by [rendering/mod.rs](src/rendering/mod.rs); no `_frozen` mod/path references were found.
 Thus `src/_frozen/rendering` is outside the current compiled module tree, and its old implementation must not explain runtime paths.
 Setup manages RenderState, HeadlessRuntime, Arc NativePluginRegistry, attaching event emitter, rendering state, and export staging root.

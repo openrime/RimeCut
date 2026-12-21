@@ -14,9 +14,10 @@ pub static AmdPowerXpressRequestHighPerformance: u32 = 1;
 mod android_io;
 pub mod headless;
 mod native_plugins;
+mod network_source;
 pub mod plugins;
-pub mod rendering;
 mod recording;
+pub mod rendering;
 mod telemetry;
 
 use rendering::commands;
@@ -196,6 +197,7 @@ pub fn run() {
     builder
         .manage(RenderState::new())
         .manage(recording::RecordingCache::default())
+        .manage(network_source::NetworkSourceState::default())
         .invoke_handler({
             let commands: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
                 desktop_updater::desktop_release_advisory,
@@ -205,6 +207,13 @@ pub fn run() {
                 commands::media_source_size,
                 commands::media_read_range,
                 commands::media_read_ranges,
+                network_source::network_source_list_configs,
+                network_source::network_source_save_config,
+                network_source::network_source_remove_config,
+                network_source::network_source_test_connection,
+                network_source::network_source_list_dir,
+                network_source::network_source_download_file,
+                network_source::network_source_download_direct,
                 telemetry::media_extract_telemetry,
                 recording::media_plan_recordings,
                 android_io::android_pick_media,

@@ -5,6 +5,10 @@ import {
 	updateMediaFolder,
 } from "./folders";
 import type { MediaOrganization } from "./folders";
+import type {
+	NetworkRemoteEntry,
+	NetworkSourceSummary,
+} from "./network-source-utils";
 import type { MediaAsset } from "./types";
 
 export type MediaBrowserViewMode = "grid" | "tree";
@@ -12,16 +16,68 @@ export type MediaBrowserSortKey = "name" | "type" | "duration" | "size";
 export type MediaBrowserSortOrder = "asc" | "desc";
 
 export interface MediaBrowserEntry extends FileData {
-	kind: "folder" | "asset";
+	kind: "folder" | "asset" | "network-folder" | "network-file";
 	sourceId: string;
 	parentFolderId: string;
 	depth: number;
 	hasChildren: boolean;
 	expanded?: boolean;
+	networkSourceId?: string;
+	remotePath?: string;
+	isNetworkRoot?: boolean;
+	networkLoaded?: boolean;
+	networkLoading?: boolean;
 }
+
+const NETWORK_FOLDER_PREFIX = "netdir:";
+const NETWORK_FILE_PREFIX = "netfile:";
 
 export function mediaBrowserId(kind: MediaBrowserEntry["kind"], id: string) {
 	return `${kind}:${id}`;
+}
+
+export function normalizeBrowserRemotePath(rawPath: string): string {
+	const trimmed = rawPath.trim().replaceAll("\\", "/");
+	if (!trimmed || trimmed === "/") return "/";
+	const segments = trimmed
+		.split("/")
+		.filter((segment) => segment.length > 0 && segment !== ".");
+	return segments.length === 0 ? "/" : `/${segments.join("/")}`;
+}
+
+export function networkFolderSourceId(
+	networkSourceId: string,
+	remotePath: string,
+): string {
+	return `${NETWORK_FOLDER_PREFIX}${encodeURIComponent(networkSourceId)}:${normalizeBrowserRemotePath(remotePath)}`;
+}
+
+export function networkFileSourceId(
+	networkSourceId: string,
+	remotePath: string,
+): string {
+	return `${NETWORK_FILE_PREFIX}${encodeURIComponent(networkSourceId)}:${normalizeBrowserRemotePath(remotePath)}`;
+}
+
+export function parseNetworkFolderSourceId(
+	folderId: string,
+): { networkSourceId: string; remotePath: string } | null {
+	if (!folderId.startsWith(NETWORK_FOLDER_PREFIX)) return null;
+	const rest = folderId.slice(NETWORK_FOLDER_PREFIX.length);
+	const sep = rest.indexOf(":");
+	if (sep <= 0) return null;
+	try {
+		return {
+			networkSourceId: decodeURIComponent(rest.slice(0, sep)),
+			remotePath: normalizeBrowserRemotePath(rest.slice(sep + 1)),
+		};
+	} catch {
+		return null;
+	}
+}
+
+export function isFolderEntryKind(kind: MediaBrowserEntry["kind"]): boolean {
+	return kind === "folder" || kind === "network-folder";
 }
 
 function compareSortValues(
@@ -40,17 +96,68 @@ function compareSortValues(
 	return 0;
 }
 
+function buildNetworkAncestorPaths(
+	basePath: string,
+	targetPath: string,
+): string[] | null {
+	const normBase = normalizeBrowserRemotePath(basePath);
+	const normTarget = normalizeBrowserRemotePath(targetPath);
+	if (normTarget === normBase) return [normBase];
+	const basePrefix = normBase === "/" ? "/" : `${normBase}/`;
+	if (!normTarget.startsWith(basePrefix)) return null;
+	const remainder = normTarget.slice(basePrefix.length);
+	const chain = [normBase];
+	let cursor = normBase === "/" ? "" : normBase;
+	for (const seg of remainder.split("/").filter(Boolean)) {
+		cursor = `${cursor}/${seg}`;
+		chain.push(cursor);
+	}
+	return chain;
+}
+
 export function collectAncestorFolderIds(
 	organization: MediaOrganization,
 	folderId: string,
 	stopAtFolderId = MEDIA_ROOT_FOLDER_ID,
+	networkSources: readonly NetworkSourceSummary[] = [],
 ): { folderIds: string[]; withinStopFolder: boolean } {
-	const folderMap = new Map(
-		organization.folders.map((folder) => [folder.id, folder]),
-	);
 	if (folderId === stopAtFolderId) {
 		return { folderIds: [], withinStopFolder: true };
 	}
+	const parsedNet = parseNetworkFolderSourceId(folderId);
+	if (parsedNet) {
+		const source = networkSources.find(
+			(item) => item.id === parsedNet.networkSourceId,
+		);
+		if (!source) {
+			return { folderIds: [], withinStopFolder: false };
+		}
+		const pathChain = buildNetworkAncestorPaths(
+			source.basePath,
+			parsedNet.remotePath,
+		);
+		if (!pathChain) {
+			return { folderIds: [], withinStopFolder: false };
+		}
+		const fullIds = pathChain.map((remotePath) =>
+			networkFolderSourceId(source.id, remotePath),
+		);
+		if (stopAtFolderId === MEDIA_ROOT_FOLDER_ID) {
+			return { folderIds: fullIds, withinStopFolder: true };
+		}
+		const stopIndex = fullIds.indexOf(stopAtFolderId);
+		if (stopIndex >= 0) {
+			return {
+				folderIds: fullIds.slice(stopIndex + 1),
+				withinStopFolder: true,
+			};
+		}
+		return { folderIds: fullIds, withinStopFolder: false };
+	}
+
+	const folderMap = new Map(
+		organization.folders.map((folder) => [folder.id, folder]),
+	);
 	const folderIds: string[] = [];
 	const visited = new Set<string>();
 	let current = folderMap.get(folderId);
@@ -80,6 +187,9 @@ export function buildMediaBrowser({
 	sortOrder = "asc",
 	foldersFirst = true,
 	searchQuery = "",
+	networkSources = [],
+	networkDirectories,
+	loadingNetworkFolderIds,
 }: {
 	organization: MediaOrganization;
 	assets: MediaAsset[];
@@ -91,6 +201,9 @@ export function buildMediaBrowser({
 	sortOrder?: MediaBrowserSortOrder;
 	foldersFirst?: boolean;
 	searchQuery?: string;
+	networkSources?: readonly NetworkSourceSummary[];
+	networkDirectories?: ReadonlyMap<string, readonly NetworkRemoteEntry[]>;
+	loadingNetworkFolderIds?: ReadonlySet<string>;
 }) {
 	const folderMap = new Map(
 		organization.folders.map((folder) => [folder.id, folder]),
@@ -100,8 +213,11 @@ export function buildMediaBrowser({
 	const childrenByFolder = new Map<string, string[]>();
 	const appendChild = (parentId: string, entryId: string) => {
 		const list = childrenByFolder.get(parentId);
-		if (list) list.push(entryId);
-		else childrenByFolder.set(parentId, [entryId]);
+		if (!list) {
+			childrenByFolder.set(parentId, [entryId]);
+			return;
+		}
+		if (!list.includes(entryId)) list.push(entryId);
 	};
 
 	for (const folder of organization.folders) {
@@ -120,6 +236,147 @@ export function buildMediaBrowser({
 			? assignedFolderId
 			: MEDIA_ROOT_FOLDER_ID;
 		appendChild(parentFolderId, mediaBrowserId("asset", asset.id));
+	}
+
+	const networkFolderEntriesBySourceId = new Map<string, MediaBrowserEntry>();
+	const visitedNetDirs = new Set<string>();
+
+	const registerNetworkDirectory = ({
+		source,
+		remotePath,
+		displayName,
+		parentFolderId,
+		isRoot,
+	}: {
+		source: NetworkSourceSummary;
+		remotePath: string;
+		displayName: string;
+		parentFolderId: string;
+		isRoot: boolean;
+	}) => {
+		const normPath = normalizeBrowserRemotePath(remotePath);
+		const folderSourceId = networkFolderSourceId(source.id, normPath);
+		if (visitedNetDirs.has(folderSourceId)) return;
+		visitedNetDirs.add(folderSourceId);
+
+		const entryId = mediaBrowserId("network-folder", folderSourceId);
+		appendChild(parentFolderId, entryId);
+
+		const cached = networkDirectories?.get(folderSourceId);
+		const isLoaded = cached !== undefined;
+		const isLoading = loadingNetworkFolderIds?.has(folderSourceId) ?? false;
+
+		if (cached) {
+			for (const remoteItem of cached) {
+				const childPath = normalizeBrowserRemotePath(remoteItem.remotePath);
+				if (remoteItem.isDir) {
+					registerNetworkDirectory({
+						source,
+						remotePath: childPath,
+						displayName: remoteItem.name,
+						parentFolderId: folderSourceId,
+						isRoot: false,
+					});
+				} else {
+					const fileSourceId = networkFileSourceId(source.id, childPath);
+					const fileEntryId = mediaBrowserId("network-file", fileSourceId);
+					appendChild(folderSourceId, fileEntryId);
+					entries.set(fileEntryId, {
+						id: fileEntryId,
+						kind: "network-file",
+						sourceId: fileSourceId,
+						parentFolderId: folderSourceId,
+						depth: 0,
+						hasChildren: false,
+						name: remoteItem.name,
+						...(remoteItem.size != null ? { size: remoteItem.size } : {}),
+						...(remoteItem.modifiedMs != null
+							? { modDate: new Date(remoteItem.modifiedMs) }
+							: {}),
+						isDir: false,
+						renamable: false,
+						draggable: false,
+						droppable: false,
+						networkSourceId: source.id,
+						remotePath: childPath,
+					});
+				}
+			}
+		}
+
+		const childrenCount = childrenByFolder.get(folderSourceId)?.length ?? 0;
+		const folderEntry: MediaBrowserEntry = {
+			id: entryId,
+			kind: "network-folder",
+			sourceId: folderSourceId,
+			parentFolderId,
+			depth: 0,
+			hasChildren: !isLoaded || childrenCount > 0,
+			name: displayName,
+			isDir: true,
+			renamable: false,
+			draggable: false,
+			droppable: false,
+			...(isLoaded ? { childrenCount } : {}),
+			networkSourceId: source.id,
+			remotePath: normPath,
+			isNetworkRoot: isRoot,
+			networkLoaded: isLoaded,
+			networkLoading: isLoading,
+		};
+		entries.set(entryId, folderEntry);
+		networkFolderEntriesBySourceId.set(folderSourceId, folderEntry);
+	};
+
+	for (const source of networkSources) {
+		registerNetworkDirectory({
+			source,
+			remotePath: source.basePath,
+			displayName: source.name,
+			parentFolderId: MEDIA_ROOT_FOLDER_ID,
+			isRoot: true,
+		});
+	}
+
+	// Ensure direct Grid navigation into an uncached nested network path still has a complete chain.
+	const parsedCurrentNet = parseNetworkFolderSourceId(currentFolderId);
+	if (
+		parsedCurrentNet &&
+		!networkFolderEntriesBySourceId.has(currentFolderId)
+	) {
+		const activeNetSource = networkSources.find(
+			(item) => item.id === parsedCurrentNet.networkSourceId,
+		);
+		if (activeNetSource) {
+			const chainPaths = buildNetworkAncestorPaths(
+				activeNetSource.basePath,
+				parsedCurrentNet.remotePath,
+			);
+			if (chainPaths) {
+				let parentId = MEDIA_ROOT_FOLDER_ID;
+				for (let index = 0; index < chainPaths.length; index += 1) {
+					const pathItem = chainPaths[index];
+					const folderSourceId = networkFolderSourceId(
+						activeNetSource.id,
+						pathItem,
+					);
+					if (!networkFolderEntriesBySourceId.has(folderSourceId)) {
+						const segName =
+							index === 0
+								? activeNetSource.name
+								: (pathItem.split("/").filter(Boolean).pop() ?? pathItem);
+						registerNetworkDirectory({
+							source: activeNetSource,
+							remotePath: pathItem,
+							displayName: segName,
+							parentFolderId: parentId,
+							isRoot: index === 0,
+						});
+					}
+					parentId = folderSourceId;
+				}
+			}
+		}
 	}
 
 	for (const folder of organization.folders) {
@@ -170,18 +427,40 @@ export function buildMediaBrowser({
 		});
 	}
 
-	const currentFolder =
-		folderMap.get(currentFolderId) ?? folderMap.get(MEDIA_ROOT_FOLDER_ID);
-	const selectedFolderId = currentFolder?.id ?? MEDIA_ROOT_FOLDER_ID;
+	const currentNetworkEntry =
+		networkFolderEntriesBySourceId.get(currentFolderId);
+	const currentLocalFolder = currentNetworkEntry
+		? undefined
+		: (folderMap.get(currentFolderId) ?? folderMap.get(MEDIA_ROOT_FOLDER_ID));
+	const selectedFolderId =
+		currentNetworkEntry?.sourceId ??
+		currentLocalFolder?.id ??
+		MEDIA_ROOT_FOLDER_ID;
+
 	const folderChain: MediaBrowserEntry[] = [];
-	const visitedChain = new Set<string>();
-	let folder = currentFolder;
-	while (folder && !visitedChain.has(folder.id)) {
-		visitedChain.add(folder.id);
-		const entry = entries.get(mediaBrowserId("folder", folder.id));
-		if (entry) folderChain.unshift(entry);
-		if (folder.id === MEDIA_ROOT_FOLDER_ID) break;
-		folder = folderMap.get(folder.parentId);
+	if (currentNetworkEntry) {
+		const visitedChain = new Set<string>();
+		let cursor: MediaBrowserEntry | undefined = currentNetworkEntry;
+		while (cursor && !visitedChain.has(cursor.sourceId)) {
+			visitedChain.add(cursor.sourceId);
+			folderChain.unshift(cursor);
+			if (cursor.parentFolderId === MEDIA_ROOT_FOLDER_ID) break;
+			cursor = networkFolderEntriesBySourceId.get(cursor.parentFolderId);
+		}
+		const rootEntry = entries.get(
+			mediaBrowserId("folder", MEDIA_ROOT_FOLDER_ID),
+		);
+		if (rootEntry) folderChain.unshift(rootEntry);
+	} else {
+		const visitedChain = new Set<string>();
+		let folder = currentLocalFolder;
+		while (folder && !visitedChain.has(folder.id)) {
+			visitedChain.add(folder.id);
+			const entry = entries.get(mediaBrowserId("folder", folder.id));
+			if (entry) folderChain.unshift(entry);
+			if (folder.id === MEDIA_ROOT_FOLDER_ID) break;
+			folder = folderMap.get(folder.parentId);
+		}
 	}
 
 	const effectiveSortKey = sortBy ?? (viewMode === "tree" ? "name" : undefined);
@@ -198,8 +477,10 @@ export function buildMediaBrowser({
 	const sortSiblings = (items: MediaBrowserEntry[]) => {
 		if (!effectiveSortKey) return items;
 		return [...items].sort((left, right) => {
-			if (foldersFirst && left.kind !== right.kind) {
-				return left.kind === "folder" ? -1 : 1;
+			const leftIsFolder = isFolderEntryKind(left.kind);
+			const rightIsFolder = isFolderEntryKind(right.kind);
+			if (foldersFirst && leftIsFolder !== rightIsFolder) {
+				return leftIsFolder ? -1 : 1;
 			}
 			const primary = compareSortValues(
 				getSortKey(left),
@@ -246,7 +527,7 @@ export function buildMediaBrowser({
 			const matchTokens: string[] = [];
 			for (const child of directChildrenOf(folderId)) {
 				const selfMatches = matchesSearch(child.name);
-				if (child.kind === "folder") {
+				if (isFolderEntryKind(child.kind)) {
 					if (visitedTree.has(child.sourceId)) continue;
 					visitedTree.add(child.sourceId);
 					const branch = collectMatchingBranch(child.sourceId, depth + 1);
@@ -265,12 +546,12 @@ export function buildMediaBrowser({
 					if (selfMatches) matchTokens.push(child.name);
 					matchTokens.push(...branch.matchTokens);
 				} else if (selfMatches) {
-					const assetEntry: MediaBrowserEntry = {
+					const leafEntry: MediaBrowserEntry = {
 						...child,
 						depth,
 					};
-					entries.set(assetEntry.id, assetEntry);
-					rows.push(assetEntry);
+					entries.set(leafEntry.id, leafEntry);
+					rows.push(leafEntry);
 					matchTokens.push(child.name);
 				}
 			}
@@ -284,7 +565,7 @@ export function buildMediaBrowser({
 	const files: MediaBrowserEntry[] = [];
 	const visitFolder = (folderId: string, depth: number) => {
 		for (const child of directChildrenOf(folderId)) {
-			if (child.kind === "folder") {
+			if (isFolderEntryKind(child.kind)) {
 				if (visitedTree.has(child.sourceId)) continue;
 				const isExpanded = expandedSet.has(child.sourceId);
 				const folderEntry: MediaBrowserEntry = {
@@ -299,12 +580,12 @@ export function buildMediaBrowser({
 					visitFolder(child.sourceId, depth + 1);
 				}
 			} else {
-				const assetEntry: MediaBrowserEntry = {
+				const leafEntry: MediaBrowserEntry = {
 					...child,
 					depth,
 				};
-				entries.set(assetEntry.id, assetEntry);
-				files.push(assetEntry);
+				entries.set(leafEntry.id, leafEntry);
+				files.push(leafEntry);
 			}
 		}
 	};
@@ -323,7 +604,11 @@ export function moveMediaBrowserEntries(
 	);
 	if (!folders.has(destinationId))
 		throw new Error("Destination folder is unavailable");
-	for (const entry of entries) {
+	const movableEntries = entries.filter(
+		(entry) => entry.kind === "folder" || entry.kind === "asset",
+	);
+	if (movableEntries.length === 0) return organization;
+	for (const entry of movableEntries) {
 		if (entry.kind !== "folder") continue;
 		if (entry.sourceId === MEDIA_ROOT_FOLDER_ID)
 			throw new Error("The Media root cannot be moved");
@@ -341,12 +626,12 @@ export function moveMediaBrowserEntries(
 	}
 	let result = organization;
 	const assetFolderIds = { ...organization.assetFolderIds };
-	for (const entry of entries) {
+	for (const entry of movableEntries) {
 		if (entry.kind === "folder") {
 			result = updateMediaFolder(result, entry.sourceId, {
 				parentId: destinationId,
 			});
-		} else {
+		} else if (entry.kind === "asset") {
 			assetFolderIds[entry.sourceId] = destinationId;
 		}
 	}

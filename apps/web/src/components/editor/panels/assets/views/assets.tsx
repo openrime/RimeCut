@@ -20,7 +20,11 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import type { IconSvgElement } from "@hugeicons/react";
 import { toast } from "sonner";
 import { DraggableItem } from "@/components/editor/panels/assets/draggable-item";
-import { MediaFileBrowser } from "./media-file-browser";
+import {
+	MediaFileBrowser,
+	type SelectedNetworkFileImport,
+} from "./media-file-browser";
+import { NetworkSourceDialog } from "./network-source-dialog";
 import { DEFAULT_NEW_ELEMENT_DURATION } from "@/lib/timeline/creation";
 import { mediaTimeFromSeconds } from "@/lib/wasm";
 import type { MediaTime } from "@/lib/wasm";
@@ -35,6 +39,27 @@ import { buildElementFromMedia } from "@/lib/timeline/element-utils";
 import { MASKABLE_ELEMENT_TYPES } from "@/lib/timeline";
 import type { MediaAsset } from "@/lib/media/types";
 import { fileUploadSource } from "@/lib/media/file-upload-source";
+import {
+	networkFolderSourceId,
+	parseNetworkFolderSourceId,
+} from "@/lib/media/file-browser";
+import {
+	downloadDirectNetworkFile,
+	downloadNetworkSourceFile,
+	isNetworkSourceSupported,
+	listNetworkSourceConfigs,
+	listNetworkSourceDirectory,
+	removeNetworkSourceConfig,
+	saveNetworkSourceConfig,
+	testNetworkSourceConnection,
+} from "@/lib/media/network-source";
+import { filterSupportedNetworkEntries } from "@/lib/media/network-source-utils";
+import type {
+	DirectNetworkDownloadInput,
+	NetworkRemoteEntry,
+	NetworkSourceSummary,
+	SaveNetworkSourceInput,
+} from "@/lib/media/network-source-utils";
 import { cn } from "@/utils/ui";
 import { injectionDispatcher } from "@/lib/plugins/dispatcher";
 import {
@@ -53,6 +78,23 @@ export function MediaView() {
 	const processingRef = useRef(false);
 	const [currentFolderId, setCurrentFolderId] = useState(MEDIA_ROOT_FOLDER_ID);
 	const importFolderIdRef = useRef<string | undefined>(undefined);
+	const networkSupported = isNetworkSourceSupported();
+	const [networkSources, setNetworkSources] = useState<NetworkSourceSummary[]>(
+		[],
+	);
+	const [networkDirectories, setNetworkDirectories] = useState<
+		ReadonlyMap<string, readonly NetworkRemoteEntry[]>
+	>(() => new Map());
+	const [loadingNetworkFolderIds, setLoadingNetworkFolderIds] = useState<
+		ReadonlySet<string>
+	>(() => new Set());
+	const networkDirectoriesRef = useRef(networkDirectories);
+	networkDirectoriesRef.current = networkDirectories;
+	const inFlightNetworkFoldersRef = useRef(new Set<string>());
+	const [networkDialogOpen, setNetworkDialogOpen] = useState(false);
+	const [editingNetworkSource, setEditingNetworkSource] =
+		useState<NetworkSourceSummary | null>(null);
+
 	const organization = useMemo(
 		() => readMediaOrganization(activeProject?.settings),
 		[activeProject?.settings],
@@ -67,6 +109,115 @@ export function MediaView() {
 		[editor.project],
 	);
 
+	useEffect(() => {
+		if (!networkSupported) return;
+		let cancelled = false;
+		void listNetworkSourceConfigs()
+			.then((configs) => {
+				if (!cancelled) setNetworkSources(configs);
+			})
+			.catch((error) => {
+				console.error("[network-source] failed to load configs:", error);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [networkSupported]);
+
+	const loadNetworkFolder = useCallback(
+		async (
+			folderId: string,
+			options?: { force?: boolean },
+		): Promise<boolean> => {
+			if (!networkSupported) return false;
+			const parsed = parseNetworkFolderSourceId(folderId);
+			if (!parsed) return false;
+			if (!options?.force && networkDirectoriesRef.current.has(folderId)) {
+				return true;
+			}
+			if (inFlightNetworkFoldersRef.current.has(folderId)) {
+				return true;
+			}
+			inFlightNetworkFoldersRef.current.add(folderId);
+			setLoadingNetworkFolderIds((prev) => {
+				const next = new Set(prev);
+				next.add(folderId);
+				return next;
+			});
+			try {
+				const rawEntries = await listNetworkSourceDirectory({
+					sourceId: parsed.networkSourceId,
+					remotePath: parsed.remotePath,
+				});
+				const filtered = filterSupportedNetworkEntries(rawEntries, (fileName) =>
+					mediaFormatRegistry.getMediaType(fileName),
+				);
+				setNetworkDirectories((prev) => {
+					const next = new Map(prev);
+					next.set(folderId, filtered);
+					return next;
+				});
+				return true;
+			} catch (error) {
+				toast.error(t("assets.network.load_failed"), {
+					description: error instanceof Error ? error.message : String(error),
+				});
+				return false;
+			} finally {
+				inFlightNetworkFoldersRef.current.delete(folderId);
+				setLoadingNetworkFolderIds((prev) => {
+					if (!prev.has(folderId)) return prev;
+					const next = new Set(prev);
+					next.delete(folderId);
+					return next;
+				});
+			}
+		},
+		[networkSupported, t],
+	);
+
+	const ingestProcessedAssets = async ({
+		sources,
+		folderId,
+		projectId,
+	}: {
+		sources: MediaSource[];
+		folderId: string;
+		projectId: string;
+	}) => {
+		const processedAssets = await processMediaAssets({ sources });
+		const savedAssets: MediaAsset[] = [];
+		for (const asset of processedAssets) {
+			if (editor.project.getActive()?.metadata.id !== projectId)
+				return { uploadedCount: 0 };
+			const saved = await editor.media.addMediaAsset({
+				projectId,
+				asset,
+			});
+			if (saved) savedAssets.push(saved);
+		}
+		if (
+			savedAssets.length > 0 &&
+			editor.project.getActive()?.metadata.id === projectId
+		) {
+			const latest = readMediaOrganization(
+				editor.project.getActive()?.settings,
+			);
+			const targetId = latest.folders.some((folder) => folder.id === folderId)
+				? folderId
+				: MEDIA_ROOT_FOLDER_ID;
+			if (targetId !== MEDIA_ROOT_FOLDER_ID) {
+				const assetFolderIds = { ...latest.assetFolderIds };
+				for (const asset of savedAssets) assetFolderIds[asset.id] = targetId;
+				await persistOrganization({ ...latest, assetFolderIds });
+			}
+		}
+		return {
+			uploadedCount: savedAssets.length,
+			assetNames: savedAssets.map((asset) => asset.name),
+		};
+	};
+
 	const processSources = async ({
 		sources,
 		folderId = currentFolderId,
@@ -80,53 +231,144 @@ export function MediaView() {
 			return;
 		}
 		const projectId = activeProject.metadata.id;
+		const localFolderId = parseNetworkFolderSourceId(folderId)
+			? MEDIA_ROOT_FOLDER_ID
+			: folderId;
 		processingRef.current = true;
 		setIsProcessing(true);
 		try {
 			await showMediaUploadToast({
 				filesCount: sources.length,
-				promise: async () => {
-					const processedAssets = await processMediaAssets({ sources });
-					const savedAssets: MediaAsset[] = [];
-					for (const asset of processedAssets) {
-						if (editor.project.getActive()?.metadata.id !== projectId)
-							return { uploadedCount: 0 };
-						const saved = await editor.media.addMediaAsset({
-							projectId,
-							asset,
-						});
-						if (saved) savedAssets.push(saved);
-					}
-					if (
-						savedAssets.length > 0 &&
-						editor.project.getActive()?.metadata.id === projectId
-					) {
-						const latest = readMediaOrganization(
-							editor.project.getActive()?.settings,
-						);
-						const targetId = latest.folders.some(
-							(folder) => folder.id === folderId,
-						)
-							? folderId
-							: MEDIA_ROOT_FOLDER_ID;
-						if (targetId !== MEDIA_ROOT_FOLDER_ID) {
-							const assetFolderIds = { ...latest.assetFolderIds };
-							for (const asset of savedAssets)
-								assetFolderIds[asset.id] = targetId;
-							await persistOrganization({ ...latest, assetFolderIds });
-						}
-					}
-					return {
-						uploadedCount: savedAssets.length,
-						assetNames: savedAssets.map((asset) => asset.name),
-					};
-				},
+				promise: () =>
+					ingestProcessedAssets({
+						sources,
+						folderId: localFolderId,
+						projectId,
+					}),
 			});
 		} catch (error) {
 			console.error("Error processing files:", error);
 		} finally {
 			processingRef.current = false;
 			setIsProcessing(false);
+		}
+	};
+
+	const handleImportNetworkFiles = async (
+		files: SelectedNetworkFileImport[],
+		targetLocalFolderId: string,
+	) => {
+		if (files.length === 0 || processingRef.current) return;
+		if (!activeProject) {
+			toast.error(t("assets.media.toast_no_active_project"));
+			return;
+		}
+		const projectId = activeProject.metadata.id;
+		processingRef.current = true;
+		setIsProcessing(true);
+		try {
+			await showMediaUploadToast({
+				filesCount: files.length,
+				promise: async () => {
+					const downloadedSources: MediaSource[] = [];
+					for (const remoteFile of files) {
+						const localPath = await downloadNetworkSourceFile({
+							sourceId: remoteFile.networkSourceId,
+							remotePath: remoteFile.remotePath,
+						});
+						downloadedSources.push({ kind: "native-path", path: localPath });
+					}
+					return ingestProcessedAssets({
+						sources: downloadedSources,
+						folderId: targetLocalFolderId,
+						projectId,
+					});
+				},
+			});
+		} catch (error) {
+			console.error("[network-source] import failed:", error);
+		} finally {
+			processingRef.current = false;
+			setIsProcessing(false);
+		}
+	};
+
+	const handleDirectImportNetworkFile = async (
+		input: DirectNetworkDownloadInput,
+	) => {
+		if (processingRef.current) return;
+		if (!activeProject) {
+			toast.error(t("assets.media.toast_no_active_project"));
+			return;
+		}
+		const projectId = activeProject.metadata.id;
+		const localFolderId = parseNetworkFolderSourceId(currentFolderId)
+			? MEDIA_ROOT_FOLDER_ID
+			: currentFolderId;
+		processingRef.current = true;
+		setIsProcessing(true);
+		try {
+			await showMediaUploadToast({
+				filesCount: 1,
+				promise: async () => {
+					const localPath = await downloadDirectNetworkFile(input);
+					return ingestProcessedAssets({
+						sources: [{ kind: "native-path", path: localPath }],
+						folderId: localFolderId,
+						projectId,
+					});
+				},
+			});
+		} finally {
+			processingRef.current = false;
+			setIsProcessing(false);
+		}
+	};
+
+	const handleSaveNetworkSource = async (input: SaveNetworkSourceInput) => {
+		const saved = await saveNetworkSourceConfig(input);
+		setNetworkSources((prev) => {
+			const existingIndex = prev.findIndex((item) => item.id === saved.id);
+			if (existingIndex >= 0) {
+				const next = [...prev];
+				next[existingIndex] = saved;
+				return next;
+			}
+			return [...prev, saved];
+		});
+		const prefix = `netdir:${encodeURIComponent(saved.id)}:`;
+		setNetworkDirectories((prev) => {
+			const next = new Map(prev);
+			for (const key of next.keys()) {
+				if (key.startsWith(prefix)) next.delete(key);
+			}
+			return next;
+		});
+		const rootFolderId = networkFolderSourceId(saved.id, saved.basePath);
+		void loadNetworkFolder(rootFolderId, { force: true });
+	};
+
+	const handleRemoveNetworkSources = async (sourceIds: string[]) => {
+		for (const sourceId of sourceIds) {
+			await removeNetworkSourceConfig(sourceId);
+		}
+		const removedSet = new Set(sourceIds);
+		setNetworkSources((prev) =>
+			prev.filter((item) => !removedSet.has(item.id)),
+		);
+		const prefixes = sourceIds.map((id) => `netdir:${encodeURIComponent(id)}:`);
+		setNetworkDirectories((prev) => {
+			const next = new Map(prev);
+			for (const key of next.keys()) {
+				if (prefixes.some((prefix) => key.startsWith(prefix))) {
+					next.delete(key);
+				}
+			}
+			return next;
+		});
+		const parsedCurrent = parseNetworkFolderSourceId(currentFolderId);
+		if (parsedCurrent && removedSet.has(parsedCurrent.networkSourceId)) {
+			setCurrentFolderId(MEDIA_ROOT_FOLDER_ID);
 		}
 	};
 
@@ -198,7 +440,34 @@ export function MediaView() {
 				}
 				renderPreview={renderPreview}
 				isProcessing={isProcessing}
+				networkSupported={networkSupported}
+				networkSources={networkSources}
+				networkDirectories={networkDirectories}
+				loadingNetworkFolderIds={loadingNetworkFolderIds}
+				onAddNetworkSource={() => {
+					setEditingNetworkSource(null);
+					setNetworkDialogOpen(true);
+				}}
+				onEditNetworkSource={(sourceId) => {
+					const found =
+						networkSources.find((item) => item.id === sourceId) ?? null;
+					setEditingNetworkSource(found);
+					setNetworkDialogOpen(true);
+				}}
+				onRemoveNetworkSources={handleRemoveNetworkSources}
+				onLoadNetworkFolder={loadNetworkFolder}
+				onImportNetworkFiles={handleImportNetworkFiles}
 			/>
+			{networkSupported ? (
+				<NetworkSourceDialog
+					open={networkDialogOpen}
+					onOpenChange={setNetworkDialogOpen}
+					editingSource={editingNetworkSource}
+					onSave={handleSaveNetworkSource}
+					onTestConnection={(draft) => testNetworkSourceConnection(draft)}
+					onDirectImportFile={handleDirectImportNetworkFile}
+				/>
+			) : null}
 		</>
 	);
 }
@@ -362,7 +631,7 @@ function MediaPreview({
 	if (item.type === "video") {
 		if (item.thumbnailUrl) {
 			return (
-				<div className="relative size-full">
+				<div className="relative size-full bg-muted">
 					<Image
 						src={item.thumbnailUrl}
 						alt={item.name}
@@ -372,13 +641,14 @@ function MediaPreview({
 						loading="lazy"
 						unoptimized
 					/>
+					<PluginBadges item={item} />
 					{shouldShowDurationBadge ? (
 						<MediaDurationBadge duration={item.duration} />
 					) : null}
-					<PluginBadges item={item} />
 				</div>
 			);
 		}
+
 		return (
 			<div className="relative size-full">
 				<MediaTypePlaceholder
