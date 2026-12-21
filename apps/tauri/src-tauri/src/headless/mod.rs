@@ -78,6 +78,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Runtime, State};
 
 mod event_bridge;
+pub mod export_audio;
 mod export_driver;
 mod providers;
 mod render_driver;
@@ -1092,6 +1093,7 @@ pub struct HeadlessRuntime {
     frame_owners: Mutex<HashMap<String, String>>,
     events: Arc<EventBridge>,
     pub(crate) worker_bridge: Arc<worker_provider::WorkerProviderBridge>,
+    pub(crate) export_audio_bridge: Arc<export_audio::ExportAudioBridge>,
 }
 impl HeadlessRuntime {
     pub fn new() -> Result<Self, rimecut_headless::EngineError> {
@@ -1111,6 +1113,7 @@ impl HeadlessRuntime {
             providers: vec![IN_PROCESS_READBACK_PROVIDER_ID.into()],
         }];
         let export_host = Arc::new(export_driver::NativeExportHost::new());
+        let export_audio_bridge = export_host.audio_bridge();
         let render_driver = Arc::new(render_driver::NativeSessionRenderDriver::new(
             export_host.clone(),
         ));
@@ -1155,6 +1158,7 @@ impl HeadlessRuntime {
             frame_owners: Mutex::new(HashMap::new()),
             events: Arc::new(EventBridge::default()),
             worker_bridge,
+            export_audio_bridge,
         })
     }
 
@@ -1443,6 +1447,7 @@ impl HeadlessRuntime {
         let job = session.export(request);
         let status = job.status();
         if status == ExportJobStatus::Failed {
+            self.export_audio_bridge.unbind_job(&job_id);
             // A factory rejection is synchronous and has not touched the sink.
             // When the native runtime cannot complete the request, move the
             // session's codec/GPU pair to the public providers before returning
@@ -1558,6 +1563,7 @@ impl HeadlessRuntime {
                 )
             })?;
         let result = job.result().await?;
+        self.export_audio_bridge.unbind_job(job_id);
         self.export_jobs.lock().remove(job_id);
         self.clear_export_progress(job_id);
         // A retained pool stage keeps the job/session mapping so dispose can
@@ -1660,6 +1666,7 @@ impl HeadlessRuntime {
     }
 
     pub async fn export_cancel(&self, job_id: &str) -> Result<(), rimecut_headless::EngineError> {
+        self.export_audio_bridge.unbind_job(job_id);
         let job = self
             .export_jobs
             .lock()
@@ -1893,6 +1900,7 @@ impl HeadlessRuntime {
                 .collect()
         };
         for job_id in job_ids {
+            self.export_audio_bridge.unbind_job(&job_id);
             let job = { self.export_jobs.lock().get(&job_id).cloned() };
             if let Some(job) = job {
                 let _ = job.cancel().await;
@@ -1977,6 +1985,7 @@ pub fn dispose_webview_sessions<R: Runtime>(app: &AppHandle<R>, label: &str) {
     }
     for session_id in &sessions {
         runtime.worker_bridge.unbind(session_id);
+        runtime.export_audio_bridge.unbind_session(session_id);
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -2147,12 +2156,139 @@ pub async fn headless_select_provider<R: Runtime>(
 
 #[tauri::command]
 pub async fn headless_export_start<R: Runtime>(
-    _app: AppHandle<R>,
+    webview: tauri::Webview<R>,
     runtime: State<'_, HeadlessRuntime>,
     session_id: String,
     request: ExportJobRequest,
+    host_audio_channels: Option<u32>,
 ) -> Result<ExportJobStatus, rimecut_headless::EngineError> {
-    runtime.export_start(&session_id, request).await
+    let job_id = request.job_id.clone();
+    if let Some(channels) = host_audio_channels {
+        let label = webview.label().to_owned();
+        let owned = runtime
+            .webview_sessions
+            .lock()
+            .get(&label)
+            .is_some_and(|owner| owner.sessions.contains(&session_id));
+        if !owned {
+            return Err(rimecut_headless::EngineError::new(
+                rimecut_headless::EngineErrorCode::SessionInvalid,
+                "session is not owned by this WebView",
+            ));
+        }
+        let event = format!("rimecut:headless:export-audio:{job_id}");
+        let target = webview.clone();
+        runtime.export_audio_bridge.bind(
+            session_id.clone(),
+            job_id.clone(),
+            channels,
+            Arc::new(move |window_request| {
+                let target = target.clone();
+                let event = event.clone();
+                Box::pin(async move {
+                    target
+                        .emit_to(
+                            tauri::EventTarget::webview(target.label()),
+                            &event,
+                            window_request,
+                        )
+                        .map_err(|error| {
+                            rimecut_headless::EngineError::new(
+                                rimecut_headless::EngineErrorCode::HostTransportError,
+                                error.to_string(),
+                            )
+                        })
+                })
+            }),
+        )?;
+    }
+    let result = runtime.export_start(&session_id, request).await;
+    if result.is_err() {
+        runtime.export_audio_bridge.unbind_job(&job_id);
+    }
+    result
+}
+
+#[tauri::command]
+pub fn headless_complete_export_audio<R: Runtime>(
+    request: tauri::ipc::Request<'_>,
+    webview: tauri::Webview<R>,
+    runtime: State<'_, HeadlessRuntime>,
+) -> Result<(), rimecut_headless::EngineError> {
+    let header_str = |name: &str| -> Result<String, rimecut_headless::EngineError> {
+        request
+            .headers()
+            .get(name)
+            .ok_or_else(|| {
+                rimecut_headless::EngineError::new(
+                    rimecut_headless::EngineErrorCode::HostMessageInvalid,
+                    format!("missing {name} header"),
+                )
+            })?
+            .to_str()
+            .map(str::to_owned)
+            .map_err(|error| {
+                rimecut_headless::EngineError::new(
+                    rimecut_headless::EngineErrorCode::HostMessageInvalid,
+                    format!("invalid {name} header: {error}"),
+                )
+            })
+    };
+    let session_id = header_str("x-session-id")?;
+    let job_id = header_str("x-job-id")?;
+    let request_id = header_str("x-request-id")?;
+    let label = webview.label().to_owned();
+    let owned = runtime
+        .webview_sessions
+        .lock()
+        .get(&label)
+        .is_some_and(|owner| owner.sessions.contains(&session_id));
+    if !owned {
+        return Err(rimecut_headless::EngineError::new(
+            rimecut_headless::EngineErrorCode::SessionInvalid,
+            "session is not owned by this WebView",
+        ));
+    }
+    if let Some(raw_error) = request.headers().get("x-audio-error") {
+        let message = raw_error
+            .to_str()
+            .unwrap_or("unknown export audio error")
+            .to_owned();
+        return runtime.export_audio_bridge.complete(
+            &session_id,
+            &job_id,
+            &request_id,
+            Err(message),
+        );
+    }
+    let bytes = match request.body() {
+        tauri::ipc::InvokeBody::Raw(raw) => raw.clone(),
+        tauri::ipc::InvokeBody::Json(value) => {
+            let values = value.as_array().ok_or_else(|| {
+                rimecut_headless::EngineError::new(
+                    rimecut_headless::EngineErrorCode::HostMessageInvalid,
+                    "expected raw RCA1 binary body or JSON byte array fallback",
+                )
+            })?;
+            let mut decoded = Vec::with_capacity(values.len());
+            for entry in values {
+                let byte = entry
+                    .as_u64()
+                    .filter(|candidate| *candidate <= u8::MAX as u64)
+                    .ok_or_else(|| {
+                        rimecut_headless::EngineError::new(
+                            rimecut_headless::EngineErrorCode::HostMessageInvalid,
+                            "RCA1 JSON byte array contains a value outside 0..=255",
+                        )
+                    })?;
+                decoded.push(byte as u8);
+            }
+            decoded
+        }
+    };
+    runtime
+        .export_audio_bridge
+        .complete(&session_id, &job_id, &request_id, Ok(bytes))
 }
 
 #[tauri::command]

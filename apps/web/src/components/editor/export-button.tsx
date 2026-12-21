@@ -210,7 +210,7 @@ function ExportDialog({
 	}>({ key: "", values: {} });
 
 	const fps = activeProject.settings.fps;
-	const encoderProbeKey = `${aspect.toFixed(6)}:${fps.numerator}/${fps.denominator}:${quality}`;
+	const encoderProbeKey = `${aspect.toFixed(6)}:${fps.numerator}/${fps.denominator}:${quality}:${String(shouldIncludeAudio)}`;
 	useEffect(() => {
 		let current = true;
 		const combos = EXPORT_RESOLUTION_PRESETS.flatMap((preset) => {
@@ -232,6 +232,7 @@ function ExportDialog({
 							width: combo.width,
 							height: combo.height,
 							fps,
+							includeAudio: shouldIncludeAudio,
 						}),
 					] as const,
 			),
@@ -246,7 +247,7 @@ function ExportDialog({
 		return () => {
 			current = false;
 		};
-	}, [encoderProbeKey, aspect, fps, quality]);
+	}, [encoderProbeKey, aspect, fps, quality, shouldIncludeAudio]);
 
 	const qualityBitrates = useMemo(() => {
 		const values: Partial<Record<ExportQuality, string>> = {};

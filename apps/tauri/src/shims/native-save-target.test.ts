@@ -10,9 +10,17 @@ let removedPaths: string[] = [];
 const renameMock = mock(
 	async (_source: string, _destination: string) => undefined,
 );
-const allowPathMock = mock(async () => undefined);
+const invokeCommandMock = mock(
+	async (_cmd: string, _args?: unknown, _options?: unknown) => 0,
+);
+const invokeNativeMock = mock(
+	async (_pluginId: string, _cmd: string, _payload?: unknown) => undefined,
+);
 
-mock.module("../tauri/commands", () => ({ invokeCommand: allowPathMock }));
+mock.module("../tauri/commands", () => ({ invokeCommand: invokeCommandMock }));
+mock.module("../tauri/native-plugin", () => ({
+	invokeNative: invokeNativeMock,
+}));
 
 const openMock = mock(
 	async (path: string, options: Record<string, unknown>) => {
@@ -81,7 +89,9 @@ beforeEach(() => {
 	openedFiles.length = 0;
 	removedPaths = [];
 	renameMock.mockClear();
-	allowPathMock.mockClear();
+	invokeCommandMock.mockReset();
+	invokeCommandMock.mockImplementation(async () => 0);
+	invokeNativeMock.mockClear();
 	saveExportDialogMock.mockClear();
 });
 
@@ -125,7 +135,7 @@ describe("pickExportSaveTarget (Tauri)", () => {
 });
 
 describe("PNG save target (Tauri)", () => {
-	test("uses the native image picker and writes PNG bytes", async () => {
+	test("uses the native image picker and writes PNG bytes to Android content URIs", async () => {
 		saveDialogPath.value = "content://media/images/frame.png";
 		const target = await pickExportSaveTarget({
 			suggestedName: "frame.png",
@@ -141,11 +151,70 @@ describe("PNG save target (Tauri)", () => {
 				type: "image/png",
 			}),
 		});
-		expect(openedFiles[0].path).toBe("content://media/images/frame.png");
-		expect(openedFiles[0].writes[0].data).toEqual(
+		expect(openedFiles).toHaveLength(0);
+		expect(invokeCommandMock).toHaveBeenCalledTimes(1);
+		expect(invokeCommandMock).toHaveBeenCalledWith(
+			"android_write_export_buffer",
 			new Uint8Array([137, 80, 78, 71]),
+			{
+				headers: {
+					"x-output-uri": "content://media/images/frame.png",
+					"x-output-final": "1",
+				},
+			},
 		);
-		expect(openedFiles[0].closed).toBe(true);
+	});
+
+	test("streams multi-chunk Android content URI blobs and aborts on write failure", async () => {
+		const chunkSize = 4 * 1024 * 1024;
+		const first = new Uint8Array(chunkSize);
+		first[0] = 0x12;
+		const second = new Uint8Array(1024);
+		second[0] = 0x34;
+		const uri = "content://media/external/video/media/42";
+		await writeExportBlob({
+			target: { filename: "clip.mp4", handle: uri },
+			blob: new Blob([first, second], { type: "video/mp4" }),
+		});
+		expect(invokeCommandMock).toHaveBeenCalledTimes(2);
+		expect(invokeCommandMock.mock.calls[0]?.[0]).toBe(
+			"android_write_export_buffer",
+		);
+		expect(
+			(invokeCommandMock.mock.calls[0]?.[1] as Uint8Array).byteLength,
+		).toBe(chunkSize);
+		expect(invokeCommandMock.mock.calls[0]?.[2]).toEqual({
+			headers: { "x-output-uri": uri, "x-output-final": "0" },
+		});
+		expect(
+			(invokeCommandMock.mock.calls[1]?.[1] as Uint8Array).byteLength,
+		).toBe(1024);
+		expect(invokeCommandMock.mock.calls[1]?.[2]).toEqual({
+			headers: { "x-output-uri": uri, "x-output-final": "1" },
+		});
+
+		invokeCommandMock.mockClear();
+		const writeFailure = new Error("provider disk full");
+		invokeCommandMock.mockImplementationOnce(async () => {
+			throw writeFailure;
+		});
+		await expect(
+			writeExportBlob({
+				target: { filename: "clip.mp4", handle: uri },
+				blob: new Blob([new Uint8Array([1, 2, 3])], { type: "video/mp4" }),
+			}),
+		).rejects.toBe(writeFailure);
+		expect(invokeCommandMock).toHaveBeenCalledTimes(2);
+		expect(invokeCommandMock.mock.calls[1]).toEqual([
+			"android_write_export_buffer",
+			new Uint8Array(0),
+			{
+				headers: {
+					"x-output-uri": uri,
+					"x-output-abort": "1",
+				},
+			},
+		]);
 	});
 
 	test("returns null when the PNG dialog is cancelled", async () => {
@@ -218,6 +287,12 @@ describe("PNG save target (Tauri)", () => {
 			createNew: true,
 		});
 		expect(temporary.closed).toBe(true);
+		expect(invokeCommandMock).toHaveBeenCalledWith("media_allow_path", {
+			path: temporary.path,
+		});
+		expect(invokeCommandMock).toHaveBeenCalledWith("media_allow_path", {
+			path,
+		});
 		expect(renameMock).toHaveBeenCalledWith(temporary.path, path);
 		expect(removedPaths).toEqual([]);
 	});
@@ -455,5 +530,88 @@ describe("PathChunkSink destination (Tauri)", () => {
 		expect(assembled[0]).toBe(0x11);
 		expect(assembled[4 * 1024 * 1024]).toBe(0x22);
 		expect(assembled[assembled.byteLength - 1]).toBe(0x33);
+	});
+});
+
+describe("ContentUriChunkSink destination (Tauri Android)", () => {
+	test("streams positioned chunks and commits or aborts the Android content URI", async () => {
+		const uri = "content://media/external/video/media/99";
+		const destination = await createStreamingExportDestination({
+			format: "mp4",
+			projectName: "android-proj",
+			saveTarget: { filename: "out.mp4", handle: uri },
+		});
+		const writer = destination.writable.getWriter();
+		await writer.write({
+			type: "write",
+			data: new Uint8Array([1, 2, 3, 4]),
+			position: 0,
+		});
+		await writer.write({
+			type: "write",
+			data: new Uint8Array([9, 8]),
+			position: 0,
+		});
+		await writer.close();
+
+		expect(destination.output.byteLength()).toBe(4);
+		expect(invokeCommandMock.mock.calls).toEqual([
+			[
+				"android_write_export_buffer",
+				new Uint8Array([1, 2, 3, 4]),
+				{
+					headers: {
+						"x-output-uri": uri,
+						"x-output-position": "0",
+						"x-output-final": "0",
+					},
+				},
+			],
+			[
+				"android_write_export_buffer",
+				new Uint8Array([9, 8]),
+				{
+					headers: {
+						"x-output-uri": uri,
+						"x-output-position": "0",
+						"x-output-final": "0",
+					},
+				},
+			],
+			[
+				"android_write_export_buffer",
+				new Uint8Array(0),
+				{
+					headers: {
+						"x-output-uri": uri,
+						"x-output-final": "1",
+					},
+				},
+			],
+		]);
+
+		invokeCommandMock.mockClear();
+		const aborted = await createStreamingExportDestination({
+			format: "mp4",
+			projectName: "android-proj",
+			saveTarget: { filename: "aborted.mp4", handle: uri },
+		});
+		const abortWriter = aborted.writable.getWriter();
+		await abortWriter.write({
+			type: "write",
+			data: new Uint8Array([7]),
+			position: 0,
+		});
+		await abortWriter.abort();
+		expect(invokeCommandMock.mock.calls.at(-1)).toEqual([
+			"android_write_export_buffer",
+			new Uint8Array(0),
+			{
+				headers: {
+					"x-output-uri": uri,
+					"x-output-abort": "1",
+				},
+			},
+		]);
 	});
 });

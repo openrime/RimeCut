@@ -14,6 +14,7 @@ interface ProbeExportEncoderParams {
 	width: number;
 	height: number;
 	fps: FrameRate;
+	includeAudio?: boolean;
 }
 
 export async function probeExportEncoder({
@@ -22,6 +23,7 @@ export async function probeExportEncoder({
 	width,
 	height,
 	fps,
+	includeAudio = false,
 }: ProbeExportEncoderParams): Promise<ExportEncoderAvailability> {
 	const encodeState = featureRegistry
 		.getCodecBackendRouter()
@@ -31,14 +33,19 @@ export async function probeExportEncoder({
 		if (encodeState.selected !== "native" || !capabilities?.available) {
 			return { status: "unsupported", reason: "unavailable" };
 		}
-		// Native capabilities use codec plugin names (`h264`/`hevc`); the
-		// container→codec mapping itself is resolved by the shared encoder
-		// policy.
-		const codec = getExportVideoCodec(format) === "hevc" ? "hevc" : "h264";
-		return capabilities.containers.includes("mp4") &&
-			capabilities.codecs.includes(codec)
-			? { status: "available" }
-			: { status: "unsupported", reason: "unavailable" };
+		// When audio is requested on a native backend that does not mux audio
+		// (e.g. Android MediaCodec), export falls back to the public WebCodecs
+		// pipeline, so probe the WebCodecs encoder that will actually run.
+		if (!includeAudio || capabilities.audioMux) {
+			// Native capabilities use codec plugin names (`h264`/`hevc`); the
+			// container→codec mapping itself is resolved by the shared encoder
+			// policy.
+			const codec = getExportVideoCodec(format) === "hevc" ? "hevc" : "h264";
+			return capabilities.containers.includes("mp4") &&
+				capabilities.codecs.includes(codec)
+				? { status: "available" }
+				: { status: "unsupported", reason: "unavailable" };
+		}
 	}
 
 	if (typeof VideoEncoder === "undefined") {

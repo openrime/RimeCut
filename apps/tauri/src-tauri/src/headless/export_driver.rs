@@ -11,14 +11,15 @@
 //! callbacks (`host_gpu_device`, `host_render_frame_to_gpu`); this driver never
 //! creates a second `wgpu` context and never readbacks pixels.
 //!
-//! Native audio is rejected explicitly. The declared native-codec ABI exposes
-//! `media_decode_frame` (video texture), `export_feed_frame`,
+//! Native audio is supported only when the owning WebView binds a host PCM
+//! bridge (`ExportAudioBridge`) AND the loaded native codec declares
+//! `"audioMux": true` (`export_feed_audio_binary_v1`). The declared native-codec
+//! ABI exposes `media_decode_frame` (video texture), `export_feed_frame`,
 //! `export_finish`, `export_cancel` and the host-PCM transport
-//! `export_feed_audio_binary_v1`. It declares no operation that decodes an
-//! audio source to PCM. Fabricating silence (or dropping the audio track)
-//! would violate output identity, so a request with `includeAudio` is
-//! rejected before a sink is opened and provider selection falls back to the
-//! public Web pipeline.
+//! `export_feed_audio_binary_v1`; it declares no native audio-source decode
+//! operation. When no host PCM bridge is bound or the native encoder does not
+//! mux audio, a request with `includeAudio` is rejected before a sink is opened
+//! and provider selection falls back to the public Web pipeline.
 //!
 //! `pool` destinations stay canonical in the request and result. The encoder
 //! writes the finished bitstream into an app-owned, export-only staging file
@@ -47,6 +48,7 @@ use rimecut_timeline::{
 };
 use serde_json::{json, Map, Value};
 
+use super::export_audio::ExportAudioBridge;
 use crate::native_plugins::NativePluginRegistry;
 use crate::rendering::state::RenderState;
 
@@ -94,6 +96,7 @@ pub(super) struct NativeExportHost {
     registry: Arc<Mutex<Option<Arc<NativePluginRegistry>>>>,
     render_state: Arc<Mutex<Option<RenderState>>>,
     media_sources: Arc<Mutex<HashMap<String, MediaSourceDescriptor>>>,
+    audio_bridge: Arc<ExportAudioBridge>,
     /// App-owned, export-only staging root. A `pool` destination is encoded
     /// here and then committed to browser OPFS by the transport; this is not a
     /// second media store.
@@ -106,8 +109,13 @@ impl NativeExportHost {
             registry: Arc::new(Mutex::new(None)),
             render_state: Arc::new(Mutex::new(None)),
             media_sources: Arc::new(Mutex::new(HashMap::new())),
+            audio_bridge: Arc::new(ExportAudioBridge::default()),
             stage_root: Arc::new(Mutex::new(None)),
         }
+    }
+
+    pub(super) fn audio_bridge(&self) -> Arc<ExportAudioBridge> {
+        self.audio_bridge.clone()
     }
 
     pub(super) fn attach_stage_root(&self, root: std::path::PathBuf) {
@@ -202,12 +210,15 @@ pub(super) fn factory(
     native_provider_id: &'static str,
 ) -> rimecut_headless::ExportJobDriverFactory {
     Arc::new(move |request, plan, snapshot| {
-        let config = Arc::new(resolve_native_export_config(
+        let host_audio_channels = host.audio_bridge.channels_for_job(&request.job_id);
+        let config = Arc::new(resolve_native_export_config_with_options(
             request,
             plan,
             snapshot,
             native_provider_id,
             host.stage_root().as_deref(),
+            host_audio_channels,
+            cfg!(target_os = "ios"),
         )?);
         // Bind the session's media descriptors now. The host map is mutable
         // (`close_media`/`dispose` remove entries) but a submitted job must
@@ -220,6 +231,22 @@ pub(super) fn factory(
                 Some(native_provider_id),
             )
         })?;
+        if config.include_audio {
+            if let Some(static_caps) = registry.static_capabilities(NATIVE_CODEC_PLUGIN_ID) {
+                if static_caps
+                    .get("encode")
+                    .and_then(|encode| encode.get("audioMux"))
+                    .and_then(Value::as_bool)
+                    == Some(false)
+                {
+                    return Err(provider_unavailable(
+                        "native codec does not support audio muxing",
+                        "runtime.media.codec/v1",
+                        Some(native_provider_id),
+                    ));
+                }
+            }
+        }
         let render_state = host.render_state().ok_or_else(|| {
             provider_unavailable(
                 "native export requires the shell RenderState to be attached",
@@ -239,6 +266,7 @@ pub(super) fn factory(
             sources,
             registry,
             render_state,
+            host.audio_bridge(),
         ));
         Ok(Arc::new(NativeExportDriver::new(config, io)) as Arc<dyn AsyncExportJobDriver>)
     })
@@ -299,12 +327,55 @@ impl NativeExportConfig {
 /// Parse and validate everything the native sink needs from the immutable
 /// request + document snapshot. Kept separate from the async driver so the
 /// fallback decision is a pure, testable precondition.
+#[cfg(test)]
 pub(super) fn resolve_native_export_config(
     request: &ExportJobRequest,
     plan: &ExportPlan,
     snapshot: &Value,
     native_provider_id: &str,
     stage_root: Option<&Path>,
+) -> Result<NativeExportConfig, EngineError> {
+    resolve_native_export_config_with_options(
+        request,
+        plan,
+        snapshot,
+        native_provider_id,
+        stage_root,
+        None,
+        false,
+    )
+}
+
+pub(super) fn resolve_ios_photos_stage_path(stage_root: Option<&Path>, job_id: &str) -> PathBuf {
+    let sanitized: String = job_id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let stem = if sanitized.is_empty() {
+        "export"
+    } else {
+        sanitized.as_str()
+    };
+    let base = stage_root
+        .map(Path::to_path_buf)
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("ios-photos").join(format!("{stem}.mp4"))
+}
+
+pub(super) fn resolve_native_export_config_with_options(
+    request: &ExportJobRequest,
+    plan: &ExportPlan,
+    snapshot: &Value,
+    native_provider_id: &str,
+    stage_root: Option<&Path>,
+    host_audio_channels: Option<u32>,
+    is_ios: bool,
 ) -> Result<NativeExportConfig, EngineError> {
     let document: ProjectDocument = serde_json::from_value(snapshot.clone()).map_err(|error| {
         EngineError::new(
@@ -464,12 +535,17 @@ pub(super) fn resolve_native_export_config(
     let audio_sample_rate = config
         .and_then(|config| json_u32(config.get("audioSampleRate")))
         .unwrap_or(document.timeline.sample_rate);
-    let audio_channels = config
-        .and_then(|config| json_u32(config.get("audioChannels")))
-        .unwrap_or(document.timeline.channels);
-    if include_audio || !rimecut_timeline::export_audio_windows(plan).is_empty() {
-        return Err(missing_native_audio_source());
-    }
+    let has_audio_steps = include_audio || !rimecut_timeline::export_audio_windows(plan).is_empty();
+    let audio_channels = if has_audio_steps {
+        let Some(bound_channels) = host_audio_channels else {
+            return Err(missing_native_audio_source());
+        };
+        bound_channels
+    } else {
+        config
+            .and_then(|config| json_u32(config.get("audioChannels")))
+            .unwrap_or(document.timeline.channels)
+    };
 
     let scene = document
         .scenes
@@ -483,6 +559,17 @@ pub(super) fn resolve_native_export_config(
         })?;
 
     let (output_path, output_kind, output_stage_root) = match request.destination.kind {
+        MediaSourceKind::ContentUri if is_ios => {
+            // On iOS, ContentUri denotes saving the finished MP4 into the
+            // Photos library via `export_save_to_photos`. AVAssetWriter
+            // requires a local filesystem `.mp4` staging path first.
+            let path = resolve_ios_photos_stage_path(stage_root, &request.job_id);
+            (
+                path.to_string_lossy().into_owned(),
+                MediaSourceKind::ContentUri,
+                stage_root.map(Path::to_path_buf),
+            )
+        }
         MediaSourceKind::NativePath
         | MediaSourceKind::AppContainerPath
         | MediaSourceKind::ContentUri => {
@@ -582,7 +669,7 @@ pub(super) fn resolve_native_export_config(
         fps_denominator,
         codec,
         bitrate,
-        include_audio,
+        include_audio: has_audio_steps,
         audio_sample_rate,
         audio_channels,
         output_path,
@@ -816,6 +903,14 @@ fn remove_stage_file(path: &Path) {
 pub(super) trait NativeExportSink: Send + Sync {
     fn begin<'a>(&'a self, config: &'a NativeExportConfig) -> BoxedFuture<'a, ()>;
     fn feed<'a>(&'a self, frame: Value, timestamp_secs: f64) -> BoxedFuture<'a, ()>;
+    fn feed_audio<'a>(
+        &'a self,
+        _start_sample: u64,
+        _sample_count: u64,
+        _sample_rate: u32,
+    ) -> BoxedFuture<'a, ()> {
+        Box::pin(async move { Err(missing_native_audio_source()) })
+    }
     /// Returns the byte length reported by the encoder, when the ABI can
     /// report one (Android content URIs). `None` means finalize must stat the
     /// actual output path.
@@ -857,6 +952,30 @@ impl NativeCodecClient {
             }
             #[cfg(test)]
             Self::Test(handler) => handler(command, payload),
+        }
+    }
+
+    async fn invoke_binary(&self, command: &str, payload: &[u8]) -> Result<Vec<u8>, String> {
+        match self {
+            Self::Registry(registry) => {
+                registry
+                    .invoke_binary(
+                        NATIVE_CODEC_PLUGIN_ID,
+                        command,
+                        rimecut_plugin_api::NATIVE_BINARY_PAYLOAD_ABI_VERSION,
+                        payload,
+                    )
+                    .await
+            }
+            #[cfg(test)]
+            Self::Test(handler) => handler(
+                command,
+                json!({
+                    "byteLength": payload.len(),
+                    "magic": std::str::from_utf8(payload.get(..4).unwrap_or_default()).unwrap_or_default(),
+                }),
+            )
+            .map(|_| Vec::new()),
         }
     }
 }
@@ -1654,6 +1773,7 @@ struct NativeExportIo {
     config: Arc<NativeExportConfig>,
     resources: NativeResourceMaterializer,
     codec: NativeCodecClient,
+    audio_bridge: Option<Arc<ExportAudioBridge>>,
     encoder_started: AtomicBool,
     frame_textures: Mutex<HashSet<String>>,
     frame_media_occurrences: Mutex<HashSet<String>>,
@@ -1665,20 +1785,33 @@ impl NativeExportIo {
         sources: HashMap<String, MediaSourceDescriptor>,
         registry: Arc<NativePluginRegistry>,
         render_state: RenderState,
+        audio_bridge: Arc<ExportAudioBridge>,
     ) -> Self {
-        Self::with_codec(
+        Self::with_codec_and_audio(
             config,
             sources,
             NativeCodecClient::Registry(registry),
             render_state,
+            Some(audio_bridge),
         )
     }
 
+    #[cfg(test)]
     fn with_codec(
         config: Arc<NativeExportConfig>,
         sources: HashMap<String, MediaSourceDescriptor>,
         codec: NativeCodecClient,
         render_state: RenderState,
+    ) -> Self {
+        Self::with_codec_and_audio(config, sources, codec, render_state, None)
+    }
+
+    fn with_codec_and_audio(
+        config: Arc<NativeExportConfig>,
+        sources: HashMap<String, MediaSourceDescriptor>,
+        codec: NativeCodecClient,
+        render_state: RenderState,
+        audio_bridge: Option<Arc<ExportAudioBridge>>,
     ) -> Self {
         let resources = NativeResourceMaterializer::with_codec(
             MediaSourceCatalog::Captured(sources),
@@ -1693,6 +1826,7 @@ impl NativeExportIo {
             config,
             resources,
             codec,
+            audio_bridge,
             encoder_started: AtomicBool::new(false),
             frame_textures: Mutex::new(HashSet::new()),
             frame_media_occurrences: Mutex::new(HashSet::new()),
@@ -1707,11 +1841,18 @@ impl NativeExportIo {
         self.resources.close_open_media().await;
     }
 
+    fn has_local_stage_file(&self) -> bool {
+        self.config.output_kind == MediaSourceKind::Pool
+            || (cfg!(target_os = "ios")
+                && self.config.output_kind == MediaSourceKind::ContentUri
+                && !self.config.output_path.starts_with("content://"))
+    }
+
     /// Prepare the app-owned staging file before the codec opens it. Only this
     /// job's path is touched: the parent directory is shared with other jobs
     /// of the same pool directory.
     fn prepare_stage_output(&self) -> Result<(), EngineError> {
-        if self.config.output_kind != MediaSourceKind::Pool {
+        if !self.has_local_stage_file() {
             return Ok(());
         }
         let path = Path::new(&self.config.output_path);
@@ -1723,8 +1864,10 @@ impl NativeExportIo {
                 )
                 .with_detail("stagePath", self.config.output_path.clone())
             })?;
-            if let Some(root) = self.config.stage_root.as_deref() {
-                verify_stage_containment(root, path)?;
+            if self.config.output_kind == MediaSourceKind::Pool {
+                if let Some(root) = self.config.stage_root.as_deref() {
+                    verify_stage_containment(root, path)?;
+                }
             }
         }
         // A retried job id must not observe bytes from the previous attempt.
@@ -1733,7 +1876,7 @@ impl NativeExportIo {
     }
 
     fn discard_stage_output(&self) {
-        if self.config.output_kind == MediaSourceKind::Pool {
+        if self.has_local_stage_file() {
             remove_stage_file(Path::new(&self.config.output_path));
         }
     }
@@ -1803,8 +1946,16 @@ impl NativeExportSink for NativeExportIo {
                 .with_detail("fallback", PUBLIC_WEB_FALLBACK));
             }
             if config.include_audio {
-                // Defensive: factory rejects audio requests before this point.
-                return Err(missing_native_audio_source());
+                if self.audio_bridge.is_none() {
+                    return Err(missing_native_audio_source());
+                }
+                if encode.get("audioMux").and_then(Value::as_bool) != Some(true) {
+                    return Err(provider_unavailable(
+                        "native codec does not support audio muxing",
+                        "runtime.media.codec/v1",
+                        Some(&config.provider_id),
+                    ));
+                }
             }
             self.prepare_stage_output()?;
             self.codec
@@ -1819,7 +1970,7 @@ impl NativeExportSink for NativeExportIo {
                             "codec": config.codec,
                             "bitrate": config.bitrate,
                             "durationSecs": config.duration_secs(),
-                            "includeAudio": false,
+                            "includeAudio": config.include_audio,
                             "audioSampleRate": config.audio_sample_rate,
                             "audioChannels": config.audio_channels,
                         }
@@ -1865,6 +2016,40 @@ impl NativeExportSink for NativeExportIo {
         })
     }
 
+    fn feed_audio<'a>(
+        &'a self,
+        start_sample: u64,
+        sample_count: u64,
+        sample_rate: u32,
+    ) -> BoxedFuture<'a, ()> {
+        Box::pin(async move {
+            let Some(bridge) = self.audio_bridge.as_ref() else {
+                return Err(missing_native_audio_source());
+            };
+            let packet = bridge
+                .request_window(
+                    &self.config.request.session_id,
+                    &self.config.request.job_id,
+                    start_sample,
+                    sample_count,
+                    sample_rate,
+                )
+                .await?;
+            self.codec
+                .invoke_binary("export_feed_audio_binary_v1", &packet)
+                .await
+                .map_err(|error| {
+                    EngineError::new(
+                        EngineErrorCode::ExportFailed,
+                        format!("native export audio feed failed: {error}"),
+                    )
+                    .with_detail("startSample", start_sample)
+                    .with_detail("sampleCount", sample_count)
+                })?;
+            Ok(())
+        })
+    }
+
     fn finish<'a>(&'a self) -> BoxedFuture<'a, Option<u64>> {
         Box::pin(async move {
             let output = self
@@ -1878,6 +2063,8 @@ impl NativeExportSink for NativeExportIo {
                     )
                 })?;
             self.encoder_started.store(false, Ordering::Release);
+            #[cfg_attr(not(target_os = "ios"), allow(unused_mut))]
+            let mut reported_bytes = output.get("byteLength").and_then(Value::as_u64);
             #[cfg(target_os = "ios")]
             {
                 // Only a content-URI destination is a photo-library output.
@@ -1885,25 +2072,33 @@ impl NativeExportSink for NativeExportIo {
                 // saving the stage to Photos would claim an output the caller
                 // never asked for.
                 if self.config.output_kind == MediaSourceKind::ContentUri {
-                    self.codec
+                    let staged_len = std::fs::metadata(&self.config.output_path)
+                        .ok()
+                        .map(|meta| meta.len());
+                    let save_result = self
+                        .codec
                         .invoke(
                             "export_save_to_photos",
                             json!({ "path": self.config.output_path }),
                         )
-                        .await
-                        .map_err(|error| {
-                            EngineError::new(
-                                EngineErrorCode::ExportFailed,
-                                format!("native export photo-library save failed: {error}"),
-                            )
-                        })?;
+                        .await;
+                    remove_stage_file(Path::new(&self.config.output_path));
+                    save_result.map_err(|error| {
+                        EngineError::new(
+                            EngineErrorCode::ExportFailed,
+                            format!("native export photo-library save failed: {error}"),
+                        )
+                    })?;
+                    if reported_bytes.is_none() {
+                        reported_bytes = staged_len;
+                    }
                 }
             }
             self.frame_textures.lock().clear();
             self.frame_media_occurrences.lock().clear();
             self.release_textures();
             self.close_open_media().await;
-            Ok(output.get("byteLength").and_then(Value::as_u64))
+            Ok(reported_bytes)
         })
     }
 
@@ -2198,7 +2393,20 @@ impl AsyncExportJobDriver for NativeExportDriver {
                     self.io.feed(value, timestamp_secs).await?;
                     Ok(ExportStepResult::bytes(0))
                 }
-                ExportStep::AudioWindow { .. } => Err(missing_native_audio_source()),
+                ExportStep::AudioWindow {
+                    start_sample,
+                    sample_count,
+                    sample_rate,
+                    ..
+                } => {
+                    if !self.config.include_audio {
+                        return Err(missing_native_audio_source());
+                    }
+                    self.io
+                        .feed_audio(start_sample, sample_count, sample_rate)
+                        .await?;
+                    Ok(ExportStepResult::bytes(0))
+                }
             }
         })
     }
@@ -4175,5 +4383,144 @@ mod tests {
         }
         let _ = &nv12_texture;
         Ok(())
+    }
+
+    #[test]
+    fn ios_content_uri_destination_stages_to_local_mp4_path() {
+        let mut request = request_at(
+            MediaSourceKind::ContentUri,
+            Some("photos://library/export".into()),
+        );
+        request.job_id = "job-ios/42".into();
+        let snapshot = document_json("unused", false);
+        let root = test_stage_root();
+        let config = resolve_native_export_config_with_options(
+            &request,
+            &plan(2),
+            &snapshot,
+            "org.rimecut.native-windows",
+            Some(&root),
+            None,
+            true,
+        )
+        .expect("iOS ContentUri stages locally");
+        assert_eq!(config.output_kind, MediaSourceKind::ContentUri);
+        assert!(config.output_path.ends_with("job-ios_42.mp4"));
+        assert!(!config.output_path.starts_with("photos://"));
+    }
+
+    #[tokio::test]
+    async fn bound_audio_bridge_feeds_rca1_packets_or_falls_back_without_audio_mux() {
+        let mut request = request_at(MediaSourceKind::NativePath, None);
+        if let Some(cfg) = request
+            .encoder_config
+            .as_mut()
+            .and_then(Value::as_object_mut)
+        {
+            cfg.insert("includeAudio".into(), Value::Bool(true));
+        }
+        let snapshot = document_json("unused", true);
+        let config = Arc::new(
+            resolve_native_export_config_with_options(
+                &request,
+                &plan(2),
+                &snapshot,
+                "org.rimecut.native-windows",
+                None,
+                Some(2),
+                false,
+            )
+            .expect("bound host audio channels accepted"),
+        );
+        assert!(config.include_audio);
+        assert_eq!(config.audio_channels, 2);
+
+        // 1. Codec without audioMux (e.g. Android) falls back to public-web.
+        let no_mux_io = NativeExportIo::with_codec_and_audio(
+            config.clone(),
+            HashMap::new(),
+            NativeCodecClient::Test(Arc::new(|command, _| match command {
+                "codec_capabilities" => Ok(json!({
+                    "encode": {
+                        "available": true,
+                        "codecs": ["h264"],
+                        "containers": ["mp4"],
+                        "audioMux": false,
+                    }
+                })),
+                other => Err(format!("unexpected command {other}")),
+            })),
+            crate::rendering::state::RenderState::new(),
+            Some(Arc::new(ExportAudioBridge::default())),
+        );
+        let error = no_mux_io
+            .begin(&config)
+            .await
+            .expect_err("audioMux=false must reject");
+        assert!(is_public_web_fallback(&error));
+
+        // 2. Codec with audioMux=true forwards validated RCA1 envelopes.
+        let bridge = Arc::new(ExportAudioBridge::default());
+        let bridge_for_cb = bridge.clone();
+        bridge
+            .bind(
+                config.request.session_id.clone(),
+                config.request.job_id.clone(),
+                2,
+                Arc::new(move |req| {
+                    let bridge = bridge_for_cb.clone();
+                    Box::pin(async move {
+                        let mut packet = Vec::new();
+                        packet.extend_from_slice(b"RCA1");
+                        packet.extend_from_slice(&1u32.to_le_bytes());
+                        packet.extend_from_slice(&req.sample_rate.to_le_bytes());
+                        packet.extend_from_slice(&2u32.to_le_bytes());
+                        packet.extend_from_slice(&(req.sample_count as u32).to_le_bytes());
+                        for _ in 0..(req.sample_count * 2) {
+                            packet.extend_from_slice(&0.25f32.to_le_bytes());
+                        }
+                        bridge.complete(&req.session_id, &req.job_id, &req.request_id, Ok(packet))
+                    })
+                }),
+            )
+            .expect("bind audio");
+        let observed = Arc::new(Mutex::new(Vec::<(String, Value)>::new()));
+        let observed_cb = observed.clone();
+        let mux_io = NativeExportIo::with_codec_and_audio(
+            config.clone(),
+            HashMap::new(),
+            NativeCodecClient::Test(Arc::new(move |command, payload| {
+                observed_cb.lock().push((command.to_owned(), payload));
+                match command {
+                    "codec_capabilities" => Ok(json!({
+                        "encode": {
+                            "available": true,
+                            "codecs": ["h264"],
+                            "containers": ["mp4"],
+                            "audioMux": true,
+                        }
+                    })),
+                    "export_begin" | "export_feed_audio_binary_v1" | "export_finish" => {
+                        Ok(Value::Null)
+                    }
+                    other => Err(format!("unexpected command {other}")),
+                }
+            })),
+            crate::rendering::state::RenderState::new(),
+            Some(bridge),
+        );
+        mux_io.begin(&config).await.expect("begin with audio");
+        mux_io
+            .feed_audio(0, 4, config.audio_sample_rate)
+            .await
+            .expect("feed audio window");
+        let calls = observed.lock().clone();
+        assert!(calls.iter().any(|(cmd, payload)| cmd == "export_begin"
+            && payload["config"]["includeAudio"] == Value::Bool(true)));
+        assert!(calls.iter().any(|(cmd, payload)| {
+            cmd == "export_feed_audio_binary_v1"
+                && payload["magic"] == Value::String("RCA1".into())
+                && payload["byteLength"] == Value::from(20 + 4 * 2 * 4)
+        }));
     }
 }
