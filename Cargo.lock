@@ -4930,6 +4930,7 @@ dependencies = [
  "objc",
  "parking_lot",
  "pollster",
+ "quick-xml",
  "raw-window-handle",
  "rimecut-android-activity-plugin",
  "rimecut-headless",

@@ -5,9 +5,15 @@ import {
 	deleteMediaBrowserFolders,
 	mediaBrowserId,
 	moveMediaBrowserEntries,
+	networkFolderSourceId,
+	parseNetworkFolderSourceId,
 	renameMediaBrowserFolders,
 } from "./file-browser";
 import type { MediaOrganization } from "./folders";
+import type {
+	NetworkRemoteEntry,
+	NetworkSourceSummary,
+} from "./network-source-utils";
 import type { MediaAsset } from "./types";
 import {
 	normalizePersistedMediaViewMode,
@@ -358,5 +364,138 @@ describe("media file browser adapter", () => {
 		} finally {
 			warn.mockRestore();
 		}
+	});
+
+	test("mounts FTP/HTTP/WebDAV network sources in grid and foldable tree views without mutating project folders", () => {
+		const netSources: NetworkSourceSummary[] = [
+			{
+				id: "nas-dav",
+				name: "Studio NAS",
+				protocol: "webdav",
+				host: "192.168.1.50",
+				port: 5005,
+				useTls: false,
+				basePath: "/dav",
+				username: "editor",
+				hasPassword: true,
+			},
+		];
+		const rootNetFolderId = networkFolderSourceId("nas-dav", "/dav");
+		const nestedNetFolderId = networkFolderSourceId("nas-dav", "/dav/Day 1");
+		expect(parseNetworkFolderSourceId(nestedNetFolderId)).toEqual({
+			networkSourceId: "nas-dav",
+			remotePath: "/dav/Day 1",
+		});
+
+		// Before initial lazy fetch, network root folder reports hasChildren=true so tree chevron is available.
+		const uncachedTree = buildMediaBrowser({
+			organization,
+			assets,
+			currentFolderId: "root",
+			rootName: "Media",
+			viewMode: "tree",
+			expandedFolderIds: new Set(),
+			networkSources: netSources,
+		});
+		const uncachedNetEntry = uncachedTree.files.find(
+			(item) => item.kind === "network-folder",
+		);
+		expect(uncachedNetEntry?.name).toBe("Studio NAS");
+		expect(uncachedNetEntry?.hasChildren).toBe(true);
+		expect(uncachedNetEntry?.droppable).toBe(false);
+		expect(uncachedNetEntry?.renamable).toBe(false);
+		expect(uncachedNetEntry?.draggable).toBe(false);
+
+		const netDirs = new Map<string, readonly NetworkRemoteEntry[]>([
+			[
+				rootNetFolderId,
+				[
+					{ name: "Day 1", remotePath: "/dav/Day 1", isDir: true },
+					{
+						name: "broll.mp4",
+						remotePath: "/dav/broll.mp4",
+						isDir: false,
+						size: 4096,
+					},
+				],
+			],
+			[
+				nestedNetFolderId,
+				[
+					{
+						name: "drone.mov",
+						remotePath: "/dav/Day 1/drone.mov",
+						isDir: false,
+						size: 8192,
+					},
+				],
+			],
+		]);
+
+		// Tree view unfolds nested remote folders and files with proper depth indentation.
+		const expandedNetTree = buildMediaBrowser({
+			organization,
+			assets: [],
+			currentFolderId: "root",
+			rootName: "Media",
+			viewMode: "tree",
+			expandedFolderIds: new Set([rootNetFolderId, nestedNetFolderId]),
+			networkSources: netSources,
+			networkDirectories: netDirs,
+		});
+		expect(
+			expandedNetTree.files
+				.filter((item) => item.kind.startsWith("network-"))
+				.map((item) => [item.name, item.kind, item.depth]),
+		).toEqual([
+			["Studio NAS", "network-folder", 0],
+			["Day 1", "network-folder", 1],
+			["drone.mov", "network-file", 2],
+			["broll.mp4", "network-file", 1],
+		]);
+
+		// Grid view navigates into nested remote folders with complete Media -> NAS -> Day 1 breadcrumbs.
+		const nestedGrid = buildMediaBrowser({
+			organization,
+			assets,
+			currentFolderId: nestedNetFolderId,
+			rootName: "Media",
+			viewMode: "grid",
+			networkSources: netSources,
+			networkDirectories: netDirs,
+		});
+		expect(nestedGrid.folderChain.map((item) => item.name)).toEqual([
+			"Media",
+			"Studio NAS",
+			"Day 1",
+		]);
+		expect(nestedGrid.files.map((item) => item.name)).toEqual(["drone.mov"]);
+
+		// Switching from nested Grid network folder to Tree view collects remote ancestor folders.
+		expect(
+			collectAncestorFolderIds(
+				organization,
+				nestedNetFolderId,
+				"root",
+				netSources,
+			),
+		).toEqual({
+			folderIds: [rootNetFolderId, nestedNetFolderId],
+			withinStopFolder: true,
+		});
+
+		// Remote entries never mutate project media organization records.
+		const remoteEntries = expandedNetTree.files.filter((item) =>
+			item.kind.startsWith("network-"),
+		);
+		expect(moveMediaBrowserEntries(organization, remoteEntries, "empty")).toBe(
+			organization,
+		);
+		expect(
+			renameMediaBrowserFolders(organization, remoteEntries, "Mutated"),
+		).toBe(organization);
+		expect(deleteMediaBrowserFolders(organization, remoteEntries)).toBe(
+			organization,
+		);
 	});
 });

@@ -67,10 +67,17 @@ describe("Tauri Vite @rimecut/api source aliases", () => {
 		);
 		const uploadSource = await server.pluginContainer.resolveId(
 			"@/lib/media/file-upload-source",
-			uploadEntrypoint!.id,
+			uploadEntrypoint?.id,
 		);
 		expect(uploadSource?.id.replaceAll("\\\\", "/")).toEndWith(
 			"apps/tauri/src/shims/native-file-upload.ts",
+		);
+		const networkSource = await server.pluginContainer.resolveId(
+			"@/lib/media/network-source",
+			uploadEntrypoint?.id,
+		);
+		expect(networkSource?.id.replaceAll("\\\\", "/")).toEndWith(
+			"apps/tauri/src/shims/native-network-source.ts",
 		);
 		const uploadInteraction = await server.pluginContainer.resolveId(
 			"@/hooks/file-upload-interactions",
@@ -105,7 +112,7 @@ test("web modules import the input-source seam by its @/ specifier", async () =>
 		path.resolve(import.meta.dir, "../../web/src"),
 		path.resolve(import.meta.dir, "../../../packages"),
 	];
-	const pattern = /from "\.[^"]*\/input-source"/;
+	const pattern = /from "\.[^"]*\/(input-source|network-source)"/;
 	const offenders: string[] = [];
 	for (const root of roots) {
 		for (const file of new Bun.Glob("**/*.{ts,tsx}").scanSync({

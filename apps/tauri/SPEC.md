@@ -16,7 +16,7 @@ Desktop updates check once at startup and manually from About, comparing distrib
 
 This module is the desktop/mobile host for the shared editor. It owns WebView startup, the routing shell, build aliases, browser API shims, native IPC, plugin dynamic libraries, and host resource wiring. It does not own a second editor UI or platform-specific project/timeline semantics; `rimecut-architecture` owns the global boundaries.
 
-The frontend uses `vite.config.ts` to map `@/` to the Web sources and precisely map API sub-entry points, Next.js substitutes, media input, export destinations, and Headless transport; `App.tsx` provides projects/editor routes and loading/error boundaries. The native side assembles RenderState, HeadlessRuntime, NativePluginRegistry, and command dispatch in `src-tauri/src/lib.rs`.
+The frontend uses `vite.config.ts` to map `@/` to the Web sources and precisely map API sub-entry points, Next.js substitutes, media input, export destinations, and Headless transport, including aliasing `@/lib/media/network-source` to `src/shims/native-network-source.ts` for Tauri-only native `FTP`, `WebDAV`, and `HTTP/HTTPS` directory browsing and static file staging into persistent app media storage while keeping the Web build unchanged; `App.tsx` provides projects/editor routes and loading/error boundaries. The native side assembles RenderState, HeadlessRuntime, NativePluginRegistry, and command dispatch in `src-tauri/src/lib.rs`.
 
 ## Platform and Resource Boundaries
 
@@ -60,6 +60,6 @@ E2E WebDriver is controlled by compile-time features and runtime switches; isola
 
 ## Evidence and Verification Entry Points
 
-The [Vite aliases](vite.config.ts), [routing shell](src/App.tsx), [native host assembly](src-tauri/src/lib.rs), and its inline tests have been checked. Other verification entry points include `src/vite-api-alias.test.ts`, `src/plugins/runtime-module-bridge.test.ts`, `src/headless/tauri-engine.test.ts`, `src-tauri/tests/headless_parity.rs`, and `shared_program_passes.rs`.
+The [Vite aliases](vite.config.ts), [routing shell](src/App.tsx), [native host assembly](src-tauri/src/lib.rs), and its inline tests have been checked. Other verification entry points include `src/vite-api-alias.test.ts`, `src/shims/native-network-source.test.ts`, `src/plugins/runtime-module-bridge.test.ts`, `src/headless/tauri-engine.test.ts`, `src-tauri/tests/headless_parity.rs`, and `shared_program_passes.rs`.
 
 Executable-surface verification uses root-level `bun run dev:tauri` and `bun run test:e2e:win`; other targets must be verified in their target environments. No build, native plugin, media, or platform tests were executed in this review; this is a package-level draft and does not promise acceptance on all targets.
