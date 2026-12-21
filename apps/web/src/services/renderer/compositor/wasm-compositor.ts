@@ -996,15 +996,14 @@ export class WasmCompositor {
 			});
 		}
 		this.registerPluginShaders();
-		const previous =
-			this.independentBitmapTails.get(options.namespace) ?? Promise.resolve();
+		const previous = this.independentBitmapTails.get(options.namespace);
 		let release!: () => void;
 		const current = new Promise<void>((resolve) => {
 			release = resolve;
 		});
-		const tail = previous.then(() => current);
+		const tail = previous ? previous.then(() => current) : current;
 		this.independentBitmapTails.set(options.namespace, tail);
-		await previous;
+		if (previous) await previous;
 		try {
 			if (this.disposed) return null;
 			this.independentNamespaces.add(options.namespace);
@@ -1018,6 +1017,12 @@ export class WasmCompositor {
 				frame: namespaced.frame,
 				surfaceId: options.namespace,
 			});
+			if (
+				namespaced.frame.width === options.width &&
+				namespaced.frame.height === options.height
+			) {
+				return createImageBitmap(surface);
+			}
 			return createImageBitmap(surface, {
 				resizeWidth: options.width,
 				resizeHeight: options.height,

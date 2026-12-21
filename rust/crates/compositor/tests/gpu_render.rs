@@ -1373,15 +1373,15 @@ fn inspector_cache_distinguishes_erp_dimensions_and_source_identity() {
         .globe_cached_texture_for(second_source.globe.as_ref().unwrap())
         .unwrap();
     assert_eq!((gauge_erp.width(), gauge_erp.height()), (512, 256));
-    assert_eq!((inspector_erp.width(), inspector_erp.height()), (1024, 512));
+    assert_eq!((inspector_erp.width(), inspector_erp.height()), (384, 192));
     assert_ne!(gauge_erp, inspector_erp);
     assert_ne!(inspector_erp, second_erp);
     let a = to_rgba(
-        read_pixel(&context, inspector_erp, 512, 256),
+        read_pixel(&context, inspector_erp, 192, 96),
         context.texture_format(),
     );
     let b = to_rgba(
-        read_pixel(&context, second_erp, 512, 256),
+        read_pixel(&context, second_erp, 192, 96),
         context.texture_format(),
     );
     assert!(a[1] > 180 && a[0] < 10, "first source remains green: {a:?}");
@@ -1424,6 +1424,173 @@ fn inspector_reuses_erp_for_orbit_until_its_scope_is_released() {
         compositor.render_frame_to_texture(&context, &frame),
         Err(compositor::CompositorError::MissingTexture { .. })
     ));
+}
+
+#[test]
+fn independent_frame_preserves_main_non_persistent_program_resources_and_sweeps_own_transients() {
+    let Some((context, mut compositor)) = setup() else {
+        return;
+    };
+    let source = make_solid_texture(
+        &context,
+        16,
+        8,
+        to_rgba([40, 180, 90, 255], context.texture_format()),
+    );
+    compositor.upsert_texture("main-source".into(), source, 16, 8);
+
+    let main_pass: EffectPass = serde_json::from_value(serde_json::json!({
+        "shader": "effect-color-invert",
+        "op": "clear",
+        "namespace": "adaptive:main",
+        "resources": [
+            { "kind": "texture", "id": "transient-tex", "width": 16, "height": 8, "format": "rgba8unorm", "persistent": false },
+            { "kind": "buffer", "id": "transient-buf", "sizeBytes": 64, "persistent": false }
+        ],
+        "clear": { "target": { "kind": "texture", "id": "transient-tex" }, "color": [0.0, 0.0, 0.0, 1.0] }
+    }))
+    .expect("main transient pass");
+    let main_layer = LayerDescriptor {
+        texture_id: "main-source".into(),
+        transform: full_canvas_transform(32, 32),
+        opacity: 1.0,
+        blend_mode: BlendMode::Normal,
+        effect_pass_groups: vec![],
+        masks: Vec::new(),
+        pre_transform_passes: vec![main_pass],
+        globe: None,
+        motion: None,
+    };
+    let main_frame = make_frame(
+        32,
+        32,
+        [0.0, 0.0, 0.0, 1.0],
+        vec![FrameItemDescriptor::Layer(main_layer)],
+    );
+    compositor
+        .render_frame_to_texture(&context, &main_frame)
+        .expect("main render");
+    let main_frame_index = compositor.program_frame_index();
+    assert_eq!(compositor.program_resource_counts(), (1, 1));
+
+    // Render an independent inspector globe frame (plus its own transient resource)
+    // and ensure main-frame non-persistent program resources survive intact.
+    let mut sphere = inspector_layer("main-source", 192, 192, 3.0);
+    sphere
+        .globe
+        .as_mut()
+        .unwrap()
+        .source
+        .pre_transform_passes
+        .push(
+        serde_json::from_value(serde_json::json!({
+            "shader": "effect-color-invert",
+            "op": "clear",
+            "namespace": "sphere-temp",
+            "resources": [
+                { "kind": "buffer", "id": "sphere-transient", "sizeBytes": 32, "persistent": false }
+            ],
+            "clear": { "target": { "kind": "buffer", "id": "sphere-transient" }, "value": 0 }
+        }))
+        .expect("independent transient pass"),
+    );
+    let sphere_frame = make_frame(192, 192, [0.0; 4], vec![FrameItemDescriptor::Layer(sphere)]);
+    compositor
+        .render_independent_frame_to_texture(&context, &sphere_frame)
+        .expect("independent sphere render");
+    assert_eq!(compositor.program_frame_index(), main_frame_index);
+    assert_eq!(
+        compositor.program_resource_counts(),
+        (1, 1),
+        "main non-persistent resources must survive while independent transients are swept"
+    );
+
+    // An ordinary main frame that stops referencing those resources still sweeps them.
+    let plain_layer = LayerDescriptor {
+        texture_id: "main-source".into(),
+        transform: full_canvas_transform(32, 32),
+        opacity: 1.0,
+        blend_mode: BlendMode::Normal,
+        effect_pass_groups: vec![],
+        masks: Vec::new(),
+        pre_transform_passes: vec![],
+        globe: None,
+        motion: None,
+    };
+    let plain_frame = make_frame(
+        32,
+        32,
+        [0.0, 0.0, 0.0, 1.0],
+        vec![FrameItemDescriptor::Layer(plain_layer)],
+    );
+    compositor
+        .render_frame_to_texture(&context, &plain_frame)
+        .expect("plain main render");
+    assert_eq!(compositor.program_resource_counts(), (0, 0));
+}
+
+#[test]
+fn direct_sdr_inspector_globe_matches_general_composited_globe_pixels() {
+    let Some((context, mut compositor)) = setup() else {
+        return;
+    };
+    let source = make_solid_texture(
+        &context,
+        64,
+        32,
+        to_rgba([30, 170, 60, 255], context.texture_format()),
+    );
+    compositor.upsert_texture("sdr-inspector-src".into(), source, 64, 32);
+    let mut single_layer = inspector_layer("sdr-inspector-src", 192, 192, 3.0);
+    {
+        let globe = single_layer.globe.as_mut().unwrap();
+        globe.avm = true;
+        globe.fov = 100.0;
+        globe.inspector.as_mut().unwrap().full_coverage = false;
+    }
+    let fast_frame = make_frame(
+        192,
+        192,
+        [0.0; 4],
+        vec![FrameItemDescriptor::Layer(single_layer.clone())],
+    );
+    // Add a fully transparent second layer to force the general multi-layer Rgba16Float path.
+    let dummy_transparent = LayerDescriptor {
+        texture_id: "sdr-inspector-src".into(),
+        transform: full_canvas_transform(192, 192),
+        opacity: 0.0,
+        blend_mode: BlendMode::Normal,
+        effect_pass_groups: vec![],
+        masks: Vec::new(),
+        pre_transform_passes: vec![],
+        globe: None,
+        motion: None,
+    };
+    let general_frame = make_frame(
+        192,
+        192,
+        [0.0; 4],
+        vec![
+            FrameItemDescriptor::Layer(single_layer),
+            FrameItemDescriptor::Layer(dummy_transparent),
+        ],
+    );
+    let fast = compositor
+        .render_independent_frame_to_texture(&context, &fast_frame)
+        .expect("direct SDR inspector render");
+    let general = compositor
+        .render_frame_to_texture(&context, &general_frame)
+        .expect("general multi-layer inspector render");
+    for (x, y) in [(0, 0), (96, 96), (108, 108), (96, 20), (150, 96)] {
+        let a = rgba_pixel(&context, &fast, x, y);
+        let b = rgba_pixel(&context, &general, x, y);
+        for ch in 0..4 {
+            assert!(
+                a[ch].abs_diff(b[ch]) <= 2,
+                "pixel ({x},{y}) channel {ch} mismatch between direct SDR {a:?} and general {b:?}"
+            );
+        }
+    }
 }
 
 fn scene_effect_frame(w: u32, h: u32, clear: [f32; 4]) -> FrameDescriptor {

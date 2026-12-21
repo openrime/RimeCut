@@ -125,10 +125,13 @@ test("ERP output enables full sphere coverage and keeps output footprint paramet
 	expect(fov).toBe(360);
 	expect(
 		getPanoramaSphereSize({ clientWidth: 800, clientHeight: 400 }, 2),
-	).toEqual({ width: 384, height: 192 });
+	).toEqual({ width: 192, height: 96 });
 	expect(
 		getPanoramaSphereSize({ clientWidth: 160, clientHeight: 160 }, 2),
-	).toEqual({ width: 320, height: 320 });
+	).toEqual({ width: 192, height: 192 });
+	expect(
+		getPanoramaSphereSize({ clientWidth: 160, clientHeight: 160 }, 1),
+	).toEqual({ width: 160, height: 160 });
 });
 
 test("the sphere faces the current camera and reports the same lens as its footprint", () => {
@@ -288,7 +291,7 @@ test("the inspector consumes only one timeline sample and does not upload it aga
 				globe: {
 					source: {
 						textureId: source.source.textureId,
-						transform: { width: 1024, height: 512 },
+						transform: { width: 384, height: 192 },
 						preTransformPasses: [{ packedParams: [2] }],
 					},
 				},

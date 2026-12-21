@@ -460,6 +460,22 @@ function PreviewCanvas({
 		recordPresentedFrames([]);
 		renderer.setPreviewSessionId(attachmentId);
 		let surfaceEffectActive = true;
+		const sphereSubscription =
+			!isDegraded && workerSession
+				? workerSession.subscribePanoramaSphereFrames?.((frame) => {
+						if (
+							surfaceEffectActive &&
+							editor.getHeadlessSession() === workerSession
+						) {
+							editor.renderer.panoramaSphere.present(
+								frame.request,
+								frame.result,
+							);
+						} else {
+							closePanoramaSphereBitmap(frame.result?.bitmap);
+						}
+					})
+				: undefined;
 		let outputCanvas: HTMLCanvasElement;
 		if (isDegraded) {
 			outputCanvas =
@@ -535,6 +551,7 @@ function PreviewCanvas({
 		editor.renderer.invalidate();
 		return () => {
 			surfaceEffectActive = false;
+			sphereSubscription?.unsubscribe();
 			scopeService.setWorkerSource(null);
 			clearPanoramaRuntimeTelemetry(attachmentId);
 			if (previewSessionIdRef.current === attachmentId) {
@@ -1085,14 +1102,27 @@ function PreviewCanvas({
 			}
 			if (didPresent && sphereRequest) {
 				if (spherePreview.getRequest()?.namespace === sphereRequest.namespace) {
-					spherePreview.present(
-						sphereRequest,
-						await sphereCapture.draw(
-							compositorHost.installed,
+					const activeCompositor = compositorHost.installed;
+					if (activeCompositor.nativeGpu === true) {
+						spherePreview.present(
 							sphereRequest,
-							prepared.panoramaSphere ?? null,
-						),
-					);
+							await sphereCapture.draw(
+								activeCompositor,
+								sphereRequest,
+								prepared.panoramaSphere ?? null,
+							),
+						);
+					} else {
+						void sphereCapture
+							.draw(
+								activeCompositor,
+								sphereRequest,
+								prepared.panoramaSphere ?? null,
+							)
+							.then((result) => {
+								spherePreview.present(sphereRequest, result);
+							});
+					}
 				} else if (
 					prepared.panoramaSphere?.sourceTap?.startsWith(
 						sphereRequest.namespace,

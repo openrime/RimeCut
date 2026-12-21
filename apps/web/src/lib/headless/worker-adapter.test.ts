@@ -24,12 +24,15 @@ import {
 } from "@/lib/status-bar/raf-sampler";
 import { compositorHost } from "@/services/renderer/compositor/compositor-host";
 import { WorkerMediaSource } from "./worker-media-source";
+import { videoCache } from "@/services/video-cache/service";
 import { loadGaugeChannels, peekGaugeChannels } from "@/lib/gauge/data-service";
 import { injectionDispatcher } from "@/lib/plugins/dispatcher";
 import type { RenderPrepareContext } from "@rimecut/api";
 import {
 	clearPanoramaRuntimeTelemetry,
 	getPanoramaRuntimeTelemetrySnapshot,
+	PANORAMA_OUTPUT_CAMERA_CONTRACT,
+	type PanoramaStitchProvider,
 	type PanoramaStitchRuntime,
 } from "@rimecut/panorama-contract";
 import { directPanoramaStitchProvider } from "@rimecut/provider-panorama-direct";
@@ -436,6 +439,239 @@ test("scope completion never gates Worker preview and detached surfaces drain ow
 	expect(events.filter((event) => event === "capture")).toHaveLength(1);
 	expect(events).toContain("release");
 	expect(events.filter((event) => event === "dispose")).toHaveLength(2);
+});
+
+test("panorama sphere bitmap completion never gates Worker preview render", async () => {
+	const responses: unknown[] = [];
+	const events: string[] = [];
+	const scope: HeadlessWorkerScope = {
+		onmessage: null,
+		postMessage(message) {
+			responses.push(message);
+		},
+	};
+	const spherePending = Promise.withResolvers<ImageBitmap | null>();
+	class FakeImageBitmap implements ImageBitmap {
+		readonly width = 192;
+		readonly height = 192;
+		closed = false;
+		close(): void {
+			this.closed = true;
+		}
+	}
+	const originalImageBitmap = Object.getOwnPropertyDescriptor(
+		globalThis,
+		"ImageBitmap",
+	);
+	Object.defineProperty(globalThis, "ImageBitmap", {
+		configurable: true,
+		value: FakeImageBitmap,
+	});
+	const sampleSpy = spyOn(videoCache, "getFrameAt").mockResolvedValue({
+		kind: "video-frame",
+		source: {
+			displayWidth: 2048,
+			displayHeight: 1024,
+			timestamp: 0,
+			close() {},
+		} as VideoFrame,
+		width: 2048,
+		height: 1024,
+		timestamp: 0,
+		duration: 1 / 30,
+	});
+	try {
+		const bitmap = new FakeImageBitmap();
+		const provider = {
+			renderIndependentBitmap: () => {
+				events.push("sphere:submit");
+				return spherePending.promise;
+			},
+			releaseIndependentNamespace: (ns: string) => {
+				if (ns.startsWith("sphere-")) {
+					events.push(`sphere:release-ns:${ns}`);
+				}
+			},
+			releaseProgramResources: async (ns: string) => {
+				if (ns.startsWith("sphere-")) {
+					events.push(`sphere:release-prog:${ns}`);
+				}
+			},
+		} as never;
+		const testDirectProvider: PanoramaStitchProvider = {
+			outputCameraContract: PANORAMA_OUTPUT_CAMERA_CONTRACT,
+			id: "test-direct",
+			label: "Test Direct",
+			stitchModes: ["direct"],
+			createCalibration: () => ({
+				kind: "equirectangular",
+				packed: [],
+			}),
+			registerShaders: () => [],
+			buildStitchPasses: (projection) => [
+				{
+					shader: "test-panorama-direct",
+					packedParams: [projection.fov],
+					packedCalibration: [],
+				},
+			],
+			buildRenderFrame: (frame) => ({
+				passes: [
+					{
+						shader: "test-panorama-direct",
+						packedParams: [frame.projection.fov],
+						packedCalibration: [],
+					},
+				],
+			}),
+		};
+		const engine = createInMemoryEngine();
+		const cleanup = createHeadlessWorkerHandler(scope, engine, {
+			panoramaProviderModule: {
+				modes: new Map([
+					["direct", { provider: testDirectProvider, runtime: null }],
+				]),
+				providers: [testDirectProvider],
+				shaders: [],
+				initializeRuntimes: async () => undefined,
+				resetRuntimes: async () => undefined,
+				dispose: async () => undefined,
+			},
+			createCompositor: async () => ({
+				initialize: async () => undefined,
+				provider: () => provider,
+				dispose: async () => {
+					events.push("dispose");
+				},
+				render: async () => {
+					events.push("preview:render");
+					return true;
+				},
+			}),
+		});
+		try {
+			const send = async (id: number, method: string, payload: unknown) => {
+				const start = responses.length;
+				await scope.onmessage?.({
+					data: { id, method, payload },
+				} as MessageEvent);
+				return responses
+					.slice(start)
+					.find(
+						(entry) =>
+							typeof entry === "object" &&
+							entry !== null &&
+							"kind" in entry &&
+							entry.kind === "response",
+					) as { ok: boolean; value?: unknown };
+			};
+			const panoElement = videoElement({
+				id: "pano-clip",
+				mediaId: "pano-media",
+				params: {
+					"panorama.mode": "little-planet",
+					"panorama.fov": 110,
+					"panorama.distortion": 0.5,
+					"panorama.pan": 0,
+					"panorama.tilt": 0,
+					"panorama.roll": 0,
+				},
+			});
+			const panoScene = sceneWithTracks({ mainElements: [panoElement] });
+			const seed: ProjectDocument = {
+				...cleanupDocument,
+				scenes: [
+					{
+						...cleanupDocument.scenes[0],
+						sceneId: panoScene.id,
+						payload: panoScene as never,
+					},
+				],
+			};
+			const panoSource = {
+				mediaId: "pano-media",
+				kind: "native-path" as const,
+				locator: "/tmp/pano.mp4",
+				telemetry: {
+					type: "video",
+					width: 2048,
+					height: 1024,
+					panoramic: {
+						projection: "equirectangular",
+						needsStitching: false,
+					},
+				},
+			};
+			const opened = await send(1, "openSession", { document: seed });
+			const sessionId = (opened.value as { sessionId: string }).sessionId;
+			await send(2, "openMedia", { sessionId, source: panoSource });
+			await send(3, "attachSurface", {
+				sessionId,
+				surface: {
+					surfaceId: "preview",
+					kind: "offscreen-canvas",
+					width: 320,
+					height: 180,
+					version: 1,
+				},
+				canvas: {} as OffscreenCanvas,
+			});
+			const sphereRequest = {
+				trackId: panoScene.tracks.main.id,
+				elementId: "pano-clip",
+				mediaId: "pano-media",
+				namespace: "sphere-inspector:1:",
+				width: 192,
+				height: 192,
+			};
+			// `spherePending` is intentionally unresolved here: `render` must still
+			// resolve immediately after synchronous GPU submission without stalling.
+			const rendered = await send(4, "render", {
+				sessionId,
+				surfaceId: "preview",
+				sceneId: panoScene.id,
+				timeMicroseconds: 0,
+				width: 320,
+				height: 180,
+				sources: [panoSource],
+				panoramaSphere: sphereRequest,
+			});
+			expect(rendered).toMatchObject({ ok: true });
+			expect(rendered.value).not.toHaveProperty("panoramaSphere");
+			expect(events).toEqual(["preview:render", "sphere:submit"]);
+			expect(
+				responses.some(
+					(entry) =>
+						typeof entry === "object" &&
+						entry !== null &&
+						"kind" in entry &&
+						entry.kind === "panorama-sphere-frame",
+				),
+			).toBe(false);
+
+			spherePending.resolve(bitmap);
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			expect(responses).toContainEqual(
+				expect.objectContaining({
+					kind: "panorama-sphere-frame",
+					sessionId,
+					surfaceId: "preview",
+					request: sphereRequest,
+					result: { bitmap, fov: 110 },
+				}),
+			);
+			await send(5, "dispose", sessionId);
+		} finally {
+			await cleanup();
+		}
+	} finally {
+		sampleSpy.mockRestore();
+		if (originalImageBitmap) {
+			Object.defineProperty(globalThis, "ImageBitmap", originalImageBitmap);
+		} else {
+			Reflect.deleteProperty(globalThis, "ImageBitmap");
+		}
+	}
 });
 
 test("failed worker GPU initialization disposes the partial compositor and detaches the engine surface", async () => {
@@ -1559,6 +1795,134 @@ test("worker session dispatches panorama pose broadcasts to subscribers", async 
 		},
 	} as MessageEvent);
 	expect(received).toHaveLength(1);
+});
+
+test("worker session dispatches panorama sphere frame broadcasts and closes unconsumed bitmaps", async () => {
+	let onmessage: ((event: MessageEvent) => void) | null = null;
+	const worker = {
+		get onmessage() {
+			return onmessage;
+		},
+		set onmessage(value: ((event: MessageEvent) => void) | null) {
+			onmessage = value;
+		},
+		onerror: null as Worker["onerror"],
+		onmessageerror: null as Worker["onmessageerror"],
+		postMessage(message: { id: number; method: string }) {
+			const dispatch = (data: unknown) => onmessage?.({ data } as MessageEvent);
+			if (message.method === "listCapabilities") {
+				queueMicrotask(() =>
+					dispatch({ kind: "response", id: message.id, ok: true, value: [] }),
+				);
+			}
+			if (message.method === "openSession") {
+				queueMicrotask(() =>
+					dispatch({
+						kind: "response",
+						id: message.id,
+						ok: true,
+						value: {
+							sessionId: "session",
+							state: "ready",
+							projectId: document.projectId,
+							revision: { counter: 0, hash: "0".repeat(64) },
+							providers: {},
+						},
+					}),
+				);
+			}
+			if (message.method === "dispose") {
+				queueMicrotask(() =>
+					dispatch({ kind: "response", id: message.id, ok: true }),
+				);
+			}
+		},
+	} as unknown as Worker;
+	const engine = await createWorkerHeadlessEngine(worker);
+	const session = (await engine.openSession({
+		document,
+	})) as WorkerSurfaceSession;
+
+	const sphereRequest = {
+		trackId: "main",
+		elementId: "clip-1",
+		mediaId: "media-1",
+		namespace: "sphere-inspector:1:",
+		width: 192,
+		height: 192,
+	};
+	let unconsumedClosed = false;
+	const unconsumedBitmap: ImageBitmap = {
+		width: 192,
+		height: 192,
+		close() {
+			unconsumedClosed = true;
+		},
+	};
+	worker.onmessage?.({
+		data: {
+			kind: "panorama-sphere-frame",
+			sessionId: "session",
+			surfaceId: "preview",
+			request: sphereRequest,
+			result: { bitmap: unconsumedBitmap, fov: 100 },
+		},
+	} as MessageEvent);
+	expect(unconsumedClosed).toBe(true);
+
+	let deliveredClosed = false;
+	const deliveredBitmap: ImageBitmap = {
+		width: 192,
+		height: 192,
+		close() {
+			deliveredClosed = true;
+		},
+	};
+	const received: unknown[] = [];
+	if (!session.subscribePanoramaSphereFrames) {
+		throw new Error("Expected subscribePanoramaSphereFrames on WorkerSession");
+	}
+	const subscription = session.subscribePanoramaSphereFrames((frame) => {
+		received.push(frame);
+	});
+	worker.onmessage?.({
+		data: {
+			kind: "panorama-sphere-frame",
+			sessionId: "session",
+			surfaceId: "preview",
+			request: sphereRequest,
+			result: { bitmap: deliveredBitmap, fov: 100 },
+		},
+	} as MessageEvent);
+	expect(deliveredClosed).toBe(false);
+	expect(received).toEqual([
+		{
+			surfaceId: "preview",
+			request: sphereRequest,
+			result: { bitmap: deliveredBitmap, fov: 100 },
+		},
+	]);
+
+	subscription.unsubscribe();
+	let postUnsubscribeClosed = false;
+	const postUnsubscribeBitmap: ImageBitmap = {
+		width: 192,
+		height: 192,
+		close() {
+			postUnsubscribeClosed = true;
+		},
+	};
+	worker.onmessage?.({
+		data: {
+			kind: "panorama-sphere-frame",
+			sessionId: "session",
+			surfaceId: "preview",
+			request: sphereRequest,
+			result: { bitmap: postUnsubscribeBitmap, fov: 100 },
+		},
+	} as MessageEvent);
+	expect(postUnsubscribeClosed).toBe(true);
+	await session.dispose();
 });
 
 test("native-texture worker sessions support tracking without offscreen preview", () => {

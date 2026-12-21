@@ -17,6 +17,7 @@ import type { FrameDescriptor, LayerDescriptor } from "./compositor/types";
 import { resolvePanoramaCameraView } from "./panorama-camera-view";
 
 export const PANORAMA_SPHERE_INSPECTOR = { distance: 3, verticalFov: 45 };
+export const PANORAMA_SPHERE_MAX_BITMAP_EDGE = 192;
 
 export type PanoramaSphereTarget = {
 	trackId: string;
@@ -174,7 +175,11 @@ export function getPanoramaSphereSize(
 	const height = canvas.clientHeight;
 	if (!(width > 0 && height > 0)) return null;
 	const ratio = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
-	const scale = Math.min(ratio, 384 / width, 384 / height);
+	const scale = Math.min(
+		ratio,
+		PANORAMA_SPHERE_MAX_BITMAP_EDGE / width,
+		PANORAMA_SPHERE_MAX_BITMAP_EDGE / height,
+	);
 	return {
 		width: Math.max(1, Math.round(width * scale)),
 		height: Math.max(1, Math.round(height * scale)),
