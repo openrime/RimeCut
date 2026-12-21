@@ -177,6 +177,15 @@ type WorkerSurfaceRenderRequest = SessionRenderRequest & {
 type WorkerSurfaceRenderResult = SessionRenderResult & {
 	readonly panoramaSphere?: PanoramaSphereResult<ImageBitmap> | null;
 };
+export type WorkerPanoramaSphereFrame = Readonly<{
+	surfaceId: string;
+	request: PanoramaSphereRequest;
+	result: PanoramaSphereResult<ImageBitmap> | null;
+}>;
+type PanoramaSphereFrameMessage = WorkerPanoramaSphereFrame & {
+	kind: "panorama-sphere-frame";
+	sessionId: string;
+};
 type ScopeFrameMessage = ScopeFrame & {
 	kind: "scope-frame";
 	sessionId: string;
@@ -259,6 +268,7 @@ type WorkerMessage =
 	| PanoramaRuntimeTelemetryMessage
 	| TrackingUpdatesMessage
 	| PanoramaPoseMessage
+	| PanoramaSphereFrameMessage
 	| ScopeFrameMessage
 	| NativeInvokeRequest
 	| NativeInvokeResponse
@@ -772,7 +782,6 @@ export function createHeadlessWorkerHandler(
 		}
 		const request = event.data as Request;
 		if ("kind" in request && request.kind === "export-audio-response") return;
-		let sphereBitmap: ImageBitmap | undefined;
 		try {
 			let value: unknown;
 			switch (request.method) {
@@ -1684,26 +1693,51 @@ export function createHeadlessWorkerHandler(
 							previewSettled = presented;
 
 							if (presented && compositor && payload.panoramaSphere) {
-								const capture = await resources.panoramaSphere.draw(
-									compositor.provider(),
-									payload.panoramaSphere,
-									prepared.panoramaSphere ?? null,
-								);
-								if (
-									capture &&
-									typeof ImageBitmap !== "undefined" &&
-									capture.bitmap instanceof ImageBitmap
-								)
-									sphereBitmap = capture.bitmap;
-								else closePanoramaSphereBitmap(capture?.bitmap);
-								if (capture !== undefined)
-									value = {
-										...(value as SessionRenderResult),
-										panoramaSphere:
-											sphereBitmap && capture
-												? { bitmap: sphereBitmap, fov: capture.fov }
-												: null,
-									} satisfies WorkerSurfaceRenderResult;
+								const sphereRequest = payload.panoramaSphere;
+								void resources.panoramaSphere
+									.draw(
+										compositor.provider(),
+										sphereRequest,
+										prepared.panoramaSphere ?? null,
+									)
+									.then((capture) => {
+										if (capture === undefined) return;
+										if (!scope.onmessage || !sessions.has(payload.sessionId)) {
+											closePanoramaSphereBitmap(capture?.bitmap);
+											return;
+										}
+										let bitmap: ImageBitmap | undefined;
+										if (
+											capture &&
+											typeof ImageBitmap !== "undefined" &&
+											capture.bitmap instanceof ImageBitmap
+										) {
+											bitmap = capture.bitmap;
+										} else {
+											closePanoramaSphereBitmap(capture?.bitmap);
+										}
+										try {
+											scope.postMessage(
+												{
+													kind: "panorama-sphere-frame",
+													sessionId: payload.sessionId,
+													surfaceId: payload.surfaceId,
+													request: sphereRequest,
+													result:
+														bitmap && capture
+															? { bitmap, fov: capture.fov }
+															: null,
+												},
+												bitmap ? [bitmap] : [],
+											);
+										} catch (error) {
+											bitmap?.close();
+											console.warn(
+												"[panorama-sphere] Worker frame post failed",
+												error,
+											);
+										}
+									});
 							}
 						} finally {
 							// Presented feedback must observe the prepared frame plan,
@@ -2017,12 +2051,8 @@ export function createHeadlessWorkerHandler(
 				default:
 					throw new Error(`unknown worker method ${request.method}`);
 			}
-			scope.postMessage(
-				{ kind: "response", id: request.id, ok: true, value },
-				sphereBitmap ? [sphereBitmap] : undefined,
-			);
+			scope.postMessage({ kind: "response", id: request.id, ok: true, value });
 		} catch (error) {
-			sphereBitmap?.close();
 			const failure = normalizeRenderError(error);
 			scope.postMessage({
 				kind: "response",
@@ -2106,6 +2136,9 @@ export interface WorkerSurfaceSession
 		request: WorkerSurfaceRenderRequest,
 	): Promise<WorkerSurfaceRenderResult>;
 	releasePanoramaSphere(namespace: string): Promise<void>;
+	subscribePanoramaSphereFrames?(
+		listener: (frame: WorkerPanoramaSphereFrame) => void,
+	): SessionSubscription;
 	setPlaybackState(state: {
 		readonly active: boolean;
 		readonly scrubbing: boolean;
@@ -2295,6 +2328,17 @@ export async function createWorkerHeadlessEngine(
 			});
 			return;
 		}
+		if (message.kind === "panorama-sphere-frame") {
+			const session = sessions.get(message.sessionId);
+			if (session)
+				session.emitPanoramaSphereFrame({
+					surfaceId: message.surfaceId,
+					request: message.request,
+					result: message.result,
+				});
+			else closePanoramaSphereBitmap(message.result?.bitmap);
+			return;
+		}
 		if (message.kind === "scope-frame") {
 			const session = sessions.get(message.sessionId);
 			if (session) session.emitScopeFrame(message);
@@ -2407,6 +2451,9 @@ class WorkerSession implements HeadlessSession {
 		(update: WorkerPanoramaPoseUpdate) => void
 	>();
 	private scopeListener: ((frame: ScopeFrame) => void) | null = null;
+	private panoramaSphereListener:
+		| ((frame: WorkerPanoramaSphereFrame) => void)
+		| null = null;
 	private disposed = false;
 	private descriptorValue: SessionDescriptor;
 	private playbackState: {
@@ -2869,6 +2916,32 @@ class WorkerSession implements HeadlessSession {
 		}).catch(() => {});
 	}
 
+	subscribePanoramaSphereFrames(
+		listener: (frame: WorkerPanoramaSphereFrame) => void,
+	): SessionSubscription {
+		this.assertLive();
+		this.panoramaSphereListener = listener;
+		return {
+			unsubscribe: () => {
+				if (this.panoramaSphereListener === listener) {
+					this.panoramaSphereListener = null;
+				}
+			},
+		};
+	}
+
+	emitPanoramaSphereFrame(frame: WorkerPanoramaSphereFrame): void {
+		if (!this.disposed && this.panoramaSphereListener) {
+			try {
+				this.panoramaSphereListener(frame);
+				return;
+			} catch (error) {
+				console.warn("[panorama-sphere] frame listener failed", error);
+			}
+		}
+		closePanoramaSphereBitmap(frame.result?.bitmap);
+	}
+
 	subscribeScopeFrames(
 		listener: (frame: ScopeFrame) => void,
 	): SessionSubscription {
@@ -3014,6 +3087,7 @@ class WorkerSession implements HeadlessSession {
 		this.listeners.clear();
 		this.trackingListeners.clear();
 		this.exportProgressListeners.clear();
+		this.panoramaSphereListener = null;
 		await this.call("dispose", this.descriptorValue.sessionId);
 	}
 

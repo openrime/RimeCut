@@ -14,7 +14,10 @@ let independentSurfaceCalls: Array<{
 	width: number;
 	height: number;
 }> = [];
-let bitmapCalls: Array<{ source: unknown; options: ImageBitmapOptions }> = [];
+let bitmapCalls: Array<{
+	source: unknown;
+	options: ImageBitmapOptions | undefined;
+}> = [];
 const surfaceCanvas = { width: 1024, height: 256 } as OffscreenCanvas;
 
 const videoFrame = (timestamp: number) =>
@@ -50,7 +53,13 @@ const mockWasmBindings = {
 			width: options.frame.width,
 			height: options.frame.height,
 		});
-		return surfaceCanvas;
+		return options.frame.width === surfaceCanvas.width &&
+			options.frame.height === surfaceCanvas.height
+			? surfaceCanvas
+			: ({
+					width: options.frame.width,
+					height: options.frame.height,
+				} as OffscreenCanvas);
 	},
 	releaseIndependentFrameSurface: (surfaceId: string) => {
 		events.push(`release-surface:${surfaceId}`);
@@ -101,11 +110,12 @@ beforeAll(() => {
 	});
 	Object.defineProperty(globalThis, "createImageBitmap", {
 		configurable: true,
-		value: async (source: unknown, options: ImageBitmapOptions) => {
+		value: async (source: unknown, options?: ImageBitmapOptions) => {
 			bitmapCalls.push({ source, options });
+			const fallback = source as { width?: number; height?: number } | null;
 			return {
-				width: options.resizeWidth,
-				height: options.resizeHeight,
+				width: options?.resizeWidth ?? fallback?.width ?? 0,
+				height: options?.resizeHeight ?? fallback?.height ?? 0,
 			} as ImageBitmap;
 		},
 	});
@@ -199,6 +209,28 @@ test("renders an independent scene to a namespaced bitmap surface", async () => 
 
 	compositor.releaseIndependentNamespace("__track:");
 	expect(events).toContain("release-surface:__track:");
+});
+
+test("matching-dimension independent bitmap submits synchronously without resize resampling", async () => {
+	const compositor = new WasmCompositor(mockWasmBindings as never);
+	const pending = compositor.renderIndependentBitmap(
+		directFrame(192, 192),
+		[],
+		{ namespace: "sphere-inspector:1:", width: 192, height: 192 },
+	);
+	// Submission to WASM must happen before yielding a microtask so borrowed
+	// preview textures are queued in GPU order before the caller moves on.
+	expect(independentSurfaceCalls).toEqual([
+		{ surfaceId: "sphere-inspector:1:", width: 192, height: 192 },
+	]);
+	const bitmap = await pending;
+	expect(bitmap).toMatchObject({ width: 192, height: 192 });
+	expect(bitmapCalls).toEqual([
+		{
+			source: { width: 192, height: 192 },
+			options: undefined,
+		},
+	]);
 });
 
 test("cold Worker thumbnails initialize their compositor's GPU without a preview surface", async () => {

@@ -889,14 +889,23 @@ export class NativeCompositor {
 			textures,
 			`__independent:${++this.independentRenderId}:`,
 		);
-		this.syncTextures(namespaced.textures, false);
+		if (namespaced.textures.length > 0) {
+			this.syncTextures(namespaced.textures, false);
+		}
 		try {
-			await this.uploadPendingTextures();
+			if (
+				this.pendingTextures.size > 0 ||
+				this.pendingImageLoads.size > 0 ||
+				this.pendingLut3dAssets.size > 0
+			) {
+				await this.uploadPendingTextures();
+			}
 			const renderFrame = this.rewriteTextureIds(
 				this.applyPositionOffsets(namespaced.frame),
 			);
 			const buffer: ArrayBuffer = await this.invokeCommand("gpu_render_frame", {
 				frame: renderFrame,
+				independent: true,
 			});
 			const canvas = new OffscreenCanvas(frame.width, frame.height);
 			const ctx = canvas.getContext("2d");
@@ -908,21 +917,23 @@ export class NativeCompositor {
 			);
 			return canvas;
 		} finally {
-			for (const id of namespaced.textureIds) {
-				this.pendingTextures.delete(id);
-				this.pendingImageLoads.delete(id);
-				this.uploadedIds.delete(id);
-				this.uploadedContentHashes.delete(id);
-				this.nativeTextureIds.delete(id);
-				this.uploadedSizes.delete(id);
-				this.uploadedSources.delete(id);
-				this.positionOffsets.delete(id);
+			if (namespaced.textureIds.length > 0) {
+				for (const id of namespaced.textureIds) {
+					this.pendingTextures.delete(id);
+					this.pendingImageLoads.delete(id);
+					this.uploadedIds.delete(id);
+					this.uploadedContentHashes.delete(id);
+					this.nativeTextureIds.delete(id);
+					this.uploadedSizes.delete(id);
+					this.uploadedSources.delete(id);
+					this.positionOffsets.delete(id);
+				}
+				await Promise.all(
+					namespaced.textureIds.map((id) =>
+						this.invokeCommand("gpu_release_texture", { id }).catch(() => {}),
+					),
+				);
 			}
-			await Promise.all(
-				namespaced.textureIds.map((id) =>
-					this.invokeCommand("gpu_release_texture", { id }).catch(() => {}),
-				),
-			);
 		}
 	}
 

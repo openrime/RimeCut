@@ -135,7 +135,9 @@ pub struct Compositor {
     alpha_blend_pipeline: wgpu::RenderPipeline,
     blit_pipeline: wgpu::RenderPipeline,
     globe_pipeline: wgpu::RenderPipeline,
+    globe_sdr_pipeline: wgpu::RenderPipeline,
     globe_uniform_layout: wgpu::BindGroupLayout,
+    globe_uniforms: DrawUniforms,
     globe_erp_cache: HashMap<GlobeErpCacheKey, wgpu::Texture>,
     inspector_erp: Option<(String, GlobeErpCacheKey, wgpu::Texture)>,
     motion_pipeline: wgpu::RenderPipeline,
@@ -234,7 +236,7 @@ struct GlobeErpCacheKey {
 impl GlobeErpCacheKey {
     fn new(globe: &GlobeDescriptor) -> Self {
         let (width, height) = if globe.inspector.is_some() {
-            (1024, 512)
+            (384, 192)
         } else {
             (512, 256)
         };
@@ -733,39 +735,51 @@ impl Compositor {
                 ],
                 immediate_size: 0,
             });
-        let globe_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("compositor-globe-pipeline"),
-            layout: Some(&globe_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &fullscreen_shader,
-                entry_point: Some("vertex_main"),
-                buffers: &[wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<[f32; 2]>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &[wgpu::VertexAttribute {
-                        format: wgpu::VertexFormat::Float32x2,
-                        offset: 0,
-                        shader_location: 0,
+        let create_globe_pipeline = |label, format, blend| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&globe_pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &fullscreen_shader,
+                    entry_point: Some("vertex_main"),
+                    buffers: &[wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<[f32; 2]>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &[wgpu::VertexAttribute {
+                            format: wgpu::VertexFormat::Float32x2,
+                            offset: 0,
+                            shader_location: 0,
+                        }],
                     }],
-                }],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &globe_shader,
-                entry_point: Some("fragment_main"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba16Float,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &globe_shader,
+                    entry_point: Some("fragment_main"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let globe_pipeline = create_globe_pipeline(
+            "compositor-globe-pipeline",
+            wgpu::TextureFormat::Rgba16Float,
+            None,
+        );
+        let globe_sdr_pipeline = create_globe_pipeline(
+            "compositor-globe-sdr-pipeline",
+            context.texture_format(),
+            Some(wgpu::BlendState::ALPHA_BLENDING),
+        );
 
         let motion_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("compositor-motion-shader"),
@@ -952,8 +966,10 @@ impl Compositor {
             mask_union_pipeline,
             alpha_blend_pipeline,
             globe_pipeline,
+            globe_sdr_pipeline,
             blit_pipeline,
             globe_uniform_layout,
+            globe_uniforms: DrawUniforms::default(),
             globe_erp_cache: HashMap::new(),
             inspector_erp: None,
             motion_pipeline,
@@ -1049,6 +1065,7 @@ impl Compositor {
         self.layer_uniforms.cursor = 0;
         self.mask_uniforms.cursor = 0;
         self.blend_uniforms.cursor = 0;
+        self.globe_uniforms.cursor = 0;
         self.program.release_session_resources();
         self.effects.release_session_resources();
         self.last_surface_config = None;
@@ -1115,7 +1132,11 @@ impl Compositor {
             clear: crate::CanvasClearDescriptor { color: [0.0; 4] },
             items: Vec::new(),
         };
-        let resolved_passes = if submission.passes.iter().any(|pass| pass.frame_luma_weights.is_some()) {
+        let resolved_passes = if submission
+            .passes
+            .iter()
+            .any(|pass| pass.frame_luma_weights.is_some())
+        {
             Some(self.resolve_prepare_luma(submission)?)
         } else {
             None
@@ -1214,9 +1235,16 @@ impl Compositor {
         self.textures.set_luma(id, luma);
     }
 
-    pub fn reusable_frame_luma(&self, id: &str, width: u32, height: u32, format: wgpu::TextureFormat) -> Option<wgpu::Texture> {
+    pub fn reusable_frame_luma(
+        &self,
+        id: &str,
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+    ) -> Option<wgpu::Texture> {
         let plane = self.textures.get(id)?.luma()?;
-        (plane.width() == width && plane.height() == height && plane.format() == format).then(|| plane.clone())
+        (plane.width() == width && plane.height() == height && plane.format() == format)
+            .then(|| plane.clone())
     }
 
     fn resolve_prepare_luma(
@@ -1225,7 +1253,9 @@ impl Compositor {
     ) -> Result<Vec<EffectPass>, CompositorError> {
         let mut passes = submission.passes.clone();
         for pass in &mut passes {
-            let Some(offsets) = pass.frame_luma_weights else { continue };
+            let Some(offsets) = pass.frame_luma_weights else {
+                continue;
+            };
             let aux_id = if self.resolve_pass_aux(pass.namespace(), pass).is_some() {
                 pass.aux_texture_id.as_deref()
             } else {
@@ -1233,20 +1263,30 @@ impl Compositor {
             };
             for binding in &mut pass.textures {
                 let (id, offset) = match binding.texture.kind {
-                    ResourceRefKind::FrameSource => (Some(submission.source_texture_id.as_str()), offsets[0]),
+                    ResourceRefKind::FrameSource => {
+                        (Some(submission.source_texture_id.as_str()), offsets[0])
+                    }
                     ResourceRefKind::FrameAux => (aux_id, offsets[1]),
                     _ => continue,
                 };
                 let Some(id) = id.filter(|id| {
-                    self.textures.get(id).and_then(|entry| entry.luma()).is_some()
+                    self.textures
+                        .get(id)
+                        .and_then(|entry| entry.luma())
+                        .is_some()
                 }) else {
                     continue;
                 };
-                let weights_slot = pass.packed_params.as_mut()
+                let weights_slot = pass
+                    .packed_params
+                    .as_mut()
                     .and_then(|params| params.get_mut(offset..offset.saturating_add(3)))
-                    .ok_or_else(|| CompositorError::ProgramResource(
-                        format!("'{}' has no analysis luma coefficient slots", pass.shader),
-                    ))?;
+                    .ok_or_else(|| {
+                        CompositorError::ProgramResource(format!(
+                            "'{}' has no analysis luma coefficient slots",
+                            pass.shader
+                        ))
+                    })?;
                 binding.texture = ResourceRef::named(format!("{FRAME_LUMA_PREFIX}{id}"));
                 weights_slot.copy_from_slice(&[1.0, 0.0, 0.0]);
             }
@@ -1357,7 +1397,17 @@ impl Compositor {
         context: &GpuContext,
         frame: &FrameDescriptor,
     ) -> Result<(wgpu::Texture, wgpu::CommandBuffer), CompositorError> {
-        self.encode_frame_with_target(context, frame, None)
+        self.encode_frame_with_target(context, frame, None, false)
+    }
+
+    /// Encode an auxiliary/independent scene without evicting non-persistent
+    /// [`ProgramResources`] owned by the active main timeline composition.
+    pub fn encode_independent_frame_to_texture(
+        &mut self,
+        context: &GpuContext,
+        frame: &FrameDescriptor,
+    ) -> Result<(wgpu::Texture, wgpu::CommandBuffer), CompositorError> {
+        self.encode_frame_with_target(context, frame, None, true)
     }
 
     /// Render directly into a compatible same-device output target. This
@@ -1370,6 +1420,30 @@ impl Compositor {
         frame: &FrameDescriptor,
         target: &wgpu::Texture,
     ) -> Result<wgpu::CommandBuffer, CompositorError> {
+        self.validate_output_target(context, frame, target)?;
+        let (_, commands) = self.encode_frame_with_target(context, frame, Some(target), false)?;
+        Ok(commands)
+    }
+
+    /// Encode an auxiliary/independent scene directly into a caller-owned SDR
+    /// target without evicting main-composition non-persistent [`ProgramResources`].
+    pub fn encode_independent_frame_into_texture(
+        &mut self,
+        context: &GpuContext,
+        frame: &FrameDescriptor,
+        target: &wgpu::Texture,
+    ) -> Result<wgpu::CommandBuffer, CompositorError> {
+        self.validate_output_target(context, frame, target)?;
+        let (_, commands) = self.encode_frame_with_target(context, frame, Some(target), true)?;
+        Ok(commands)
+    }
+
+    fn validate_output_target(
+        &self,
+        context: &GpuContext,
+        frame: &FrameDescriptor,
+        target: &wgpu::Texture,
+    ) -> Result<(), CompositorError> {
         if frame.width == 0
             || frame.height == 0
             || target.width() < frame.width
@@ -1385,8 +1459,7 @@ impl Compositor {
                 "incompatible compositor output target".into(),
             ));
         }
-        let (_, commands) = self.encode_frame_with_target(context, frame, Some(target))?;
-        Ok(commands)
+        Ok(())
     }
 
     fn encode_frame_with_target(
@@ -1394,6 +1467,7 @@ impl Compositor {
         context: &GpuContext,
         frame: &FrameDescriptor,
         target: Option<&wgpu::Texture>,
+        independent: bool,
     ) -> Result<(wgpu::Texture, wgpu::CommandBuffer), CompositorError> {
         self.texture_pool.recycle_frame();
         self.motion_uniform_cursor = 0;
@@ -1401,16 +1475,89 @@ impl Compositor {
         self.layer_uniforms.cursor = 0;
         self.mask_uniforms.cursor = 0;
         self.blend_uniforms.cursor = 0;
+        self.globe_uniforms.cursor = 0;
         self.output_pool.recycle_frame();
         self.effects.begin_frame();
-        self.program.begin_frame();
+        if independent {
+            self.program.begin_independent_frame();
+        } else {
+            self.program.begin_frame();
+        }
         self.clear_globe_cache();
+        let result = self.encode_frame_body(context, frame, target);
+        if independent {
+            self.program.sweep_independent();
+        } else if result.is_ok() {
+            // Everything this frame referenced has been touched; drop provider
+            // resources the frame did not use (persistent ones survive).
+            self.program.sweep();
+        }
+        result
+    }
+
+    fn direct_sdr_inspector_globe(frame: &FrameDescriptor) -> Option<&GlobeDescriptor> {
+        if frame.clear.color != [0.0, 0.0, 0.0, 0.0] || frame.items.len() != 1 {
+            return None;
+        }
+        let FrameItemDescriptor::Layer(layer) = &frame.items[0] else {
+            return None;
+        };
+        if layer.motion.is_some()
+            || layer.opacity != 1.0
+            || layer.blend_mode != crate::BlendMode::Normal
+            || !layer.effect_pass_groups.is_empty()
+            || !layer.masks.is_empty()
+            || layer.transform.rotation_degrees != 0.0
+            || layer.transform.flip_x
+            || layer.transform.flip_y
+            || (layer.transform.width - frame.width as f32).abs() > 1e-3
+            || (layer.transform.height - frame.height as f32).abs() > 1e-3
+            || (layer.transform.center_x - frame.width as f32 * 0.5).abs() > 1e-3
+            || (layer.transform.center_y - frame.height as f32 * 0.5).abs() > 1e-3
+        {
+            return None;
+        }
+        let globe = layer.globe.as_ref()?;
+        let inspector = globe.inspector.as_ref()?;
+        (inspector.dimensions() == (frame.width, frame.height)).then_some(globe)
+    }
+
+    fn encode_frame_body(
+        &mut self,
+        context: &GpuContext,
+        frame: &FrameDescriptor,
+        target: Option<&wgpu::Texture>,
+    ) -> Result<(wgpu::Texture, wgpu::CommandBuffer), CompositorError> {
         let mut encoder =
             context
                 .device()
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("compositor-frame-encoder"),
                 });
+        if let Some(globe) = Self::direct_sdr_inspector_globe(frame) {
+            let erp_texture = self.render_globe_source_erp(context, &mut encoder, frame, globe)?;
+            let output = match target {
+                Some(target) => target.clone(),
+                None => self.output_pool.acquire(
+                    context,
+                    frame.width,
+                    frame.height,
+                    "compositor-sdr-output",
+                ),
+            };
+            let output_view = output.create_view(&wgpu::TextureViewDescriptor::default());
+            self.encode_globe_sphere_into_view(
+                context,
+                &mut encoder,
+                &erp_texture,
+                globe,
+                &output_view,
+                frame.width,
+                frame.height,
+                true,
+            )?;
+            return Ok((output, encoder.finish()));
+        }
         let mut scene = self.create_cleared_texture(
             context,
             &mut encoder,
@@ -1523,9 +1670,6 @@ impl Compositor {
             "compositor-sdr-output",
         );
         self.texture_pool.release(&scene);
-        // Everything this frame referenced has been touched; drop provider
-        // resources the frame did not use (persistent ones survive).
-        self.program.sweep();
         Ok((output, encoder.finish()))
     }
 
@@ -1544,6 +1688,18 @@ impl Compositor {
         frame: &FrameDescriptor,
     ) -> Result<wgpu::Texture, CompositorError> {
         let (scene, commands) = self.encode_frame_to_texture(context, frame)?;
+        context.queue().submit([commands]);
+        Ok(scene)
+    }
+
+    /// Composite an auxiliary/independent scene into a texture and submit
+    /// without evicting main-composition non-persistent [`ProgramResources`].
+    pub fn render_independent_frame_to_texture(
+        &mut self,
+        context: &GpuContext,
+        frame: &FrameDescriptor,
+    ) -> Result<wgpu::Texture, CompositorError> {
+        let (scene, commands) = self.encode_independent_frame_to_texture(context, frame)?;
         context.queue().submit([commands]);
         Ok(scene)
     }
@@ -1594,6 +1750,7 @@ impl Compositor {
         self.layer_uniforms.cursor = 0;
         self.mask_uniforms.cursor = 0;
         self.blend_uniforms.cursor = 0;
+        self.globe_uniforms.cursor = 0;
         self.output_pool.recycle_frame();
         // Reset per-frame uniform/storage cursors on the shared effect
         // pipeline. Without this, the pre-transform pass and effect-group
@@ -1803,10 +1960,14 @@ impl Compositor {
 
         if let Some(scope) = &globe.source_scope {
             // This result outlives a frame so paused orbit can sample it again.
-            let texture = self.inspector_erp.take().map_or_else(
-                || context.create_render_texture(erp_width, erp_height, "panorama-inspector-erp"),
-                |(_, _, texture)| texture,
-            );
+            let texture = match self.inspector_erp.take() {
+                Some((_, _, texture))
+                    if texture.width() == erp_width && texture.height() == erp_height =>
+                {
+                    texture
+                }
+                _ => context.create_render_texture(erp_width, erp_height, "panorama-inspector-erp"),
+            };
             let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
             context.encode_texture_blit_to_view(
                 encoder,
@@ -1848,6 +2009,32 @@ impl Compositor {
         let sphere_target =
             self.texture_pool
                 .acquire(context, width, height, "compositor-globe-sphere");
+        let target_view = sphere_target.create_view(&wgpu::TextureViewDescriptor::default());
+        self.encode_globe_sphere_into_view(
+            context,
+            encoder,
+            erp_source,
+            globe,
+            &target_view,
+            width,
+            height,
+            false,
+        )?;
+        Ok(sphere_target)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn encode_globe_sphere_into_view(
+        &mut self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        erp_source: &wgpu::Texture,
+        globe: &GlobeDescriptor,
+        target_view: &wgpu::TextureView,
+        width: u32,
+        height: u32,
+        sdr_target: bool,
+    ) -> Result<(), CompositorError> {
         let inspector_params = globe.inspector.as_ref().map_or([0.0; 4], |inspector| {
             [
                 inspector.distance(),
@@ -1858,7 +2045,6 @@ impl Compositor {
         });
 
         let erp_view = erp_source.create_view(&wgpu::TextureViewDescriptor::default());
-        let target_view = sphere_target.create_view(&wgpu::TextureViewDescriptor::default());
 
         let source_bind_group = context
             .device()
@@ -1891,43 +2077,31 @@ impl Compositor {
             .view_fov as f32
         };
         let vr = globe.view_rotation;
-        let uniform_buffer =
-            context
-                .device()
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("compositor-globe-uniform-buffer"),
-                    contents: bytemuck::bytes_of(&GlobeUniformBuffer {
-                        observer_quaternion: globe.observer_quaternion,
-                        view_rotation_col0: [vr[0], vr[1], vr[2], 0.0],
-                        view_rotation_col1: [vr[3], vr[4], vr[5], 0.0],
-                        view_rotation_col2: [vr[6], vr[7], vr[8], 0.0],
-                        camera_params: [camera_fov, globe.distortion, globe.aspect, globe.zoom],
-                        resolution: [
-                            width as f32,
-                            height as f32,
-                            if globe.avm { 1.0 } else { 0.0 },
-                            globe.avm_eye_z,
-                        ],
-                        inspector_params,
-                    }),
-                    usage: wgpu::BufferUsages::UNIFORM,
-                });
-
-        let globe_bind_group = context
-            .device()
-            .create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("compositor-globe-bind-group"),
-                layout: &self.globe_uniform_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: uniform_buffer.as_entire_binding(),
-                }],
-            });
+        let uniform_value = GlobeUniformBuffer {
+            observer_quaternion: globe.observer_quaternion,
+            view_rotation_col0: [vr[0], vr[1], vr[2], 0.0],
+            view_rotation_col1: [vr[3], vr[4], vr[5], 0.0],
+            view_rotation_col2: [vr[6], vr[7], vr[8], 0.0],
+            camera_params: [camera_fov, globe.distortion, globe.aspect, globe.zoom],
+            resolution: [
+                width as f32,
+                height as f32,
+                if globe.avm { 1.0 } else { 0.0 },
+                globe.avm_eye_z,
+            ],
+            inspector_params,
+        };
+        let globe_bind_group = self.globe_uniforms.write(
+            context,
+            &self.globe_uniform_layout,
+            "compositor-globe-uniform-slot",
+            &uniform_value,
+        );
 
         let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("compositor-globe-render-pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &target_view,
+                view: target_view,
                 resolve_target: None,
                 depth_slice: None,
                 ops: wgpu::Operations {
@@ -1941,14 +2115,19 @@ impl Compositor {
             multiview_mask: None,
         });
 
-        render_pass.set_pipeline(&self.globe_pipeline);
+        if sdr_target {
+            render_pass.set_viewport(0.0, 0.0, width as f32, height as f32, 0.0, 1.0);
+            render_pass.set_pipeline(&self.globe_sdr_pipeline);
+        } else {
+            render_pass.set_pipeline(&self.globe_pipeline);
+        }
         render_pass.set_vertex_buffer(0, context.fullscreen_quad().slice(..));
         render_pass.set_bind_group(0, &source_bind_group, &[]);
-        render_pass.set_bind_group(1, &globe_bind_group, &[]);
+        render_pass.set_bind_group(1, globe_bind_group, &[]);
         render_pass.draw(0..6, 0..1);
         drop(render_pass);
 
-        Ok(sphere_target)
+        Ok(())
     }
 
     fn capture_output_tap(
@@ -2153,9 +2332,13 @@ impl Compositor {
                     CompositorError::ProgramResource("resource reference has no id".into())
                 })?;
                 if let Some(source) = id.strip_prefix(FRAME_LUMA_PREFIX) {
-                    return self.textures.get(source)
+                    return self
+                        .textures
+                        .get(source)
                         .and_then(|texture| texture.luma().cloned())
-                        .ok_or_else(|| CompositorError::MissingTexture { texture_id: id.to_owned() });
+                        .ok_or_else(|| CompositorError::MissingTexture {
+                            texture_id: id.to_owned(),
+                        });
                 }
                 let key = resource_key(namespace, id);
                 self.resolve_named_texture(&key)
@@ -2250,7 +2433,14 @@ impl Compositor {
             return self
                 .program
                 .encode_texture_readback_with(
-                    context, encoder, &texture, width, height, format, spec, frame_index,
+                    context,
+                    encoder,
+                    &texture,
+                    width,
+                    height,
+                    format,
+                    spec,
+                    frame_index,
                 )
                 .map_err(CompositorError::ProgramResource);
         }

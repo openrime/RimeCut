@@ -361,7 +361,7 @@ struct IndependentSurfaceCache {
     surface_format: wgpu::TextureFormat,
     size: (u32, u32),
     transparent: bool,
-    frame_texture: Option<wgpu::Texture>,
+    frame_texture: wgpu::Texture,
 }
 
 #[derive(Deserialize)]
@@ -1243,9 +1243,7 @@ pub fn reset_program_resources(namespace: Option<String>) -> Result<(), JsValue>
 }
 
 #[wasm_bindgen(js_name = renderIndependentFrameSurface)]
-pub async fn render_independent_frame_surface(
-    options: JsValue,
-) -> Result<wgpu::web_sys::OffscreenCanvas, JsValue> {
+pub fn render_independent_frame_surface(options: JsValue) -> Result<Promise, JsValue> {
     let IndependentFrameSurfaceOptions { frame, surface_id } =
         serde_wasm_bindgen::from_value(options).map_err(|error| {
             JsValue::from_str(&format!("Invalid independent surface options: {error}"))
@@ -1256,7 +1254,7 @@ pub async fn render_independent_frame_surface(
         ));
     }
 
-    let (canvas, work_done) = with_gpu_runtime(|gpu_runtime| {
+    with_gpu_runtime(|gpu_runtime| {
         if !gpu_runtime.context.supports_surface_rendering() {
             return Err(JsValue::from_str(
                 "Independent frame surfaces require the WebGPU surface backend",
@@ -1289,6 +1287,11 @@ pub async fn render_independent_frame_surface(
                     context.configure_surface(&surface, frame.width, frame.height)
                 }
                 .map_err(|error| JsValue::from_str(&error.to_string()))?;
+                let frame_texture = context.create_render_texture(
+                    frame.width,
+                    frame.height,
+                    "independent-surface-frame",
+                );
                 runtime.independent_surfaces.insert(
                     surface_id.clone(),
                     IndependentSurfaceCache {
@@ -1297,43 +1300,63 @@ pub async fn render_independent_frame_surface(
                         surface_format,
                         size,
                         transparent,
-                        frame_texture: None,
+                        frame_texture,
                     },
                 );
             }
 
-            let texture = runtime
+            let frame_texture = runtime
+                .independent_surfaces
+                .get(&surface_id)
+                .ok_or_else(|| JsValue::from_str("Independent frame surface was not initialized"))?
+                .frame_texture
+                .clone();
+            let commands = runtime
                 .compositor
-                .render_frame_to_texture(&gpu_runtime.context, &frame)
+                .encode_independent_frame_into_texture(&gpu_runtime.context, &frame, &frame_texture)
                 .map_err(|error| {
                     crate::render_error::to_js_value(error, "renderIndependentFrameSurface")
                 })?;
-            // The per-surface cache leases this texture across the awaited
-            // submitted-work promise; isolate it from the shared pool.
-            runtime.compositor.take_texture_ownership(&texture);
             let cache = runtime
                 .independent_surfaces
-                .get_mut(&surface_id)
+                .get(&surface_id)
                 .ok_or_else(|| {
                     JsValue::from_str("Independent frame surface was not initialized")
                 })?;
+            let surface_texture = gpu_runtime
+                .context
+                .acquire_surface_texture(&cache.surface)
+                .map_err(|error| JsValue::from_str(&error.to_string()))?;
+            let surface_view = surface_texture
+                .texture
+                .create_view(&wgpu::TextureViewDescriptor::default());
+            let mut blit_encoder = gpu_runtime.context.device().create_command_encoder(
+                &wgpu::CommandEncoderDescriptor {
+                    label: Some("independent-surface-present-encoder"),
+                },
+            );
+            gpu_runtime.context.encode_texture_blit_to_surface_view(
+                &mut blit_encoder,
+                &frame_texture,
+                &surface_view,
+                cache.surface_format,
+                "independent-surface-present",
+            );
             gpu_runtime
                 .context
-                .render_texture_to_surface(&texture, &cache.surface, cache.surface_format)
-                .map_err(|error| JsValue::from_str(&error.to_string()))?;
-            cache.frame_texture = Some(texture);
+                .queue()
+                .submit([commands, blit_encoder.finish()]);
+            surface_texture.present();
             let canvas = cache.canvas.clone();
             let work_done = Promise::new(&mut |resolve, _reject| {
+                let canvas = canvas.clone();
                 gpu_runtime.context.queue().on_submitted_work_done(move || {
-                    let _ = resolve.call0(&JsValue::UNDEFINED);
+                    let _ = resolve.call1(&JsValue::UNDEFINED, &canvas);
                 });
             });
-            Ok((canvas, work_done))
+            Ok(work_done)
         })
-    })?;
-
-    JsFuture::from(work_done).await?;
-    Ok(canvas)
+    })
 }
 
 #[wasm_bindgen(js_name = releaseIndependentFrameSurface)]
@@ -1411,9 +1434,9 @@ pub async fn render_independent_frame(options: JsValue) -> Result<Uint8Array, Js
                     "Compositor is not initialized. Call initCompositor() first.",
                 ));
             };
-            let texture = runtime
+            let (texture, render_commands) = runtime
                 .compositor
-                .render_frame_to_texture(&gpu_runtime.context, &frame)
+                .encode_independent_frame_to_texture(&gpu_runtime.context, &frame)
                 .map_err(|error| {
                     crate::render_error::to_js_value(error, "renderIndependentFrame")
                 })?;
@@ -1452,7 +1475,10 @@ pub async fn render_independent_frame(options: JsValue) -> Result<Uint8Array, Js
                     depth_or_array_layers: 1,
                 },
             );
-            gpu_runtime.context.queue().submit([encoder.finish()]);
+            gpu_runtime
+                .context
+                .queue()
+                .submit([render_commands, encoder.finish()]);
             let slice = buffer.slice(..);
             let map_promise = Promise::new(&mut |resolve, reject| {
                 slice.map_async(wgpu::MapMode::Read, move |result| match result {

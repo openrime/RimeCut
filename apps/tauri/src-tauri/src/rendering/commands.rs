@@ -1000,49 +1000,65 @@ pub async fn gpu_render_frame(
     state: State<'_, RenderState>,
     frame: FrameDescriptor,
     request_id: Option<String>,
+    independent: Option<bool>,
 ) -> Result<Response, super::error::RenderCommandError> {
     let state = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let mut guard = state.gpu.lock();
-        let epoch = state.gpu_epoch.load(std::sync::atomic::Ordering::SeqCst);
-        let rt = guard.as_mut().ok_or_else(|| {
-            super::error::RenderCommandError::host(
-                "runtime-unavailable",
-                state.missing_runtime("gpu_render_frame"),
-                "gpu_render_frame",
-                epoch,
-            )
-        })?;
-        #[cfg(target_os = "windows")]
-        drain_windows_publications(&state, rt).map_err(|error| {
-            super::error::RenderCommandError::host(
-                "publication-failed",
-                error,
-                "gpu_render_frame",
-                epoch,
-            )
-        })?;
-        let (texture, commands) = rt
-            .compositor
-            .encode_frame_to_texture(&rt.context, &frame)
-            .map_err(|error| {
-                super::error::RenderCommandError::core(error, "gpu_render_frame", epoch)
-                    .with_request(request_id.as_deref())
-            })?;
-        let ring = rt.readback_ring.get_or_insert_with(|| {
-            texture_bridge::ReadbackRing::new(&rt.context, frame.width, frame.height)
-        });
-        let rgba = ring
-            .submit_and_read(&rt.context, commands, &texture, frame.width, frame.height)
-            .map_err(|error| {
+        let (pending, epoch) = {
+            let mut guard = state.gpu.lock();
+            let epoch = state.gpu_epoch.load(std::sync::atomic::Ordering::SeqCst);
+            let rt = guard.as_mut().ok_or_else(|| {
                 super::error::RenderCommandError::host(
-                    "readback-failed",
+                    "runtime-unavailable",
+                    state.missing_runtime("gpu_render_frame"),
+                    "gpu_render_frame",
+                    epoch,
+                )
+            })?;
+            #[cfg(target_os = "windows")]
+            drain_windows_publications(&state, rt).map_err(|error| {
+                super::error::RenderCommandError::host(
+                    "publication-failed",
                     error,
                     "gpu_render_frame",
                     epoch,
                 )
-                .with_request(request_id.as_deref())
             })?;
+            let (texture, commands) = if independent.unwrap_or(false) {
+                rt.compositor
+                    .encode_independent_frame_to_texture(&rt.context, &frame)
+            } else {
+                rt.compositor.encode_frame_to_texture(&rt.context, &frame)
+            }
+            .map_err(|error| {
+                super::error::RenderCommandError::core(error, "gpu_render_frame", epoch)
+                    .with_request(request_id.as_deref())
+            })?;
+            let ring = rt.readback_ring.get_or_insert_with(|| {
+                texture_bridge::ReadbackRing::new(&rt.context, frame.width, frame.height)
+            });
+            (
+                ring.submit(&rt.context, commands, &texture, frame.width, frame.height),
+                epoch,
+            )
+        };
+        let (rgba, capacity, buffer) = pending.wait_and_read().map_err(|error| {
+            super::error::RenderCommandError::host(
+                "readback-failed",
+                error,
+                "gpu_render_frame",
+                epoch,
+            )
+            .with_request(request_id.as_deref())
+        })?;
+        {
+            let mut guard = state.gpu.lock();
+            if state.gpu_epoch.load(std::sync::atomic::Ordering::SeqCst) == epoch {
+                if let Some(ring) = guard.as_mut().and_then(|rt| rt.readback_ring.as_mut()) {
+                    ring.recycle(capacity, buffer);
+                }
+            }
+        }
         Ok(Response::new(rgba))
     })
     .await
@@ -1353,65 +1369,122 @@ pub struct GpuAdapterInfoResponse {
 
 /// Create the GPU-backed browser stream on its owning WebView thread.
 #[tauri::command]
-pub async fn gpu_preview_stream_open(window: tauri::WebviewWindow, state: State<'_, RenderState>) -> Result<serde_json::Value, String> {
+pub async fn gpu_preview_stream_open(
+    window: tauri::WebviewWindow,
+    state: State<'_, RenderState>,
+) -> Result<serde_json::Value, String> {
     #[cfg(target_os = "windows")]
     {
         use windows_core::{IUnknown, Interface, GUID};
-        let origin = window.url().map_err(|e| e.to_string())?.origin().ascii_serialization();
+        let origin = window
+            .url()
+            .map_err(|e| e.to_string())?
+            .origin()
+            .ascii_serialization();
         let state = state.inner().clone();
         let (sender, receiver) = tokio::sync::oneshot::channel();
-        let completion_window=window.clone();
-        window.with_webview(move |webview| {
-            let result = (|| {
-                let environment: IUnknown = webview.environment().cast().map_err(|e| e.to_string())?;
-                let iid = GUID::from_u128(0x96c27a45_f142_4873_80ad_9d0cd899b2b9);
-                let mut raw = std::ptr::null_mut();
-                // SAFETY: this is the live WebView environment on its owning
-                // thread; successful QI returns one owned COM reference.
-                unsafe { (Interface::vtable(&environment).QueryInterface)(Interface::as_raw(&environment), &iid, &mut raw) }.ok().map_err(|e| format!("WebView texture streaming unavailable: {e}"))?;
-                if raw.is_null() { return Err("WebView texture stream interface missing".into()); }
-                // SAFETY: the successful QI above transferred one reference.
-                let environment = unsafe { IUnknown::from_raw(raw) };
-                let guard = state.gpu.lock();
-                let runtime = guard.as_ref().ok_or("host GPU unavailable")?;
-                super::webview_transport::initialize(&environment, &origin, &runtime.context,
-                    runtime.video_device.as_ref().ok_or("native video device unavailable")?, state.runtime_epoch_unchecked(), completion_window.clone())
-            })();
-            let _ = sender.send(result);
-        }).map_err(|e| e.to_string())?;
+        let completion_window = window.clone();
+        window
+            .with_webview(move |webview| {
+                let result = (|| {
+                    let environment: IUnknown =
+                        webview.environment().cast().map_err(|e| e.to_string())?;
+                    let iid = GUID::from_u128(0x96c27a45_f142_4873_80ad_9d0cd899b2b9);
+                    let mut raw = std::ptr::null_mut();
+                    // SAFETY: this is the live WebView environment on its owning
+                    // thread; successful QI returns one owned COM reference.
+                    unsafe {
+                        (Interface::vtable(&environment).QueryInterface)(
+                            Interface::as_raw(&environment),
+                            &iid,
+                            &mut raw,
+                        )
+                    }
+                    .ok()
+                    .map_err(|e| format!("WebView texture streaming unavailable: {e}"))?;
+                    if raw.is_null() {
+                        return Err("WebView texture stream interface missing".into());
+                    }
+                    // SAFETY: the successful QI above transferred one reference.
+                    let environment = unsafe { IUnknown::from_raw(raw) };
+                    let guard = state.gpu.lock();
+                    let runtime = guard.as_ref().ok_or("host GPU unavailable")?;
+                    super::webview_transport::initialize(
+                        &environment,
+                        &origin,
+                        &runtime.context,
+                        runtime
+                            .video_device
+                            .as_ref()
+                            .ok_or("native video device unavailable")?,
+                        state.runtime_epoch_unchecked(),
+                        completion_window.clone(),
+                    )
+                })();
+                let _ = sender.send(result);
+            })
+            .map_err(|e| e.to_string())?;
         receiver.await.map_err(|e| e.to_string())?
     }
     #[cfg(not(target_os = "windows"))]
-    { let _ = (window, state); Err("GPU preview streaming unavailable on this platform".into()) }
+    {
+        let _ = (window, state);
+        Err("GPU preview streaming unavailable on this platform".into())
+    }
 }
 
 #[tauri::command]
-pub async fn gpu_preview_stream_present(window: tauri::WebviewWindow, state: State<'_, RenderState>, stream_id: String, frame: FrameDescriptor, sequence: u64) -> Result<serde_json::Value, String> {
+pub async fn gpu_preview_stream_present(
+    window: tauri::WebviewWindow,
+    state: State<'_, RenderState>,
+    stream_id: String,
+    frame: FrameDescriptor,
+    sequence: u64,
+) -> Result<serde_json::Value, String> {
     #[cfg(target_os = "windows")]
     {
         let state = state.inner().clone();
         let (sender, receiver) = tokio::sync::oneshot::channel();
-        window.with_webview(move |_| {
-            let result = (|| {
-                let mut guard = state.gpu.lock();
-                let runtime = guard.as_mut().ok_or("host GPU unavailable")?;
-                drain_windows_publications(&state, runtime)?;
-                super::webview_transport::present_frame(runtime, state.runtime_epoch_unchecked(), &stream_id, &frame, sequence)
-            })();
-            let _ = sender.send(result);
-        }).map_err(|e| e.to_string())?;
+        window
+            .with_webview(move |_| {
+                let result = (|| {
+                    let mut guard = state.gpu.lock();
+                    let runtime = guard.as_mut().ok_or("host GPU unavailable")?;
+                    drain_windows_publications(&state, runtime)?;
+                    super::webview_transport::present_frame(
+                        runtime,
+                        state.runtime_epoch_unchecked(),
+                        &stream_id,
+                        &frame,
+                        sequence,
+                    )
+                })();
+                let _ = sender.send(result);
+            })
+            .map_err(|e| e.to_string())?;
         receiver.await.map_err(|e| e.to_string())?
     }
     #[cfg(not(target_os = "windows"))]
-    { let _ = (window, state, stream_id, frame, sequence); Err("GPU preview streaming unavailable on this platform".into()) }
+    {
+        let _ = (window, state, stream_id, frame, sequence);
+        Err("GPU preview streaming unavailable on this platform".into())
+    }
 }
 
 #[tauri::command]
-pub async fn gpu_preview_stream_close(window: tauri::WebviewWindow, stream_id: String) -> Result<(), String> {
+pub async fn gpu_preview_stream_close(
+    window: tauri::WebviewWindow,
+    stream_id: String,
+) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         let (sender, receiver) = tokio::sync::oneshot::channel();
-        window.with_webview(move |_| { super::webview_transport::close(&stream_id); let _ = sender.send(()); }).map_err(|e| e.to_string())?;
+        window
+            .with_webview(move |_| {
+                super::webview_transport::close(&stream_id);
+                let _ = sender.send(());
+            })
+            .map_err(|e| e.to_string())?;
         receiver.await.map_err(|e| e.to_string())?;
     }
     #[cfg(not(target_os = "windows"))]

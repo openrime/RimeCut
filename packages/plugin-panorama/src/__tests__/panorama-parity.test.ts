@@ -269,8 +269,8 @@ describe("Panorama Feature Module render.frame", () => {
 			projection: { mode: "erp", fov: 360, pan: 0, tilt: 0, roll: 0 },
 			// The provider owns output-density passes; the host supplies the
 			// scene output size, not the decoded source size (2880 square).
-			outputWidth: 1024,
-			outputHeight: 512,
+			outputWidth: 384,
+			outputHeight: 192,
 		});
 		expect(correctionTimestamps).toEqual([4_960_000]);
 		expect(rsTimestamps).toEqual([4_960_000]);

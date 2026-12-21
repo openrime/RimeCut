@@ -26,7 +26,7 @@ fn bowl_residual(origin: vec3f, ray: vec3f, distance: f32) -> f32 {
     return point.y + 0.08 * outside * outside;
 }
 
-fn bowl_point(origin: vec3f, ray: vec3f) -> vec4f {
+fn bowl_point(origin: vec3f, ray: vec3f, steps: u32) -> vec4f {
     var upper = 1.0;
     for (var i = 0u; i < 12u; i++) {
         if (bowl_residual(origin, ray, upper) >= 0.0) { break; }
@@ -34,7 +34,7 @@ fn bowl_point(origin: vec3f, ray: vec3f) -> vec4f {
     }
     if (bowl_residual(origin, ray, upper) < 0.0) { return vec4f(0.0); }
     var lower = 0.0;
-    for (var i = 0u; i < 24u; i++) {
+    for (var i = 0u; i < steps; i++) {
         let middle = (lower + upper) * 0.5;
         if (bowl_residual(origin, ray, middle) < 0.0) { lower = middle; }
         else { upper = middle; }
@@ -132,10 +132,11 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4f {
     var coverage_direction = v_can;
     var bowl_visible = true;
     if (uniforms.resolution.z > 0.5) {
-        let point = bowl_point(vec3f(0.0, -1.5, 0.0), v_can);
+        let bowl_steps = select(24u, 16u, inspector);
+        let point = bowl_point(vec3f(0.0, -1.5, 0.0), v_can, bowl_steps);
         let eye = vec3f(0.0, -2.5, uniforms.resolution.w);
         coverage_direction = normalize(point.xyz - eye);
-        let visible_point = bowl_point(eye, coverage_direction);
+        let visible_point = bowl_point(eye, coverage_direction, bowl_steps);
         bowl_visible = point.w > 0.5 && visible_point.w > 0.5
             && length(point.xyz - visible_point.xyz) < 0.002;
     }

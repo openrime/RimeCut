@@ -6,7 +6,7 @@ import {
 } from "@rimecut/panorama-contract";
 import { PANORAMA_MODE_DEFAULTS } from "./constants";
 
-export const PANORAMA_SPHERE_ERP_SIZE = { width: 1024, height: 512 } as const;
+export const PANORAMA_SPHERE_ERP_SIZE = { width: 384, height: 192 } as const;
 
 /** One neutral projection over the frame the selected provider already paired. */
 export function buildPanoramaSphereSource(

@@ -182,7 +182,25 @@ export class PanoramaSphereCapture {
 				...current.source,
 				...request,
 			});
-			fingerprint = JSON.stringify(frame);
+			const firstItem = frame.items[0];
+			const globe = firstItem?.type === "layer" ? firstItem.globe : undefined;
+			fingerprint = globe
+				? JSON.stringify([
+						frame.width,
+						frame.height,
+						globe.source.textureId,
+						globe.sourceKey,
+						globe.sourceTap,
+						globe.observerQuaternion,
+						globe.viewRotation,
+						globe.fov,
+						globe.distortion,
+						globe.aspect,
+						globe.avm,
+						globe.avmEyeZ,
+						globe.inspector?.fullCoverage,
+					])
+				: JSON.stringify(frame);
 			if (fingerprint === current.lastFrame) return undefined;
 			const { namespace, width, height } = request;
 			const pending = provider.renderIndependentBitmap?.(frame, [], {

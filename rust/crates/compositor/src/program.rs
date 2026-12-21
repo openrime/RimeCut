@@ -93,12 +93,15 @@ impl PendingReadback {
     }
 }
 
+const INDEPENDENT_FRAME_SENTINEL: u64 = u64::MAX;
+
 /// Named resources plus readback staging for the shared pass protocol.
 #[derive(Default)]
 pub struct ProgramResources {
     /// Resource lifetime generation. Advances once per rendered frame and
     /// drives `sweep`; never used as a readback identity.
     frame_index: u64,
+    independent_frame: bool,
     textures: HashMap<String, ProgramTexture>,
     buffers: HashMap<String, ProgramBuffer>,
     /// Reusable MAP_READ staging buffers keyed by capacity.
@@ -145,7 +148,18 @@ impl ProgramResources {
 
     /// Advance the resource lifetime generation for a rendered frame.
     pub fn begin_frame(&mut self) {
+        self.independent_frame = false;
         self.frame_index = self.frame_index.wrapping_add(1);
+        if self.frame_index == INDEPENDENT_FRAME_SENTINEL {
+            self.frame_index = 1;
+        }
+    }
+
+    /// Scope transient allocations to an auxiliary/independent render so they
+    /// are reclaimed at the end of that pass without evicting non-persistent
+    /// resources owned by the active main timeline composition.
+    pub fn begin_independent_frame(&mut self) {
+        self.independent_frame = true;
     }
 
     /// Create or update the named texture. Existing allocations are reused
@@ -163,7 +177,20 @@ impl ProgramResources {
     ) {
         let key = resource_key(namespace, id);
         let owner = normalize_namespace(namespace);
-        let frame = self.frame_index;
+        let existing_state = self
+            .textures
+            .get(&key)
+            .map(|entry| (entry.last_used_frame, entry.persistent));
+        let frame = if self.independent_frame {
+            existing_state.map_or(INDEPENDENT_FRAME_SENTINEL, |(saved, _)| saved)
+        } else {
+            self.frame_index
+        };
+        let effective_persistent = if self.independent_frame {
+            existing_state.is_some_and(|(_, saved)| saved) || persistent
+        } else {
+            persistent
+        };
         let needs_create = match self.textures.get(&key) {
             Some(entry) => entry.width != width || entry.height != height || entry.format != format,
             None => true,
@@ -193,14 +220,14 @@ impl ProgramResources {
                     width,
                     height,
                     format,
-                    persistent,
+                    persistent: effective_persistent,
                     last_used_frame: frame,
                     namespace: owner.to_owned(),
                 },
             );
         } else if let Some(entry) = self.textures.get_mut(&key) {
             entry.last_used_frame = frame;
-            entry.persistent = persistent;
+            entry.persistent = effective_persistent;
         }
     }
 
@@ -243,8 +270,18 @@ impl ProgramResources {
     ) -> Result<(), String> {
         let key = resource_key(namespace, id);
         let owner = normalize_namespace(namespace);
-        let frame = self.frame_index;
         let existing = self.buffers.get(&key);
+        let existing_state = existing.map(|entry| (entry.last_used_frame, entry.persistent));
+        let frame = if self.independent_frame {
+            existing_state.map_or(INDEPENDENT_FRAME_SENTINEL, |(saved, _)| saved)
+        } else {
+            self.frame_index
+        };
+        let effective_persistent = if self.independent_frame {
+            existing_state.is_some_and(|(_, saved)| saved) || persistent
+        } else {
+            persistent
+        };
         if native_interop && existing.is_some_and(|entry| !entry.native_interop) {
             return Err(format!(
                 "Program buffer {key} must declare nativeInterop on its first allocation"
@@ -305,14 +342,14 @@ impl ProgramResources {
                     d3d12,
                     native_interop,
                     size: size.max(4),
-                    persistent,
+                    persistent: effective_persistent,
                     last_used_frame: frame,
                     namespace: owner.to_owned(),
                 },
             );
         } else if let Some(entry) = self.buffers.get_mut(&key) {
             entry.last_used_frame = frame;
-            entry.persistent = persistent;
+            entry.persistent = effective_persistent;
         }
         Ok(())
     }
@@ -322,26 +359,44 @@ impl ProgramResources {
     }
 
     pub fn touch_buffer(&mut self, key: &str) -> Option<&wgpu::Buffer> {
+        let independent = self.independent_frame;
         let frame = self.frame_index;
         let entry = self.buffers.get_mut(key)?;
-        entry.last_used_frame = frame;
+        if !independent {
+            entry.last_used_frame = frame;
+        }
         Some(&entry.buffer)
     }
 
     pub fn touch_texture(&mut self, key: &str) -> Option<&wgpu::Texture> {
+        let independent = self.independent_frame;
         let frame = self.frame_index;
         let entry = self.textures.get_mut(key)?;
-        entry.last_used_frame = frame;
+        if !independent {
+            entry.last_used_frame = frame;
+        }
         Some(&entry.texture)
     }
 
     /// Release every non-persistent resource the finished frame did not use.
     pub fn sweep(&mut self) {
+        self.independent_frame = false;
         let frame = self.frame_index;
         self.textures
             .retain(|_, entry| entry.persistent || entry.last_used_frame == frame);
         self.buffers
             .retain(|_, entry| entry.persistent || entry.last_used_frame == frame);
+    }
+
+    /// Reclaim only transient resources allocated during [`Self::begin_independent_frame`].
+    pub fn sweep_independent(&mut self) {
+        self.independent_frame = false;
+        self.textures.retain(|_, entry| {
+            entry.persistent || entry.last_used_frame != INDEPENDENT_FRAME_SENTINEL
+        });
+        self.buffers.retain(|_, entry| {
+            entry.persistent || entry.last_used_frame != INDEPENDENT_FRAME_SENTINEL
+        });
     }
 
     /// Drop provider resources. An empty namespace clears everything;
@@ -368,6 +423,7 @@ impl ProgramResources {
         self.clear();
         self.staging.clear();
         self.frame_index = 0;
+        self.independent_frame = false;
     }
 
     fn acquire_staging(&mut self, context: &GpuContext, size: u64) -> (wgpu::Buffer, u64) {
@@ -410,7 +466,14 @@ impl ProgramResources {
             .ok_or_else(|| format!("readback source texture '{key}' disappeared"))?
             .clone();
         self.encode_texture_readback_with(
-            context, encoder, &texture, width, height, format, spec, frame_index,
+            context,
+            encoder,
+            &texture,
+            width,
+            height,
+            format,
+            spec,
+            frame_index,
         )
     }
 

@@ -1,10 +1,16 @@
 use gpu::wgpu;
 use gpu::GpuContext;
 
-// ── Double-buffered readback ring ──────────────────────────────────────
+// ── Bounded staging-pool readback ring ─────────────────────────────────
 
-pub struct ReadbackRing {
+const MAX_RETAINED_READBACK_BUFFERS: usize = 2;
+
+pub struct PendingFrameReadback {
+    device: wgpu::Device,
     buffer: wgpu::Buffer,
+    capacity: u64,
+    receiver: std::sync::mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
+    submission: wgpu::SubmissionIndex,
     width: u32,
     height: u32,
     bytes_per_row: u32,
@@ -12,11 +18,61 @@ pub struct ReadbackRing {
     is_bgra: bool,
 }
 
+impl PendingFrameReadback {
+    pub fn wait_and_read(self) -> Result<(Vec<u8>, u64, wgpu::Buffer), String> {
+        let wait_result = self
+            .device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(self.submission),
+                timeout: Some(std::time::Duration::from_secs(5)),
+            })
+            .map_err(|error| format!("GPU readback wait: {error}"))
+            .and_then(|_| {
+                self.receiver
+                    .try_recv()
+                    .map_err(|error| format!("GPU map callback: {error}"))
+            })
+            .and_then(|result| result.map_err(|error| format!("GPU map failed: {error}")));
+        if let Err(error) = wait_result {
+            self.buffer.unmap();
+            return Err(error);
+        }
+
+        let mapped_size = u64::from(self.padded_bytes_per_row) * u64::from(self.height);
+        let mapped = self.buffer.slice(..mapped_size).get_mapped_range();
+        let mut data = if self.padded_bytes_per_row == self.bytes_per_row {
+            mapped.to_vec()
+        } else {
+            let mut data = Vec::with_capacity((self.width * self.height * 4) as usize);
+            for row in 0..self.height {
+                let offset = (row * self.padded_bytes_per_row) as usize;
+                data.extend_from_slice(&mapped[offset..offset + self.bytes_per_row as usize]);
+            }
+            data
+        };
+        drop(mapped);
+        self.buffer.unmap();
+
+        if self.is_bgra {
+            for pixel in data.chunks_exact_mut(4) {
+                pixel.swap(0, 2);
+            }
+        }
+
+        Ok((data, self.capacity, self.buffer))
+    }
+}
+
+pub struct ReadbackRing {
+    buffers: Vec<(u64, wgpu::Buffer)>,
+    is_bgra: bool,
+}
+
 impl ReadbackRing {
     pub fn new(context: &GpuContext, w: u32, h: u32) -> Self {
         let bytes_per_row = w * 4;
         let padded_bytes_per_row = (bytes_per_row + 255) & !255;
-        let buffer_size = (padded_bytes_per_row * h) as u64;
+        let buffer_size = (u64::from(padded_bytes_per_row) * u64::from(h)).max(256);
         let is_bgra = context.texture_format() == wgpu::TextureFormat::Bgra8Unorm;
 
         let buffer = context.device().create_buffer(&wgpu::BufferDescriptor {
@@ -26,34 +82,38 @@ impl ReadbackRing {
             mapped_at_creation: false,
         });
         Self {
-            buffer,
-            width: w,
-            height: h,
-            bytes_per_row,
-            padded_bytes_per_row,
+            buffers: vec![(buffer_size, buffer)],
             is_bgra,
         }
     }
 
-    pub fn submit_and_read(
+    pub fn submit(
         &mut self,
         context: &GpuContext,
         render_cmds: wgpu::CommandBuffer,
         texture: &wgpu::Texture,
         w: u32,
         h: u32,
-    ) -> Result<Vec<u8>, String> {
-        if w != self.width || h != self.height {
-            *self = Self::new(context, w, h);
-        }
+    ) -> PendingFrameReadback {
+        let bytes_per_row = w * 4;
+        let padded_bytes_per_row = (bytes_per_row + 255) & !255;
+        let required_size = (u64::from(padded_bytes_per_row) * u64::from(h)).max(256);
+        let (capacity, buffer) = if let Some(index) = self
+            .buffers
+            .iter()
+            .position(|(cap, _)| *cap >= required_size)
+        {
+            self.buffers.swap_remove(index)
+        } else {
+            let buffer = context.device().create_buffer(&wgpu::BufferDescriptor {
+                label: Some("request-readback"),
+                size: required_size,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            (required_size, buffer)
+        };
 
-        let copy_cmds = self.encode_copy(context, texture);
-        let submission = context.queue().submit([render_cmds, copy_cmds]);
-        map_readback(context, &self.buffer, Some(submission))?;
-        Ok(self.read_and_unmap())
-    }
-
-    fn encode_copy(&self, context: &GpuContext, texture: &wgpu::Texture) -> wgpu::CommandBuffer {
         let mut encoder =
             context
                 .device()
@@ -68,46 +128,68 @@ impl ReadbackRing {
                 aspect: wgpu::TextureAspect::All,
             },
             wgpu::TexelCopyBufferInfo {
-                buffer: &self.buffer,
+                buffer: &buffer,
                 layout: wgpu::TexelCopyBufferLayout {
                     offset: 0,
-                    bytes_per_row: Some(self.padded_bytes_per_row),
-                    rows_per_image: Some(self.height),
+                    bytes_per_row: Some(padded_bytes_per_row),
+                    rows_per_image: Some(h),
                 },
             },
             wgpu::Extent3d {
-                width: self.width,
-                height: self.height,
+                width: w,
+                height: h,
                 depth_or_array_layers: 1,
             },
         );
-        encoder.finish()
+        let submission = context.queue().submit([render_cmds, encoder.finish()]);
+        let mapped_size = u64::from(padded_bytes_per_row) * u64::from(h);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        buffer
+            .slice(..mapped_size)
+            .map_async(wgpu::MapMode::Read, move |result| {
+                let _ = sender.send(result);
+            });
+        PendingFrameReadback {
+            device: context.device().clone(),
+            buffer,
+            capacity,
+            receiver,
+            submission,
+            width: w,
+            height: h,
+            bytes_per_row,
+            padded_bytes_per_row,
+            is_bgra: self.is_bgra,
+        }
     }
 
-    fn read_and_unmap(&self) -> Vec<u8> {
-        let mapped = self.buffer.slice(..).get_mapped_range();
-
-        let mut data = if self.padded_bytes_per_row == self.bytes_per_row {
-            mapped.to_vec()
-        } else {
-            let mut data = Vec::with_capacity((self.width * self.height * 4) as usize);
-            for row in 0..self.height {
-                let offset = (row * self.padded_bytes_per_row) as usize;
-                data.extend_from_slice(&mapped[offset..offset + self.bytes_per_row as usize]);
-            }
-            data
-        };
-
-        drop(mapped);
-        self.buffer.unmap();
-
-        if self.is_bgra {
-            for pixel in data.chunks_exact_mut(4) {
-                pixel.swap(0, 2);
-            }
+    pub fn recycle(&mut self, capacity: u64, buffer: wgpu::Buffer) {
+        if self.buffers.len() < MAX_RETAINED_READBACK_BUFFERS {
+            self.buffers.push((capacity, buffer));
+        } else if let Some(smallest) = self
+            .buffers
+            .iter()
+            .enumerate()
+            .min_by_key(|(_, (cap, _))| *cap)
+            .filter(|(_, (cap, _))| *cap < capacity)
+            .map(|(index, _)| index)
+        {
+            self.buffers[smallest] = (capacity, buffer);
         }
+    }
 
-        data
+    pub fn submit_and_read(
+        &mut self,
+        context: &GpuContext,
+        render_cmds: wgpu::CommandBuffer,
+        texture: &wgpu::Texture,
+        w: u32,
+        h: u32,
+    ) -> Result<Vec<u8>, String> {
+        let pending = self.submit(context, render_cmds, texture, w, h);
+        let (data, capacity, buffer) = pending.wait_and_read()?;
+        self.recycle(capacity, buffer);
+        Ok(data)
     }
 }
 
@@ -521,5 +603,37 @@ mod tests {
             .expect("readback");
 
         assert_eq!(&rgba[..4], &[255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn readback_ring_supports_unlocked_concurrent_pending_submissions_and_recycles_buffers() {
+        let Ok(context) = pollster::block_on(GpuContext::new()) else {
+            return;
+        };
+        let mut ring = ReadbackRing::new(&context, 4, 4);
+        let tex_a = upload_rgba(&context, &[210, 40, 15, 255].repeat(16), 4, 4);
+        let tex_b = upload_rgba(&context, &[15, 90, 230, 255].repeat(16), 4, 4);
+        let cmds_a = context
+            .device()
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("concurrent-readback-a"),
+            })
+            .finish();
+        let cmds_b = context
+            .device()
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("concurrent-readback-b"),
+            })
+            .finish();
+        let pending_a = ring.submit(&context, cmds_a, &tex_a, 4, 4);
+        let pending_b = ring.submit(&context, cmds_b, &tex_b, 4, 4);
+        // Wait outside any borrow of `ring`, mirroring `gpu_render_frame` dropping `state.gpu.lock()`.
+        let (rgba_a, cap_a, buf_a) = pending_a.wait_and_read().expect("readback a");
+        let (rgba_b, cap_b, buf_b) = pending_b.wait_and_read().expect("readback b");
+        assert_eq!(rgba_a, [210, 40, 15, 255].repeat(16));
+        assert_eq!(rgba_b, [15, 90, 230, 255].repeat(16));
+        ring.recycle(cap_a, buf_a);
+        ring.recycle(cap_b, buf_b);
+        assert_eq!(ring.buffers.len(), 2);
     }
 }
