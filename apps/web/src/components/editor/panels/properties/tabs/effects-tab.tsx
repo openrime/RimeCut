@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ParamValues } from "@/lib/params";
 import type { Effect } from "@/lib/effects/types";
 import type { EffectElement, VisualElement } from "@/lib/timeline";
@@ -34,11 +34,25 @@ export function StandaloneEffectTab({
 	element: EffectElement;
 	trackId: string;
 }) {
+	const editor = useEditor();
+	const pendingPreviewRef = useRef(false);
 	const { renderElement, previewUpdates, commit } = useElementPreview({
 		trackId,
 		elementId: element.id,
 		fallback: element,
 	});
+
+	useEffect(
+		() => () => {
+			if (!pendingPreviewRef.current) return;
+			pendingPreviewRef.current = false;
+			editor.timeline.discardParameterPreview({
+				trackId,
+				elementId: element.id,
+			});
+		},
+		[editor, element.id, trackId],
+	);
 
 	const effect: Effect = {
 		id: element.id,
@@ -48,9 +62,15 @@ export function StandaloneEffectTab({
 	};
 
 	const previewParam = (key: string) => (value: number | string | boolean) => {
+		pendingPreviewRef.current = true;
 		previewUpdates({
 			params: { ...(renderElement as EffectElement).params, [key]: value },
 		});
+	};
+
+	const handleCommit = () => {
+		pendingPreviewRef.current = false;
+		commit();
 	};
 
 	return (
@@ -62,7 +82,7 @@ export function StandaloneEffectTab({
 				effect={effect}
 				renderParams={(renderElement as EffectElement).params}
 				previewParam={previewParam}
-				onCommit={commit}
+				onCommit={handleCommit}
 			/>
 		</div>
 	);
@@ -85,12 +105,25 @@ export function ClipEffectsTab({
 }) {
 	const [dragIndex, setDragIndex] = useState<number | null>(null);
 	const [dropIndex, setDropIndex] = useState<number | null>(null);
+	const pendingPreviewRef = useRef(false);
 	const editor = useEditor();
 	const { renderElement, previewUpdates, commit } = useElementPreview({
 		trackId,
 		elementId: element.id,
 		fallback: element,
 	});
+
+	useEffect(
+		() => () => {
+			if (!pendingPreviewRef.current) return;
+			pendingPreviewRef.current = false;
+			editor.timeline.discardEffectPreview({
+				trackId,
+				elementId: element.id,
+			});
+		},
+		[editor, element.id, trackId],
+	);
 
 	const effects: Effect[] = (renderElement as VisualElement).effects ?? [];
 
@@ -114,8 +147,14 @@ export function ClipEffectsTab({
 					? existing
 					: { ...existing, params: { ...existing.params, [key]: value } },
 			);
+			pendingPreviewRef.current = true;
 			previewUpdates({ effects: updatedEffects });
 		};
+
+	const handleCommit = () => {
+		pendingPreviewRef.current = false;
+		commit();
+	};
 
 	const handleDragStart = ({ index }: { index: number }) => setDragIndex(index);
 
@@ -132,12 +171,15 @@ export function ClipEffectsTab({
 
 	const handleDrop = ({ toIndex }: { toIndex: number }) => {
 		if (dragIndex !== null && dragIndex !== toIndex) {
-			void editor.timeline.reorderClipEffects({
-				trackId,
-				elementId: element.id,
-				fromIndex: dragIndex,
-				toIndex,
-			}).catch((error) => console.error("Timeline mutation failed:", error));
+			pendingPreviewRef.current = false;
+			void editor.timeline
+				.reorderClipEffects({
+					trackId,
+					elementId: element.id,
+					fromIndex: dragIndex,
+					toIndex,
+				})
+				.catch((error) => console.error("Timeline mutation failed:", error));
 		}
 		setDragIndex(null);
 		setDropIndex(null);
@@ -199,21 +241,31 @@ export function ClipEffectsTab({
 									effect={effect}
 									renderParams={getRenderParams({ effectId: effect.id })}
 									previewParam={buildPreviewParam(effect.id)}
-									onCommit={commit}
-									onToggle={() =>
-										void editor.timeline.toggleClipEffect({
-											trackId,
-											elementId: element.id,
-											effectId: effect.id,
-										}).catch((error) => console.error("Timeline mutation failed:", error))
-									}
-									onRemove={() =>
-										void editor.timeline.removeClipEffect({
-											trackId,
-											elementId: element.id,
-											effectId: effect.id,
-										}).catch((error) => console.error("Timeline mutation failed:", error))
-									}
+									onCommit={handleCommit}
+									onToggle={() => {
+										pendingPreviewRef.current = false;
+										void editor.timeline
+											.toggleClipEffect({
+												trackId,
+												elementId: element.id,
+												effectId: effect.id,
+											})
+											.catch((error) =>
+												console.error("Timeline mutation failed:", error),
+											);
+									}}
+									onRemove={() => {
+										pendingPreviewRef.current = false;
+										void editor.timeline
+											.removeClipEffect({
+												trackId,
+												elementId: element.id,
+												effectId: effect.id,
+											})
+											.catch((error) =>
+												console.error("Timeline mutation failed:", error),
+											);
+									}}
 								/>
 							</li>
 						);

@@ -179,6 +179,8 @@ export function buildWorkerPanoramaFrame({
 		| {
 				hasImu?: boolean;
 				hasQuaternions?: boolean;
+				hasCurrentOrientations?: boolean;
+				hasDeviceStabilization?: boolean;
 				frameReadoutTime?: number;
 				frameReadoutDirection?: string;
 		  }
@@ -191,7 +193,10 @@ export function buildWorkerPanoramaFrame({
 	const stabilizationEnabled =
 		ctx.params["gyro.enabled"] === true &&
 		mediaId !== undefined &&
-		(gyro?.hasImu === true || gyro?.hasQuaternions === true);
+		(gyro?.hasImu === true ||
+			gyro?.hasQuaternions === true ||
+			gyro?.hasCurrentOrientations === true ||
+			gyro?.hasDeviceStabilization === true);
 	const targetBasis = getStabilizationTargetBasis(
 		panoramic.sourceDevice,
 		getEffectivePanoramaCalibration(ctx.mediaAsset),

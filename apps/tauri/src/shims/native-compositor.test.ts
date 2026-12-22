@@ -552,3 +552,54 @@ test("session release refuses while export owns the compositor", async () => {
 
 	harness.compositor.endExport();
 });
+
+test("registers plugin shaders discovered after GPU initialization before rendering frames", async () => {
+	const registeredShaders: string[] = [];
+	const order: string[] = [];
+	const harness = await createHarness(
+		async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
+			if (command === "gpu_register_shader") {
+				const id = (args?.signature as { id?: string } | undefined)?.id ?? "";
+				registeredShaders.push(id);
+				order.push(`register:${id}`);
+				return undefined as T;
+			}
+			if (command === "gpu_render_frame") {
+				order.push("render");
+				return new Uint8Array([0, 128, 255, 255]).buffer as T;
+			}
+			return true as T;
+		},
+	);
+	expect(registeredShaders).toEqual([]);
+
+	const featureId = "late-gyro-stabilizer-shader";
+	injectionDispatcher.register({
+		featureId,
+		point: "render.shaderRegister",
+		handle: () => [
+			{
+				id: "plugin:gyro_stabilizer",
+				wgslSource:
+					"@fragment fn fs_main() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }",
+				requiresStorage: true,
+			},
+		],
+	});
+	cleanups.push(() => injectionDispatcher.unregisterFeature(featureId));
+
+	expect(
+		await harness.compositor.render(harness.frame, [harness.texture]),
+	).toBe(true);
+	expect(
+		await harness.compositor.render({ ...harness.frame, time: 1 }, [
+			harness.texture,
+		]),
+	).toBe(true);
+	expect(registeredShaders).toEqual(["plugin:gyro_stabilizer"]);
+	expect(order).toEqual([
+		"register:plugin:gyro_stabilizer",
+		"render",
+		"render",
+	]);
+});

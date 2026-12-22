@@ -6,7 +6,6 @@ import type { GyroStabilizerRuntimeParams } from "@rimecut/gyro-contract";
 import type { RimeCutFeatureModule } from "@rimecut/api";
 import { stabilizerService } from "./stabilizer-service";
 import { setGyroFeatureServices } from "./runtime-services";
-import { buildParams } from "./scene";
 import { getActiveGyroMethodCatalog } from "./method-catalog";
 import {
 	getGyroPoseSession,
@@ -16,6 +15,12 @@ import {
 	resolveGyroProviders,
 	prepareGyroPoseSession,
 } from "./pose-sessions";
+import {
+	applyGyroSessionParams,
+	buildParams,
+	hasAppliedGyroParams,
+	markGyroParamsApplied,
+} from "./scene";
 import {
 	STABILIZER_SHADER_ID,
 	STABILIZER_WGSL_SOURCE,
@@ -86,17 +91,38 @@ export async function prepareBasicStabilization(
 		mediaAsset as Record<string, unknown>,
 	);
 
-	await prepareGyroPoseSession(assetId, providers, () =>
-		providers.fusion.integrate(
-			{
-				assetId: options.sourceAssetId ?? assetId,
-				sourceInfo: mediaAsset.gyro as Readonly<Record<string, unknown>>,
-			},
-			{
-				method: stabilizerParams.fusionMethod,
-				gravityAssist: stabilizerParams.gravityAssist,
-			},
-		),
+	const isPanoramic = !!mediaAsset.panoramic;
+	let initializedWithParams = false;
+	await prepareGyroPoseSession(
+		assetId,
+		providers,
+		async () => {
+			const created = await providers.fusion.integrate(
+				{
+					assetId: options.sourceAssetId ?? assetId,
+					sourceInfo: mediaAsset.gyro as Readonly<Record<string, unknown>>,
+				},
+				{
+					method: stabilizerParams.fusionMethod,
+					gravityAssist: stabilizerParams.gravityAssist,
+				},
+			);
+			try {
+				await providers.fusion.updateParams(
+					created,
+					stabilizerParams,
+					isPanoramic,
+				);
+				initializedWithParams = true;
+				return created;
+			} catch (error) {
+				providers.fusion.release(created);
+				throw error;
+			}
+		},
+		() => {
+			markGyroParamsApplied(assetId, stabilizerParams);
+		},
 	);
 	const session = getGyroPoseSession(assetId);
 	const sessionProviders = getGyroSessionProviders(assetId);
@@ -106,11 +132,18 @@ export async function prepareBasicStabilization(
 		sessionProviders.filter !== providers.filter
 	)
 		return;
-	await sessionProviders.fusion.updateParams(
-		session,
-		stabilizerParams,
-		!!mediaAsset.panoramic,
-	);
+	if (initializedWithParams) {
+		return;
+	}
+	if (!hasAppliedGyroParams(assetId, stabilizerParams)) {
+		await applyGyroSessionParams(
+			assetId,
+			session,
+			sessionProviders,
+			stabilizerParams,
+			isPanoramic,
+		);
+	}
 }
 
 export async function prepareGyroFrame(
