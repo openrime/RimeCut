@@ -1,3 +1,4 @@
+use std::sync::OnceLock;
 use wgpu::util::DeviceExt;
 
 #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
@@ -56,8 +57,9 @@ pub struct GpuContext {
     linear_sampler: wgpu::Sampler,
     nearest_sampler: wgpu::Sampler,
     texture_sampler_bind_group_layout: wgpu::BindGroupLayout,
+    blit_pipeline_layout: wgpu::PipelineLayout,
     blit_pipeline: wgpu::RenderPipeline,
-    blit_pipeline_srgb: Option<wgpu::RenderPipeline>,
+    blit_pipeline_srgb: OnceLock<Option<wgpu::RenderPipeline>>,
     supports_external_texture_copies: bool,
     /// The HTML canvas that the WebGL context is bound to. Only populated on the WebGL
     /// fallback path. Used by render_texture_via_gl_canvas to output frames on WebGL.
@@ -186,48 +188,7 @@ impl GpuContext {
             cache: None,
         });
 
-        let blit_pipeline_srgb = {
-            let srgb_format = match texture_format {
-                wgpu::TextureFormat::Rgba8Unorm => Some(wgpu::TextureFormat::Rgba8UnormSrgb),
-                wgpu::TextureFormat::Bgra8Unorm => Some(wgpu::TextureFormat::Bgra8UnormSrgb),
-                _ => None,
-            };
-            srgb_format.map(|fmt| {
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some("gpu-blit-pipeline-srgb"),
-                    layout: Some(&blit_pipeline_layout),
-                    vertex: wgpu::VertexState {
-                        module: &vertex_shader_module,
-                        entry_point: Some("vertex_main"),
-                        buffers: &[wgpu::VertexBufferLayout {
-                            array_stride: std::mem::size_of::<[f32; 2]>() as u64,
-                            step_mode: wgpu::VertexStepMode::Vertex,
-                            attributes: &[wgpu::VertexAttribute {
-                                format: wgpu::VertexFormat::Float32x2,
-                                offset: 0,
-                                shader_location: 0,
-                            }],
-                        }],
-                        compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    },
-                    fragment: Some(wgpu::FragmentState {
-                        module: &blit_shader_module,
-                        entry_point: Some("fragment_main"),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format: fmt,
-                            blend: None,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                        compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    }),
-                    primitive: wgpu::PrimitiveState::default(),
-                    depth_stencil: None,
-                    multisample: wgpu::MultisampleState::default(),
-                    multiview_mask: None,
-                    cache: None,
-                })
-            })
-        };
+        let blit_pipeline_srgb = OnceLock::new();
 
         let supports_external_texture_copies = adapter
             .get_downlevel_capabilities()
@@ -244,6 +205,7 @@ impl GpuContext {
             linear_sampler,
             nearest_sampler,
             texture_sampler_bind_group_layout,
+            blit_pipeline_layout,
             blit_pipeline,
             blit_pipeline_srgb,
             supports_external_texture_copies,
@@ -404,12 +366,7 @@ impl GpuContext {
     pub async fn create_instance() -> wgpu::Instance {
         #[cfg(target_os = "windows")]
         {
-            let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
-            descriptor.backends = wgpu::Backends::DX12;
-            // Naga's workgroup-uniform loads in compute kernels require a
-            // compiler that can validate the resulting synchronization.
-            descriptor.backend_options.dx12.shader_compiler = wgpu::Dx12Compiler::Auto;
-            let instance = wgpu::util::new_instance_with_webgpu_detection(descriptor).await;
+            let instance = Self::create_windows_dx12_instance().await;
             if instance
                 .request_adapter(&wgpu::RequestAdapterOptions::default())
                 .await
@@ -422,6 +379,37 @@ impl GpuContext {
             wgpu::InstanceDescriptor::new_without_display_handle(),
         )
         .await
+    }
+
+    #[cfg(target_os = "windows")]
+    async fn create_windows_dx12_instance() -> wgpu::Instance {
+        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+        descriptor.backends = wgpu::Backends::DX12;
+        // Naga's workgroup-uniform loads in compute kernels require a
+        // compiler that can validate the resulting synchronization.
+        descriptor.backend_options.dx12.shader_compiler = wgpu::Dx12Compiler::Auto;
+        wgpu::util::new_instance_with_webgpu_detection(descriptor).await
+    }
+
+    /// Creates a native context preferring DX12 on Windows in a single adapter
+    /// request, avoiding a redundant probe `request_adapter` before device
+    /// creation.
+    #[cfg(not(all(feature = "wasm", target_arch = "wasm32")))]
+    pub async fn new_native() -> Result<Self, GpuError> {
+        #[cfg(target_os = "windows")]
+        {
+            let dx12_instance = Self::create_windows_dx12_instance().await;
+            if let Ok((adapter, device, queue)) =
+                Self::try_request_device(&dx12_instance, None).await
+            {
+                return Ok(Self::build_native(dx12_instance, adapter, device, queue));
+            }
+        }
+        let instance = wgpu::util::new_instance_with_webgpu_detection(
+            wgpu::InstanceDescriptor::new_without_display_handle(),
+        )
+        .await;
+        Self::new_with_instance_and_surface(instance, None).await
     }
 
     #[cfg(not(all(feature = "wasm", target_arch = "wasm32")))]
@@ -549,48 +537,7 @@ impl GpuContext {
             multiview_mask: None,
             cache: None,
         });
-        let blit_pipeline_srgb = {
-            let srgb_format = match texture_format {
-                wgpu::TextureFormat::Rgba8Unorm => Some(wgpu::TextureFormat::Rgba8UnormSrgb),
-                wgpu::TextureFormat::Bgra8Unorm => Some(wgpu::TextureFormat::Bgra8UnormSrgb),
-                _ => None,
-            };
-            srgb_format.map(|fmt| {
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some("gpu-blit-pipeline-srgb"),
-                    layout: Some(&blit_pipeline_layout),
-                    vertex: wgpu::VertexState {
-                        module: &vertex_shader_module,
-                        entry_point: Some("vertex_main"),
-                        buffers: &[wgpu::VertexBufferLayout {
-                            array_stride: std::mem::size_of::<[f32; 2]>() as u64,
-                            step_mode: wgpu::VertexStepMode::Vertex,
-                            attributes: &[wgpu::VertexAttribute {
-                                format: wgpu::VertexFormat::Float32x2,
-                                offset: 0,
-                                shader_location: 0,
-                            }],
-                        }],
-                        compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    },
-                    fragment: Some(wgpu::FragmentState {
-                        module: &blit_shader_module,
-                        entry_point: Some("fragment_main"),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format: fmt,
-                            blend: None,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                        compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    }),
-                    primitive: wgpu::PrimitiveState::default(),
-                    depth_stencil: None,
-                    multisample: wgpu::MultisampleState::default(),
-                    multiview_mask: None,
-                    cache: None,
-                })
-            })
-        };
+        let blit_pipeline_srgb = OnceLock::new();
         let supports_external_texture_copies = adapter
             .get_downlevel_capabilities()
             .flags
@@ -606,6 +553,7 @@ impl GpuContext {
             linear_sampler,
             nearest_sampler,
             texture_sampler_bind_group_layout,
+            blit_pipeline_layout,
             blit_pipeline,
             blit_pipeline_srgb,
             supports_external_texture_copies,
@@ -708,6 +656,70 @@ impl GpuContext {
 
     pub fn texture_sampler_bind_group_layout(&self) -> &wgpu::BindGroupLayout {
         &self.texture_sampler_bind_group_layout
+    }
+
+    fn srgb_surface_format(&self) -> Option<wgpu::TextureFormat> {
+        match self.texture_format {
+            wgpu::TextureFormat::Rgba8Unorm => Some(wgpu::TextureFormat::Rgba8UnormSrgb),
+            wgpu::TextureFormat::Bgra8Unorm => Some(wgpu::TextureFormat::Bgra8UnormSrgb),
+            _ => None,
+        }
+    }
+
+    fn blit_pipeline_srgb(&self) -> Option<&wgpu::RenderPipeline> {
+        self.blit_pipeline_srgb
+            .get_or_init(|| {
+                let fmt = self.srgb_surface_format()?;
+                let vertex_shader_module =
+                    self.device
+                        .create_shader_module(wgpu::ShaderModuleDescriptor {
+                            label: Some("gpu-fullscreen-shader"),
+                            source: wgpu::ShaderSource::Wgsl(FULLSCREEN_SHADER_SOURCE.into()),
+                        });
+                let blit_shader_module =
+                    self.device
+                        .create_shader_module(wgpu::ShaderModuleDescriptor {
+                            label: Some("gpu-blit-shader"),
+                            source: wgpu::ShaderSource::Wgsl(BLIT_SHADER_SOURCE.into()),
+                        });
+                Some(
+                    self.device
+                        .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                            label: Some("gpu-blit-pipeline-srgb"),
+                            layout: Some(&self.blit_pipeline_layout),
+                            vertex: wgpu::VertexState {
+                                module: &vertex_shader_module,
+                                entry_point: Some("vertex_main"),
+                                buffers: &[wgpu::VertexBufferLayout {
+                                    array_stride: std::mem::size_of::<[f32; 2]>() as u64,
+                                    step_mode: wgpu::VertexStepMode::Vertex,
+                                    attributes: &[wgpu::VertexAttribute {
+                                        format: wgpu::VertexFormat::Float32x2,
+                                        offset: 0,
+                                        shader_location: 0,
+                                    }],
+                                }],
+                                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                            },
+                            fragment: Some(wgpu::FragmentState {
+                                module: &blit_shader_module,
+                                entry_point: Some("fragment_main"),
+                                targets: &[Some(wgpu::ColorTargetState {
+                                    format: fmt,
+                                    blend: None,
+                                    write_mask: wgpu::ColorWrites::ALL,
+                                })],
+                                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                            }),
+                            primitive: wgpu::PrimitiveState::default(),
+                            depth_stencil: None,
+                            multisample: wgpu::MultisampleState::default(),
+                            multiview_mask: None,
+                            cache: None,
+                        }),
+                )
+            })
+            .as_ref()
     }
 
     pub fn blit_pipeline(&self) -> &wgpu::RenderPipeline {
@@ -1026,7 +1038,7 @@ impl GpuContext {
         let caps = surface.get_capabilities(&self.adapter);
         let format = if caps.formats.contains(&self.texture_format) {
             self.texture_format
-        } else if self.blit_pipeline_srgb.is_some()
+        } else if self.srgb_surface_format().is_some()
             && caps.formats.contains(&wgpu::TextureFormat::Rgba8UnormSrgb)
         {
             wgpu::TextureFormat::Rgba8UnormSrgb
@@ -1090,7 +1102,14 @@ impl GpuContext {
         target_view: &wgpu::TextureView,
         label: &'static str,
     ) {
-        self.encode_blit_with_pipeline(encoder, texture, target_view, &self.blit_pipeline, label, None);
+        self.encode_blit_with_pipeline(
+            encoder,
+            texture,
+            target_view,
+            &self.blit_pipeline,
+            label,
+            None,
+        );
     }
 
     /// Draw into a top-left viewport while clearing the complete attachment.
@@ -1106,7 +1125,12 @@ impl GpuContext {
         label: &'static str,
     ) {
         self.encode_blit_with_pipeline(
-            encoder, texture, target_view, &self.blit_pipeline, label, Some((width, height)),
+            encoder,
+            texture,
+            target_view,
+            &self.blit_pipeline,
+            label,
+            Some((width, height)),
         );
     }
 
@@ -1119,9 +1143,7 @@ impl GpuContext {
         label: &'static str,
     ) {
         let pipeline = if surface_format != self.texture_format {
-            self.blit_pipeline_srgb
-                .as_ref()
-                .unwrap_or(&self.blit_pipeline)
+            self.blit_pipeline_srgb().unwrap_or(&self.blit_pipeline)
         } else {
             &self.blit_pipeline
         };
@@ -1621,9 +1643,7 @@ impl GpuContext {
         let caps = cached_surface.surface.get_capabilities(&self.adapter);
         let surface_format = caps.formats.first().copied().unwrap_or(self.texture_format);
         let pipeline = if surface_format != self.texture_format {
-            self.blit_pipeline_srgb
-                .as_ref()
-                .unwrap_or(&self.blit_pipeline)
+            self.blit_pipeline_srgb().unwrap_or(&self.blit_pipeline)
         } else {
             &self.blit_pipeline
         };

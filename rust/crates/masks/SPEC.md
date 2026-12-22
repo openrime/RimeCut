@@ -33,7 +33,7 @@ alpha is `smoothstep(-feather/2, feather/2, signed_distance)`; all four output R
 GPU APIs do not return Result or proactively validate feather/dimensions; CPU outline input validation must not be assumed at the GPU entry.
 compositor uses feathering only when feather > 0; otherwise it uses/copies the original mask. Zero feather must not rely on degenerate smoothstep.
 
-Pipelines/layouts are cached per object, but JFA scratch/output textures are created per call; per-frame zero allocation is not promised.
+Layouts and vertex modules are created once per object while JFA/distance render pipelines compile lazily on first execution via `OnceLock`, and JFA scratch/output textures are created per call; per-frame zero allocation is not promised.
 Ordinary methods create and submit their own encoder; `*_with_encoder` only encodes, leaving submission order and resource retention to callers.
 Textures use the context render format rather than RGBA16F; hosts must also satisfy device format, encoding range and target-dimension constraints.
 

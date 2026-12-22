@@ -104,10 +104,12 @@ export function createNativeHostFeature({
 			// Only a decode activation may reopen decoder sessions. An encode
 			// activation must not lift a suspension that belongs to a decode
 			// switch still in flight.
-			if (context.operation === "decode") videoCache.resumeSessions();
-			await nativeCompositor.ensureGpuReady();
-			if (context.operation === "decode")
+			if (context.operation === "decode") {
+				videoCache.resumeSessions();
 				await nativeCompositor.ensurePreviewTransport();
+			} else {
+				await nativeCompositor.ensureGpuReady();
+			}
 		},
 		async deactivate(context) {
 			// An export still owns GPU surfaces and the encoder session, so a

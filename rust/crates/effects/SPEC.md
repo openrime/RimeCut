@@ -22,6 +22,8 @@ See [rimecut-architecture](../../../ARCHITECTURE.md) for global GPU/plugin bound
 - Providers pass descriptions rather than GPU handles; `ProgramBindingValue` is a host-resolved Rust execution value, not a wire type.
 - Legacy registrations without explicit bindings are synthesized from a fixed layout; declared group/binding are preserved, without a vendor-specific registration protocol.
 - `withAux`/`requiresStorage` are legacy layout flags; storage/compute must respect device capabilities.
+- Built-in effect shaders (`builtin_effect_spec`) and host-deferred built-in shaders (`register_deferred_shader`, such as `globe-sphere`) compile their render pipelines lazily on first execution in `apply_with_encoder` instead of eagerly during `EffectPipeline::new`, while preserving pre-seeded `effect-lut` / `effect-lut-3d` metadata and `UnknownEffectShader` rejections.
+- Multi-entry declarative program shaders sharing identical WGSL source reuse a cached `wgpu::ShaderModule` (`program_shader_modules`) that is pruned when replaced or released via `release_shader_program`, avoiding redundant WGSL parsing while ensuring rejected invalid modules are never retained.
 - `packedParams` takes precedence; otherwise scalars/vectors expand by uniform key lexicographic order, up to 40 f32 values, zero-padded or truncated if longer.
 - `packedCalibration` is an opaque f32 block; non-empty takes precedence, while empty does not mask legacy `bindings.calibration`.
 - compositor interprets pass resource IDs, namespaces, capture and readback; an ordinary effect chain is not a complete program executor.

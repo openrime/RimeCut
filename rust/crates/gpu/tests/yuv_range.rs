@@ -168,3 +168,21 @@ fn limited_range_white_converts_to_white() {
         "limited-range white must convert to white, got {rgb:?}"
     );
 }
+
+#[test]
+fn native_context_converts_limited_range_with_lazy_yuv_pipeline() {
+    let Ok(context) = pollster::block_on(GpuContext::new_native()) else {
+        eprintln!("skipped: no GPU adapter");
+        return;
+    };
+    let black = convert_flat(&context, 16, 128);
+    let white = convert_flat(&context, 235, 128);
+    assert!(
+        black[0] <= 1 && black[1] <= 1 && black[2] <= 1,
+        "native context must convert limited black, got {black:?}"
+    );
+    assert!(
+        white[0] >= 254 && white[1] >= 254 && white[2] >= 254,
+        "native context must convert limited white, got {white:?}"
+    );
+}

@@ -8,14 +8,15 @@ import {
 	createGpuInitialization,
 	type GpuInitialization,
 } from "./gpu-initialization";
+import { initializeWasmGpuOnce } from "./compositor/wasm-gpu";
 
 let gpuAvailable = false;
 let initialization: GpuInitialization | null = null;
 const GPU_INIT_TIMEOUT_MS = 3000;
-export function initializeGpuRenderer(): Promise<void> {
+function ensureGpuInitialization(): GpuInitialization {
 	if (!initialization) {
 		initialization = createGpuInitialization({
-			initialize: initializeGpu,
+			initialize: () => initializeWasmGpuOnce(initializeGpu),
 			timeoutMs: GPU_INIT_TIMEOUT_MS,
 			onAvailable: () => {
 				gpuAvailable = true;
@@ -34,12 +35,15 @@ export function initializeGpuRenderer(): Promise<void> {
 			},
 		});
 	}
-	return initialization.promise;
+	return initialization;
+}
+
+export function initializeGpuRenderer(): Promise<void> {
+	return ensureGpuInitialization().promise;
 }
 
 export function subscribeGpuAvailability(listener: () => void): () => void {
-	initializeGpuRenderer();
-	return initialization!.addAvailableListener(listener);
+	return ensureGpuInitialization().addAvailableListener(listener);
 }
 
 export function isGpuAvailable(): boolean {

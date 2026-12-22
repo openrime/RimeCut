@@ -1,3 +1,5 @@
+use std::sync::OnceLock;
+
 use bytemuck::{Pod, Zeroable};
 use gpu::{FULLSCREEN_SHADER_SOURCE, GpuContext};
 use wgpu::util::DeviceExt;
@@ -18,7 +20,9 @@ pub struct MaskFeatherPipeline {
     inside_texture_bind_group_layout: wgpu::BindGroupLayout,
     outside_texture_bind_group_layout: wgpu::BindGroupLayout,
     uniform_bind_group_layout: wgpu::BindGroupLayout,
-    distance_pipeline: wgpu::RenderPipeline,
+    pipeline_layout: wgpu::PipelineLayout,
+    texture_format: wgpu::TextureFormat,
+    distance_pipeline: OnceLock<wgpu::RenderPipeline>,
 }
 
 #[repr(C)]
@@ -99,55 +103,63 @@ impl MaskFeatherPipeline {
             ],
             immediate_size: 0,
         });
-        let vertex_shader_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("gpu-mask-distance-fullscreen-shader"),
-            source: wgpu::ShaderSource::Wgsl(FULLSCREEN_SHADER_SOURCE.into()),
-        });
-        let fragment_shader_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("gpu-mask-distance-fragment-shader"),
-            source: wgpu::ShaderSource::Wgsl(JFA_DISTANCE_SHADER_SOURCE.into()),
-        });
-        let distance_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("gpu-mask-distance-pipeline"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &vertex_shader_module,
-                entry_point: Some("vertex_main"),
-                buffers: &[wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<[f32; 2]>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &[wgpu::VertexAttribute {
-                        format: wgpu::VertexFormat::Float32x2,
-                        offset: 0,
-                        shader_location: 0,
-                    }],
-                }],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &fragment_shader_module,
-                entry_point: Some("fragment_main"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: context.texture_format(),
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-
         Self {
             sdf_pipeline: SdfPipeline::new(context),
             inside_texture_bind_group_layout,
             outside_texture_bind_group_layout,
             uniform_bind_group_layout,
-            distance_pipeline,
+            pipeline_layout,
+            texture_format: context.texture_format(),
+            distance_pipeline: OnceLock::new(),
         }
+    }
+
+    fn distance_pipeline(&self, context: &GpuContext) -> &wgpu::RenderPipeline {
+        self.distance_pipeline.get_or_init(|| {
+            let device = context.device();
+            let vertex_shader_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("gpu-mask-distance-fullscreen-shader"),
+                source: wgpu::ShaderSource::Wgsl(FULLSCREEN_SHADER_SOURCE.into()),
+            });
+            let fragment_shader_module =
+                device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("gpu-mask-distance-fragment-shader"),
+                    source: wgpu::ShaderSource::Wgsl(JFA_DISTANCE_SHADER_SOURCE.into()),
+                });
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("gpu-mask-distance-pipeline"),
+                layout: Some(&self.pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &vertex_shader_module,
+                    entry_point: Some("vertex_main"),
+                    buffers: &[wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<[f32; 2]>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &[wgpu::VertexAttribute {
+                            format: wgpu::VertexFormat::Float32x2,
+                            offset: 0,
+                            shader_location: 0,
+                        }],
+                    }],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &fragment_shader_module,
+                    entry_point: Some("fragment_main"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: self.texture_format,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        })
     }
 
     pub fn apply_mask_feather(
@@ -273,7 +285,7 @@ impl MaskFeatherPipeline {
                 timestamp_writes: None,
                 multiview_mask: None,
             });
-            render_pass.set_pipeline(&self.distance_pipeline);
+            render_pass.set_pipeline(self.distance_pipeline(context));
             render_pass.set_vertex_buffer(0, context.fullscreen_quad().slice(..));
             render_pass.set_bind_group(0, &inside_bind_group, &[]);
             render_pass.set_bind_group(1, &outside_bind_group, &[]);

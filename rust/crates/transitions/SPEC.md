@@ -25,7 +25,7 @@ Output is always RGBA16F from `GpuContext::create_intermediate_texture`, cleared
 
 ## Resource and Error Invariants
 
-`TransitionPipeline::new` creates layouts, vertex module and built-in shader pipelines once on the supplied shared context.
+`TransitionPipeline::new` creates layouts and the shared vertex module once on the supplied shared context; built-in transition render pipelines resolve from `builtin_transition_source` and compile lazily on first execution under an internal `RwLock` while retaining the `&self` execution contract.
 `register_shader` must use the same context/device; duplicate IDs replace the pipeline in the map, and higher-layer registration discipline handles stable-ID conflicts.
 `apply_with_encoder` only encodes, without submitting, allowing compositor to place multiple passes in one command buffer; `apply` creates its own encoder and submits.
 Each execution creates independent output and uniform buffer/bind group; pipeline caching does not imply zero allocations per frame.
@@ -37,7 +37,7 @@ Zero dimensions, different devices or invalid shader WGSL are wgpu/caller precon
 
 Depends on `effects::UniformValue`, `gpu::GpuContext`, wgpu, bytemuck and thiserror, not timelines or UI.
 [transitions.rs](src/transitions.rs) is the public module entry; [types.rs](src/types.rs) holds wire-adjacent pass data.
-`register_builtin_shaders` in [pipeline.rs](src/pipeline.rs) is the actual built-in ID list; `pack_transition_uniforms` evidences parameter order.
+`builtin_transition_source` in [pipeline.rs](src/pipeline.rs) is the actual built-in ID list; `pack_transition_uniforms` evidences parameter order.
 The `render_transition`/frame-item path in [compositor.rs](../compositor/src/compositor.rs) is the actual caller; scene results are then composited according to alpha rules.
 [fade.wgsl](src/shaders/fade.wgsl) is concrete mathematical evidence for two-input blending; source existence does not prove compilation on all adapters or verified visual results.
 [validate_shaders.rs](tests/validate_shaders.rs) uses naga to parse built-in WGSL and check shader count; this is a syntax entry, not GPU execution or transition-pixel acceptance. [Compositor texture-pool tests](../compositor/src/texture_pool.rs) verify shared resources, not transition pixels.

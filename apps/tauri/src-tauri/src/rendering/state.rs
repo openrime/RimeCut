@@ -20,6 +20,10 @@ pub struct RenderFontCache {
 
 #[derive(Clone)]
 pub struct RenderState {
+    // Drop Windows publication queue (which retains a raw D3D12 command queue
+    // COM handle) BEFORE `gpu` drops the owning `GpuContext` / `wgpu::Instance`.
+    #[cfg(target_os = "windows")]
+    pub windows_publications: Arc<super::windows_publication::WindowsPublicationQueue>,
     pub gpu: Arc<Mutex<Option<RenderRuntime>>>,
     /// Serializes runtime construction. `gpu_init` awaits the device before
     /// publishing it; two concurrent calls used to build two runtimes and the
@@ -30,8 +34,6 @@ pub struct RenderState {
     /// Frontends compare it to detect a host session that went away under them.
     pub gpu_epoch: Arc<AtomicU64>,
     pub fonts: Arc<Mutex<RenderFontCache>>,
-    #[cfg(target_os = "windows")]
-    pub windows_publications: Arc<super::windows_publication::WindowsPublicationQueue>,
 }
 
 impl RenderState {
@@ -140,7 +142,6 @@ pub(super) fn native_publication_owner(texture_id: &str) -> Option<&str> {
 }
 
 pub struct RenderRuntime {
-    pub context: GpuContext,
     pub compositor: Compositor,
     pub effects: EffectPipeline,
     pub masks: MaskFeatherPipeline,
@@ -160,6 +161,10 @@ pub struct RenderRuntime {
     /// Imported Windows export-ring targets, owned by this GPU device.
     #[cfg(target_os = "windows")]
     pub export_targets: Vec<(u64, gpu::wgpu::Texture)>,
+    // Drop `GpuContext` (and its `wgpu::Instance` / D3D12 device handles) last
+    // so every GPU pipeline, imported texture, and D3D11On12 wrapper releases
+    // while the underlying device and instance libraries are still alive.
+    pub context: GpuContext,
 }
 
 #[cfg(target_os = "android")]
@@ -223,17 +228,24 @@ impl RenderRuntime {
 
         #[cfg(not(target_os = "android"))]
         let context = {
-            let instance = GpuContext::create_instance().await;
             #[cfg(target_os = "windows")]
             if std::env::var("RIMECUT_NATIVE_PREVIEW_SURFACE").as_deref() == Ok("1") {
+                let instance = GpuContext::create_instance().await;
                 overlay = Some(create_preview_overlay(_window, instance.clone()).await?);
+                GpuContext::new_with_instance_and_surface(
+                    instance,
+                    overlay.as_ref().map(SurfaceOverlay::surface),
+                )
+                .await
+                .map_err(|e| e.to_string())?
+            } else {
+                GpuContext::new_native().await.map_err(|e| e.to_string())?
             }
-            GpuContext::new_with_instance_and_surface(
-                instance,
-                overlay.as_ref().map(SurfaceOverlay::surface),
-            )
-            .await
-            .map_err(|e| e.to_string())?
+            #[cfg(not(target_os = "windows"))]
+            {
+                let _ = _window;
+                GpuContext::new_native().await.map_err(|e| e.to_string())?
+            }
         };
 
         let compositor = Compositor::new(&context);
