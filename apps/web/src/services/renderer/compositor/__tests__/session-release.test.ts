@@ -3,6 +3,7 @@ import type { ProgramPassSubmission } from "@rimecut/api";
 import { injectionDispatcher } from "@/lib/plugins/dispatcher";
 import type { FrameDescriptor, VideoFrameTextureDescriptor } from "../types";
 import { coreWasmBindings, WasmCompositor } from "../wasm-compositor";
+import { initializeWasmGpuOnce } from "../wasm-gpu";
 
 /**
  * Explicit host-GPU double layered over the real binding surface: the compositor
@@ -436,4 +437,133 @@ test("release fails loudly when the bindings lack releaseCompositor", async () =
 	);
 	// Nothing was released behind the caller's back.
 	expect(stub.isInitialized()).toBe(true);
+});
+
+test("defers compute and onProgramPass shaders until referenced by a rendered frame", () => {
+	const stub = createGpuStub();
+	const compositor = new WasmCompositor(stub, testCanvas());
+	const featureId = "test-wasm-deferred-frame-shaders";
+	injectionDispatcher.register({
+		featureId,
+		point: "render.shaderRegister",
+		handle: () => [
+			{
+				id: "deferred-compute",
+				wgslSource: "@compute @workgroup_size(1) fn main() {}",
+				stage: "compute",
+			},
+			{
+				id: "deferred-globe-pass",
+				wgslSource: "@fragment fn main() {}",
+				onProgramPass: true,
+			},
+		],
+	});
+	try {
+		compositor.ensureInitialized({ width: 64, height: 36 });
+		expect(
+			stub.events.filter((event) => event.startsWith("register-shader:")),
+		).toEqual([]);
+
+		compositor.render(frame());
+		expect(
+			stub.events.filter((event) => event.startsWith("register-shader:")),
+		).toEqual([]);
+
+		const frameWithDeferred: FrameDescriptor = {
+			...frame(),
+			time: 1,
+			items: [
+				{
+					type: "layer",
+					textureId: "front",
+					transform: {
+						centerX: 32,
+						centerY: 18,
+						width: 64,
+						height: 36,
+						rotationDegrees: 0,
+						flipX: false,
+						flipY: false,
+					},
+					opacity: 1,
+					blendMode: "normal",
+					preTransformPasses: [{ shader: "deferred-compute", uniforms: {} }],
+					effectPassGroups: [],
+					globe: {
+						source: {
+							type: "layer",
+							textureId: "globe-src",
+							transform: {
+								centerX: 32,
+								centerY: 18,
+								width: 64,
+								height: 36,
+								rotationDegrees: 0,
+								flipX: false,
+								flipY: false,
+							},
+							opacity: 1,
+							blendMode: "normal",
+							effectPassGroups: [
+								[{ shader: "deferred-globe-pass", uniforms: {} }],
+							],
+						},
+						sourceKey: "globe",
+						observerQuaternion: [1, 0, 0, 0],
+						viewRotation: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+						fov: 90,
+						distortion: 0,
+						aspect: 1,
+						zoom: 1,
+					},
+				},
+			],
+		};
+		compositor.render(frameWithDeferred);
+		expect(
+			stub.events.filter((event) => event.startsWith("register-shader:")),
+		).toEqual([
+			"register-shader:deferred-compute",
+			"register-shader:deferred-globe-pass",
+		]);
+	} finally {
+		injectionDispatcher.unregisterFeature(featureId);
+	}
+});
+
+test("deduplicates concurrent WASM GPU initializations and retries cleanly after failure", async () => {
+	let calls = 0;
+	let gate = Promise.withResolvers<void>();
+	let shouldFail = true;
+	const initializeGpu = async () => {
+		calls += 1;
+		await gate.promise;
+		if (shouldFail) throw new Error("transient adapter failure");
+	};
+	const stub = { ...createGpuStub(), initializeGpu };
+	const compositor = new WasmCompositor(stub, testCanvas());
+
+	const first = initializeWasmGpuOnce(initializeGpu);
+	const second = compositor.ensureGpuReady();
+	expect(calls).toBe(1);
+	const settled = Promise.allSettled([first, second]);
+	gate.resolve();
+	const [firstResult, secondResult] = await settled;
+	expect(firstResult.status).toBe("rejected");
+	expect(secondResult.status).toBe("rejected");
+	if (firstResult.status === "rejected") {
+		expect(String(firstResult.reason)).toContain("transient adapter failure");
+	}
+	if (secondResult.status === "rejected") {
+		expect(String(secondResult.reason)).toContain("transient adapter failure");
+	}
+
+	shouldFail = false;
+	gate = Promise.withResolvers<void>();
+	const retryFirst = initializeWasmGpuOnce(initializeGpu);
+	const retrySecond = compositor.ensureGpuReady();
+	expect(calls).toBe(2);
+	gate.resolve();
+	await Promise.all([retryFirst, retrySecond]);
 });

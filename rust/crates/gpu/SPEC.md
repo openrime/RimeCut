@@ -16,7 +16,8 @@ Hosts create or attach a context, then pass it to compositor, effects, transitio
 
 ## Context and Pixel Contracts
 
-- The context retains instance, adapter, device, queue, fullscreen quad, sampler, layout and blit pipeline.
+- The context retains instance, adapter, device, queue, fullscreen quad, sampler, layout and primary blit pipeline; the optional sRGB surface blit pipeline initializes lazily via `OnceLock` only when first needed.
+- Native non-surface hosts use `GpuContext::new_native()`, which on Windows constructs the DX12 `HighPerformance` adapter directly without a throwaway probe `request_adapter` (falling back to the default instance only if DX12 initialization fails), while surface hosts keep `create_instance()` + `new_with_instance_and_surface`.
 - The existing output blit pipeline also supports an explicit top-left viewport within a larger attachment. It clears the complete attachment and draws into the caller's positive, in-bounds viewport in that same pass; padding does not require another texture or copy pass. Ordinary view/surface blits retain their full-attachment behavior.
 - Native contexts may be built from instance/surface, or hosts may attach an existing device through `from_native_parts`.
 - Device descriptors are bounded by actual adapter limits; storage/compute are not assumed universally available.
@@ -34,7 +35,7 @@ External-image copies depend on adapter capabilities; arbitrary GL canvas output
 VideoFrame input rejects zero dimensions; clones used for external copies are closed on the next frame, not as a guarantee of complete teardown draining.
 Canvas fallback may upload through getImageData/write_texture; some canvas failures can still panic, and zero-copy is not universally guaranteed.
 Apple Metal and Windows D3D12 imports have target conditions and unsafe preconditions; callers own correctness of pointers, formats, dimensions and producer synchronization.
-Windows also has a [YUV conversion implementation](src/yuv_converter.rs); these local adapters are not evidence of complete native preview/export availability.
+Windows also has a [YUV conversion implementation](src/yuv_converter.rs) whose per-format NV12/P010/luma render pipelines compile lazily via `OnceLock` on first encode; these local adapters are not evidence of complete native preview/export availability.
 
 `import_d3d12_planar_texture` validates same-device ownership and the NV12/P010 allocation descriptor before wrapping the original array without plane copies. Its unsafe caller must own the external checkout, hand over COMMON resource state, wait for consumer GPU completion and restore COMMON before DPB reuse. `YuvConverter::encode_views_into` accepts borrowed plane views in a caller-owned encoder so conversion and resource return barriers share a submission; it does not create a second converter or reinterpret another device's handles.
 

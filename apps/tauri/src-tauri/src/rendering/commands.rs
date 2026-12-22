@@ -370,29 +370,34 @@ pub fn media_read_ranges(
 }
 
 #[tauri::command]
-pub fn gpu_register_shader(
+pub async fn gpu_register_shader(
     state: State<'_, RenderState>,
     signature: effects::ShaderSignature,
 ) -> Result<(), String> {
-    let mut guard = state.gpu.lock();
-    let rt = guard
-        .as_mut()
-        .ok_or_else(|| state.missing_runtime("gpu_register_shader"))?;
-    // A rejected program must not take the whole device session with it. Every
-    // texture, program tap and readback ring providers own lives in this
-    // runtime, and the frontend only learns that `gpu_init` succeeded, so
-    // clearing it here made every later callback (decode texture upserts,
-    // readback polls, pass submissions) answer "GPU not initialized" while no
-    // one re-initialised. Only this program is unusable; report it.
-    rt.compositor
-        .register_plugin_shader_program(&rt.context, &signature)
-        .map_err(|error| {
-            eprintln!(
-                "[gpu] shader registration rejected id={}: {error}",
-                signature.id
-            );
-            format!("shader registration failed for {}: {error}", signature.id)
-        })
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = state.gpu.lock();
+        let rt = guard
+            .as_mut()
+            .ok_or_else(|| state.missing_runtime("gpu_register_shader"))?;
+        // A rejected program must not take the whole device session with it. Every
+        // texture, program tap and readback ring providers own lives in this
+        // runtime, and the frontend only learns that `gpu_init` succeeded, so
+        // clearing it here made every later callback (decode texture upserts,
+        // readback polls, pass submissions) answer "GPU not initialized" while no
+        // one re-initialised. Only this program is unusable; report it.
+        rt.compositor
+            .register_plugin_shader_program(&rt.context, &signature)
+            .map_err(|error| {
+                eprintln!(
+                    "[gpu] shader registration rejected id={}: {error}",
+                    signature.id
+                );
+                format!("shader registration failed for {}: {error}", signature.id)
+            })
+    })
+    .await
+    .map_err(|error| format!("shader registration task failed: {error}"))?
 }
 
 #[tauri::command]

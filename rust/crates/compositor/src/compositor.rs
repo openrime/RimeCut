@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use bytemuck::{Pod, Zeroable};
 use effects::{
@@ -110,6 +111,13 @@ fn tap_owner(namespace: &str) -> &str {
     }
 }
 
+struct HelmetGpuResources {
+    pipeline: wgpu::RenderPipeline,
+    vertex_buffer: wgpu::Buffer,
+    index_buffer: wgpu::Buffer,
+    index_count: u32,
+}
+
 pub struct Compositor {
     textures: TextureStore,
     texture_pool: TexturePool,
@@ -122,34 +130,32 @@ pub struct Compositor {
     effects: EffectPipeline,
     transitions: TransitionPipeline,
     masks: MaskFeatherPipeline,
+    fullscreen_shader: wgpu::ShaderModule,
     layer_pipeline: wgpu::RenderPipeline,
     layer_uniform_layout: wgpu::BindGroupLayout,
     layer_uniforms: DrawUniforms,
-    blend_pipeline: wgpu::RenderPipeline,
+    blend_pipeline: OnceLock<wgpu::RenderPipeline>,
     blend_uniform_layout: wgpu::BindGroupLayout,
     blend_uniforms: DrawUniforms,
-    mask_pipeline: wgpu::RenderPipeline,
+    mask_pipeline: OnceLock<wgpu::RenderPipeline>,
     mask_uniform_layout: wgpu::BindGroupLayout,
     mask_uniforms: DrawUniforms,
-    mask_union_pipeline: wgpu::RenderPipeline,
+    mask_union_pipeline: OnceLock<wgpu::RenderPipeline>,
     alpha_blend_pipeline: wgpu::RenderPipeline,
     blit_pipeline: wgpu::RenderPipeline,
-    globe_pipeline: wgpu::RenderPipeline,
-    globe_sdr_pipeline: wgpu::RenderPipeline,
+    globe_pipeline: OnceLock<wgpu::RenderPipeline>,
+    globe_sdr_pipeline: OnceLock<wgpu::RenderPipeline>,
     globe_uniform_layout: wgpu::BindGroupLayout,
     globe_uniforms: DrawUniforms,
     globe_erp_cache: HashMap<GlobeErpCacheKey, wgpu::Texture>,
     inspector_erp: Option<(String, GlobeErpCacheKey, wgpu::Texture)>,
-    motion_pipeline: wgpu::RenderPipeline,
-    motion_overlay_pipeline: wgpu::RenderPipeline,
+    motion_pipeline: OnceLock<wgpu::RenderPipeline>,
+    motion_overlay_pipeline: OnceLock<wgpu::RenderPipeline>,
     motion_uniform_layout: wgpu::BindGroupLayout,
     motion_uniforms: Vec<MotionUniformSlot>,
     motion_uniform_cursor: usize,
-    helmet_pipeline: wgpu::RenderPipeline,
+    helmet_resources: OnceLock<HelmetGpuResources>,
     helmet_uniform_layout: wgpu::BindGroupLayout,
-    helmet_vertex_buffer: wgpu::Buffer,
-    helmet_index_buffer: wgpu::Buffer,
-    helmet_index_count: u32,
     helmet_uniforms: Vec<MotionUniformSlot>,
     helmet_uniform_cursor: usize,
     helmet_depth: Option<(u32, wgpu::Texture)>,
@@ -424,18 +430,6 @@ impl Compositor {
             label: Some("compositor-layer-shader"),
             source: wgpu::ShaderSource::Wgsl(LAYER_SHADER_SOURCE.into()),
         });
-        let blend_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("compositor-blend-shader"),
-            source: wgpu::ShaderSource::Wgsl(BLEND_SHADER_SOURCE.into()),
-        });
-        let mask_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("compositor-mask-shader"),
-            source: wgpu::ShaderSource::Wgsl(MASK_SHADER_SOURCE.into()),
-        });
-        let mask_union_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("compositor-mask-union-shader"),
-            source: wgpu::ShaderSource::Wgsl(MASK_UNION_SHADER_SOURCE.into()),
-        });
         let blit_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("compositor-blit-shader"),
             source: wgpu::ShaderSource::Wgsl(BLIT_SHADER_SOURCE.into()),
@@ -492,34 +486,6 @@ impl Compositor {
                 ],
                 immediate_size: 0,
             });
-        let blend_pipeline_layout =
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("compositor-blend-pipeline-layout"),
-                bind_group_layouts: &[
-                    Some(context.texture_sampler_bind_group_layout()),
-                    Some(context.texture_sampler_bind_group_layout()),
-                    Some(&blend_uniform_bind_group_layout),
-                ],
-                immediate_size: 0,
-            });
-        let mask_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("compositor-mask-pipeline-layout"),
-            bind_group_layouts: &[
-                Some(context.texture_sampler_bind_group_layout()),
-                Some(context.texture_sampler_bind_group_layout()),
-                Some(&mask_uniform_bind_group_layout),
-            ],
-            immediate_size: 0,
-        });
-        let mask_union_pipeline_layout =
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("compositor-mask-union-pipeline-layout"),
-                bind_group_layouts: &[
-                    Some(context.texture_sampler_bind_group_layout()),
-                    Some(&mask_uniform_bind_group_layout),
-                ],
-                immediate_size: 0,
-            });
 
         let layer_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("compositor-layer-pipeline"),
@@ -544,116 +510,6 @@ impl Compositor {
                 targets: &[Some(wgpu::ColorTargetState {
                     format: wgpu::TextureFormat::Rgba16Float,
                     blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-        let blend_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("compositor-blend-pipeline"),
-            layout: Some(&blend_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &fullscreen_shader,
-                entry_point: Some("vertex_main"),
-                buffers: &[wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<[f32; 2]>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &[wgpu::VertexAttribute {
-                        format: wgpu::VertexFormat::Float32x2,
-                        offset: 0,
-                        shader_location: 0,
-                    }],
-                }],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &blend_shader,
-                entry_point: Some("fragment_main"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba16Float,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-        let mask_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("compositor-mask-pipeline"),
-            layout: Some(&mask_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &fullscreen_shader,
-                entry_point: Some("vertex_main"),
-                buffers: &[wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<[f32; 2]>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &[wgpu::VertexAttribute {
-                        format: wgpu::VertexFormat::Float32x2,
-                        offset: 0,
-                        shader_location: 0,
-                    }],
-                }],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &mask_shader,
-                entry_point: Some("fragment_main"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba16Float,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-        let mask_union_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("compositor-mask-union-pipeline"),
-            layout: Some(&mask_union_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &fullscreen_shader,
-                entry_point: Some("vertex_main"),
-                buffers: &[wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<[f32; 2]>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &[wgpu::VertexAttribute {
-                        format: wgpu::VertexFormat::Float32x2,
-                        offset: 0,
-                        shader_location: 0,
-                    }],
-                }],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &mask_union_shader,
-                entry_point: Some("fragment_main"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba16Float,
-                    blend: Some(wgpu::BlendState {
-                        color: wgpu::BlendComponent {
-                            src_factor: wgpu::BlendFactor::One,
-                            dst_factor: wgpu::BlendFactor::One,
-                            operation: wgpu::BlendOperation::Max,
-                        },
-                        alpha: wgpu::BlendComponent {
-                            src_factor: wgpu::BlendFactor::One,
-                            dst_factor: wgpu::BlendFactor::One,
-                            operation: wgpu::BlendOperation::Max,
-                        },
-                    }),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
@@ -708,10 +564,6 @@ impl Compositor {
                 })
             });
 
-        let globe_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("compositor-globe-shader"),
-            source: wgpu::ShaderSource::Wgsl(GLOBE_SHADER_SOURCE.into()),
-        });
         let globe_uniform_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("compositor-globe-uniform-layout"),
@@ -726,65 +578,6 @@ impl Compositor {
                     count: None,
                 }],
             });
-        let globe_pipeline_layout =
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("compositor-globe-pipeline-layout"),
-                bind_group_layouts: &[
-                    Some(context.texture_sampler_bind_group_layout()),
-                    Some(&globe_uniform_layout),
-                ],
-                immediate_size: 0,
-            });
-        let create_globe_pipeline = |label, format, blend| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&globe_pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &fullscreen_shader,
-                    entry_point: Some("vertex_main"),
-                    buffers: &[wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<[f32; 2]>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &[wgpu::VertexAttribute {
-                            format: wgpu::VertexFormat::Float32x2,
-                            offset: 0,
-                            shader_location: 0,
-                        }],
-                    }],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &globe_shader,
-                    entry_point: Some("fragment_main"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                }),
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-        let globe_pipeline = create_globe_pipeline(
-            "compositor-globe-pipeline",
-            wgpu::TextureFormat::Rgba16Float,
-            None,
-        );
-        let globe_sdr_pipeline = create_globe_pipeline(
-            "compositor-globe-sdr-pipeline",
-            context.texture_format(),
-            Some(wgpu::BlendState::ALPHA_BLENDING),
-        );
-
-        let motion_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("compositor-motion-shader"),
-            source: wgpu::ShaderSource::Wgsl(MOTION_SHADER_SOURCE.into()),
-        });
         let motion_uniform_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("compositor-motion-uniform-layout"),
@@ -799,56 +592,6 @@ impl Compositor {
                     count: None,
                 }],
             });
-        let motion_pipeline_layout =
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("compositor-motion-pipeline-layout"),
-                bind_group_layouts: &[Some(&motion_uniform_layout)],
-                immediate_size: 0,
-            });
-        let create_motion_pipeline = |label, blend| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&motion_pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &fullscreen_shader,
-                    entry_point: Some("vertex_main"),
-                    buffers: &[wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<[f32; 2]>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &[wgpu::VertexAttribute {
-                            format: wgpu::VertexFormat::Float32x2,
-                            offset: 0,
-                            shader_location: 0,
-                        }],
-                    }],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &motion_shader,
-                    entry_point: Some("fragment_main"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::Rgba16Float,
-                        blend,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                }),
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-        let motion_pipeline = create_motion_pipeline("compositor-motion-pipeline", None);
-        let motion_overlay_pipeline = create_motion_pipeline(
-            "compositor-motion-overlay-pipeline",
-            Some(wgpu::BlendState::ALPHA_BLENDING),
-        );
-        let helmet_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("compositor-helmet-shader"),
-            source: wgpu::ShaderSource::Wgsl(HELMET_SHADER_SOURCE.into()),
-        });
         let helmet_uniform_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("compositor-helmet-uniform-layout"),
@@ -863,85 +606,9 @@ impl Compositor {
                     count: None,
                 }],
             });
-        let helmet_pipeline_layout =
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("compositor-helmet-pipeline-layout"),
-                bind_group_layouts: &[Some(&helmet_uniform_layout)],
-                immediate_size: 0,
-            });
-        let helmet_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("compositor-helmet-pipeline"),
-            layout: Some(&helmet_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &helmet_shader,
-                entry_point: Some("vertex_main"),
-                buffers: &[wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<MeshVertex>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &[
-                        wgpu::VertexAttribute {
-                            format: wgpu::VertexFormat::Float32x3,
-                            offset: 0,
-                            shader_location: 0,
-                        },
-                        wgpu::VertexAttribute {
-                            format: wgpu::VertexFormat::Float32x3,
-                            offset: 12,
-                            shader_location: 1,
-                        },
-                    ],
-                }],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &helmet_shader,
-                entry_point: Some("fragment_main"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba16Float,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            }),
-            primitive: wgpu::PrimitiveState {
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth24Plus,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-        let (helmet_vertices, helmet_indices) = match parse_helmet_mesh() {
-            Some(mesh) => mesh,
-            None => (
-                vec![MeshVertex {
-                    position: [0.0; 3],
-                    normal: [0.0; 3],
-                }],
-                Vec::new(),
-            ),
-        };
-        let helmet_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("compositor-helmet-vertex-buffer"),
-            contents: bytemuck::cast_slice(&helmet_vertices),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        let helmet_index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("compositor-helmet-index-buffer"),
-            contents: bytemuck::cast_slice(&helmet_indices),
-            usage: wgpu::BufferUsages::INDEX,
-        });
-        let helmet_index_count = u32::try_from(helmet_indices.len()).unwrap_or(0);
 
         let mut effects = EffectPipeline::new(context);
-        effects.register_shader(context, "globe-sphere", GLOBE_SHADER_SOURCE);
+        effects.register_deferred_shader("globe-sphere", GLOBE_SHADER_SOURCE);
         let fallback_aux = context.create_render_texture(1, 1, "compositor-fallback-aux");
 
         Self {
@@ -954,39 +621,467 @@ impl Compositor {
             effects,
             transitions: TransitionPipeline::new(context),
             masks: MaskFeatherPipeline::new(context),
+            fullscreen_shader,
             layer_pipeline,
             layer_uniform_layout: layer_uniform_bind_group_layout,
             layer_uniforms: DrawUniforms::default(),
-            blend_pipeline,
+            blend_pipeline: OnceLock::new(),
             blend_uniform_layout: blend_uniform_bind_group_layout,
             blend_uniforms: DrawUniforms::default(),
-            mask_pipeline,
+            mask_pipeline: OnceLock::new(),
             mask_uniform_layout: mask_uniform_bind_group_layout,
             mask_uniforms: DrawUniforms::default(),
-            mask_union_pipeline,
+            mask_union_pipeline: OnceLock::new(),
             alpha_blend_pipeline,
-            globe_pipeline,
-            globe_sdr_pipeline,
+            globe_pipeline: OnceLock::new(),
+            globe_sdr_pipeline: OnceLock::new(),
             blit_pipeline,
             globe_uniform_layout,
             globe_uniforms: DrawUniforms::default(),
             globe_erp_cache: HashMap::new(),
             inspector_erp: None,
-            motion_pipeline,
-            motion_overlay_pipeline,
+            motion_pipeline: OnceLock::new(),
+            motion_overlay_pipeline: OnceLock::new(),
             motion_uniform_layout,
             motion_uniforms: Vec::new(),
             motion_uniform_cursor: 0,
-            helmet_pipeline,
+            helmet_resources: OnceLock::new(),
             helmet_uniform_layout,
-            helmet_vertex_buffer,
-            helmet_index_buffer,
-            helmet_index_count,
             helmet_uniforms: Vec::new(),
             helmet_uniform_cursor: 0,
             helmet_depth: None,
             last_surface_config: None,
         }
+    }
+
+    fn get_or_init_blend_pipeline<'a>(
+        slot: &'a OnceLock<wgpu::RenderPipeline>,
+        context: &GpuContext,
+        fullscreen_shader: &wgpu::ShaderModule,
+        blend_uniform_layout: &wgpu::BindGroupLayout,
+    ) -> &'a wgpu::RenderPipeline {
+        slot.get_or_init(|| {
+            let device = context.device();
+            let blend_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("compositor-blend-shader"),
+                source: wgpu::ShaderSource::Wgsl(BLEND_SHADER_SOURCE.into()),
+            });
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("compositor-blend-pipeline-layout"),
+                bind_group_layouts: &[
+                    Some(context.texture_sampler_bind_group_layout()),
+                    Some(context.texture_sampler_bind_group_layout()),
+                    Some(blend_uniform_layout),
+                ],
+                immediate_size: 0,
+            });
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("compositor-blend-pipeline"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: fullscreen_shader,
+                    entry_point: Some("vertex_main"),
+                    buffers: &[wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<[f32; 2]>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &[wgpu::VertexAttribute {
+                            format: wgpu::VertexFormat::Float32x2,
+                            offset: 0,
+                            shader_location: 0,
+                        }],
+                    }],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &blend_shader,
+                    entry_point: Some("fragment_main"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Rgba16Float,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        })
+    }
+
+    fn get_or_init_mask_pipeline<'a>(
+        slot: &'a OnceLock<wgpu::RenderPipeline>,
+        context: &GpuContext,
+        fullscreen_shader: &wgpu::ShaderModule,
+        mask_uniform_layout: &wgpu::BindGroupLayout,
+    ) -> &'a wgpu::RenderPipeline {
+        slot.get_or_init(|| {
+            let device = context.device();
+            let mask_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("compositor-mask-shader"),
+                source: wgpu::ShaderSource::Wgsl(MASK_SHADER_SOURCE.into()),
+            });
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("compositor-mask-pipeline-layout"),
+                bind_group_layouts: &[
+                    Some(context.texture_sampler_bind_group_layout()),
+                    Some(context.texture_sampler_bind_group_layout()),
+                    Some(mask_uniform_layout),
+                ],
+                immediate_size: 0,
+            });
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("compositor-mask-pipeline"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: fullscreen_shader,
+                    entry_point: Some("vertex_main"),
+                    buffers: &[wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<[f32; 2]>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &[wgpu::VertexAttribute {
+                            format: wgpu::VertexFormat::Float32x2,
+                            offset: 0,
+                            shader_location: 0,
+                        }],
+                    }],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &mask_shader,
+                    entry_point: Some("fragment_main"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Rgba16Float,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        })
+    }
+
+    fn get_or_init_mask_union_pipeline<'a>(
+        slot: &'a OnceLock<wgpu::RenderPipeline>,
+        context: &GpuContext,
+        fullscreen_shader: &wgpu::ShaderModule,
+        mask_uniform_layout: &wgpu::BindGroupLayout,
+    ) -> &'a wgpu::RenderPipeline {
+        slot.get_or_init(|| {
+            let device = context.device();
+            let mask_union_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("compositor-mask-union-shader"),
+                source: wgpu::ShaderSource::Wgsl(MASK_UNION_SHADER_SOURCE.into()),
+            });
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("compositor-mask-union-pipeline-layout"),
+                bind_group_layouts: &[
+                    Some(context.texture_sampler_bind_group_layout()),
+                    Some(mask_uniform_layout),
+                ],
+                immediate_size: 0,
+            });
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("compositor-mask-union-pipeline"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: fullscreen_shader,
+                    entry_point: Some("vertex_main"),
+                    buffers: &[wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<[f32; 2]>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &[wgpu::VertexAttribute {
+                            format: wgpu::VertexFormat::Float32x2,
+                            offset: 0,
+                            shader_location: 0,
+                        }],
+                    }],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &mask_union_shader,
+                    entry_point: Some("fragment_main"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Rgba16Float,
+                        blend: Some(wgpu::BlendState {
+                            color: wgpu::BlendComponent {
+                                src_factor: wgpu::BlendFactor::One,
+                                dst_factor: wgpu::BlendFactor::One,
+                                operation: wgpu::BlendOperation::Max,
+                            },
+                            alpha: wgpu::BlendComponent {
+                                src_factor: wgpu::BlendFactor::One,
+                                dst_factor: wgpu::BlendFactor::One,
+                                operation: wgpu::BlendOperation::Max,
+                            },
+                        }),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        })
+    }
+
+    fn build_globe_pipeline(
+        context: &GpuContext,
+        fullscreen_shader: &wgpu::ShaderModule,
+        globe_uniform_layout: &wgpu::BindGroupLayout,
+        label: &'static str,
+        format: wgpu::TextureFormat,
+        blend: Option<wgpu::BlendState>,
+    ) -> wgpu::RenderPipeline {
+        let device = context.device();
+        let globe_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("compositor-globe-shader"),
+            source: wgpu::ShaderSource::Wgsl(GLOBE_SHADER_SOURCE.into()),
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("compositor-globe-pipeline-layout"),
+            bind_group_layouts: &[
+                Some(context.texture_sampler_bind_group_layout()),
+                Some(globe_uniform_layout),
+            ],
+            immediate_size: 0,
+        });
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: fullscreen_shader,
+                entry_point: Some("vertex_main"),
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<[f32; 2]>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &[wgpu::VertexAttribute {
+                        format: wgpu::VertexFormat::Float32x2,
+                        offset: 0,
+                        shader_location: 0,
+                    }],
+                }],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &globe_shader,
+                entry_point: Some("fragment_main"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        })
+    }
+
+    fn get_or_init_globe_pipeline<'a>(
+        slot: &'a OnceLock<wgpu::RenderPipeline>,
+        context: &GpuContext,
+        fullscreen_shader: &wgpu::ShaderModule,
+        globe_uniform_layout: &wgpu::BindGroupLayout,
+    ) -> &'a wgpu::RenderPipeline {
+        slot.get_or_init(|| {
+            Self::build_globe_pipeline(
+                context,
+                fullscreen_shader,
+                globe_uniform_layout,
+                "compositor-globe-pipeline",
+                wgpu::TextureFormat::Rgba16Float,
+                None,
+            )
+        })
+    }
+
+    fn get_or_init_globe_sdr_pipeline<'a>(
+        slot: &'a OnceLock<wgpu::RenderPipeline>,
+        context: &GpuContext,
+        fullscreen_shader: &wgpu::ShaderModule,
+        globe_uniform_layout: &wgpu::BindGroupLayout,
+    ) -> &'a wgpu::RenderPipeline {
+        slot.get_or_init(|| {
+            Self::build_globe_pipeline(
+                context,
+                fullscreen_shader,
+                globe_uniform_layout,
+                "compositor-globe-sdr-pipeline",
+                context.texture_format(),
+                Some(wgpu::BlendState::ALPHA_BLENDING),
+            )
+        })
+    }
+
+    fn build_motion_pipeline(
+        &self,
+        context: &GpuContext,
+        label: &'static str,
+        blend: Option<wgpu::BlendState>,
+    ) -> wgpu::RenderPipeline {
+        let device = context.device();
+        let motion_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("compositor-motion-shader"),
+            source: wgpu::ShaderSource::Wgsl(MOTION_SHADER_SOURCE.into()),
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("compositor-motion-pipeline-layout"),
+            bind_group_layouts: &[Some(&self.motion_uniform_layout)],
+            immediate_size: 0,
+        });
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &self.fullscreen_shader,
+                entry_point: Some("vertex_main"),
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<[f32; 2]>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &[wgpu::VertexAttribute {
+                        format: wgpu::VertexFormat::Float32x2,
+                        offset: 0,
+                        shader_location: 0,
+                    }],
+                }],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &motion_shader,
+                entry_point: Some("fragment_main"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba16Float,
+                    blend,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        })
+    }
+
+    fn motion_pipeline(&self, context: &GpuContext) -> &wgpu::RenderPipeline {
+        self.motion_pipeline
+            .get_or_init(|| self.build_motion_pipeline(context, "compositor-motion-pipeline", None))
+    }
+
+    fn motion_overlay_pipeline(&self, context: &GpuContext) -> &wgpu::RenderPipeline {
+        self.motion_overlay_pipeline.get_or_init(|| {
+            self.build_motion_pipeline(
+                context,
+                "compositor-motion-overlay-pipeline",
+                Some(wgpu::BlendState::ALPHA_BLENDING),
+            )
+        })
+    }
+
+    fn helmet_resources(&self, context: &GpuContext) -> &HelmetGpuResources {
+        self.helmet_resources.get_or_init(|| {
+            let device = context.device();
+            let helmet_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("compositor-helmet-shader"),
+                source: wgpu::ShaderSource::Wgsl(HELMET_SHADER_SOURCE.into()),
+            });
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("compositor-helmet-pipeline-layout"),
+                bind_group_layouts: &[Some(&self.helmet_uniform_layout)],
+                immediate_size: 0,
+            });
+            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("compositor-helmet-pipeline"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &helmet_shader,
+                    entry_point: Some("vertex_main"),
+                    buffers: &[wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<MeshVertex>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &[
+                            wgpu::VertexAttribute {
+                                format: wgpu::VertexFormat::Float32x3,
+                                offset: 0,
+                                shader_location: 0,
+                            },
+                            wgpu::VertexAttribute {
+                                format: wgpu::VertexFormat::Float32x3,
+                                offset: 12,
+                                shader_location: 1,
+                            },
+                        ],
+                    }],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &helmet_shader,
+                    entry_point: Some("fragment_main"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Rgba16Float,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                }),
+                primitive: wgpu::PrimitiveState {
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth24Plus,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            });
+            let (helmet_vertices, helmet_indices) = match parse_helmet_mesh() {
+                Some(mesh) => mesh,
+                None => (
+                    vec![MeshVertex {
+                        position: [0.0; 3],
+                        normal: [0.0; 3],
+                    }],
+                    Vec::new(),
+                ),
+            };
+            let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("compositor-helmet-vertex-buffer"),
+                contents: bytemuck::cast_slice(&helmet_vertices),
+                usage: wgpu::BufferUsages::VERTEX,
+            });
+            let index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("compositor-helmet-index-buffer"),
+                contents: bytemuck::cast_slice(&helmet_indices),
+                usage: wgpu::BufferUsages::INDEX,
+            });
+            let index_count = u32::try_from(helmet_indices.len()).unwrap_or(0);
+            HelmetGpuResources {
+                pipeline,
+                vertex_buffer,
+                index_buffer,
+                index_count,
+            }
+        })
     }
 
     /// Whether a registered program survives for `id`. A rejected registration
@@ -2091,6 +2186,21 @@ impl Compositor {
             ],
             inspector_params,
         };
+        let globe_pipeline = if sdr_target {
+            Self::get_or_init_globe_sdr_pipeline(
+                &self.globe_sdr_pipeline,
+                context,
+                &self.fullscreen_shader,
+                &self.globe_uniform_layout,
+            )
+        } else {
+            Self::get_or_init_globe_pipeline(
+                &self.globe_pipeline,
+                context,
+                &self.fullscreen_shader,
+                &self.globe_uniform_layout,
+            )
+        };
         let globe_bind_group = self.globe_uniforms.write(
             context,
             &self.globe_uniform_layout,
@@ -2117,10 +2227,8 @@ impl Compositor {
 
         if sdr_target {
             render_pass.set_viewport(0.0, 0.0, width as f32, height as f32, 0.0, 1.0);
-            render_pass.set_pipeline(&self.globe_sdr_pipeline);
-        } else {
-            render_pass.set_pipeline(&self.globe_pipeline);
         }
+        render_pass.set_pipeline(globe_pipeline);
         render_pass.set_vertex_buffer(0, context.fullscreen_quad().slice(..));
         render_pass.set_bind_group(0, &source_bind_group, &[]);
         render_pass.set_bind_group(1, globe_bind_group, &[]);
@@ -2848,7 +2956,8 @@ impl Compositor {
         let size = motion
             .size()
             .min(context.device().limits().max_texture_dimension_2d);
-        if self.helmet_index_count == 0 {
+        let helmet_index_count = self.helmet_resources(context).index_count;
+        if helmet_index_count == 0 {
             return Err(CompositorError::EmbeddedHelmetMeshUnavailable);
         }
         let target = self
@@ -2937,14 +3046,12 @@ impl Compositor {
             timestamp_writes: None,
             multiview_mask: None,
         });
-        pass.set_pipeline(&self.helmet_pipeline);
-        pass.set_vertex_buffer(0, self.helmet_vertex_buffer.slice(..));
-        pass.set_index_buffer(
-            self.helmet_index_buffer.slice(..),
-            wgpu::IndexFormat::Uint32,
-        );
+        let helmet = self.helmet_resources(context);
+        pass.set_pipeline(&helmet.pipeline);
+        pass.set_vertex_buffer(0, helmet.vertex_buffer.slice(..));
+        pass.set_index_buffer(helmet.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
         pass.set_bind_group(0, &slot.bind_group, &[]);
-        pass.draw_indexed(0..self.helmet_index_count, 0, 0..1);
+        pass.draw_indexed(0..helmet.index_count, 0, 0..1);
         drop(pass);
         let direction = motion.output_direction();
         if motion.show_axes.iter().any(|show| *show) || direction.is_some() {
@@ -3010,7 +3117,7 @@ impl Compositor {
                 timestamp_writes: None,
                 multiview_mask: None,
             });
-            axis_pass.set_pipeline(&self.motion_overlay_pipeline);
+            axis_pass.set_pipeline(self.motion_overlay_pipeline(context));
             axis_pass.set_vertex_buffer(0, context.fullscreen_quad().slice(..));
             axis_pass.set_bind_group(0, &axis_slot.bind_group, &[]);
             axis_pass.draw(0..6, 0..1);
@@ -3101,7 +3208,7 @@ impl Compositor {
             timestamp_writes: None,
             multiview_mask: None,
         });
-        pass.set_pipeline(&self.motion_pipeline);
+        pass.set_pipeline(self.motion_pipeline(context));
         pass.set_vertex_buffer(0, context.fullscreen_quad().slice(..));
         pass.set_bind_group(0, &slot.bind_group, &[]);
         pass.draw(0..6, 0..1);
@@ -3452,6 +3559,12 @@ impl Compositor {
                     },
                 ],
             });
+        let mask_pipeline = Self::get_or_init_mask_pipeline(
+            &self.mask_pipeline,
+            context,
+            &self.fullscreen_shader,
+            &self.mask_uniform_layout,
+        );
         let mask_uniform_bind_group = self.mask_uniforms.write(
             context,
             &self.mask_uniform_layout,
@@ -3479,7 +3592,7 @@ impl Compositor {
                 timestamp_writes: None,
                 multiview_mask: None,
             });
-            render_pass.set_pipeline(&self.mask_pipeline);
+            render_pass.set_pipeline(mask_pipeline);
             render_pass.set_vertex_buffer(0, context.fullscreen_quad().slice(..));
             render_pass.set_bind_group(0, &layer_bind_group, &[]);
             render_pass.set_bind_group(1, &mask_bind_group, &[]);
@@ -3546,6 +3659,12 @@ impl Compositor {
                         },
                     ],
                 });
+            let mask_union_pipeline = Self::get_or_init_mask_union_pipeline(
+                &self.mask_union_pipeline,
+                context,
+                &self.fullscreen_shader,
+                &self.mask_uniform_layout,
+            );
             let mask_uniform_bind_group = self.mask_uniforms.write(
                 context,
                 &self.mask_uniform_layout,
@@ -3575,7 +3694,7 @@ impl Compositor {
                 timestamp_writes: None,
                 multiview_mask: None,
             });
-            render_pass.set_pipeline(&self.mask_union_pipeline);
+            render_pass.set_pipeline(mask_union_pipeline);
             render_pass.set_vertex_buffer(0, context.fullscreen_quad().slice(..));
             render_pass.set_bind_group(0, &mask_bind_group, &[]);
             render_pass.set_bind_group(1, mask_uniform_bind_group, &[]);
@@ -3739,6 +3858,12 @@ impl Compositor {
                     },
                 ],
             });
+        let blend_pipeline = Self::get_or_init_blend_pipeline(
+            &self.blend_pipeline,
+            context,
+            &self.fullscreen_shader,
+            &self.blend_uniform_layout,
+        );
         let blend_uniform_bind_group = self.blend_uniforms.write(
             context,
             &self.blend_uniform_layout,
@@ -3766,7 +3891,7 @@ impl Compositor {
                 timestamp_writes: None,
                 multiview_mask: None,
             });
-            render_pass.set_pipeline(&self.blend_pipeline);
+            render_pass.set_pipeline(blend_pipeline);
             render_pass.set_vertex_buffer(0, context.fullscreen_quad().slice(..));
             render_pass.set_bind_group(0, &base_bind_group, &[]);
             render_pass.set_bind_group(1, &layer_bind_group, &[]);

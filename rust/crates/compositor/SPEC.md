@@ -14,7 +14,7 @@ depends-on: [rust-gpu, rust-effects, rust-transitions, rust-masks]
 This crate composites data-only `FrameDescriptor` values into textures or surfaces, and owns texture registration/pooling, effect and transition orchestration, program resources and raster recipes.
 It also owns shared output-camera mathematics and CPU rasterization for text/shapes/masks; it does not own decoding, playback scheduling, project transactions or provider selection.
 See [rimecut-architecture](../../../ARCHITECTURE.md) for cross-layer GPU/module-instance and readback rules.
-`Compositor::new` receives an existing `&GpuContext`; callers also pass the same shared device contract during execution, and the compositor does not asynchronously create a context internally.
+`Compositor::new` receives an existing `&GpuContext`; callers also pass the same shared device contract during execution, and the compositor does not asynchronously create a context internally. `Compositor::new` eagerly compiles only the core presentation pipelines (`layer_pipeline`, `blit_pipeline`, `alpha_blend_pipeline`) while deferring optional feature pipelines (`blend_pipeline`, `mask_pipeline`, `mask_union_pipeline`, `globe_pipeline`, `globe_sdr_pipeline`, `motion_pipeline`, `motion_overlay_pipeline`, and `helmet_resources` including mesh parsing/buffers) via `OnceLock` and registering `"globe-sphere"` through `EffectPipeline::register_deferred_shader` until first use.
 
 ## Frame and Math Invariants
 

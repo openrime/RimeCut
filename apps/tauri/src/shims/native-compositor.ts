@@ -19,6 +19,7 @@ import type {
 	QuadTransformDescriptor,
 	TextureUploadDescriptor,
 } from "@/services/renderer/compositor/types";
+import { collectFramePassShaders } from "@/services/renderer/compositor/frame-shaders";
 import { namespaceIndependentFrame } from "@/services/renderer/compositor/independent-frame";
 import { WasmCompositor } from "../../../web/src/services/renderer/compositor/wasm-compositor";
 import { invokeNative } from "../tauri/native-plugin";
@@ -488,18 +489,41 @@ export class NativeCompositor {
 
 	/** Native provider preflight fails before binding an incompatible pair. */
 	async ensurePreviewTransport(): Promise<void> {
+		const needsPresenter = this.gpuPresentation && !this.gpuPresenter;
+		if (needsPresenter && !NativeGpuFramePresenter.supported()) {
+			throw new Error(
+				"WebView GPU texture streaming unavailable; select the complete Web provider pair",
+			);
+		}
+		// Overlap WebView WebGPU device initialization with host DX12 gpu_init.
+		const fallbackGpuReady = needsPresenter
+			? this.fallback.ensureGpuReady().then(
+					() => null,
+					(error: unknown) => ({ error }),
+				)
+			: null;
 		await this.ensureGpuReady();
 		if (this.gpuPresentation && !this.gpuPresenter) {
 			if (!NativeGpuFramePresenter.supported())
 				throw new Error(
 					"WebView GPU texture streaming unavailable; select the complete Web provider pair",
 				);
-			// The existing WASM GPU initializer captures the realm's device.
-			// requestDevice returns that same device to the presentation adapter.
-			await this.fallback.ensureGpuReady();
-			const adapter = await navigator.gpu.requestAdapter();
-			if (!adapter) throw new Error("WebGPU preview adapter unavailable");
-			const device = await adapter.requestDevice();
+			const fallbackFailure = fallbackGpuReady
+				? await fallbackGpuReady
+				: await this.fallback.ensureGpuReady().then(
+						() => null,
+						(error: unknown) => ({ error }),
+					);
+			if (fallbackFailure) throw fallbackFailure.error;
+			// Reuse the realm's captured WebGPU device directly when available,
+			// falling back to adapter.requestDevice() for test doubles or custom
+			// bindings that do not expose interop.
+			let device = this.fallback.getProgramWebGpuInterop?.()?.device;
+			if (!device) {
+				const adapter = await navigator.gpu.requestAdapter();
+				if (!adapter) throw new Error("WebGPU preview adapter unavailable");
+				device = await adapter.requestDevice();
+			}
 			this.gpuPresenter = new NativeGpuFramePresenter(
 				this.ensurePresenter(),
 				device,
@@ -555,7 +579,7 @@ export class NativeCompositor {
 			undefined,
 		)) {
 			for (const shader of shaders) {
-				if (shader.onProgramPass) {
+				if (shader.onProgramPass || shader.stage === "compute") {
 					this.programShaders.set(shader.id, shader);
 					continue;
 				}
@@ -584,6 +608,7 @@ export class NativeCompositor {
 		}
 		if (pendingShaders.length === 0) return;
 		const supportsStorageBuffers = this.supportsStorageBuffers;
+		const registrations: Promise<void>[] = [];
 		for (const shader of pendingShaders) {
 			if (
 				this.registeredShaderIds.has(shader.id) ||
@@ -611,14 +636,17 @@ export class NativeCompositor {
 					});
 				this.shaderRegistrations.set(shader.id, registration);
 			}
-			try {
-				await registration;
-			} catch (err) {
-				console.warn(
-					`[NativeCompositor] failed to register shader "${shader.id}":`,
-					err,
-				);
-			}
+			registrations.push(
+				registration.catch((err: unknown) => {
+					console.warn(
+						`[NativeCompositor] failed to register shader "${shader.id}":`,
+						err,
+					);
+				}),
+			);
+		}
+		if (registrations.length > 0) {
+			await Promise.all(registrations);
 		}
 	}
 
@@ -627,23 +655,63 @@ export class NativeCompositor {
 		return this.invokeCommand("gpu_register_shader", { signature });
 	}
 
-	private async registerProgramPassShaders(submission: ProgramPassSubmission) {
-		for (const pass of submission.passes) {
-			if (typeof pass.shader !== "string") continue;
-			const shader = this.programShaders.get(pass.shader);
+	private registerReferencedProgramShaders(
+		shaderIds: Iterable<string>,
+	): Promise<void> | undefined {
+		if (this.programShaders.size === 0) return undefined;
+		const seen = new Set<string>();
+		const registrations: Promise<void>[] = [];
+		for (const shaderId of shaderIds) {
+			if (
+				!shaderId ||
+				seen.has(shaderId) ||
+				this.registeredShaderIds.has(shaderId)
+			) {
+				continue;
+			}
+			seen.add(shaderId);
+			const shader = this.programShaders.get(shaderId);
 			if (!shader) continue;
 			let registration = this.programShaderRegistrations.get(shader.id);
 			if (!registration) {
-				registration = this.registerPluginShader(shader).catch(
-					(error: unknown) => {
-						this.programShaderRegistrations.delete(shader.id);
+				registration = this.registerPluginShader(shader)
+					.then(() => {
+						this.registeredShaderIds.add(shader.id);
+					})
+					.catch((error: unknown) => {
+						if (
+							this.programShaderRegistrations.get(shader.id) === registration
+						) {
+							this.programShaderRegistrations.delete(shader.id);
+						}
 						throw error;
-					},
-				);
+					});
 				this.programShaderRegistrations.set(shader.id, registration);
 			}
-			await registration;
+			registrations.push(registration);
 		}
+		if (registrations.length === 0) return undefined;
+		return Promise.all(registrations).then(() => undefined);
+	}
+
+	private registerFrameProgramShaders(
+		frame: FrameDescriptor,
+	): Promise<void> | undefined {
+		if (this.programShaders.size === 0) return undefined;
+		return this.registerReferencedProgramShaders(
+			collectFramePassShaders(frame),
+		);
+	}
+
+	private registerProgramPassShaders(
+		submission: ProgramPassSubmission,
+	): Promise<void> | undefined {
+		if (this.programShaders.size === 0) return undefined;
+		return this.registerReferencedProgramShaders(
+			submission.passes
+				.map((pass) => pass.shader)
+				.filter((shader): shader is string => typeof shader === "string"),
+		);
 	}
 
 	getCanvas(): HTMLCanvasElement {
@@ -946,6 +1014,10 @@ export class NativeCompositor {
 		try {
 			const shaderRegistration = this.registerPluginShaders();
 			if (shaderRegistration) await shaderRegistration;
+			const frameProgramRegistration = this.registerFrameProgramShaders(
+				namespaced.frame,
+			);
+			if (frameProgramRegistration) await frameProgramRegistration;
 			if (
 				this.pendingTextures.size > 0 ||
 				this.pendingImageLoads.size > 0 ||
@@ -1073,6 +1145,8 @@ export class NativeCompositor {
 		if (!this.gpuReady) throw new Error("GPU not initialized");
 		const shaderRegistration = this.registerPluginShaders();
 		if (shaderRegistration) await shaderRegistration;
+		const frameProgramRegistration = this.registerFrameProgramShaders(frame);
+		if (frameProgramRegistration) await frameProgramRegistration;
 		this.syncTextures(textures);
 		await this.uploadPendingTextures();
 		const rewritten = this.rewriteTextureIds(this.applyPositionOffsets(frame));
@@ -1223,6 +1297,8 @@ export class NativeCompositor {
 		if (!this.gpuReady) throw new Error("GPU not initialized");
 		const shaderRegistration = this.registerPluginShaders();
 		if (shaderRegistration) await shaderRegistration;
+		const frameProgramRegistration = this.registerFrameProgramShaders(frame);
+		if (frameProgramRegistration) await frameProgramRegistration;
 		await this.uploadPendingTextures();
 		const rewrittenFrame = this.rewriteTextureIds(
 			this.applyPositionOffsets(frame),
@@ -1308,7 +1384,8 @@ export class NativeCompositor {
 		}
 		const shaderRegistration = this.registerPluginShaders();
 		if (shaderRegistration) await shaderRegistration;
-		await this.registerProgramPassShaders(submission);
+		const programRegistration = this.registerProgramPassShaders(submission);
+		if (programRegistration) await programRegistration;
 		if (textures.length > 0) {
 			this.syncTextures(textures as TextureUploadDescriptor[], false);
 		}
@@ -1506,6 +1583,10 @@ export class NativeCompositor {
 		if (queued.textures) this.syncTextures(queued.textures);
 		const shaderRegistration = this.registerPluginShaders();
 		if (shaderRegistration) await shaderRegistration;
+		const frameProgramRegistration = this.registerFrameProgramShaders(
+			queued.frame,
+		);
+		if (frameProgramRegistration) await frameProgramRegistration;
 		await this.uploadPendingTextures();
 		if (!isCurrent()) return false;
 

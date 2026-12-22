@@ -128,6 +128,7 @@ pub struct EffectPipeline {
     pipeline_layout_with_aux_storage: wgpu::PipelineLayout,
     pipeline_layout_with_lut3d: wgpu::PipelineLayout,
     pipelines: HashMap<String, wgpu::RenderPipeline>,
+    deferred_shaders: HashMap<String, String>,
     lut3d_shaders: std::collections::HashSet<String>,
     lut3d_assets: HashMap<String, Lut3dGpuAsset>,
     aux_requiring_shaders: std::collections::HashSet<String>,
@@ -163,12 +164,15 @@ pub struct EffectPipeline {
     /// Declarative program shaders (fragment + compute) keyed by id. This is
     /// the single registry both Direct and any other provider register into.
     program_shaders: HashMap<String, ProgramShader>,
+    /// Compiled WGSL modules shared across multi-entry-point program shaders.
+    program_shader_modules: HashMap<String, wgpu::ShaderModule>,
 }
 
 /// A host-owned pipeline built from a [`ShaderSignature`].
 struct ProgramShader {
     stage: ShaderStage,
     entry_point: String,
+    wgsl_source: String,
     bindings: Vec<BindingDecl>,
     bind_group_layouts: Vec<wgpu::BindGroupLayout>,
     layout: wgpu::PipelineLayout,
@@ -499,7 +503,12 @@ impl EffectPipeline {
             ],
         });
 
-        let mut pipeline = Self {
+        let mut aux_requiring_shaders = std::collections::HashSet::new();
+        aux_requiring_shaders.insert("effect-lut".to_string());
+        let mut lut3d_shaders = std::collections::HashSet::new();
+        lut3d_shaders.insert("effect-lut-3d".to_string());
+
+        Self {
             uniform_bind_group_layout,
             texture_sampler_bind_group_layout,
             aux_texture_bind_group_layout,
@@ -513,13 +522,14 @@ impl EffectPipeline {
             lut_shaper_bind_group_layout,
             pipeline_layout_with_aux_storage,
             pipelines: HashMap::new(),
-            aux_requiring_shaders: std::collections::HashSet::new(),
+            deferred_shaders: HashMap::new(),
+            aux_requiring_shaders,
             two_aux_requiring_shaders: std::collections::HashSet::new(),
             aux_storage_requiring_shaders: std::collections::HashSet::new(),
             ping_pong: None,
             pipeline_layout_with_lut3d,
             uniform_buffer,
-            lut3d_shaders: std::collections::HashSet::new(),
+            lut3d_shaders,
             lut3d_assets: HashMap::new(),
             uniform_capacity,
             storage_buffer,
@@ -530,10 +540,8 @@ impl EffectPipeline {
             fallback_aux_bind_group,
             fallback_aux_texture,
             program_shaders: HashMap::new(),
-        };
-
-        pipeline.register_builtin_shaders(context);
-        pipeline
+            program_shader_modules: HashMap::new(),
+        }
     }
 
     /// Reset per-frame cursors. **Must be called by the compositor at the
@@ -665,122 +673,30 @@ impl EffectPipeline {
         (offsets, binding_size)
     }
 
-    fn register_builtin_shaders(&mut self, context: &GpuContext) {
-        self.register_shader(
-            context,
-            GAUSSIAN_BLUR_SHADER_ID,
-            GAUSSIAN_BLUR_SHADER_SOURCE,
-        );
-        self.register_shader(context, "effect-bad-tv", BAD_TV_SHADER_SOURCE);
-        self.register_shader(context, "effect-bleach-bypass", BLEACH_BYPASS_SHADER_SOURCE);
-        self.register_shader(context, "effect-brightness", BRIGHTNESS_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "effect-bump-distortion",
-            BUMP_DISTORTION_SHADER_SOURCE,
-        );
-        self.register_shader(context, "effect-channel-slide", CHANNEL_SLIDE_SHADER_SOURCE);
-        self.register_shader(context, "effect-cmyk-halftone", CMYK_HALFTONE_SHADER_SOURCE);
-        self.register_shader(context, "effect-color-adjust", COLOR_ADJUST_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "effect-color-controls",
-            COLOR_CONTROLS_SHADER_SOURCE,
-        );
-        self.register_shader(context, "effect-color-invert", COLOR_INVERT_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "effect-color-monochrome",
-            COLOR_MONOCHROME_SHADER_SOURCE,
-        );
-        self.register_shader(
-            context,
-            "effect-color-posterize",
-            COLOR_POSTERIZE_SHADER_SOURCE,
-        );
-        self.register_shader(context, "effect-convergence", CONVERGENCE_SHADER_SOURCE);
-        self.register_shader(context, "effect-crosshatch", CROSSHATCH_SHADER_SOURCE);
-        self.register_shader(context, "effect-crt-mask", CRT_MASK_SHADER_SOURCE);
-        self.register_shader(context, "effect-dither-bayer", DITHER_BAYER_SHADER_SOURCE);
-        self.register_shader(context, "effect-double-vision", DOUBLE_VISION_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "effect-exposure-adjust",
-            EXPOSURE_ADJUST_SHADER_SOURCE,
-        );
-        self.register_shader(context, "effect-false-color", FALSE_COLOR_SHADER_SOURCE);
-        self.register_shader(context, "effect-frosted-glass", FROSTED_GLASS_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "effect-gamma-correction",
-            GAMMA_CORRECTION_SHADER_SOURCE,
-        );
-        self.register_shader(context, "effect-hatch-blur", HATCH_BLUR_SHADER_SOURCE);
-        self.register_shader(context, "effect-kaleidoscope", KALEIDOSCOPE_SHADER_SOURCE);
-        self.register_shader(context, "effect-mirror", MIRROR_SHADER_SOURCE);
-        self.register_shader(context, "effect-pixellate", PIXELLATE_SHADER_SOURCE);
-        self.register_shader(context, "effect-posterize", POSTERIZE_SHADER_SOURCE);
-        self.register_shader(context, "effect-rgb-halftone", RGB_HALFTONE_SHADER_SOURCE);
-        self.register_shader(context, "effect-ripples", RIPPLES_SHADER_SOURCE);
-        self.register_shader(context, "effect-sepia", SEPIA_SHADER_SOURCE);
-        self.register_shader(context, "effect-shockwave", SHOCKWAVE_SHADER_SOURCE);
-        self.register_shader(context, "effect-solarize", SOLARIZE_SHADER_SOURCE);
-        self.register_shader(context, "effect-technicolor", TECHNICOLOR_SHADER_SOURCE);
-        self.register_shader(context, "effect-toon", TOON_SHADER_SOURCE);
-        self.register_shader(context, "effect-twirl", TWIRL_SHADER_SOURCE);
-        self.register_shader(context, "effect-vhs-glitch", VHS_GLITCH_SHADER_SOURCE);
-        self.register_shader(context, "effect-vibrance", VIBRANCE_SHADER_SOURCE);
-        self.register_shader(context, "effect-vignette", VIGNETTE_SHADER_SOURCE);
-        self.register_shader(context, "effect-ascii-art", ASCII_ART_SHADER_SOURCE);
-        self.register_shader(context, "effect-bulge", BULGE_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "effect-chromatic-aberration",
-            CHROMATIC_ABERRATION_SHADER_SOURCE,
-        );
-        self.register_shader(context, "effect-data-glitch", DATA_GLITCH_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "effect-directional-blur",
-            DIRECTIONAL_BLUR_SHADER_SOURCE,
-        );
-        self.register_shader(context, "effect-dot-screen", DOT_SCREEN_SHADER_SOURCE);
-        self.register_shader(context, "effect-emboss", EMBOSS_SHADER_SOURCE);
-        self.register_shader(context, "effect-film-grain", FILM_GRAIN_SHADER_SOURCE);
-        self.register_shader(context, "effect-glitch-analog", GLITCH_ANALOG_SHADER_SOURCE);
-        self.register_shader(context, "effect-halftone", HALFTONE_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "effect-hue-saturation",
-            HUE_SATURATION_SHADER_SOURCE,
-        );
-        self.register_shader(context, "effect-levels", LEVELS_SHADER_SOURCE);
-        self.register_shader(context, "effect-line-screen", LINE_SCREEN_SHADER_SOURCE);
-        self.register_shader(context, "effect-pinch", PINCH_SHADER_SOURCE);
-        self.register_shader(context, "effect-rgb-shift", RGB_SHIFT_SHADER_SOURCE);
-        self.register_shader(context, "effect-sharpen", SHARPEN_SHADER_SOURCE);
-        self.register_shader(context, "effect-unsharp-mask", UNSHARP_MASK_SHADER_SOURCE);
-        self.register_shader(context, "effect-zoom-blur", ZOOM_BLUR_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "effect-bilateral-denoise",
-            BILATERAL_DENOISE_SHADER_SOURCE,
-        );
-        self.register_shader(
-            context,
-            "effect-fibonacci-bokeh",
-            FIBONACCI_BOKEH_SHADER_SOURCE,
-        );
-        self.register_shader(context, "effect-kuwahara", KUWAHARA_SHADER_SOURCE);
-        self.register_shader(context, "effect-smart-denoise", SMART_DENOISE_SHADER_SOURCE);
-        self.register_shader(context, "effect-tonemap-aces", TONEMAP_ACES_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "effect-tonemap-reinhard",
-            TONEMAP_REINHARD_SHADER_SOURCE,
-        );
-        self.register_shader_with_aux(context, "effect-lut", LUT_SHADER_SOURCE);
-        self.register_shader_with_lut3d(context, "effect-lut-3d", LUT_3D_SHADER_SOURCE);
+    /// Records a standard effect shader to compile on first execution rather
+    /// than during GPU initialization.
+    pub fn register_deferred_shader(&mut self, id: &str, wgsl_source: &str) {
+        self.pipelines.remove(id);
+        self.deferred_shaders
+            .insert(id.to_string(), wgsl_source.to_string());
+    }
+
+    fn ensure_builtin_pipeline(&mut self, context: &GpuContext, id: &str) {
+        if self.pipelines.contains_key(id) {
+            return;
+        }
+        if let Some(source) = self.deferred_shaders.get(id).cloned() {
+            self.register_shader(context, id, &source);
+            return;
+        }
+        let Some((kind, source)) = builtin_effect_spec(id) else {
+            return;
+        };
+        match kind {
+            BuiltinEffectKind::Standard => self.register_shader(context, id, source),
+            BuiltinEffectKind::WithAux => self.register_shader_with_aux(context, id, source),
+            BuiltinEffectKind::WithLut3d => self.register_shader_with_lut3d(context, id, source),
+        }
     }
 
     pub fn register_shader(&mut self, context: &GpuContext, id: &str, wgsl_source: &str) {
@@ -1441,6 +1357,7 @@ impl EffectPipeline {
                 continue;
             }
 
+            self.ensure_builtin_pipeline(context, &pass.shader);
             let pipeline = self.pipelines.get(&pass.shader).ok_or_else(|| {
                 EffectsError::UnknownEffectShader {
                     shader: pass.shader.clone(),
@@ -1577,13 +1494,21 @@ impl EffectPipeline {
             bind_group_layouts: &layout_refs,
             immediate_size: 0,
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some(&format!("program-{}-shader", signature.id)),
-            source: wgpu::ShaderSource::Wgsl(signature.wgsl_source.as_str().into()),
-        });
+        let module = if let Some(cached) = self.program_shader_modules.get(&signature.wgsl_source) {
+            cached.clone()
+        } else {
+            let compiled = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some(&format!("program-{}-shader", signature.id)),
+                source: wgpu::ShaderSource::Wgsl(signature.wgsl_source.as_str().into()),
+            });
+            self.program_shader_modules
+                .insert(signature.wgsl_source.clone(), compiled.clone());
+            compiled
+        };
         let mut shader = ProgramShader {
             stage: signature.stage,
             entry_point: signature.entry_point().to_owned(),
+            wgsl_source: signature.wgsl_source.clone(),
             bindings,
             bind_group_layouts,
             layout: pipeline_layout,
@@ -1603,12 +1528,29 @@ impl EffectPipeline {
                 },
             ));
         }
-        self.program_shaders.insert(signature.id.clone(), shader);
+        let replaced = self.program_shaders.insert(signature.id.clone(), shader);
+        if let Some(previous) = replaced {
+            if previous.wgsl_source != signature.wgsl_source {
+                self.prune_unused_program_shader_module(&previous.wgsl_source);
+            }
+        }
         Ok(())
     }
 
     pub fn release_shader_program(&mut self, id: &str) {
-        self.program_shaders.remove(id);
+        if let Some(removed) = self.program_shaders.remove(id) {
+            self.prune_unused_program_shader_module(&removed.wgsl_source);
+        }
+    }
+
+    fn prune_unused_program_shader_module(&mut self, wgsl_source: &str) {
+        if !self
+            .program_shaders
+            .values()
+            .any(|entry| entry.wgsl_source == wgsl_source)
+        {
+            self.program_shader_modules.remove(wgsl_source);
+        }
     }
 
     /// Drop session-owned GPU payloads (LUT tables and the effect ping-pong
@@ -2048,6 +1990,126 @@ mod tests {
 
         limits.max_storage_buffers_per_shader_stage = 1;
         assert!(supports_storage_buffers(&limits));
+    }
+
+    #[test]
+    fn builtin_effect_spec_resolves_standard_aux_lut3d_and_rejects_unknown() {
+        use super::{BuiltinEffectKind, builtin_effect_spec};
+
+        assert!(matches!(
+            builtin_effect_spec("effect-brightness"),
+            Some((BuiltinEffectKind::Standard, _))
+        ));
+        assert!(matches!(
+            builtin_effect_spec("effect-lut"),
+            Some((BuiltinEffectKind::WithAux, _))
+        ));
+        assert!(matches!(
+            builtin_effect_spec("effect-lut-3d"),
+            Some((BuiltinEffectKind::WithLut3d, _))
+        ));
+        assert!(builtin_effect_spec("effect-does-not-exist").is_none());
+    }
+}
+
+#[derive(Clone, Copy)]
+enum BuiltinEffectKind {
+    Standard,
+    WithAux,
+    WithLut3d,
+}
+
+fn builtin_effect_spec(id: &str) -> Option<(BuiltinEffectKind, &'static str)> {
+    match id {
+        GAUSSIAN_BLUR_SHADER_ID => Some((BuiltinEffectKind::Standard, GAUSSIAN_BLUR_SHADER_SOURCE)),
+        "effect-bad-tv" => Some((BuiltinEffectKind::Standard, BAD_TV_SHADER_SOURCE)),
+        "effect-bleach-bypass" => Some((BuiltinEffectKind::Standard, BLEACH_BYPASS_SHADER_SOURCE)),
+        "effect-brightness" => Some((BuiltinEffectKind::Standard, BRIGHTNESS_SHADER_SOURCE)),
+        "effect-bump-distortion" => {
+            Some((BuiltinEffectKind::Standard, BUMP_DISTORTION_SHADER_SOURCE))
+        }
+        "effect-channel-slide" => Some((BuiltinEffectKind::Standard, CHANNEL_SLIDE_SHADER_SOURCE)),
+        "effect-cmyk-halftone" => Some((BuiltinEffectKind::Standard, CMYK_HALFTONE_SHADER_SOURCE)),
+        "effect-color-adjust" => Some((BuiltinEffectKind::Standard, COLOR_ADJUST_SHADER_SOURCE)),
+        "effect-color-controls" => {
+            Some((BuiltinEffectKind::Standard, COLOR_CONTROLS_SHADER_SOURCE))
+        }
+        "effect-color-invert" => Some((BuiltinEffectKind::Standard, COLOR_INVERT_SHADER_SOURCE)),
+        "effect-color-monochrome" => {
+            Some((BuiltinEffectKind::Standard, COLOR_MONOCHROME_SHADER_SOURCE))
+        }
+        "effect-color-posterize" => {
+            Some((BuiltinEffectKind::Standard, COLOR_POSTERIZE_SHADER_SOURCE))
+        }
+        "effect-convergence" => Some((BuiltinEffectKind::Standard, CONVERGENCE_SHADER_SOURCE)),
+        "effect-crosshatch" => Some((BuiltinEffectKind::Standard, CROSSHATCH_SHADER_SOURCE)),
+        "effect-crt-mask" => Some((BuiltinEffectKind::Standard, CRT_MASK_SHADER_SOURCE)),
+        "effect-dither-bayer" => Some((BuiltinEffectKind::Standard, DITHER_BAYER_SHADER_SOURCE)),
+        "effect-double-vision" => Some((BuiltinEffectKind::Standard, DOUBLE_VISION_SHADER_SOURCE)),
+        "effect-exposure-adjust" => {
+            Some((BuiltinEffectKind::Standard, EXPOSURE_ADJUST_SHADER_SOURCE))
+        }
+        "effect-false-color" => Some((BuiltinEffectKind::Standard, FALSE_COLOR_SHADER_SOURCE)),
+        "effect-frosted-glass" => Some((BuiltinEffectKind::Standard, FROSTED_GLASS_SHADER_SOURCE)),
+        "effect-gamma-correction" => {
+            Some((BuiltinEffectKind::Standard, GAMMA_CORRECTION_SHADER_SOURCE))
+        }
+        "effect-hatch-blur" => Some((BuiltinEffectKind::Standard, HATCH_BLUR_SHADER_SOURCE)),
+        "effect-kaleidoscope" => Some((BuiltinEffectKind::Standard, KALEIDOSCOPE_SHADER_SOURCE)),
+        "effect-mirror" => Some((BuiltinEffectKind::Standard, MIRROR_SHADER_SOURCE)),
+        "effect-pixellate" => Some((BuiltinEffectKind::Standard, PIXELLATE_SHADER_SOURCE)),
+        "effect-posterize" => Some((BuiltinEffectKind::Standard, POSTERIZE_SHADER_SOURCE)),
+        "effect-rgb-halftone" => Some((BuiltinEffectKind::Standard, RGB_HALFTONE_SHADER_SOURCE)),
+        "effect-ripples" => Some((BuiltinEffectKind::Standard, RIPPLES_SHADER_SOURCE)),
+        "effect-sepia" => Some((BuiltinEffectKind::Standard, SEPIA_SHADER_SOURCE)),
+        "effect-shockwave" => Some((BuiltinEffectKind::Standard, SHOCKWAVE_SHADER_SOURCE)),
+        "effect-solarize" => Some((BuiltinEffectKind::Standard, SOLARIZE_SHADER_SOURCE)),
+        "effect-technicolor" => Some((BuiltinEffectKind::Standard, TECHNICOLOR_SHADER_SOURCE)),
+        "effect-toon" => Some((BuiltinEffectKind::Standard, TOON_SHADER_SOURCE)),
+        "effect-twirl" => Some((BuiltinEffectKind::Standard, TWIRL_SHADER_SOURCE)),
+        "effect-vhs-glitch" => Some((BuiltinEffectKind::Standard, VHS_GLITCH_SHADER_SOURCE)),
+        "effect-vibrance" => Some((BuiltinEffectKind::Standard, VIBRANCE_SHADER_SOURCE)),
+        "effect-vignette" => Some((BuiltinEffectKind::Standard, VIGNETTE_SHADER_SOURCE)),
+        "effect-ascii-art" => Some((BuiltinEffectKind::Standard, ASCII_ART_SHADER_SOURCE)),
+        "effect-bulge" => Some((BuiltinEffectKind::Standard, BULGE_SHADER_SOURCE)),
+        "effect-chromatic-aberration" => Some((
+            BuiltinEffectKind::Standard,
+            CHROMATIC_ABERRATION_SHADER_SOURCE,
+        )),
+        "effect-data-glitch" => Some((BuiltinEffectKind::Standard, DATA_GLITCH_SHADER_SOURCE)),
+        "effect-directional-blur" => {
+            Some((BuiltinEffectKind::Standard, DIRECTIONAL_BLUR_SHADER_SOURCE))
+        }
+        "effect-dot-screen" => Some((BuiltinEffectKind::Standard, DOT_SCREEN_SHADER_SOURCE)),
+        "effect-emboss" => Some((BuiltinEffectKind::Standard, EMBOSS_SHADER_SOURCE)),
+        "effect-film-grain" => Some((BuiltinEffectKind::Standard, FILM_GRAIN_SHADER_SOURCE)),
+        "effect-glitch-analog" => Some((BuiltinEffectKind::Standard, GLITCH_ANALOG_SHADER_SOURCE)),
+        "effect-halftone" => Some((BuiltinEffectKind::Standard, HALFTONE_SHADER_SOURCE)),
+        "effect-hue-saturation" => {
+            Some((BuiltinEffectKind::Standard, HUE_SATURATION_SHADER_SOURCE))
+        }
+        "effect-levels" => Some((BuiltinEffectKind::Standard, LEVELS_SHADER_SOURCE)),
+        "effect-line-screen" => Some((BuiltinEffectKind::Standard, LINE_SCREEN_SHADER_SOURCE)),
+        "effect-pinch" => Some((BuiltinEffectKind::Standard, PINCH_SHADER_SOURCE)),
+        "effect-rgb-shift" => Some((BuiltinEffectKind::Standard, RGB_SHIFT_SHADER_SOURCE)),
+        "effect-sharpen" => Some((BuiltinEffectKind::Standard, SHARPEN_SHADER_SOURCE)),
+        "effect-unsharp-mask" => Some((BuiltinEffectKind::Standard, UNSHARP_MASK_SHADER_SOURCE)),
+        "effect-zoom-blur" => Some((BuiltinEffectKind::Standard, ZOOM_BLUR_SHADER_SOURCE)),
+        "effect-bilateral-denoise" => {
+            Some((BuiltinEffectKind::Standard, BILATERAL_DENOISE_SHADER_SOURCE))
+        }
+        "effect-fibonacci-bokeh" => {
+            Some((BuiltinEffectKind::Standard, FIBONACCI_BOKEH_SHADER_SOURCE))
+        }
+        "effect-kuwahara" => Some((BuiltinEffectKind::Standard, KUWAHARA_SHADER_SOURCE)),
+        "effect-smart-denoise" => Some((BuiltinEffectKind::Standard, SMART_DENOISE_SHADER_SOURCE)),
+        "effect-tonemap-aces" => Some((BuiltinEffectKind::Standard, TONEMAP_ACES_SHADER_SOURCE)),
+        "effect-tonemap-reinhard" => {
+            Some((BuiltinEffectKind::Standard, TONEMAP_REINHARD_SHADER_SOURCE))
+        }
+        "effect-lut" => Some((BuiltinEffectKind::WithAux, LUT_SHADER_SOURCE)),
+        "effect-lut-3d" => Some((BuiltinEffectKind::WithLut3d, LUT_3D_SHADER_SOURCE)),
+        _ => None,
     }
 }
 

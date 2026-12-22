@@ -33,7 +33,7 @@ Issue #53's `panoramaDragPose` accepts camera, pose, adapter and delta, calling 
 
 ## GPU and Compositor Lifecycle
 
-The thread-local runtime in `src/gpu.rs` retains shared GpuContext and effect/mask resources; initialization includes reuse logic and browser GPU-device capture/adaptation, not side-effect-free pure function exports.
+The thread-local runtime in `src/gpu.rs` retains shared GpuContext and effect/mask resources; initialization includes reuse logic and browser GPU-device capture/adaptation (`capture_webgpu_device` coalesces concurrent `requestDevice` calls via a single in-flight promise so overlapping initializers share one `GPUDevice`), not side-effect-free pure function exports.
 
 The runtime in `src/compositor.rs` retains canvas/surface, Compositor and export/readback caches. `renderIndependentFrameSurface` reuses a per-surface render texture through `encode_independent_frame_into_texture` and submits surface presentation synchronously in a single queue submission before returning the `on_submitted_work_done` promise, avoiding per-capture `output_pool` texture detachment and preserving main-frame transient `ProgramResources`. releaseCompositor releases session resources and unconfigures surfaces, but may retain devices/canvas for rebuilding; it does not permanently destroy the whole GPU. Callers must first drain tracked work and must not release/switch sessions during active export. Plugin-owned modules must not treat opaque handles from different device instances as resources here.
 

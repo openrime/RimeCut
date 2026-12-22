@@ -13,6 +13,7 @@ use crate::video_upload::VideoUploadCorrection;
 
 #[wasm_bindgen(inline_js = r#"
 let capturedDevice = null;
+let pendingDevice = null;
 let originalRequestDevice = null;
 const namedProgramBuffers = new Map();
 const expiredProgramBuffers = new FinalizationRegistry(({key, ref}) => {
@@ -36,21 +37,26 @@ export function capture_webgpu_device() {
     originalRequestDevice = GPUAdapter.prototype.requestDevice;
     GPUAdapter.prototype.requestDevice = async function(...args) {
         if (capturedDevice) return capturedDevice;
-        const device = await originalRequestDevice.apply(this, args);
-        const createBuffer = device.createBuffer;
-        const prefix = "rimecut-program-webgpu:";
-        device.createBuffer = function(descriptor) {
-            const buffer = createBuffer.call(this, descriptor);
-            if (descriptor.label?.startsWith(prefix)) {
-                const key = descriptor.label.slice(prefix.length);
-                const ref = new WeakRef(buffer);
-                namedProgramBuffers.set(key, ref);
-                expiredProgramBuffers.register(buffer, {key, ref});
-            }
-            return buffer;
-        };
-        capturedDevice = device;
-        return device;
+        if (pendingDevice) return pendingDevice;
+        pendingDevice = originalRequestDevice.apply(this, args).then((device) => {
+            const createBuffer = device.createBuffer;
+            const prefix = "rimecut-program-webgpu:";
+            device.createBuffer = function(descriptor) {
+                const buffer = createBuffer.call(this, descriptor);
+                if (descriptor.label?.startsWith(prefix)) {
+                    const key = descriptor.label.slice(prefix.length);
+                    const ref = new WeakRef(buffer);
+                    namedProgramBuffers.set(key, ref);
+                    expiredProgramBuffers.register(buffer, {key, ref});
+                }
+                return buffer;
+            };
+            capturedDevice = device;
+            return device;
+        }).finally(() => {
+            pendingDevice = null;
+        });
+        return pendingDevice;
     };
 }
 "#)]

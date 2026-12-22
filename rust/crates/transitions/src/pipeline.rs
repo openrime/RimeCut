@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::RwLock;
 
 use bytemuck::{Pod, Zeroable};
 use effects::UniformValue;
@@ -145,7 +146,7 @@ pub struct TransitionPipeline {
     texture_layout: wgpu::BindGroupLayout,
     vertex_module: wgpu::ShaderModule,
     pipeline_layout: wgpu::PipelineLayout,
-    pipelines: HashMap<String, wgpu::RenderPipeline>,
+    pipelines: RwLock<HashMap<String, wgpu::RenderPipeline>>,
 }
 
 #[derive(Debug, Error)]
@@ -224,353 +225,35 @@ impl TransitionPipeline {
             immediate_size: 0,
         });
 
-        let mut pipeline = Self {
+        Self {
             uniform_layout,
             texture_layout,
             vertex_module,
             pipeline_layout,
-            pipelines: HashMap::new(),
-        };
-
-        pipeline.register_builtin_shaders(context);
-        pipeline
-    }
-
-    fn register_builtin_shaders(&mut self, context: &GpuContext) {
-        self.register_shader(context, "transition-fade", FADE_SHADER_SOURCE);
-        self.register_shader(context, "transition-wipe-left", WIPE_LEFT_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "transition-directional-wipe",
-            DIRECTIONAL_WIPE_SHADER_SOURCE,
-        );
-        self.register_shader(context, "transition-circle-open", CIRCLE_OPEN_SHADER_SOURCE);
-        self.register_shader(context, "transition-cross-zoom", CROSS_ZOOM_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "transition-advanced-mosaic",
-            ADVANCED_MOSAIC_SHADER_SOURCE,
-        );
-        self.register_shader(context, "transition-angular", ANGULAR_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "transition-block-dissolve",
-            BLOCK_DISSOLVE_SHADER_SOURCE,
-        );
-        self.register_shader(context, "transition-book-flip", BOOK_FLIP_SHADER_SOURCE);
-        self.register_shader(context, "transition-bounce", BOUNCE_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "transition-bow-tie-horizontal",
-            BOW_TIE_HORIZONTAL_SHADER_SOURCE,
-        );
-        self.register_shader(
-            context,
-            "transition-bow-tie-vertical",
-            BOW_TIE_VERTICAL_SHADER_SOURCE,
-        );
-        self.register_shader(
-            context,
-            "transition-bow-tie-with-parameter",
-            BOW_TIE_WITH_PARAMETER_SHADER_SOURCE,
-        );
-        self.register_shader(context, "transition-box", BOX_SHADER_SOURCE);
-        self.register_shader(context, "transition-burn", BURN_SHADER_SOURCE);
-        self.register_shader(context, "transition-burn0", BURN0_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "transition-butterfly-wave-scrawler",
-            BUTTERFLY_WAVE_SCRAWLER_SHADER_SOURCE,
-        );
-        self.register_shader(
-            context,
-            "transition-cannabisleaf",
-            CANNABISLEAF_SHADER_SOURCE,
-        );
-        self.register_shader(context, "transition-chessboard", CHESSBOARD_SHADER_SOURCE);
-        self.register_shader(context, "transition-circle", CIRCLE_SHADER_SOURCE);
-        self.register_shader(context, "transition-circle-crop", CIRCLE_CROP_SHADER_SOURCE);
-        self.register_shader(context, "transition-colorphase", COLORPHASE_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "transition-colour-distance",
-            COLOUR_DISTANCE_SHADER_SOURCE,
-        );
-        self.register_shader(
-            context,
-            "transition-crazy-parametric-fun",
-            CRAZY_PARAMETRIC_FUN_SHADER_SOURCE,
-        );
-        self.register_shader(context, "transition-crosshatch", CROSSHATCH_SHADER_SOURCE);
-        self.register_shader(context, "transition-crosswarp", CROSSWARP_SHADER_SOURCE);
-        self.register_shader(context, "transition-cube", CUBE_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "transition-defocus-blur",
-            DEFOCUS_BLUR_SHADER_SOURCE,
-        );
-        self.register_shader(context, "transition-directional", DIRECTIONAL_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "transition-directional-easing",
-            DIRECTIONAL_EASING_SHADER_SOURCE,
-        );
-        self.register_shader(
-            context,
-            "transition-directional-scaled",
-            DIRECTIONAL_SCALED_SHADER_SOURCE,
-        );
-        self.register_shader(
-            context,
-            "transition-directionalwarp",
-            DIRECTIONALWARP_SHADER_SOURCE,
-        );
-        self.register_shader(context, "transition-dissolve", DISSOLVE_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "transition-doom-screen-transition",
-            DOOM_SCREEN_TRANSITION_SHADER_SOURCE,
-        );
-        self.register_shader(context, "transition-dreamy", DREAMY_SHADER_SOURCE);
-        self.register_shader(context, "transition-dreamy-zoom", DREAMY_ZOOM_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "transition-edge-transition",
-            EDGE_TRANSITION_SHADER_SOURCE,
-        );
-        self.register_shader(context, "transition-fadecolor", FADECOLOR_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "transition-fadegrayscale",
-            FADEGRAYSCALE_SHADER_SOURCE,
-        );
-        self.register_shader(context, "transition-film-burn", FILM_BURN_SHADER_SOURCE);
-        self.register_shader(context, "transition-flyeye", FLYEYE_SHADER_SOURCE);
-        self.register_shader(context, "transition-fold", FOLD_SHADER_SOURCE);
-        self.register_shader(context, "transition-fragment", FRAGMENT_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "transition-glitch-displace",
-            GLITCH_DISPLACE_SHADER_SOURCE,
-        );
-        self.register_shader(
-            context,
-            "transition-glitch-memories",
-            GLITCH_MEMORIES_SHADER_SOURCE,
-        );
-        self.register_shader(context, "transition-grid-flip", GRID_FLIP_SHADER_SOURCE);
-        self.register_shader(context, "transition-heart", HEART_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "transition-hexagonalize",
-            HEXAGONALIZE_SHADER_SOURCE,
-        );
-        self.register_shader(
-            context,
-            "transition-horizontal-close",
-            HORIZONTAL_CLOSE_SHADER_SOURCE,
-        );
-        self.register_shader(
-            context,
-            "transition-horizontal-open",
-            HORIZONTAL_OPEN_SHADER_SOURCE,
-        );
-        self.register_shader(context, "transition-hs-vfade", HS_VFADE_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "transition-kaleidoscope",
-            KALEIDOSCOPE_SHADER_SOURCE,
-        );
-        self.register_shader(context, "transition-left-right", LEFT_RIGHT_SHADER_SOURCE);
-        self.register_shader(context, "transition-linear-blur", LINEAR_BLUR_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "transition-luminance-melt",
-            LUMINANCE_MELT_SHADER_SOURCE,
-        );
-        self.register_shader(context, "transition-morph", MORPH_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "transition-mosaic-transition",
-            MOSAIC_TRANSITION_SHADER_SOURCE,
-        );
-        self.register_shader(
-            context,
-            "transition-multiply-blend",
-            MULTIPLY_BLEND_SHADER_SOURCE,
-        );
-        self.register_shader(
-            context,
-            "transition-overexposure",
-            OVEREXPOSURE_SHADER_SOURCE,
-        );
-        self.register_shader(
-            context,
-            "transition-parametric-glitch",
-            PARAMETRIC_GLITCH_SHADER_SOURCE,
-        );
-        self.register_shader(context, "transition-perlin", PERLIN_SHADER_SOURCE);
-        self.register_shader(context, "transition-pinwheel", PINWHEEL_SHADER_SOURCE);
-        self.register_shader(context, "transition-pixelize", PIXELIZE_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "transition-polar-function",
-            POLAR_FUNCTION_SHADER_SOURCE,
-        );
-        self.register_shader(
-            context,
-            "transition-polka-dots-curtain",
-            POLKA_DOTS_CURTAIN_SHADER_SOURCE,
-        );
-        self.register_shader(
-            context,
-            "transition-puzzle-right",
-            PUZZLE_RIGHT_SHADER_SOURCE,
-        );
-        self.register_shader(context, "transition-radial", RADIAL_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "transition-random-noisex",
-            RANDOM_NOISEX_SHADER_SOURCE,
-        );
-        self.register_shader(
-            context,
-            "transition-randomsquares",
-            RANDOMSQUARES_SHADER_SOURCE,
-        );
-        self.register_shader(context, "transition-rectangle", RECTANGLE_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "transition-rectangle-crop",
-            RECTANGLE_CROP_SHADER_SOURCE,
-        );
-        self.register_shader(context, "transition-ripple", RIPPLE_SHADER_SOURCE);
-        self.register_shader(context, "transition-rolls", ROLLS_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "transition-rotate-scale-fade",
-            ROTATE_SCALE_FADE_SHADER_SOURCE,
-        );
-        self.register_shader(
-            context,
-            "transition-rotate-scale-vanish",
-            ROTATE_SCALE_VANISH_SHADER_SOURCE,
-        );
-        self.register_shader(
-            context,
-            "transition-rotate-transition",
-            ROTATE_TRANSITION_SHADER_SOURCE,
-        );
-        self.register_shader(context, "transition-scale-in", SCALE_IN_SHADER_SOURCE);
-        self.register_shader(context, "transition-simple-flip", SIMPLE_FLIP_SHADER_SOURCE);
-        self.register_shader(context, "transition-simple-zoom", SIMPLE_ZOOM_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "transition-simple-zoom-out",
-            SIMPLE_ZOOM_OUT_SHADER_SOURCE,
-        );
-        self.register_shader(context, "transition-slides", SLIDES_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "transition-split-slide-in-horizontal",
-            SPLIT_SLIDE_IN_HORIZONTAL_SHADER_SOURCE,
-        );
-        self.register_shader(
-            context,
-            "transition-split-slide-in-out-horizontal",
-            SPLIT_SLIDE_IN_OUT_HORIZONTAL_SHADER_SOURCE,
-        );
-        self.register_shader(
-            context,
-            "transition-split-slide-in-out-vertical",
-            SPLIT_SLIDE_IN_OUT_VERTICAL_SHADER_SOURCE,
-        );
-        self.register_shader(
-            context,
-            "transition-split-slide-in-vertical",
-            SPLIT_SLIDE_IN_VERTICAL_SHADER_SOURCE,
-        );
-        self.register_shader(
-            context,
-            "transition-split-slide-out-horizontal",
-            SPLIT_SLIDE_OUT_HORIZONTAL_SHADER_SOURCE,
-        );
-        self.register_shader(
-            context,
-            "transition-split-slide-out-vertical",
-            SPLIT_SLIDE_OUT_VERTICAL_SHADER_SOURCE,
-        );
-        self.register_shader(context, "transition-squareswire", SQUARESWIRE_SHADER_SOURCE);
-        self.register_shader(context, "transition-squeeze", SQUEEZE_SHADER_SOURCE);
-        self.register_shader(context, "transition-star-wipe", STAR_WIPE_SHADER_SOURCE);
-        self.register_shader(context, "transition-static-fade", STATIC_FADE_SHADER_SOURCE);
-        self.register_shader(context, "transition-static-wipe", STATIC_WIPE_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "transition-stereo-viewer",
-            STEREO_VIEWER_SHADER_SOURCE,
-        );
-        self.register_shader(context, "transition-swap", SWAP_SHADER_SOURCE);
-        self.register_shader(context, "transition-swirl", SWIRL_SHADER_SOURCE);
-        self.register_shader(context, "transition-tiles-wave", TILES_WAVE_SHADER_SOURCE);
-        self.register_shader(context, "transition-top-bottom", TOP_BOTTOM_SHADER_SOURCE);
-        self.register_shader(context, "transition-tv-static", TV_STATIC_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "transition-undulating-burn-out",
-            UNDULATING_BURN_OUT_SHADER_SOURCE,
-        );
-        self.register_shader(
-            context,
-            "transition-vertical-close",
-            VERTICAL_CLOSE_SHADER_SOURCE,
-        );
-        self.register_shader(
-            context,
-            "transition-vertical-open",
-            VERTICAL_OPEN_SHADER_SOURCE,
-        );
-        self.register_shader(context, "transition-water-drop", WATER_DROP_SHADER_SOURCE);
-        self.register_shader(context, "transition-wind", WIND_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "transition-windowblinds",
-            WINDOWBLINDS_SHADER_SOURCE,
-        );
-        self.register_shader(context, "transition-windowslice", WINDOWSLICE_SHADER_SOURCE);
-        self.register_shader(context, "transition-wipe-down", WIPE_DOWN_SHADER_SOURCE);
-        self.register_shader(context, "transition-wipe-right", WIPE_RIGHT_SHADER_SOURCE);
-        self.register_shader(context, "transition-wipe-up", WIPE_UP_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "transition-x-axis-translation",
-            X_AXIS_TRANSLATION_SHADER_SOURCE,
-        );
-        self.register_shader(
-            context,
-            "transition-zoom-in-circles",
-            ZOOM_IN_CIRCLES_SHADER_SOURCE,
-        );
-        self.register_shader(context, "transition-zoom-in-out", ZOOM_IN_OUT_SHADER_SOURCE);
-        self.register_shader(
-            context,
-            "transition-zoom-left-wipe",
-            ZOOM_LEFT_WIPE_SHADER_SOURCE,
-        );
-        self.register_shader(
-            context,
-            "transition-zoom-right-wipe",
-            ZOOM_RIGHT_WIPE_SHADER_SOURCE,
-        );
+            pipelines: RwLock::new(HashMap::new()),
+        }
     }
 
     pub fn register_shader(&mut self, context: &GpuContext, id: &str, wgsl_source: &str) {
+        let pipeline = self.compile_pipeline(context, id, wgsl_source);
+        self.pipelines
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(id.to_string(), pipeline);
+    }
+
+    fn compile_pipeline(
+        &self,
+        context: &GpuContext,
+        id: &str,
+        wgsl_source: &str,
+    ) -> wgpu::RenderPipeline {
         let device = context.device();
         let fragment_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(&format!("transition-{id}-shader")),
             source: wgpu::ShaderSource::Wgsl(wgsl_source.into()),
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(&format!("transition-{id}-pipeline")),
             layout: Some(&self.pipeline_layout),
             vertex: wgpu::VertexState {
@@ -602,8 +285,36 @@ impl TransitionPipeline {
             multisample: wgpu::MultisampleState::default(),
             multiview_mask: None,
             cache: None,
-        });
-        self.pipelines.insert(id.to_string(), pipeline);
+        })
+    }
+
+    fn resolve_pipeline(
+        &self,
+        context: &GpuContext,
+        shader_id: &str,
+    ) -> Result<wgpu::RenderPipeline, TransitionError> {
+        if let Some(pipeline) = self
+            .pipelines
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(shader_id)
+            .cloned()
+        {
+            return Ok(pipeline);
+        }
+        let source =
+            builtin_transition_source(shader_id).ok_or_else(|| TransitionError::UnknownShader {
+                shader: shader_id.to_owned(),
+            })?;
+        let compiled = self.compile_pipeline(context, shader_id, source);
+        let mut cache = self
+            .pipelines
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        Ok(cache
+            .entry(shader_id.to_owned())
+            .or_insert(compiled)
+            .clone())
     }
 
     pub fn apply(
@@ -634,12 +345,7 @@ impl TransitionPipeline {
             pass,
         }: ApplyTransitionOptions<'_>,
     ) -> Result<wgpu::Texture, TransitionError> {
-        let pipeline =
-            self.pipelines
-                .get(&pass.shader)
-                .ok_or_else(|| TransitionError::UnknownShader {
-                    shader: pass.shader.clone(),
-                })?;
+        let pipeline = self.resolve_pipeline(context, &pass.shader)?;
 
         let output = context.create_intermediate_texture(width, height, "transition-output");
         let output_view = output.create_view(&wgpu::TextureViewDescriptor::default());
@@ -704,7 +410,7 @@ impl TransitionPipeline {
                 timestamp_writes: None,
                 multiview_mask: None,
             });
-            render_pass.set_pipeline(pipeline);
+            render_pass.set_pipeline(&pipeline);
             render_pass.set_vertex_buffer(0, context.fullscreen_quad().slice(..));
             render_pass.set_bind_group(0, &uniform_bind_group, &[]);
             render_pass.set_bind_group(1, &texture_bind_group, &[]);
@@ -750,5 +456,138 @@ fn pack_transition_uniforms(
         progress: pass.progress,
         ratio: width as f32 / height as f32,
         params,
+    }
+}
+
+fn builtin_transition_source(id: &str) -> Option<&'static str> {
+    match id {
+        "transition-fade" => Some(FADE_SHADER_SOURCE),
+        "transition-wipe-left" => Some(WIPE_LEFT_SHADER_SOURCE),
+        "transition-directional-wipe" => Some(DIRECTIONAL_WIPE_SHADER_SOURCE),
+        "transition-circle-open" => Some(CIRCLE_OPEN_SHADER_SOURCE),
+        "transition-cross-zoom" => Some(CROSS_ZOOM_SHADER_SOURCE),
+        "transition-advanced-mosaic" => Some(ADVANCED_MOSAIC_SHADER_SOURCE),
+        "transition-angular" => Some(ANGULAR_SHADER_SOURCE),
+        "transition-block-dissolve" => Some(BLOCK_DISSOLVE_SHADER_SOURCE),
+        "transition-book-flip" => Some(BOOK_FLIP_SHADER_SOURCE),
+        "transition-bounce" => Some(BOUNCE_SHADER_SOURCE),
+        "transition-bow-tie-horizontal" => Some(BOW_TIE_HORIZONTAL_SHADER_SOURCE),
+        "transition-bow-tie-vertical" => Some(BOW_TIE_VERTICAL_SHADER_SOURCE),
+        "transition-bow-tie-with-parameter" => Some(BOW_TIE_WITH_PARAMETER_SHADER_SOURCE),
+        "transition-box" => Some(BOX_SHADER_SOURCE),
+        "transition-burn" => Some(BURN_SHADER_SOURCE),
+        "transition-burn0" => Some(BURN0_SHADER_SOURCE),
+        "transition-butterfly-wave-scrawler" => Some(BUTTERFLY_WAVE_SCRAWLER_SHADER_SOURCE),
+        "transition-cannabisleaf" => Some(CANNABISLEAF_SHADER_SOURCE),
+        "transition-chessboard" => Some(CHESSBOARD_SHADER_SOURCE),
+        "transition-circle" => Some(CIRCLE_SHADER_SOURCE),
+        "transition-circle-crop" => Some(CIRCLE_CROP_SHADER_SOURCE),
+        "transition-colorphase" => Some(COLORPHASE_SHADER_SOURCE),
+        "transition-colour-distance" => Some(COLOUR_DISTANCE_SHADER_SOURCE),
+        "transition-crazy-parametric-fun" => Some(CRAZY_PARAMETRIC_FUN_SHADER_SOURCE),
+        "transition-crosshatch" => Some(CROSSHATCH_SHADER_SOURCE),
+        "transition-crosswarp" => Some(CROSSWARP_SHADER_SOURCE),
+        "transition-cube" => Some(CUBE_SHADER_SOURCE),
+        "transition-defocus-blur" => Some(DEFOCUS_BLUR_SHADER_SOURCE),
+        "transition-directional" => Some(DIRECTIONAL_SHADER_SOURCE),
+        "transition-directional-easing" => Some(DIRECTIONAL_EASING_SHADER_SOURCE),
+        "transition-directional-scaled" => Some(DIRECTIONAL_SCALED_SHADER_SOURCE),
+        "transition-directionalwarp" => Some(DIRECTIONALWARP_SHADER_SOURCE),
+        "transition-dissolve" => Some(DISSOLVE_SHADER_SOURCE),
+        "transition-doom-screen-transition" => Some(DOOM_SCREEN_TRANSITION_SHADER_SOURCE),
+        "transition-dreamy" => Some(DREAMY_SHADER_SOURCE),
+        "transition-dreamy-zoom" => Some(DREAMY_ZOOM_SHADER_SOURCE),
+        "transition-edge-transition" => Some(EDGE_TRANSITION_SHADER_SOURCE),
+        "transition-fadecolor" => Some(FADECOLOR_SHADER_SOURCE),
+        "transition-fadegrayscale" => Some(FADEGRAYSCALE_SHADER_SOURCE),
+        "transition-film-burn" => Some(FILM_BURN_SHADER_SOURCE),
+        "transition-flyeye" => Some(FLYEYE_SHADER_SOURCE),
+        "transition-fold" => Some(FOLD_SHADER_SOURCE),
+        "transition-fragment" => Some(FRAGMENT_SHADER_SOURCE),
+        "transition-glitch-displace" => Some(GLITCH_DISPLACE_SHADER_SOURCE),
+        "transition-glitch-memories" => Some(GLITCH_MEMORIES_SHADER_SOURCE),
+        "transition-grid-flip" => Some(GRID_FLIP_SHADER_SOURCE),
+        "transition-heart" => Some(HEART_SHADER_SOURCE),
+        "transition-hexagonalize" => Some(HEXAGONALIZE_SHADER_SOURCE),
+        "transition-horizontal-close" => Some(HORIZONTAL_CLOSE_SHADER_SOURCE),
+        "transition-horizontal-open" => Some(HORIZONTAL_OPEN_SHADER_SOURCE),
+        "transition-hs-vfade" => Some(HS_VFADE_SHADER_SOURCE),
+        "transition-kaleidoscope" => Some(KALEIDOSCOPE_SHADER_SOURCE),
+        "transition-left-right" => Some(LEFT_RIGHT_SHADER_SOURCE),
+        "transition-linear-blur" => Some(LINEAR_BLUR_SHADER_SOURCE),
+        "transition-luminance-melt" => Some(LUMINANCE_MELT_SHADER_SOURCE),
+        "transition-morph" => Some(MORPH_SHADER_SOURCE),
+        "transition-mosaic-transition" => Some(MOSAIC_TRANSITION_SHADER_SOURCE),
+        "transition-multiply-blend" => Some(MULTIPLY_BLEND_SHADER_SOURCE),
+        "transition-overexposure" => Some(OVEREXPOSURE_SHADER_SOURCE),
+        "transition-parametric-glitch" => Some(PARAMETRIC_GLITCH_SHADER_SOURCE),
+        "transition-perlin" => Some(PERLIN_SHADER_SOURCE),
+        "transition-pinwheel" => Some(PINWHEEL_SHADER_SOURCE),
+        "transition-pixelize" => Some(PIXELIZE_SHADER_SOURCE),
+        "transition-polar-function" => Some(POLAR_FUNCTION_SHADER_SOURCE),
+        "transition-polka-dots-curtain" => Some(POLKA_DOTS_CURTAIN_SHADER_SOURCE),
+        "transition-puzzle-right" => Some(PUZZLE_RIGHT_SHADER_SOURCE),
+        "transition-radial" => Some(RADIAL_SHADER_SOURCE),
+        "transition-random-noisex" => Some(RANDOM_NOISEX_SHADER_SOURCE),
+        "transition-randomsquares" => Some(RANDOMSQUARES_SHADER_SOURCE),
+        "transition-rectangle" => Some(RECTANGLE_SHADER_SOURCE),
+        "transition-rectangle-crop" => Some(RECTANGLE_CROP_SHADER_SOURCE),
+        "transition-ripple" => Some(RIPPLE_SHADER_SOURCE),
+        "transition-rolls" => Some(ROLLS_SHADER_SOURCE),
+        "transition-rotate-scale-fade" => Some(ROTATE_SCALE_FADE_SHADER_SOURCE),
+        "transition-rotate-scale-vanish" => Some(ROTATE_SCALE_VANISH_SHADER_SOURCE),
+        "transition-rotate-transition" => Some(ROTATE_TRANSITION_SHADER_SOURCE),
+        "transition-scale-in" => Some(SCALE_IN_SHADER_SOURCE),
+        "transition-simple-flip" => Some(SIMPLE_FLIP_SHADER_SOURCE),
+        "transition-simple-zoom" => Some(SIMPLE_ZOOM_SHADER_SOURCE),
+        "transition-simple-zoom-out" => Some(SIMPLE_ZOOM_OUT_SHADER_SOURCE),
+        "transition-slides" => Some(SLIDES_SHADER_SOURCE),
+        "transition-split-slide-in-horizontal" => Some(SPLIT_SLIDE_IN_HORIZONTAL_SHADER_SOURCE),
+        "transition-split-slide-in-out-horizontal" => {
+            Some(SPLIT_SLIDE_IN_OUT_HORIZONTAL_SHADER_SOURCE)
+        }
+        "transition-split-slide-in-out-vertical" => Some(SPLIT_SLIDE_IN_OUT_VERTICAL_SHADER_SOURCE),
+        "transition-split-slide-in-vertical" => Some(SPLIT_SLIDE_IN_VERTICAL_SHADER_SOURCE),
+        "transition-split-slide-out-horizontal" => Some(SPLIT_SLIDE_OUT_HORIZONTAL_SHADER_SOURCE),
+        "transition-split-slide-out-vertical" => Some(SPLIT_SLIDE_OUT_VERTICAL_SHADER_SOURCE),
+        "transition-squareswire" => Some(SQUARESWIRE_SHADER_SOURCE),
+        "transition-squeeze" => Some(SQUEEZE_SHADER_SOURCE),
+        "transition-star-wipe" => Some(STAR_WIPE_SHADER_SOURCE),
+        "transition-static-fade" => Some(STATIC_FADE_SHADER_SOURCE),
+        "transition-static-wipe" => Some(STATIC_WIPE_SHADER_SOURCE),
+        "transition-stereo-viewer" => Some(STEREO_VIEWER_SHADER_SOURCE),
+        "transition-swap" => Some(SWAP_SHADER_SOURCE),
+        "transition-swirl" => Some(SWIRL_SHADER_SOURCE),
+        "transition-tiles-wave" => Some(TILES_WAVE_SHADER_SOURCE),
+        "transition-top-bottom" => Some(TOP_BOTTOM_SHADER_SOURCE),
+        "transition-tv-static" => Some(TV_STATIC_SHADER_SOURCE),
+        "transition-undulating-burn-out" => Some(UNDULATING_BURN_OUT_SHADER_SOURCE),
+        "transition-vertical-close" => Some(VERTICAL_CLOSE_SHADER_SOURCE),
+        "transition-vertical-open" => Some(VERTICAL_OPEN_SHADER_SOURCE),
+        "transition-water-drop" => Some(WATER_DROP_SHADER_SOURCE),
+        "transition-wind" => Some(WIND_SHADER_SOURCE),
+        "transition-windowblinds" => Some(WINDOWBLINDS_SHADER_SOURCE),
+        "transition-windowslice" => Some(WINDOWSLICE_SHADER_SOURCE),
+        "transition-wipe-down" => Some(WIPE_DOWN_SHADER_SOURCE),
+        "transition-wipe-right" => Some(WIPE_RIGHT_SHADER_SOURCE),
+        "transition-wipe-up" => Some(WIPE_UP_SHADER_SOURCE),
+        "transition-x-axis-translation" => Some(X_AXIS_TRANSLATION_SHADER_SOURCE),
+        "transition-zoom-in-circles" => Some(ZOOM_IN_CIRCLES_SHADER_SOURCE),
+        "transition-zoom-in-out" => Some(ZOOM_IN_OUT_SHADER_SOURCE),
+        "transition-zoom-left-wipe" => Some(ZOOM_LEFT_WIPE_SHADER_SOURCE),
+        "transition-zoom-right-wipe" => Some(ZOOM_RIGHT_WIPE_SHADER_SOURCE),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::builtin_transition_source;
+
+    #[test]
+    fn builtin_transition_lookup_resolves_known_and_rejects_unknown_ids() {
+        assert!(builtin_transition_source("transition-fade").is_some());
+        assert!(builtin_transition_source("transition-zoom-right-wipe").is_some());
+        assert!(builtin_transition_source("transition-does-not-exist").is_none());
     }
 }

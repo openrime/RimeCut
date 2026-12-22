@@ -603,3 +603,228 @@ test("registers plugin shaders discovered after GPU initialization before render
 		"render",
 	]);
 });
+
+test("defers compute shaders at startup and registers them when referenced by frame preTransformPasses", async () => {
+	const featureId = "test-deferred-compute-frame-shader";
+	injectionDispatcher.register({
+		featureId,
+		point: "render.shaderRegister",
+		handle: () => [
+			{
+				id: "plugin:temporal_compute",
+				wgslSource: "@compute @workgroup_size(1) fn main() {}",
+				stage: "compute",
+			},
+		],
+	});
+	cleanups.push(() => injectionDispatcher.unregisterFeature(featureId));
+	const registeredShaders: string[] = [];
+	const order: string[] = [];
+	const harness = await createHarness(
+		async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
+			if (command === "gpu_register_shader") {
+				const id = (args?.signature as { id?: string } | undefined)?.id ?? "";
+				registeredShaders.push(id);
+				order.push(`register:${id}`);
+				return undefined as T;
+			}
+			if (command === "gpu_render_frame") {
+				order.push("render");
+				return new Uint8Array([0, 128, 255, 255]).buffer as T;
+			}
+			return true as T;
+		},
+	);
+	expect(registeredShaders).toEqual([]);
+
+	// Plain frame without compute pass must not trigger compute shader registration.
+	expect(
+		await harness.compositor.render(harness.frame, [harness.texture]),
+	).toBe(true);
+	expect(registeredShaders).toEqual([]);
+
+	const baseLayer = harness.frame.items[0];
+	if (!baseLayer || baseLayer.type !== "layer") {
+		throw new Error("expected a layer item");
+	}
+	const frameWithCompute: FrameDescriptor = {
+		...harness.frame,
+		time: 1,
+		items: [
+			{
+				...baseLayer,
+				preTransformPasses: [
+					{ shader: "plugin:temporal_compute", uniforms: {} },
+				],
+			},
+		],
+	};
+	expect(
+		await harness.compositor.render(frameWithCompute, [harness.texture]),
+	).toBe(true);
+	expect(
+		await harness.compositor.render({ ...frameWithCompute, time: 2 }, [
+			harness.texture,
+		]),
+	).toBe(true);
+	expect(registeredShaders).toEqual(["plugin:temporal_compute"]);
+	expect(order).toEqual([
+		"render",
+		"register:plugin:temporal_compute",
+		"render",
+		"render",
+	]);
+});
+
+test("registers multiple eager fragment shaders concurrently", async () => {
+	const featureId = "test-concurrent-fragment-shaders";
+	injectionDispatcher.register({
+		featureId,
+		point: "render.shaderRegister",
+		handle: () => [
+			{
+				id: "plugin:frag_a",
+				wgslSource:
+					"@fragment fn fs_a() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }",
+			},
+			{
+				id: "plugin:frag_b",
+				wgslSource:
+					"@fragment fn fs_b() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }",
+			},
+		],
+	});
+	cleanups.push(() => injectionDispatcher.unregisterFeature(featureId));
+	const inFlight = new Set<string>();
+	let maxConcurrent = 0;
+	const gates = new Map<
+		string,
+		ReturnType<typeof createPromiseResolvers<void>>
+	>();
+	const bothStarted = createPromiseResolvers<void>();
+	const harnessPromise = createHarness(
+		async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
+			if (command === "gpu_register_shader") {
+				const id = (args?.signature as { id?: string } | undefined)?.id ?? "";
+				inFlight.add(id);
+				maxConcurrent = Math.max(maxConcurrent, inFlight.size);
+				const gate = createPromiseResolvers<void>();
+				gates.set(id, gate);
+				if (inFlight.size === 2) bothStarted.resolve();
+				await gate.promise;
+				inFlight.delete(id);
+				return undefined as T;
+			}
+			return true as T;
+		},
+	);
+	await bothStarted.promise;
+	expect(maxConcurrent).toBe(2);
+	for (const gate of gates.values()) gate.resolve();
+	await harnessPromise;
+});
+
+test("ensurePreviewTransport overlaps fallback GPU init with gpu_init and reuses captured WebGPU device", async () => {
+	const canvas = {
+		width: 0,
+		height: 0,
+		getContext: (kind: string) =>
+			kind === "webgpu"
+				? { configure: () => {}, getCurrentTexture: () => ({}) }
+				: null,
+	} as unknown as HTMLCanvasElement;
+	const originalDocument = Object.getOwnPropertyDescriptor(
+		globalThis,
+		"document",
+	);
+	const originalNavigator = Object.getOwnPropertyDescriptor(
+		globalThis,
+		"navigator",
+	);
+	const originalChrome = Object.getOwnPropertyDescriptor(globalThis, "chrome");
+	const originalProcessor = Object.getOwnPropertyDescriptor(
+		globalThis,
+		"MediaStreamTrackProcessor",
+	);
+	let requestAdapterCalls = 0;
+	Object.defineProperty(globalThis, "document", {
+		configurable: true,
+		value: { createElement: () => canvas },
+	});
+	Object.defineProperty(globalThis, "navigator", {
+		configurable: true,
+		value: {
+			gpu: {
+				requestAdapter: async () => {
+					requestAdapterCalls++;
+					return null;
+				},
+			},
+		},
+	});
+	Object.defineProperty(globalThis, "chrome", {
+		configurable: true,
+		value: { webview: { getTextureStream: async () => ({}) } },
+	});
+	Object.defineProperty(globalThis, "MediaStreamTrackProcessor", {
+		configurable: true,
+		value: function MockProcessor() {},
+	});
+	cleanups.push(() => {
+		if (originalDocument)
+			Object.defineProperty(globalThis, "document", originalDocument);
+		else Reflect.deleteProperty(globalThis, "document");
+		if (originalNavigator)
+			Object.defineProperty(globalThis, "navigator", originalNavigator);
+		else Reflect.deleteProperty(globalThis, "navigator");
+		if (originalChrome)
+			Object.defineProperty(globalThis, "chrome", originalChrome);
+		else Reflect.deleteProperty(globalThis, "chrome");
+		if (originalProcessor)
+			Object.defineProperty(
+				globalThis,
+				"MediaStreamTrackProcessor",
+				originalProcessor,
+			);
+		else Reflect.deleteProperty(globalThis, "MediaStreamTrackProcessor");
+	});
+
+	const gpuInitGate = createPromiseResolvers<void>();
+	const fallbackGate = createPromiseResolvers<void>();
+	let fallbackStartedBeforeGpuInitResolved = false;
+	let gpuInitResolved = false;
+	const capturedDevice = { queue: {} } as unknown as GPUDevice;
+	const fallback = {
+		ensureGpuReady: async () => {
+			fallbackStartedBeforeGpuInitResolved = !gpuInitResolved;
+			await fallbackGate.promise;
+		},
+		getProgramWebGpuInterop: () => ({
+			device: capturedDevice,
+			buffer: () => undefined,
+		}),
+	};
+	const compositor = new NativeCompositor({
+		gpuPresentation: true,
+		fallback: fallback as never,
+		invokeCommand: (async <T>(command: string): Promise<T> => {
+			if (command === "gpu_init") {
+				await gpuInitGate.promise;
+				gpuInitResolved = true;
+				return true as T;
+			}
+			if (command === "gpu_runtime_epoch") return 1 as T;
+			if (command === "gpu_preview_stream_open")
+				return { streamId: "stream-1", epoch: 1 } as T;
+			return true as T;
+		}) as never,
+	});
+
+	const transport = compositor.ensurePreviewTransport();
+	await Promise.resolve();
+	expect(fallbackStartedBeforeGpuInitResolved).toBe(true);
+	gpuInitGate.resolve();
+	fallbackGate.resolve();
+	await transport;
+	expect(requestAdapterCalls).toBe(0);
+});

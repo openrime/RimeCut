@@ -11,12 +11,14 @@ import { needsGamma22UploadInverse } from "@/lib/media/video-upload-transfer";
 import { compositionSampler } from "@/lib/status-bar/raf-sampler";
 import { injectionDispatcher } from "@/lib/plugins/dispatcher";
 import { LatestPresentQueue } from "../latest-present-queue";
+import { collectFramePassShaders } from "./frame-shaders";
 import { namespaceIndependentFrame } from "./independent-frame";
 import {
 	getCompositorFailure,
 	guardCompositorBindings,
 } from "./guard-bindings";
 import { textureUploadPixelCounterName } from "./texture-upload-metrics";
+import { initializeWasmGpuOnce } from "./wasm-gpu";
 import type {
 	ExternalTextureDescriptor,
 	FrameDescriptor,
@@ -115,6 +117,7 @@ function toFrameReadbacks(
 
 export class WasmCompositor {
 	private canvas: HTMLCanvasElement | OffscreenCanvas | null = null;
+	private readonly rawWasm: WasmCompositorBindings;
 	private readonly wasm: WasmCompositorBindings;
 	private readonly preparedVideoIds = new Map<string, string>();
 
@@ -122,6 +125,7 @@ export class WasmCompositor {
 		wasm: WasmCompositorBindings = coreWasm,
 		private readonly ownedOffscreenCanvas: OffscreenCanvas | null = null,
 	) {
+		this.rawWasm = wasm;
 		this.wasm = guardCompositorBindings(wasm);
 	}
 	private initializedSize: { width: number; height: number } | null = null;
@@ -164,7 +168,9 @@ export class WasmCompositor {
 
 	async ensureGpuReady(): Promise<void> {
 		if (this.disposed) throw new Error("compositor-disposed");
-		await this.wasm.initializeGpu();
+		await initializeWasmGpuOnce(this.rawWasm.initializeGpu, () =>
+			this.wasm.initializeGpu(),
+		);
 	}
 
 	ensureInitialized({ width, height }: { width: number; height: number }) {
@@ -539,7 +545,7 @@ export class WasmCompositor {
 
 	private renderDirect(frame: FrameDescriptor): boolean {
 		this.assertHealthy();
-		this.registerPluginShaders();
+		this.registerPluginShaders(collectFramePassShaders(frame));
 		const fingerprint = this.texturesChangedThisFrame
 			? null
 			: JSON.stringify(frame);
@@ -862,7 +868,7 @@ export class WasmCompositor {
 				height: frame.height,
 			});
 		}
-		this.registerPluginShaders();
+		this.registerPluginShaders(collectFramePassShaders(frame));
 		this.syncTextures(textures);
 		return this.renderExportFrameDescriptor(frame);
 	}
@@ -941,7 +947,7 @@ export class WasmCompositor {
 				height: frame.height,
 			});
 		}
-		this.registerPluginShaders();
+		this.registerPluginShaders(collectFramePassShaders(frame));
 		const namespace = options?.namespace;
 		const prefix = namespace ?? `__independent:${++this.independentRenderId}:`;
 		const namespaced = namespaceIndependentFrame(frame, textures, prefix);
@@ -995,7 +1001,7 @@ export class WasmCompositor {
 				height: frame.height,
 			});
 		}
-		this.registerPluginShaders();
+		this.registerPluginShaders(collectFramePassShaders(frame));
 		const previous = this.independentBitmapTails.get(options.namespace);
 		let release!: () => void;
 		const current = new Promise<void>((resolve) => {
@@ -1069,7 +1075,12 @@ export class WasmCompositor {
 			undefined,
 		)) {
 			for (const shader of shaders) {
-				if (shader.onProgramPass && !programShaders?.has(shader.id)) continue;
+				if (
+					(shader.onProgramPass || shader.stage === "compute") &&
+					!programShaders?.has(shader.id)
+				) {
+					continue;
+				}
 				if (shader.requiresStorage && !supportsStorageBuffers) {
 					console.warn(
 						`[wasm] skipping storage-buffer plugin shader "${shader.id}" because the device does not support storage buffers`,

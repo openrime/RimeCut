@@ -1,15 +1,20 @@
 use crate::{GpuContext, wgpu};
+#[cfg(target_os = "windows")]
+use std::sync::OnceLock;
 
 #[cfg(target_os = "windows")]
 pub struct YuvConverter {
-    pipeline: wgpu::RenderPipeline,
-    full_range_pipeline: wgpu::RenderPipeline,
-    p010_pipeline: wgpu::RenderPipeline,
-    p010_full_range_pipeline: wgpu::RenderPipeline,
-    luma_full_pipeline: wgpu::RenderPipeline,
-    luma_limited_pipeline: wgpu::RenderPipeline,
-    luma_p010_pipeline: wgpu::RenderPipeline,
-    luma_p010_full_pipeline: wgpu::RenderPipeline,
+    pipeline_layout: wgpu::PipelineLayout,
+    shader: wgpu::ShaderModule,
+    texture_format: wgpu::TextureFormat,
+    pipeline: OnceLock<wgpu::RenderPipeline>,
+    full_range_pipeline: OnceLock<wgpu::RenderPipeline>,
+    p010_pipeline: OnceLock<wgpu::RenderPipeline>,
+    p010_full_range_pipeline: OnceLock<wgpu::RenderPipeline>,
+    luma_full_pipeline: OnceLock<wgpu::RenderPipeline>,
+    luma_limited_pipeline: OnceLock<wgpu::RenderPipeline>,
+    luma_p010_pipeline: OnceLock<wgpu::RenderPipeline>,
+    luma_p010_full_pipeline: OnceLock<wgpu::RenderPipeline>,
     source_layout: wgpu::BindGroupLayout,
 }
 
@@ -119,20 +124,44 @@ impl YuvConverter {
                 }
             "#)),
         });
-        let create_pipeline = |entry, format, constants: &[(&str, f64)]| {
+        Self {
+            pipeline_layout: layout,
+            shader,
+            texture_format: context.texture_format(),
+            pipeline: OnceLock::new(),
+            full_range_pipeline: OnceLock::new(),
+            p010_pipeline: OnceLock::new(),
+            p010_full_range_pipeline: OnceLock::new(),
+            luma_full_pipeline: OnceLock::new(),
+            luma_limited_pipeline: OnceLock::new(),
+            luma_p010_pipeline: OnceLock::new(),
+            luma_p010_full_pipeline: OnceLock::new(),
+            source_layout,
+        }
+    }
+
+    fn get_or_create_pipeline<'a>(
+        &'a self,
+        context: &GpuContext,
+        slot: &'a OnceLock<wgpu::RenderPipeline>,
+        entry: &'static str,
+        format: wgpu::TextureFormat,
+        constants: &[(&str, f64)],
+    ) -> &'a wgpu::RenderPipeline {
+        slot.get_or_init(|| {
             context
                 .device()
                 .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some("native-codec-yuv-pipeline"),
-                    layout: Some(&layout),
+                    layout: Some(&self.pipeline_layout),
                     vertex: wgpu::VertexState {
-                        module: &shader,
+                        module: &self.shader,
                         entry_point: Some("vertex_main"),
                         buffers: &[],
                         compilation_options: wgpu::PipelineCompilationOptions::default(),
                     },
                     fragment: Some(wgpu::FragmentState {
-                        module: &shader,
+                        module: &self.shader,
                         entry_point: Some(entry),
                         targets: &[Some(wgpu::ColorTargetState {
                             format,
@@ -150,40 +179,7 @@ impl YuvConverter {
                     multiview_mask: None,
                     cache: None,
                 })
-        };
-        Self {
-            pipeline: create_pipeline("fragment_main", context.texture_format(), &[]),
-            full_range_pipeline: create_pipeline(
-                "fragment_main",
-                context.texture_format(),
-                &[("full_range", 1.0)],
-            ),
-            p010_pipeline: create_pipeline(
-                "fragment_main",
-                context.texture_format(),
-                &[("p010", 1.0)],
-            ),
-            p010_full_range_pipeline: create_pipeline(
-                "fragment_main",
-                context.texture_format(),
-                &[("p010", 1.0), ("full_range", 1.0)],
-            ),
-            luma_full_pipeline: create_pipeline(
-                "luma_main", wgpu::TextureFormat::R8Unorm, &[("full_range", 1.0)],
-            ),
-            luma_limited_pipeline: create_pipeline("luma_main", wgpu::TextureFormat::R16Float, &[]),
-            luma_p010_pipeline: create_pipeline(
-                "luma_main",
-                wgpu::TextureFormat::R16Float,
-                &[("p010", 1.0)],
-            ),
-            luma_p010_full_pipeline: create_pipeline(
-                "luma_main",
-                wgpu::TextureFormat::R16Float,
-                &[("p010", 1.0), ("full_range", 1.0)],
-            ),
-            source_layout,
-        }
+        })
     }
 
     pub fn convert(
@@ -268,14 +264,68 @@ impl YuvConverter {
                     },
                 ],
             });
-        let (rgb_pipeline, luma_pipeline) = match (p010, full_range) {
-            (false, false) => (&self.pipeline, &self.luma_limited_pipeline),
-            (false, true) => (&self.full_range_pipeline, &self.luma_full_pipeline),
-            (true, false) => (&self.p010_pipeline, &self.luma_p010_pipeline),
-            (true, true) => (&self.p010_full_range_pipeline, &self.luma_p010_full_pipeline),
+        let rgb_pipeline = match (p010, full_range) {
+            (false, false) => self.get_or_create_pipeline(
+                context,
+                &self.pipeline,
+                "fragment_main",
+                self.texture_format,
+                &[],
+            ),
+            (false, true) => self.get_or_create_pipeline(
+                context,
+                &self.full_range_pipeline,
+                "fragment_main",
+                self.texture_format,
+                &[("full_range", 1.0)],
+            ),
+            (true, false) => self.get_or_create_pipeline(
+                context,
+                &self.p010_pipeline,
+                "fragment_main",
+                self.texture_format,
+                &[("p010", 1.0)],
+            ),
+            (true, true) => self.get_or_create_pipeline(
+                context,
+                &self.p010_full_range_pipeline,
+                "fragment_main",
+                self.texture_format,
+                &[("p010", 1.0), ("full_range", 1.0)],
+            ),
         };
         Self::draw(encoder, &bind_group, rgb_pipeline, output);
         if let Some(luma) = luma {
+            let luma_pipeline = match (p010, full_range) {
+                (false, false) => self.get_or_create_pipeline(
+                    context,
+                    &self.luma_limited_pipeline,
+                    "luma_main",
+                    wgpu::TextureFormat::R16Float,
+                    &[],
+                ),
+                (false, true) => self.get_or_create_pipeline(
+                    context,
+                    &self.luma_full_pipeline,
+                    "luma_main",
+                    wgpu::TextureFormat::R8Unorm,
+                    &[("full_range", 1.0)],
+                ),
+                (true, false) => self.get_or_create_pipeline(
+                    context,
+                    &self.luma_p010_pipeline,
+                    "luma_main",
+                    wgpu::TextureFormat::R16Float,
+                    &[("p010", 1.0)],
+                ),
+                (true, true) => self.get_or_create_pipeline(
+                    context,
+                    &self.luma_p010_full_pipeline,
+                    "luma_main",
+                    wgpu::TextureFormat::R16Float,
+                    &[("p010", 1.0), ("full_range", 1.0)],
+                ),
+            };
             Self::draw(encoder, &bind_group, luma_pipeline, luma);
         }
     }

@@ -1,3 +1,5 @@
+use std::sync::OnceLock;
+
 use bytemuck::{Pod, Zeroable};
 use gpu::{FULLSCREEN_SHADER_SOURCE, GpuContext};
 use wgpu::util::DeviceExt;
@@ -13,8 +15,9 @@ pub struct SignedDistanceFieldTextures {
 pub struct SdfPipeline {
     texture_bind_group_layout: wgpu::BindGroupLayout,
     uniform_bind_group_layout: wgpu::BindGroupLayout,
-    init_pipeline: wgpu::RenderPipeline,
-    step_pipeline: wgpu::RenderPipeline,
+    pipeline_layout: wgpu::PipelineLayout,
+    texture_format: wgpu::TextureFormat,
+    pipelines: OnceLock<(wgpu::RenderPipeline, wgpu::RenderPipeline)>,
 }
 
 #[repr(C)]
@@ -80,41 +83,48 @@ impl SdfPipeline {
             ],
             immediate_size: 0,
         });
-        let vertex_shader_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("gpu-sdf-fullscreen-shader"),
-            source: wgpu::ShaderSource::Wgsl(FULLSCREEN_SHADER_SOURCE.into()),
-        });
-        let init_shader_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("gpu-jfa-init-shader"),
-            source: wgpu::ShaderSource::Wgsl(JFA_INIT_SHADER_SOURCE.into()),
-        });
-        let step_shader_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("gpu-jfa-step-shader"),
-            source: wgpu::ShaderSource::Wgsl(JFA_STEP_SHADER_SOURCE.into()),
-        });
-        let init_pipeline = create_pipeline(
-            device,
-            "gpu-jfa-init-pipeline",
-            &pipeline_layout,
-            &vertex_shader_module,
-            &init_shader_module,
-            context.texture_format(),
-        );
-        let step_pipeline = create_pipeline(
-            device,
-            "gpu-jfa-step-pipeline",
-            &pipeline_layout,
-            &vertex_shader_module,
-            &step_shader_module,
-            context.texture_format(),
-        );
-
         Self {
             texture_bind_group_layout,
             uniform_bind_group_layout,
-            init_pipeline,
-            step_pipeline,
+            pipeline_layout,
+            texture_format: context.texture_format(),
+            pipelines: OnceLock::new(),
         }
+    }
+
+    fn pipelines(&self, context: &GpuContext) -> &(wgpu::RenderPipeline, wgpu::RenderPipeline) {
+        self.pipelines.get_or_init(|| {
+            let device = context.device();
+            let vertex_shader_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("gpu-sdf-fullscreen-shader"),
+                source: wgpu::ShaderSource::Wgsl(FULLSCREEN_SHADER_SOURCE.into()),
+            });
+            let init_shader_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("gpu-jfa-init-shader"),
+                source: wgpu::ShaderSource::Wgsl(JFA_INIT_SHADER_SOURCE.into()),
+            });
+            let step_shader_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("gpu-jfa-step-shader"),
+                source: wgpu::ShaderSource::Wgsl(JFA_STEP_SHADER_SOURCE.into()),
+            });
+            let init_pipeline = create_pipeline(
+                device,
+                "gpu-jfa-init-pipeline",
+                &self.pipeline_layout,
+                &vertex_shader_module,
+                &init_shader_module,
+                self.texture_format,
+            );
+            let step_pipeline = create_pipeline(
+                device,
+                "gpu-jfa-step-pipeline",
+                &self.pipeline_layout,
+                &vertex_shader_module,
+                &step_shader_module,
+                self.texture_format,
+            );
+            (init_pipeline, step_pipeline)
+        })
     }
 
     pub fn compute_signed_distance_field(
@@ -164,6 +174,7 @@ impl SdfPipeline {
         height: u32,
         is_inverted: bool,
     ) -> wgpu::Texture {
+        let (init_pipeline, step_pipeline) = self.pipelines(context);
         let ping_texture = context.create_render_texture(width, height, "gpu-jfa-ping-texture");
         let pong_texture = context.create_render_texture(width, height, "gpu-jfa-pong-texture");
 
@@ -172,7 +183,7 @@ impl SdfPipeline {
             encoder,
             source_texture,
             &ping_texture,
-            &self.init_pipeline,
+            init_pipeline,
             bytemuck::bytes_of(&JfaInitUniformBuffer {
                 resolution: [width as f32, height as f32],
                 invert: if is_inverted { 1.0 } else { 0.0 },
@@ -199,7 +210,7 @@ impl SdfPipeline {
                 encoder,
                 input_texture,
                 output_texture,
-                &self.step_pipeline,
+                step_pipeline,
                 bytemuck::bytes_of(&JfaStepUniformBuffer {
                     resolution: [width as f32, height as f32],
                     step_size: step_size as f32,
