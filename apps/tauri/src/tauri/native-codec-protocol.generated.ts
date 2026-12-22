@@ -6,6 +6,16 @@ export const NATIVE_CODEC_PROTOCOL_VERSION = 4;
 export const MEDIA_THUMBNAIL_HEADER_BYTES = 16;
 export const MEDIA_THUMBNAIL_MAX_DIMENSION = 400;
 
+export interface NativeCodecDimensions {
+	width: number;
+	height: number;
+}
+
+export interface NativeEncodeMaxDimensions {
+	h264?: NativeCodecDimensions;
+	hevc?: NativeCodecDimensions;
+}
+
 export interface NativeVideoInfo {
 	width: number;
 	height: number;

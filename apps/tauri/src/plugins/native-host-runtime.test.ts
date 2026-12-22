@@ -79,3 +79,62 @@ test("native backend releases its own texture store when Worker preview owns pre
 		active.mockRestore();
 	}
 });
+
+test("refreshes pre-GPU-init Windows capabilities after decode activation attaches D3D11 interop", async () => {
+	const nativePlugin = await import("../tauri/native-plugin");
+	let gpuAttached = false;
+	const statusSpy = spyOn(
+		nativePlugin,
+		"getNativePluginStatus",
+	).mockResolvedValue({
+		loaded: true,
+		error: null,
+	});
+	const invokeSpy = spyOn(nativePlugin, "invokeNative").mockImplementation(
+		async () =>
+			({
+				...NATIVE_CAPABILITIES,
+				decode: {
+					...NATIVE_CAPABILITIES.decode,
+					gpuInterop: gpuAttached ? "d3d11" : "none",
+					dualTrack: gpuAttached,
+				},
+			}) as never,
+	);
+	const resumeSpy = spyOn(videoCache, "resumeSessions").mockImplementation(
+		() => {},
+	);
+	const gpuSpy = spyOn(nativeCompositor, "ensureGpuReady").mockImplementation(
+		async () => {
+			gpuAttached = true;
+		},
+	);
+	const transportSpy = spyOn(
+		nativeCompositor,
+		"ensurePreviewTransport",
+	).mockImplementation(async () => {
+		gpuAttached = true;
+	});
+	try {
+		const feature = createNativeHostFeature({
+			id: "org.rimecut.native-windows",
+			name: "Windows Native",
+			providerId: "org.rimecut.native-windows",
+		});
+		const backend = feature.getProviders?.()[0]
+			?.implementation as CodecBackendExtension;
+		const before = await backend.capabilities();
+		expect(before.decode.gpuInterop).toBe("none");
+		expect(before.decode.dualTrack).toBe(false);
+		await backend.activate?.({ operation: "decode", epoch: 1 });
+		const after = await backend.capabilities();
+		expect(after.decode.gpuInterop).toBe("d3d11");
+		expect(after.decode.dualTrack).toBe(true);
+	} finally {
+		statusSpy.mockRestore();
+		invokeSpy.mockRestore();
+		resumeSpy.mockRestore();
+		gpuSpy.mockRestore();
+		transportSpy.mockRestore();
+	}
+});

@@ -7,7 +7,7 @@ use std::cell::RefCell;
 #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
 use wasm_bindgen::JsCast;
 
-use crate::{FULLSCREEN_SHADER_SOURCE, GpuError};
+use crate::{GpuError, FULLSCREEN_SHADER_SOURCE};
 
 // Deferred close for VideoFrame clones passed to copy_external_image_to_texture.
 // wgpu drops the clone without calling .close(), which leaks the decoder's frame
@@ -242,8 +242,8 @@ impl GpuContext {
     }
 
     #[cfg(not(all(feature = "wasm", target_arch = "wasm32")))]
-    async fn acquire_device()
-    -> Result<(wgpu::Instance, wgpu::Adapter, wgpu::Device, wgpu::Queue), GpuError> {
+    async fn acquire_device(
+    ) -> Result<(wgpu::Instance, wgpu::Adapter, wgpu::Device, wgpu::Queue), GpuError> {
         let instance = wgpu::util::new_instance_with_webgpu_detection(
             wgpu::InstanceDescriptor::new_without_display_handle(),
         )
@@ -290,8 +290,8 @@ impl GpuContext {
     }
 
     #[cfg(not(all(feature = "wasm", target_arch = "wasm32")))]
-    async fn try_gl_fallback()
-    -> Result<(wgpu::Instance, wgpu::Adapter, wgpu::Device, wgpu::Queue), GpuError> {
+    async fn try_gl_fallback(
+    ) -> Result<(wgpu::Instance, wgpu::Adapter, wgpu::Device, wgpu::Queue), GpuError> {
         Err(GpuError::AdapterUnavailable)
     }
 
@@ -391,6 +391,54 @@ impl GpuContext {
         wgpu::util::new_instance_with_webgpu_detection(descriptor).await
     }
 
+    #[cfg(target_os = "windows")]
+    fn dx12_adapter_luid(adapter: &wgpu::Adapter) -> Option<u64> {
+        // SAFETY: `adapter` is live for this call; `as_hal::<wgpu::hal::dx12::Api>()`
+        // borrows the underlying DXGI adapter for the lifetime of the guard.
+        let guard = unsafe { adapter.as_hal::<wgpu::hal::dx12::Api>() };
+        let hal_adapter = guard.as_ref()?;
+        // SAFETY: `GetDesc1` reads immutable DXGI adapter metadata into a stack struct.
+        let desc = unsafe { hal_adapter.as_raw().GetDesc1() }.ok()?;
+        Some((desc.AdapterLuid.LowPart as u64) | ((desc.AdapterLuid.HighPart as u32 as u64) << 32))
+    }
+
+    /// Creates a Windows DX12 native context aligned to `preferred_luid` when that
+    /// hardware adapter is present (matching WebView2's `RenderAdapterLUID` on
+    /// hybrid iGPU+dGPU machines so TextureStream presentation stays zero-copy
+    /// without a second device or CPU readback). Falls back to the default
+    /// high-performance DX12 adapter when `preferred_luid` is `None` or absent.
+    #[cfg(target_os = "windows")]
+    pub async fn new_native_with_preferred_luid(
+        preferred_luid: Option<u64>,
+    ) -> Result<Self, GpuError> {
+        let dx12_instance = Self::create_windows_dx12_instance().await;
+        if let Some(target_luid) = preferred_luid {
+            let adapters = dx12_instance.enumerate_adapters(wgpu::Backends::DX12).await;
+            if let Some(adapter) = adapters.into_iter().find(|adapter| {
+                adapter.get_info().device_type != wgpu::DeviceType::Cpu
+                    && Self::dx12_adapter_luid(adapter) == Some(target_luid)
+            }) {
+                let descriptor = Self::native_device_descriptor(&adapter);
+                if let Ok((device, queue)) = adapter.request_device(&descriptor).await {
+                    let info = adapter.get_info();
+                    eprintln!(
+                        "[gpu] matched preferred DX12 adapter LUID 0x{target_luid:016X}: {} (vendor=0x{:04X}, device=0x{:04X})",
+                        info.name, info.vendor, info.device
+                    );
+                    return Ok(Self::build_native(dx12_instance, adapter, device, queue));
+                }
+            }
+        }
+        if let Ok((adapter, device, queue)) = Self::try_request_device(&dx12_instance, None).await {
+            return Ok(Self::build_native(dx12_instance, adapter, device, queue));
+        }
+        let instance = wgpu::util::new_instance_with_webgpu_detection(
+            wgpu::InstanceDescriptor::new_without_display_handle(),
+        )
+        .await;
+        Self::new_with_instance_and_surface(instance, None).await
+    }
+
     /// Creates a native context preferring DX12 on Windows in a single adapter
     /// request, avoiding a redundant probe `request_adapter` before device
     /// creation.
@@ -398,18 +446,16 @@ impl GpuContext {
     pub async fn new_native() -> Result<Self, GpuError> {
         #[cfg(target_os = "windows")]
         {
-            let dx12_instance = Self::create_windows_dx12_instance().await;
-            if let Ok((adapter, device, queue)) =
-                Self::try_request_device(&dx12_instance, None).await
-            {
-                return Ok(Self::build_native(dx12_instance, adapter, device, queue));
-            }
+            return Self::new_native_with_preferred_luid(None).await;
         }
-        let instance = wgpu::util::new_instance_with_webgpu_detection(
-            wgpu::InstanceDescriptor::new_without_display_handle(),
-        )
-        .await;
-        Self::new_with_instance_and_surface(instance, None).await
+        #[cfg(not(target_os = "windows"))]
+        {
+            let instance = wgpu::util::new_instance_with_webgpu_detection(
+                wgpu::InstanceDescriptor::new_without_display_handle(),
+            )
+            .await;
+            Self::new_with_instance_and_surface(instance, None).await
+        }
     }
 
     #[cfg(not(all(feature = "wasm", target_arch = "wasm32")))]
@@ -815,12 +861,12 @@ impl GpuContext {
         &self,
         resource: windows::Win32::Graphics::Direct3D12::ID3D12Resource,
     ) -> Result<wgpu::Texture, String> {
+        use windows::core::Interface;
         use windows::Win32::Graphics::Direct3D12::{
-            D3D12_RESOURCE_DIMENSION_TEXTURE2D, D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE,
-            ID3D12Device,
+            ID3D12Device, D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+            D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE,
         };
         use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_NV12, DXGI_FORMAT_P010};
-        use windows::core::Interface;
 
         // SAFETY: wgpu owns the live device; the returned HAL guard prevents
         // concurrent device destruction while inspecting its native identity.

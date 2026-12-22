@@ -9,11 +9,11 @@ use rimecut_headless::{
     MediaSourceDescriptor, MediaSourceKind, ProviderDefinitionDescriptor, ProviderLease,
     ProviderSetLease, SessionOpenOptions,
 };
-use rimecut_timeline::{build_export_plan, ExportFrameRate, ExportPlan, ExportPlanRequest};
-use serde_json::{json, Value};
+use rimecut_timeline::{ExportFrameRate, ExportPlan, ExportPlanRequest, build_export_plan};
+use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::Semaphore;
 
 fn document_value() -> Value {
@@ -149,9 +149,11 @@ fn out_of_order_ack_keeps_pending_work_and_in_flight_cancel_drains_once() {
     let terminal = action(&mut controller);
     assert_eq!(terminal["result"]["status"], "cancelled");
     assert!(terminal["result"].get("output").is_none());
-    assert!(controller
-        .acknowledge_json(&json!({ "actionId": drain["actionId"] }).to_string())
-        .is_err());
+    assert!(
+        controller
+            .acknowledge_json(&json!({ "actionId": drain["actionId"] }).to_string())
+            .is_err()
+    );
     assert_eq!(action(&mut controller), terminal);
 }
 
@@ -473,11 +475,13 @@ async fn failed_cancel_cleanup_is_failed_not_a_successful_cancellation() {
     let result = runner.await.expect("runner joined");
     assert_eq!(result.status, ExportResultStatus::Failed);
     assert!(result.output.is_none());
-    assert!(result
-        .error
-        .expect("cleanup error")
-        .message
-        .contains("partial output"));
+    assert!(
+        result
+            .error
+            .expect("cleanup error")
+            .message
+            .contains("partial output")
+    );
     assert_eq!(driver.events.lock().last(), Some(&"lease-dispose"));
 }
 
@@ -544,9 +548,11 @@ async fn driver_provider_must_match_document_selection_before_initialize() {
     assert_eq!(result.status, ExportResultStatus::Failed);
     let error = result.error.expect("identity error");
     assert_eq!(error.code, EngineErrorCode::ProviderUnavailable);
-    assert!(error
-        .message
-        .contains("does not match selected codec provider"));
+    assert!(
+        error
+            .message
+            .contains("does not match selected codec provider")
+    );
     assert!(!driver.events.lock().contains(&"initialize"));
     assert_eq!(
         &*driver.events.lock(),
@@ -569,9 +575,11 @@ async fn driver_provider_must_match_leased_codec_identity_before_initialize() {
     assert_eq!(result.status, ExportResultStatus::Failed);
     let error = result.error.expect("identity error");
     assert_eq!(error.code, EngineErrorCode::ProviderUnavailable);
-    assert!(error
-        .message
-        .contains("does not match leased codec provider"));
+    assert!(
+        error
+            .message
+            .contains("does not match leased codec provider")
+    );
     assert!(!driver.events.lock().contains(&"initialize"));
     assert_eq!(
         &*driver.events.lock(),
@@ -655,4 +663,57 @@ async fn committed_finalize_closes_cancellation_before_lease_cleanup_completes()
             "lease-dispose",
         ]
     );
+}
+
+#[tokio::test]
+async fn explicit_native_backend_permits_native_driver_with_web_decode_session() {
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let driver = Arc::new(Driver {
+        provider_id: "org.rimecut.native-windows".into(),
+        entered: Semaphore::new(0),
+        release: Semaphore::new(0),
+        gate: false,
+        drain_error: false,
+        gate_finalize: AtomicBool::new(false),
+        events: Arc::clone(&events),
+    });
+    let lease: Arc<dyn ProviderLease> = Arc::new(Lease {
+        descriptor: ProviderDefinitionDescriptor {
+            provider_id: "org.rimecut.web-codec".into(),
+            capability: "runtime.media.codec/v1".into(),
+            capability_version: "v1".into(),
+            priority: "fallback".into(),
+            platforms: vec!["test".into()],
+            compatibility: None,
+        },
+        events: Arc::clone(&events),
+        deactivate_entered: None,
+        deactivate_release: None,
+    });
+    let provider_set =
+        ProviderSetLease::from_leases(HashMap::from([("runtime.media.codec/v1".into(), lease)]));
+    let mut snapshot = document_value();
+    snapshot["providers"] = json!({
+        "runtime.media.codec/v1": { "providerId": "org.rimecut.web-codec", "capabilityVersion": "v1" }
+    });
+    let mut req = request();
+    if let Some(cfg) = req.encoder_config.as_mut().and_then(Value::as_object_mut) {
+        cfg.insert("backend".into(), json!("native"));
+    }
+    let job = InMemoryExportJob::with_async_driver(
+        req,
+        export_plan(),
+        snapshot,
+        4,
+        Some(provider_set),
+        driver,
+    );
+    let result = job.result().await.expect("result");
+    assert_eq!(
+        result.status,
+        ExportResultStatus::Succeeded,
+        "unexpected error: {:?}",
+        result.error
+    );
+    assert_eq!(result.output.expect("output").byte_length, 128);
 }

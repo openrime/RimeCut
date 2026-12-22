@@ -1,3 +1,4 @@
+import { SPEC_MAX_ENCODE_DIMENSIONS, type CodecName } from "@rimecut/api";
 import type { ExportFormat, ExportQuality } from "./index";
 import { buildExportVideoEncoderConfig, getExportVideoCodec } from "./encoder";
 import type { FrameRate } from "rimecut-wasm";
@@ -40,9 +41,18 @@ export async function probeExportEncoder({
 			// Native capabilities use codec plugin names (`h264`/`hevc`); the
 			// container→codec mapping itself is resolved by the shared encoder
 			// policy.
-			const codec = getExportVideoCodec(format) === "hevc" ? "hevc" : "h264";
-			return capabilities.containers.includes("mp4") &&
-				capabilities.codecs.includes(codec)
+			const codec: CodecName =
+				getExportVideoCodec(format) === "hevc" ? "hevc" : "h264";
+			if (
+				!capabilities.containers.includes("mp4") ||
+				!capabilities.codecs.includes(codec)
+			) {
+				return { status: "unsupported", reason: "unavailable" };
+			}
+			const limit =
+				capabilities.maxDimensions?.[codec] ??
+				SPEC_MAX_ENCODE_DIMENSIONS[codec];
+			return width <= limit.width && height <= limit.height
 				? { status: "available" }
 				: { status: "unsupported", reason: "unavailable" };
 		}

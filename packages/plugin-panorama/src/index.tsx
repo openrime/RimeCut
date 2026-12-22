@@ -81,6 +81,7 @@ const READOUT_DIRECTION_CODE: Record<string, number> = {
 
 let services: PluginHostServices | null = null;
 let fallbackCompositor: CompositorService | null = null;
+let nativeGpuPrepareDepth = 0;
 
 const panoramaCompositorProxy: CompositorService = {
 	ensureInitialized: (size) =>
@@ -223,7 +224,9 @@ const panoramaFeature: RimeCutFeatureModule = {
 						(await provider.initRuntime({
 							platform: hostServices.platform,
 							get nativeCompositor() {
-								return compositor.nativeGpu === true;
+								return (
+									nativeGpuPrepareDepth > 0 || compositor.nativeGpu === true
+								);
 							},
 							resetProgramResources: (namespace, surfaceId) =>
 								Promise.resolve(
@@ -803,36 +806,41 @@ const panoramaFeature: RimeCutFeatureModule = {
 									);
 								}
 							: undefined;
-					await runtime.prepareFrame({
-						prefetchedCaptureId: previewCapture?.captureId,
-						onCaptureReady,
-						...(decodedStereoFrames ? { decodedStereoFrames } : {}),
-						...(frame ? { frame } : {}),
-						instanceKey: ctx.instanceKey,
-						surfaceId: ctx.surfaceId,
-						localTime: ctx.localTime,
-						elementLocalTime: ctx.elementLocalTime,
-						sourceTextureId: ctx.sourceTextureId,
-						sourcePtsUs: ctx.sourcePtsUs,
-						sourceWidth: ctx.sourceWidth,
-						sourceHeight: ctx.sourceHeight,
-						requestedStitchMode,
-						frameIndex: ctx.frameIndex,
-						...(ctx.submitPreparePasses
-							? {
-									submitPreparePasses: (
-										passes: readonly PanoramaRenderPass[],
-										nativeGpuStep: Parameters<
-											NonNullable<typeof ctx.submitPreparePasses>
-										>[1],
-									) =>
-										ctx.submitPreparePasses?.(
-											passes.map((pass) => ({ ...pass })),
-											nativeGpuStep,
-										) ?? Promise.resolve([]),
-								}
-							: {}),
-					});
+					if (ctx.nativeGpu === true) nativeGpuPrepareDepth += 1;
+					try {
+						await runtime.prepareFrame({
+							prefetchedCaptureId: previewCapture?.captureId,
+							onCaptureReady,
+							...(decodedStereoFrames ? { decodedStereoFrames } : {}),
+							...(frame ? { frame } : {}),
+							instanceKey: ctx.instanceKey,
+							surfaceId: ctx.surfaceId,
+							localTime: ctx.localTime,
+							elementLocalTime: ctx.elementLocalTime,
+							sourceTextureId: ctx.sourceTextureId,
+							sourcePtsUs: ctx.sourcePtsUs,
+							sourceWidth: ctx.sourceWidth,
+							sourceHeight: ctx.sourceHeight,
+							requestedStitchMode,
+							frameIndex: ctx.frameIndex,
+							...(ctx.submitPreparePasses
+								? {
+										submitPreparePasses: (
+											passes: readonly PanoramaRenderPass[],
+											nativeGpuStep: Parameters<
+												NonNullable<typeof ctx.submitPreparePasses>
+											>[1],
+										) =>
+											ctx.submitPreparePasses?.(
+												passes.map((pass) => ({ ...pass })),
+												nativeGpuStep,
+											) ?? Promise.resolve([]),
+									}
+								: {}),
+						});
+					} finally {
+						if (ctx.nativeGpu === true) nativeGpuPrepareDepth -= 1;
+					}
 				},
 			},
 			{

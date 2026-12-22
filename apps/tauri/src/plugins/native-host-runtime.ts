@@ -76,7 +76,9 @@ export function createNativeHostFeature({
 	const media = new DispatchingMediaPipeline("native", injectionDispatcher);
 	const compositor = nativeCompositor as unknown as CompositorService;
 	let capabilities: CodecCapabilities | null = null;
-	const probeCapabilities = async (): Promise<CodecCapabilities> => {
+	const probeCapabilities = async (
+		force = false,
+	): Promise<CodecCapabilities> => {
 		const status = await getNativePluginStatus("native-codec");
 		if (!status.loaded) {
 			const detail = status.error ?? "native-codec plugin is not loaded";
@@ -89,7 +91,17 @@ export function createNativeHostFeature({
 			});
 		}
 		try {
-			capabilities ??= await invokeNative("native-codec", "codec_capabilities");
+			// On Windows, `gpuInterop` / `dualTrack` only become true after host
+			// `gpu_init` attaches the D3D11/D3D12 interop device. Avoid pinning a
+			// pre-GPU-init "none" snapshot across activation.
+			const stalePreGpuInit =
+				capabilities !== null &&
+				capabilities.platform === "windows" &&
+				capabilities.decode.available &&
+				capabilities.decode.gpuInterop === "none";
+			if (force || capabilities === null || stalePreGpuInit) {
+				capabilities = await invokeNative("native-codec", "codec_capabilities");
+			}
 			return capabilities;
 		} catch (error) {
 			throw new CodecBackendFailure(toTerminalError(error));
@@ -107,8 +119,10 @@ export function createNativeHostFeature({
 			if (context.operation === "decode") {
 				videoCache.resumeSessions();
 				await nativeCompositor.ensurePreviewTransport();
+				capabilities = await probeCapabilities(true);
 			} else {
 				await nativeCompositor.ensureGpuReady();
+				capabilities = await probeCapabilities(true);
 			}
 		},
 		async deactivate(context) {
@@ -132,7 +146,7 @@ export function createNativeHostFeature({
 			// backend still owns native textures used by readback/capture.
 			await nativeCompositor.releaseSessionResources();
 		},
-		capabilities: () => capabilities ?? probeCapabilities(),
+		capabilities: () => probeCapabilities(),
 		diagnostics: () => invokeNative("native-codec", "codec_diagnostics"),
 		services: { texture, media, compositor },
 	};

@@ -24,7 +24,7 @@ Entries published by `package.json` deliberately distinguish runtime environment
 
 ## Plugin and Media Contracts
 
-`RenderPrepareContext.sourceFrame` is the borrowed immutable decoded sample that owns the prepared source texture and its optional `pairedRear`. The host forwards that same sample to deferred pre-transform pass resolvers. Cache advancement during awaited preparation must not change the selected rear, and providers must not re-resolve it through a mutable time lookup. Missing/placeholder samples use null; they do not authorize borrowing another pair. VideoFrame lifetime stays with the existing frame owner; asynchronous captures retain their existing clone/lease rules.
+`RenderPrepareContext.sourceFrame` is the borrowed immutable decoded sample that owns the prepared source texture and its optional `pairedRear`, and `RenderPrepareContext.nativeGpu?: boolean` tells plugin prepare handlers whether the current scene preparation targets a host native GPU compositor (for example, host-prepared native export while preview runs on WebCodecs) without mutating global compositor state. The host forwards that same sample to deferred pre-transform pass resolvers. Cache advancement during awaited preparation must not change the selected rear, and providers must not re-resolve it through a mutable time lookup. Missing/placeholder samples use null; they do not authorize borrowing another pair. VideoFrame lifetime stays with the existing frame owner; asynchronous captures retain their existing clone/lease rules.
 
 The native decode command accepts optional `sequential` demand for initialized Windows playback. It consumes exactly the next output ordinal after the alias's last published sample, ignoring wall-time chase demand and never initiating a synchronization seek. Pending packet or consumer submission does not succeed with a held picture: callers retain the completed stereo mate and retry only the pending decoder. Camera tracks are assumed frame-locked, and pairing uses ordered completion without comparing their timestamps. Omission retains time-addressed sampling. Generated host and plugin payloads upgrade together through the paired revision.
 
@@ -46,7 +46,7 @@ The router in `src/codec-backend.ts` independently maintains decode/encode, epoc
 
 ML interfaces coexist but must not be conflated: `src/ml-inference.ts` is a session/tensor API, while nn/v1 in `src/capability.ts` describes runtime and nn/v2 is a CPU named-tensor executor with opaque sessions.
 
-Decode codec names include ProRes for container-backed software decoding; encode codec names remain the H.264/HEVC export set. This does not imply native ProRes encoding support.
+Decode codec names include ProRes for container-backed software decoding; encode codec names remain the H.264/HEVC export set. `packages/api/schemas/native-codec-protocol.json` is the single schema source for `NativeCodecDimensions` and `NativeEncodeMaxDimensions` (generated into both Tauri TypeScript and native-plugin Rust protocol modules), while `src/codec-backend.ts` exports `CodecDimensions`, `CodecEncodeMaxDimensions`, `SPEC_MAX_ENCODE_DIMENSIONS` (`h264: 4096×2304`, `hevc: 8192×4320`), and optional `CodecCapabilities.encode.maxDimensions` for runtime-probed hardware ceilings. This does not imply native ProRes encoding support.
 
 ## Panorama Editing Host Seams
 

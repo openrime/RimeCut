@@ -306,6 +306,11 @@ export interface RenderPrepareContext {
 	/** Host-submission index for this scene frame, monotonic per process. */
 	readonly frameIndex: number;
 	/**
+	 * True when this frame preparation explicitly targets the native host GPU
+	 * compositor (e.g. offline native export while preview stays on WebCodecs).
+	 */
+	readonly nativeGpu?: boolean;
+	/**
 	 * Run provider-declared passes for THIS frame in their own submission and
 	 * return the readbacks they declared. Providers use it when a CPU solve
 	 * must see the current source frame before the render passes are resolved

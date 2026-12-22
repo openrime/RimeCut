@@ -1,6 +1,14 @@
 {
 	"protocolVersion": 4,
 	"types": {
+		"NativeCodecDimensions": {
+			"width": "u32",
+			"height": "u32"
+		},
+		"NativeEncodeMaxDimensions": {
+			"h264": { "type": "NativeCodecDimensions", "optional": true },
+			"hevc": { "type": "NativeCodecDimensions", "optional": true }
+		},
 		"NativeVideoInfo": {
 			"width": "u32",
 			"height": "u32",
@@ -42,6 +50,7 @@
 			"outputFd": { "type": "i32", "optional": true }
 		}
 	},
+	"rustExportTypes": ["NativeCodecDimensions", "NativeEncodeMaxDimensions"],
 	"rustDocs": {
 		"NativeDecodedFrame": [
 			"The picture the decoder actually delivered, with its own demux identity.",

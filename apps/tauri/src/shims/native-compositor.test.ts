@@ -171,6 +171,31 @@ test("GPU stream failure requests a complete provider recovery without rendering
 	expect(Reflect.get(harness.compositor, "fallbackActive")).toBe(false);
 });
 
+test("GPU preview caps 8K frames to bounded even dimensions even before canvas connects", async () => {
+	let presentedFrame: FrameDescriptor | null = null;
+	const harness = await createHarness(undefined, { gpuPresentation: true });
+	Reflect.set(harness.compositor, "gpuPresenter", {
+		browserReady: true,
+		present: async (submitted: FrameDescriptor) => {
+			presentedFrame = submitted;
+			return true;
+		},
+	});
+	const hugeFrame: FrameDescriptor = {
+		...harness.frame,
+		width: 7680,
+		height: 3840,
+	};
+	expect(await harness.compositor.render(hugeFrame, [harness.texture])).toBe(
+		true,
+	);
+	expect(presentedFrame).not.toBeNull();
+	expect(presentedFrame?.width).toBe(2048);
+	expect(presentedFrame?.height).toBe(1024);
+	expect((presentedFrame?.width ?? 0) % 2).toBe(0);
+	expect((presentedFrame?.height ?? 0) % 2).toBe(0);
+});
+
 test("native submission hands off preparation before its browser delivery settles", async () => {
 	const browser = createPromiseResolvers<void>();
 	const submitted = createPromiseResolvers<void>();

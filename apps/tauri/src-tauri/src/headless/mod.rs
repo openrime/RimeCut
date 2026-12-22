@@ -80,6 +80,7 @@ use tauri::{AppHandle, Runtime, State};
 mod event_bridge;
 pub mod export_audio;
 mod export_driver;
+pub mod export_frame;
 mod providers;
 mod render_driver;
 pub mod worker_provider;
@@ -844,6 +845,13 @@ fn materialize_portable_frame(
     state: &crate::rendering::state::RenderState,
     payload: &serde_json::Value,
 ) -> Result<compositor::FrameDescriptor, rimecut_headless::EngineError> {
+    materialize_portable_frame_tracked(state, payload).map(|(frame, _)| frame)
+}
+
+pub(super) fn materialize_portable_frame_tracked(
+    state: &crate::rendering::state::RenderState,
+    payload: &serde_json::Value,
+) -> Result<(compositor::FrameDescriptor, Vec<String>), rimecut_headless::EngineError> {
     let prepared: PortablePreparedFrame =
         serde::Deserialize::deserialize(payload).map_err(|error| {
             rimecut_headless::EngineError::new(
@@ -851,6 +859,7 @@ fn materialize_portable_frame(
                 format!("invalid portable frame payload: {error}"),
             )
         })?;
+    let mut uploaded_ids = Vec::new();
     for texture in prepared.textures {
         match texture {
             PortableTextureRecipe::NativeTexture {
@@ -862,7 +871,7 @@ fn materialize_portable_frame(
                 let _ = (id, texture_id, width, height);
             }
             PortableTextureRecipe::Lut3d { id, data, .. } => {
-                crate::rendering::commands::upload_lut3d_asset(state, id, &data).map_err(
+                crate::rendering::commands::upload_lut3d_asset(state, id.clone(), &data).map_err(
                     |error| {
                         rimecut_headless::EngineError::new(
                             rimecut_headless::EngineErrorCode::ProviderRuntimeError,
@@ -870,6 +879,7 @@ fn materialize_portable_frame(
                         )
                     },
                 )?;
+                uploaded_ids.push(id);
             }
             PortableTextureRecipe::AssetPath {
                 id,
@@ -878,7 +888,7 @@ fn materialize_portable_frame(
                 height,
             } => {
                 let _ = (width, height);
-                crate::rendering::commands::load_image_texture(state, id, path).map_err(
+                crate::rendering::commands::load_image_texture(state, id.clone(), path).map_err(
                     |error| {
                         rimecut_headless::EngineError::new(
                             rimecut_headless::EngineErrorCode::ProviderRuntimeError,
@@ -886,6 +896,7 @@ fn materialize_portable_frame(
                         )
                     },
                 )?;
+                uploaded_ids.push(id);
             }
             PortableTextureRecipe::SolidColor {
                 id,
@@ -894,7 +905,11 @@ fn materialize_portable_frame(
                 height,
             } => {
                 crate::rendering::commands::upload_solid_color_texture(
-                    state, id, &color, width, height,
+                    state,
+                    id.clone(),
+                    &color,
+                    width,
+                    height,
                 )
                 .map_err(|error| {
                     rimecut_headless::EngineError::new(
@@ -902,6 +917,7 @@ fn materialize_portable_frame(
                         error,
                     )
                 })?;
+                uploaded_ids.push(id);
             }
             PortableTextureRecipe::LinearGradient {
                 id,
@@ -910,21 +926,24 @@ fn materialize_portable_frame(
                 angle_degrees,
                 start_color,
                 end_color,
-            } => crate::rendering::commands::upload_linear_gradient_texture(
-                state,
-                id,
-                width,
-                height,
-                angle_degrees,
-                &start_color,
-                &end_color,
-            )
-            .map_err(|error| {
-                rimecut_headless::EngineError::new(
-                    rimecut_headless::EngineErrorCode::ProviderRuntimeError,
-                    error,
+            } => {
+                crate::rendering::commands::upload_linear_gradient_texture(
+                    state,
+                    id.clone(),
+                    width,
+                    height,
+                    angle_degrees,
+                    &start_color,
+                    &end_color,
                 )
-            })?,
+                .map_err(|error| {
+                    rimecut_headless::EngineError::new(
+                        rimecut_headless::EngineErrorCode::ProviderRuntimeError,
+                        error,
+                    )
+                })?;
+                uploaded_ids.push(id);
+            }
             PortableTextureRecipe::Graphic {
                 id,
                 width,
@@ -932,52 +951,61 @@ fn materialize_portable_frame(
                 definition_id,
                 params,
                 recipe,
-            } => crate::rendering::commands::upload_recipe_texture(
-                state,
-                id,
-                &portable_graphic_recipe_json(width, height, definition_id, params, recipe)?
-                    .to_string(),
-            )
-            .map_err(|error| {
-                rimecut_headless::EngineError::new(
-                    rimecut_headless::EngineErrorCode::ProviderRuntimeError,
-                    error,
+            } => {
+                crate::rendering::commands::upload_recipe_texture(
+                    state,
+                    id.clone(),
+                    &portable_graphic_recipe_json(width, height, definition_id, params, recipe)?
+                        .to_string(),
                 )
-            })?,
+                .map_err(|error| {
+                    rimecut_headless::EngineError::new(
+                        rimecut_headless::EngineErrorCode::ProviderRuntimeError,
+                        error,
+                    )
+                })?;
+                uploaded_ids.push(id);
+            }
             PortableTextureRecipe::CssBackground {
                 id,
                 width,
                 height,
                 css,
                 recipe,
-            } => crate::rendering::commands::upload_recipe_texture(
-                state,
-                id,
-                &portable_css_background_recipe_json(width, height, css, recipe)?.to_string(),
-            )
-            .map_err(|error| {
-                rimecut_headless::EngineError::new(
-                    rimecut_headless::EngineErrorCode::ProviderRuntimeError,
-                    error,
+            } => {
+                crate::rendering::commands::upload_recipe_texture(
+                    state,
+                    id.clone(),
+                    &portable_css_background_recipe_json(width, height, css, recipe)?.to_string(),
                 )
-            })?,
+                .map_err(|error| {
+                    rimecut_headless::EngineError::new(
+                        rimecut_headless::EngineErrorCode::ProviderRuntimeError,
+                        error,
+                    )
+                })?;
+                uploaded_ids.push(id);
+            }
             PortableTextureRecipe::MaskShape {
                 id,
                 width,
                 height,
                 recipe,
-            } => crate::rendering::commands::upload_mask_recipe_texture(
-                state,
-                id,
-                &portable_mask_recipe_json(width, height, recipe)?.to_string(),
-                None,
-            )
-            .map_err(|error| {
-                rimecut_headless::EngineError::new(
-                    rimecut_headless::EngineErrorCode::ProviderRuntimeError,
-                    error,
+            } => {
+                crate::rendering::commands::upload_mask_recipe_texture(
+                    state,
+                    id.clone(),
+                    &portable_mask_recipe_json(width, height, recipe)?.to_string(),
+                    None,
                 )
-            })?,
+                .map_err(|error| {
+                    rimecut_headless::EngineError::new(
+                        rimecut_headless::EngineErrorCode::ProviderRuntimeError,
+                        error,
+                    )
+                })?;
+                uploaded_ids.push(id);
+            }
             PortableTextureRecipe::Text(recipe) => {
                 validate_portable_text(&recipe)?;
                 crate::rendering::commands::upload_recipe_texture_with_font(
@@ -992,10 +1020,11 @@ fn materialize_portable_frame(
                         error,
                     )
                 })?;
+                uploaded_ids.push(recipe.id);
             }
         }
     }
-    Ok(prepared.frame)
+    Ok((prepared.frame, uploaded_ids))
 }
 fn frame_belongs_to_session(owner: Option<&String>, session_id: &str) -> bool {
     owner.is_some_and(|owner| owner == session_id)
@@ -1094,6 +1123,7 @@ pub struct HeadlessRuntime {
     events: Arc<EventBridge>,
     pub(crate) worker_bridge: Arc<worker_provider::WorkerProviderBridge>,
     pub(crate) export_audio_bridge: Arc<export_audio::ExportAudioBridge>,
+    pub(crate) export_frame_bridge: Arc<export_frame::ExportFrameBridge>,
 }
 impl HeadlessRuntime {
     pub fn new() -> Result<Self, rimecut_headless::EngineError> {
@@ -1114,6 +1144,7 @@ impl HeadlessRuntime {
         }];
         let export_host = Arc::new(export_driver::NativeExportHost::new());
         let export_audio_bridge = export_host.audio_bridge();
+        let export_frame_bridge = export_host.frame_bridge();
         let render_driver = Arc::new(render_driver::NativeSessionRenderDriver::new(
             export_host.clone(),
         ));
@@ -1159,6 +1190,7 @@ impl HeadlessRuntime {
             events: Arc::new(EventBridge::default()),
             worker_bridge,
             export_audio_bridge,
+            export_frame_bridge,
         })
     }
 
@@ -1350,7 +1382,11 @@ impl HeadlessRuntime {
         }
         let native_encode = self.resolver.native_encode_availability(
             self.native_codec_loaded(),
-            cfg!(any(target_vendor = "apple", target_os = "android")),
+            cfg!(any(
+                target_vendor = "apple",
+                target_os = "windows",
+                target_os = "android"
+            )),
             native_provider_id(),
         );
         if native_encode.available {
@@ -1448,15 +1484,19 @@ impl HeadlessRuntime {
         let status = job.status();
         if status == ExportJobStatus::Failed {
             self.export_audio_bridge.unbind_job(&job_id);
+            self.export_frame_bridge.unbind_job(&job_id);
             // A factory rejection is synchronous and has not touched the sink.
             // When the native runtime cannot complete the request, move the
             // session's codec/GPU pair to the public providers before returning
-            // the structured diagnostic instead of silently degrading output.
+            // the structured diagnostic instead of silently degrading output,
+            // unless the request opted into an independent encode backend.
             let result = job.result().await?;
             if let Some(error) = result.error {
                 if export_driver::is_public_web_fallback(&error) {
-                    self.apply_public_web_provider_fallback(session.as_ref())
-                        .await?;
+                    if !export_driver::should_preserve_session_providers(&error) {
+                        self.apply_public_web_provider_fallback(session.as_ref())
+                            .await?;
+                    }
                     // The reservation drops here: a corrected retry reuses the id.
                     return Err(error);
                 }
@@ -1564,6 +1604,7 @@ impl HeadlessRuntime {
             })?;
         let result = job.result().await?;
         self.export_audio_bridge.unbind_job(job_id);
+        self.export_frame_bridge.unbind_job(job_id);
         self.export_jobs.lock().remove(job_id);
         self.clear_export_progress(job_id);
         // A retained pool stage keeps the job/session mapping so dispose can
@@ -1667,6 +1708,7 @@ impl HeadlessRuntime {
 
     pub async fn export_cancel(&self, job_id: &str) -> Result<(), rimecut_headless::EngineError> {
         self.export_audio_bridge.unbind_job(job_id);
+        self.export_frame_bridge.unbind_job(job_id);
         let job = self
             .export_jobs
             .lock()
@@ -1901,6 +1943,7 @@ impl HeadlessRuntime {
         };
         for job_id in job_ids {
             self.export_audio_bridge.unbind_job(&job_id);
+            self.export_frame_bridge.unbind_job(&job_id);
             let job = { self.export_jobs.lock().get(&job_id).cloned() };
             if let Some(job) = job {
                 let _ = job.cancel().await;
@@ -1986,6 +2029,7 @@ pub fn dispose_webview_sessions<R: Runtime>(app: &AppHandle<R>, label: &str) {
     for session_id in &sessions {
         runtime.worker_bridge.unbind(session_id);
         runtime.export_audio_bridge.unbind_session(session_id);
+        runtime.export_frame_bridge.unbind_session(session_id);
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -2161,9 +2205,11 @@ pub async fn headless_export_start<R: Runtime>(
     session_id: String,
     request: ExportJobRequest,
     host_audio_channels: Option<u32>,
+    host_frame_bridge: Option<bool>,
 ) -> Result<ExportJobStatus, rimecut_headless::EngineError> {
     let job_id = request.job_id.clone();
-    if let Some(channels) = host_audio_channels {
+    let wants_frame_bridge = host_frame_bridge == Some(true);
+    if host_audio_channels.is_some() || wants_frame_bridge {
         let label = webview.label().to_owned();
         let owned = runtime
             .webview_sessions
@@ -2176,6 +2222,8 @@ pub async fn headless_export_start<R: Runtime>(
                 "session is not owned by this WebView",
             ));
         }
+    }
+    if let Some(channels) = host_audio_channels {
         let event = format!("rimecut:headless:export-audio:{job_id}");
         let target = webview.clone();
         runtime.export_audio_bridge.bind(
@@ -2202,11 +2250,78 @@ pub async fn headless_export_start<R: Runtime>(
             }),
         )?;
     }
+    if wants_frame_bridge {
+        let event = format!("rimecut:headless:export-frame:{job_id}");
+        let target = webview.clone();
+        if let Err(error) = runtime.export_frame_bridge.bind(
+            session_id.clone(),
+            job_id.clone(),
+            Arc::new(move |frame_request| {
+                let target = target.clone();
+                let event = event.clone();
+                Box::pin(async move {
+                    target
+                        .emit_to(
+                            tauri::EventTarget::webview(target.label()),
+                            &event,
+                            frame_request,
+                        )
+                        .map_err(|error| {
+                            rimecut_headless::EngineError::new(
+                                rimecut_headless::EngineErrorCode::HostTransportError,
+                                error.to_string(),
+                            )
+                        })
+                })
+            }),
+        ) {
+            runtime.export_audio_bridge.unbind_job(&job_id);
+            return Err(error);
+        }
+    }
     let result = runtime.export_start(&session_id, request).await;
     if result.is_err() {
         runtime.export_audio_bridge.unbind_job(&job_id);
+        runtime.export_frame_bridge.unbind_job(&job_id);
     }
     result
+}
+
+#[tauri::command]
+pub fn headless_complete_export_frame<R: Runtime>(
+    webview: tauri::Webview<R>,
+    runtime: State<'_, HeadlessRuntime>,
+    session_id: String,
+    job_id: String,
+    request_id: String,
+    frame: Option<serde_json::Value>,
+    error: Option<String>,
+) -> Result<(), rimecut_headless::EngineError> {
+    let label = webview.label().to_owned();
+    let owned = runtime
+        .webview_sessions
+        .lock()
+        .get(&label)
+        .is_some_and(|owner| owner.sessions.contains(&session_id));
+    if !owned {
+        return Err(rimecut_headless::EngineError::new(
+            rimecut_headless::EngineErrorCode::SessionInvalid,
+            "session is not owned by this WebView",
+        ));
+    }
+    let outcome = match (frame, error) {
+        (_, Some(message)) => Err(message),
+        (Some(payload), None) => Ok(payload),
+        (None, None) => {
+            return Err(rimecut_headless::EngineError::new(
+                rimecut_headless::EngineErrorCode::HostMessageInvalid,
+                "export frame completion requires either frame payload or error",
+            ));
+        }
+    };
+    runtime
+        .export_frame_bridge
+        .complete(&session_id, &job_id, &request_id, outcome)
 }
 
 #[tauri::command]

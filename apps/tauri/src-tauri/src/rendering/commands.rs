@@ -1453,6 +1453,12 @@ pub async fn gpu_preview_stream_present(
         window
             .with_webview(move |_| {
                 let result = (|| {
+                    let epoch = state.runtime_epoch_unchecked();
+                    if let Some(early) =
+                        super::webview_transport::check_ready_before_render(epoch, &stream_id)?
+                    {
+                        return Ok(early);
+                    }
                     let mut guard = state.gpu.lock();
                     let runtime = guard.as_mut().ok_or("host GPU unavailable")?;
                     drain_windows_publications(&state, runtime)?;

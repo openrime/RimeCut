@@ -21,7 +21,7 @@ Host differences are connected through aliases/shims; the public Web implementat
 `index.ts` ExportOptions supports mp4/mp4-hevc, three quality levels, rational fps, audio, resolution, and saveTarget.
 UI ExportResult success/cancelled/output is not the same as Headless ExportResult status/destination.
 `defaults.ts` defaults to mp4, balanced, 1080p, with audio; the worker enables audio only when includeAudio === true.
-Canvas dimensions are pixels and aligned to even numbers; positionScale is the ratio of export width to project width.
+Canvas dimensions are pixels and aligned to even numbers; `dimensions.ts` (`calculateExportDimensions`) delegates to Rust/WASM `resolveExportDimensionsJson` so `16:9` and narrower/portrait canvases retain height-fixed scaling while canvases wider than `16:9` anchor the standard `16:9` preset width (`resolutionHeight * 16 / 9`) divided by canvas aspect ratio (giving `2:1` panoramic canvases `3840×1920` at 4K and `7680×3840` at 8K), and `positionScale` is the ratio of export width to project width.
 `encoder.ts` parses codec through WASM; `bitrate.ts` reads Rust bitrate policy through WASM, in bits/s.
 Web selects AVC/HEVC level by dimensions/bitrate/fps and prefers hardware, without setting framerate in VideoEncoderConfig.
 Offline sample times determine playback rate, avoiding browser treatment of nominal fps as a real-time hardware throughput threshold.
@@ -29,7 +29,7 @@ Rust frame actions carry timeline ticks and ptsUs/durationUs; mediabunny timesta
 The header exports Main Scene even when the editor is viewing another scene. Non-main nodes in the Scenes panel expose an explicit export action, passing `ExportOptions.sceneId` through the same settings dialog and render/audio pipeline without changing the active scene. The target's ID and complete track span, including its audio tail, come from one captured Session snapshot. Empty or missing targets return structured errors before encoder/output acquisition; an empty Main Scene never silently exports another scene. Scene exports append the scene name to the output filename. Exporting does not rewrite project duration, active scene or revision. ProjectManager turns rejected preparation/IO operations into a visible failed result and clears its exporting state so dismissal and retry remain available.
 audioWindow uses startSample/sampleCount/sampleRate, with PTS in microseconds; PCM rate mismatch fails explicitly.
 progress is the completedMicroseconds/totalMicroseconds ratio, not encoder wall-clock time.
-`availability.ts` checks selected native and container/codec capabilities for configured native when video-only or `capabilities.encode.audioMux` is true; when `includeAudio` is requested on a native backend with `audioMux === false` (such as Android MediaCodec), it probes the `VideoEncoder` configuration that the `public-web` fallback will actually execute.
+`availability.ts` checks selected native and container/codec capabilities for configured native when video-only or `capabilities.encode.audioMux` is true, and enforces per-codec `capabilities.encode.maxDimensions` ceilings (falling back to `@rimecut/api` `SPEC_MAX_ENCODE_DIMENSIONS`: H.264 `4096×2304` and HEVC `8192×4320` when omitted); `export-button.tsx` displays the resolved dimensions on resolution presets, includes `encode.epoch` in its probe key, and disables or auto-switches unsupported combinations. When `includeAudio` is requested on a native backend with `audioMux === false` (such as Android MediaCodec), `availability.ts` probes the `VideoEncoder` configuration that will execute and `RendererManager` submits `encoderConfig.backend = "web"` explicitly rather than relying on silent native-to-web fallback.
 Probe exceptions return probe-failed, unsupported returns unavailable; available does not guarantee successful real encoding.
 
 ## Revision, Provider Capture, and Cancellation
@@ -40,7 +40,7 @@ The factory copies the media array and captures a frame-runtime reference; it do
 job.result starts lazily and reuses the same Promise; progress subscribers immediately receive the latest status.
 cancel triggers AbortController and awaits start; the request signal is also wired to cancellation and removed when done.
 Cancellation is controller requestCancel plus an exporter flag, drained through the action protocol; it does not kill in-progress encode/IO awaits.
-The Web worker accepts only pool destinations, whose locator must include directory/key; non-pool destinations fail explicitly during host setup.
+The Web worker accepts only pool destinations, whose locator must include directory/key; non-pool destinations fail explicitly during host setup. `RendererManager` normalizes the pool destination key extension for `mp4-hevc` to `.mp4` (matching the output filename and Windows Media Foundation container extension expectations) across locator submission, OPFS readback, and cleanup.
 
 ## Output Commit and Resource Release
 

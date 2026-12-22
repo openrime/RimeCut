@@ -1,4 +1,5 @@
 import type {
+	ExportJobRequest,
 	MediaSourceDescriptor,
 	ProjectDocument,
 } from "@rimecut/api/headless";
@@ -40,7 +41,7 @@ export interface TauriExportAudioLease {
 }
 
 export interface TauriExportAudioBridge {
-	shouldBind?(): boolean;
+	shouldBind?(request?: ExportJobRequest): boolean;
 	open(input: TauriExportAudioOpenInput): Promise<TauriExportAudioLease>;
 }
 
@@ -90,11 +91,19 @@ export function encodeRca1AudioPacket(
 	return new Uint8Array(buffer);
 }
 
-async function resolveExportMediaAssets(
+export async function resolveExportMediaAssets(
 	sources: readonly MediaSourceDescriptor[],
+	document?: ProjectDocument,
 ): Promise<MediaAsset[]> {
+	const documentMedia = new Map(
+		(document?.media ?? []).map((entry) => [entry.mediaId, entry.metadata]),
+	);
 	const assets: MediaAsset[] = [];
 	for (const descriptor of sources) {
+		const docMetadata = (documentMedia.get(descriptor.mediaId) ?? {}) as Record<
+			string,
+			unknown
+		>;
 		if (descriptor.kind === "pool") {
 			const separator = descriptor.locator.indexOf("/");
 			if (separator < 1) {
@@ -112,6 +121,7 @@ async function resolveExportMediaAssets(
 				throw new Error(`media asset not found: ${descriptor.locator}`);
 			}
 			assets.push({
+				...docMetadata,
 				...stored,
 				id: descriptor.mediaId,
 			});
@@ -122,7 +132,10 @@ async function resolveExportMediaAssets(
 			descriptor.kind === "app-container-path" ||
 			descriptor.kind === "content-uri"
 		) {
-			const metadata = (descriptor.telemetry ?? {}) as Record<string, unknown>;
+			const metadata = {
+				...docMetadata,
+				...((descriptor.telemetry ?? {}) as Record<string, unknown>),
+			};
 			const type: MediaAsset["type"] =
 				metadata.type === "image" || metadata.type === "audio"
 					? metadata.type
@@ -183,10 +196,12 @@ export function createTauriExportAudioBridge({
 	readonly createAudioSource?: ExportAudioFactory;
 	readonly resolveAssets?: (
 		sources: readonly MediaSourceDescriptor[],
+		document?: ProjectDocument,
 	) => Promise<MediaAsset[]>;
 }): TauriExportAudioBridge {
 	return {
-		shouldBind() {
+		shouldBind(request) {
+			if (request?.encoderConfig?.backend === "web") return false;
 			const encodeState = featureRegistry
 				.getCodecBackendRouter()
 				.getSnapshot().encode;
@@ -205,7 +220,10 @@ export function createTauriExportAudioBridge({
 					`Export scene tracks unavailable for audio mixing: ${input.sceneId}`,
 				);
 			}
-			const mediaAssets = await resolveAssets(input.mediaSources);
+			const mediaAssets = await resolveAssets(
+				input.mediaSources,
+				input.document,
+			);
 			const source = await createAudioSource({
 				jobId: input.jobId,
 				tracks: scene.payload.tracks,

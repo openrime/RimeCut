@@ -243,6 +243,7 @@ pub fn run() {
                 commands::gpu_set_analysis_luma,
                 commands::gpu_reset_program_resources,
                 commands::gpu_release_session_resources,
+                commands::gpu_drain_native_publications,
                 commands::gpu_has_surface,
                 commands::gpu_render_frame_surface,
                 commands::gpu_position_surface,
@@ -285,6 +286,7 @@ pub fn run() {
                 headless::headless_register_worker_providers,
                 headless::headless_complete_worker_provider,
                 headless::headless_complete_export_audio,
+                headless::headless_complete_export_frame,
             ];
             move |invoke| {
                 if invoke.message.command() == "headless_open_session" {

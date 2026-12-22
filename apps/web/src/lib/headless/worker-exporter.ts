@@ -14,6 +14,7 @@ import {
 	initializeGpu,
 } from "rimecut-wasm";
 import type { ExportFormat, ExportQuality } from "@/lib/export";
+import { calculateExportDimensions } from "@/lib/export/dimensions";
 import { createStreamingExportDestination } from "@/lib/export/streaming-output";
 import type { StreamingExportOutput } from "@/lib/export/streaming-output";
 import { createPageExportAudioSource } from "./export-audio";
@@ -168,10 +169,20 @@ export async function resolveWorkerExportSettings({
 		typeof config.resolutionHeight === "number"
 			? config.resolutionHeight
 			: settings.height;
-	const aspect = settings.width / settings.height;
+	const targetSize =
+		typeof config.width === "number" &&
+		typeof config.height === "number" &&
+		config.width > 0 &&
+		config.height > 0
+			? { width: config.width, height: config.height }
+			: calculateExportDimensions({
+					resolutionHeight,
+					renderWidth: settings.width,
+					renderHeight: settings.height,
+				});
 	const exportCanvasSize = await resolveEncoderSize({
-		width: Math.round((resolutionHeight * aspect) / 2) * 2,
-		height: resolutionHeight,
+		width: targetSize.width,
+		height: targetSize.height,
 		format,
 	});
 	return {

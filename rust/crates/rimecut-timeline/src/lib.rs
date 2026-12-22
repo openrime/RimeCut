@@ -74,9 +74,9 @@ pub use effect_domain::validate_payload as validate_effect_edit_payload;
 pub use element_edit::{apply_raw_element_edit, validate_element_edit_payload};
 pub use export_plan::{
     build_export_plan, export_audio_windows, export_frame_time, resolve_export_bitrate,
-    resolve_export_codec, ticks_to_micros, ExportAudioWindow, ExportBitrateRequest,
-    ExportFrameRate, ExportPlan, ExportPlanError, ExportPlanRequest, ExportQuality,
-    ExportTailFrame, ExportVideoCodec,
+    resolve_export_codec, resolve_export_dimensions, ticks_to_micros, ExportAudioWindow,
+    ExportBitrateRequest, ExportDimensions, ExportDimensionsRequest, ExportFrameRate, ExportPlan,
+    ExportPlanError, ExportPlanRequest, ExportQuality, ExportTailFrame, ExportVideoCodec,
 };
 pub use frame::{build_frame_descriptor, FrameBuildError};
 pub use group_resize::{

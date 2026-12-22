@@ -406,7 +406,9 @@ class FeatureRegistry {
 				if (!capabilities?.decode.available)
 					throw new Error("decode backend is unavailable");
 				await this.providerLockSink({ preference });
-				router.confirmDecodeSelection(preference, capabilities);
+				const activeCapabilities =
+					(await router.get(preference)?.capabilities()) ?? capabilities;
+				router.confirmDecodeSelection(preference, activeCapabilities);
 				this.rebuildProviders();
 				return true;
 			} catch (error) {

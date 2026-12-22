@@ -73,7 +73,7 @@ Standalone plugin GPU programs (`onProgramPass: true`) and compute plugin shader
 
 PreparedSceneFrame.release() is idempotent and releases only this frame's immutable nested snapshot, not cached decoded frames.
 Consumers release in finally after submission/encoding/capture; preparation failures also reclaim snapshots already accepted.
-`scene-frame-host.ts` HostSceneResources creates a namespace per renderer/Session.
+`scene-frame-host.ts` `HostSceneResources` creates a namespace per renderer/Session and accepts explicit optional `videoCache` and `compositor` overrides (used by Tauri native export's `NativeExportVideoCache` and `NativeCompositor` without mutating global `compositorHost`), forwarding `nativeGpu: true` in `RenderPrepareContext` when targeting a native GPU compositor. `portable-frame.ts` treats `mask-shape` entries with `shape === "pixelmask"` or `matteTextureId` as host-uploaded textures rather than Rust shape recipes.
 Exact capture owns a surface-scoped decoder owner; non-exact preview reads the timeline session.
 Readback is cached per surface; a surface drained first must not consume another's feedback.
 dispose() immediately rejects new prepare calls but queues teardown asynchronously; callers needing to wait use whenDisposed().
@@ -100,7 +100,7 @@ A closed, hidden, out-of-range, or exporting panel withdraws demand. A seek inva
 `canvas-renderer.ts` awaits compositor initialization before plugin capture and records resourceEpoch.
 Ordinary renderPrepared returns unpresented on an old epoch; renderPreparedExport does not perform the same WeakMap check.
 Feedback is dispatched once per prepared identity: false means dropped, and rejected rendering is not falsely reported as displayed.
-`compositor/compositor-host.ts` defaults to WASM; install/reset only swaps instances and does not automatically release or increment epoch.
+`compositor/compositor-host.ts` defaults to WASM; install/reset only swaps instances and does not automatically release or increment epoch, and export paths inject their target compositor explicitly into `HostSceneResources` rather than overriding this global preview singleton. `RendererManager` forwards the effective `encoderConfig.backend` (`"native"`, or `"web"` when WebCodecs is selected or required for audio muxing on `audioMux === false` native encoders).
 Explicit releaseSessionResources(expectedOwner) ignores a mismatched owner, coalesces concurrent releases, and increments epoch.
 It notifies surface dispose first, then invalidateAndWait, then releases captured owners; initialization waits for that release.
 `compositor/wasm-compositor.ts` repeatedly drains present queue, tracked operations, and independent bitmap tails.

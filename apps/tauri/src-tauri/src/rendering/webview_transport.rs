@@ -60,6 +60,8 @@ struct TextureVtable {
     set_timestamp: unsafe extern "system" fn(*mut c_void, u64) -> HRESULT,
 }
 
+const ENVIRONMENT12_IID: GUID = GUID::from_u128(0x96c27a45_f142_4873_80ad_9d0cd899b2b9);
+
 struct PreviewStream {
     textures: Vec<IUnknown>,
     _start_handler: IUnknown,
@@ -231,6 +233,51 @@ thread_local! {
 }
 static NEXT_STREAM: AtomicU64 = AtomicU64::new(1);
 
+/// Queries WebView2's `RenderAdapterLUID` via `ICoreWebView2ExperimentalEnvironment12`
+/// before host `GpuContext` creation so hybrid iGPU+dGPU machines bind the single
+/// host DX12 runtime to the exact adapter WebView2 renders on (zero-copy TextureStream).
+pub(super) async fn query_webview_adapter_luid(window: &tauri::WebviewWindow) -> Option<u64> {
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    if window
+        .with_webview(move |webview| {
+            let luid = (|| -> Option<u64> {
+                let environment: IUnknown = webview.environment().cast().ok()?;
+                let mut raw = std::ptr::null_mut();
+                // SAFETY: `environment` is the live WebView2 environment on its
+                // owning UI thread; successful QI transfers one COM reference.
+                unsafe {
+                    (Interface::vtable(&environment).QueryInterface)(
+                        Interface::as_raw(&environment),
+                        &ENVIRONMENT12_IID,
+                        &mut raw,
+                    )
+                }
+                .ok()
+                .ok()?;
+                if raw.is_null() {
+                    return None;
+                }
+                // SAFETY: successful QueryInterface returned one owned IUnknown.
+                let env12 = unsafe { IUnknown::from_raw(raw) };
+                let raw_env12 = Interface::as_raw(&env12);
+                // SAFETY: `env12` was queried with `ENVIRONMENT12_IID` on this UI thread.
+                let vtable = unsafe { &**(raw_env12 as *const *const Environment12Vtable) };
+                let mut adapter_luid = 0u64;
+                // SAFETY: `raw_env12` and `&mut adapter_luid` remain valid for the call.
+                unsafe { (vtable.adapter_luid)(raw_env12, &mut adapter_luid) }
+                    .ok()
+                    .ok()?;
+                (adapter_luid != 0).then_some(adapter_luid)
+            })();
+            let _ = sender.send(luid);
+        })
+        .is_err()
+    {
+        return None;
+    }
+    receiver.await.ok().flatten()
+}
+
 pub(super) fn initialize(
     environment: &IUnknown,
     origin: &str,
@@ -254,8 +301,14 @@ pub(super) fn initialize(
         .ok()
         .map_err(|error| error.to_string())?;
 
-    if context.d3d12_adapter_luid() != Some(luid) {
-        return Err("host and WebView render adapters differ".into());
+    let host_luid = context.d3d12_adapter_luid();
+    if host_luid != Some(luid) {
+        return Err(format!(
+            "host and WebView render adapters differ (host={}, webview=0x{luid:016X})",
+            host_luid
+                .map(|id| format!("0x{id:016X}"))
+                .unwrap_or_else(|| "none".into()),
+        ));
     }
     // SAFETY: wrap the existing host device/queue. The UI-thread probe retains
     // the D3D11 wrapper; no second independent GPU context is created.
@@ -462,6 +515,30 @@ pub(super) fn close(stream_id: &str) {
     });
 }
 
+/// Fast UI-thread readiness check run BEFORE acquiring `state.gpu.lock()` and
+/// BEFORE `drain_windows_publications`. Prevents first-frame lazy DX12 shader
+/// compilation on the UI thread from starving WebView2's `StartRequested` COM
+/// callback and tripping the presenter's start deadline.
+pub(super) fn check_ready_before_render(
+    epoch: u64,
+    stream_id: &str,
+) -> Result<Option<serde_json::Value>, String> {
+    poll_completions()?;
+    PREVIEW_STREAM.with(|current| {
+        let current = current.borrow();
+        let stream = current.as_ref().ok_or("native preview stream is closed")?;
+        if stream.stream_id != stream_id || stream.epoch != epoch {
+            return Err("native preview stream belongs to a retired GPU session".into());
+        }
+        if !stream.started.load(Ordering::Acquire) {
+            return Ok(Some(
+                serde_json::json!({ "ready": false, "starting": true }),
+            ));
+        }
+        Ok(None)
+    })
+}
+
 pub(super) fn present_frame(
     runtime: &mut RenderRuntime,
     epoch: u64,
@@ -474,7 +551,7 @@ pub(super) fn present_frame(
         let mut current = current.borrow_mut();
         let stream = current.as_mut().ok_or("native preview stream is closed")?;
         if stream.stream_id != stream_id || stream.epoch != epoch { return Err("native preview stream belongs to a retired GPU session".into()); }
-        if !stream.started.load(Ordering::Acquire) { return Ok(serde_json::json!({"ready": false})); }
+        if !stream.started.load(Ordering::Acquire) { return Ok(serde_json::json!({"ready": false, "starting": true})); }
         if frame.width == 0 || frame.height == 0 || sequence == 0 { return Err("invalid native preview frame".into()); }
         let width = frame.width.checked_add(1).ok_or("preview width overflow")? & !1;
         let height = frame.height.checked_add(1).ok_or("preview height overflow")? & !1;
@@ -510,40 +587,130 @@ pub(super) fn present_frame(
             }
             let write = SharedTextureWrite::acquire(&output)?;
             let interop: ID3D11On12Device2 = stream._device.cast().map_err(|e| e.to_string())?;
-            let hal = runtime.context.device().as_hal::<gpu::wgpu::hal::dx12::Api>().ok_or("host is not DX12")?;
-            hal.raw_device().GetDeviceRemovedReason().map_err(|e| format!("native preview device unavailable before render: {e}"))?;
-            if stream.input_target.as_ref().is_none_or(|(w,h,_,_)| *w != width || *h != height) {
-                let mut input=None;
-                stream._device.CreateTexture2D(&D3D11_TEXTURE2D_DESC {
-                    Width:width, Height:height, MipLevels:1, ArraySize:1, Format:DXGI_FORMAT_B8G8R8A8_UNORM,
-                    SampleDesc:DXGI_SAMPLE_DESC{Count:1,Quality:0}, Usage:D3D11_USAGE_DEFAULT,
-                    BindFlags:(D3D11_BIND_RENDER_TARGET.0|D3D11_BIND_SHADER_RESOURCE.0) as u32,..Default::default()
-                },None,Some(&mut input)).map_err(|e|format!("preview render target: {e}"))?;
-                let input:ID3D11Texture2D=input.ok_or("preview render target missing")?;
-                let raw:ID3D12Resource=interop.UnwrapUnderlyingResource(&input,hal.raw_queue()).map_err(|e|e.to_string())?;
-                let size=gpu::wgpu::Extent3d {width,height,depth_or_array_layers:1};
-                let raw=gpu::wgpu::hal::dx12::Device::texture_from_raw(raw,gpu::wgpu::TextureFormat::Bgra8Unorm,gpu::wgpu::TextureDimension::D2,size,1,1);
-                let target=runtime.context.device().create_texture_from_hal::<gpu::wgpu::hal::dx12::Api>(raw,&gpu::wgpu::TextureDescriptor {
-                    label:Some("native-preview-direct-output"),size,mip_level_count:1,sample_count:1,dimension:gpu::wgpu::TextureDimension::D2,
-                    format:gpu::wgpu::TextureFormat::Bgra8Unorm,usage:gpu::wgpu::TextureUsages::RENDER_ATTACHMENT|gpu::wgpu::TextureUsages::TEXTURE_BINDING,view_formats:&[]
-                });
-                interop.ReturnUnderlyingResource(&input,0,std::ptr::null(),std::ptr::null()).map_err(|e|e.to_string())?;
-                stream.input_target=Some((width,height,input,target));
+            let hal = runtime
+                .context
+                .device()
+                .as_hal::<gpu::wgpu::hal::dx12::Api>()
+                .ok_or("host is not DX12")?;
+            hal.raw_device().GetDeviceRemovedReason().map_err(|e| {
+                format!("native preview device unavailable before render: {e}")
+            })?;
+            if stream
+                .input_target
+                .as_ref()
+                .is_none_or(|(w, h, _, _)| *w != width || *h != height)
+            {
+                let mut input = None;
+                stream
+                    ._device
+                    .CreateTexture2D(
+                        &D3D11_TEXTURE2D_DESC {
+                            Width: width,
+                            Height: height,
+                            MipLevels: 1,
+                            ArraySize: 1,
+                            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                            SampleDesc: DXGI_SAMPLE_DESC {
+                                Count: 1,
+                                Quality: 0,
+                            },
+                            Usage: D3D11_USAGE_DEFAULT,
+                            BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0)
+                                as u32,
+                            ..Default::default()
+                        },
+                        None,
+                        Some(&mut input),
+                    )
+                    .map_err(|e| format!("preview render target: {e}"))?;
+                let input: ID3D11Texture2D = input.ok_or("preview render target missing")?;
+                let raw: ID3D12Resource = interop
+                    .UnwrapUnderlyingResource(&input, hal.raw_queue())
+                    .map_err(|e| e.to_string())?;
+                let size = gpu::wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                };
+                let raw = gpu::wgpu::hal::dx12::Device::texture_from_raw(
+                    raw,
+                    gpu::wgpu::TextureFormat::Bgra8Unorm,
+                    gpu::wgpu::TextureDimension::D2,
+                    size,
+                    1,
+                    1,
+                );
+                let target = runtime
+                    .context
+                    .device()
+                    .create_texture_from_hal::<gpu::wgpu::hal::dx12::Api>(
+                        raw,
+                        &gpu::wgpu::TextureDescriptor {
+                            label: Some("native-preview-direct-output"),
+                            size,
+                            mip_level_count: 1,
+                            sample_count: 1,
+                            dimension: gpu::wgpu::TextureDimension::D2,
+                            format: gpu::wgpu::TextureFormat::Bgra8Unorm,
+                            usage: gpu::wgpu::TextureUsages::RENDER_ATTACHMENT
+                                | gpu::wgpu::TextureUsages::TEXTURE_BINDING,
+                            view_formats: &[],
+                        },
+                    );
+                interop
+                    .ReturnUnderlyingResource(&input, 0, std::ptr::null(), std::ptr::null())
+                    .map_err(|e| e.to_string())?;
+                stream.input_target = Some((width, height, input, target));
             }
-            let (_,_,input,scene)=stream.input_target.as_ref().ok_or("missing preview render target")?;
-            let _:ID3D12Resource=interop.UnwrapUnderlyingResource(input,hal.raw_queue()).map_err(|e|e.to_string())?;
-            hal.raw_device().GetDeviceRemovedReason().map_err(|e| format!("native preview device unavailable after checkout: {e}"))?;
-            let commands = runtime.compositor.encode_frame_into_texture(&runtime.context, frame,scene).map_err(|e|e.to_string())?;
-            let mut release = runtime.context.device().create_command_encoder(&gpu::wgpu::CommandEncoderDescriptor::default());
-            release.transition_resources(std::iter::empty(), std::iter::once(gpu::wgpu::TextureTransition { texture: scene, selector: None, state: gpu::wgpu::TextureUses::PRESENT }));
+            let (_, _, input, scene) = stream
+                .input_target
+                .as_ref()
+                .ok_or("missing preview render target")?;
+            let _: ID3D12Resource = interop
+                .UnwrapUnderlyingResource(input, hal.raw_queue())
+                .map_err(|e| e.to_string())?;
+            hal.raw_device().GetDeviceRemovedReason().map_err(|e| {
+                format!("native preview device unavailable after checkout: {e}")
+            })?;
+            let commands = runtime
+                .compositor
+                .encode_frame_into_texture(&runtime.context, frame, scene)
+                .map_err(|e| e.to_string())?;
+            let mut release = runtime
+                .context
+                .device()
+                .create_command_encoder(&gpu::wgpu::CommandEncoderDescriptor::default());
+            release.transition_resources(
+                std::iter::empty(),
+                std::iter::once(gpu::wgpu::TextureTransition {
+                    texture: scene,
+                    selector: None,
+                    state: gpu::wgpu::TextureUses::PRESENT,
+                }),
+            );
             runtime.context.queue().submit([commands, release.finish()]);
             if stream.render_fence.is_none() {
-                stream.render_fence=Some(hal.raw_device().CreateFence(0,D3D12_FENCE_FLAG_NONE).map_err(|e|e.to_string())?);
+                stream.render_fence = Some(
+                    hal.raw_device()
+                        .CreateFence(0, D3D12_FENCE_FLAG_NONE)
+                        .map_err(|e| e.to_string())?,
+                );
             }
-            let fence=stream.render_fence.as_ref().ok_or("preview render fence missing")?;
-            hal.raw_queue().Signal(fence,sequence).map_err(|e|e.to_string())?;
-            interop.ReturnUnderlyingResource(input,1,&sequence,[Some(fence.clone())].as_ptr()).map_err(|e|e.to_string())?;
-            let converted = stream.processor.as_mut().ok_or("preview converter missing")?.convert(input, &output,sequence as u32);
+            let fence = stream
+                .render_fence
+                .as_ref()
+                .ok_or("preview render fence missing")?;
+            hal.raw_queue()
+                .Signal(fence, sequence)
+                .map_err(|e| e.to_string())?;
+            interop
+                .ReturnUnderlyingResource(input, 1, &sequence, [Some(fence.clone())].as_ptr())
+                .map_err(|e| e.to_string())?;
+            let converted = stream
+                .processor
+                .as_mut()
+                .ok_or("preview converter missing")?
+                .convert(input, &output, sequence as u32);
             converted?;
             (texture_vtable.set_timestamp)(raw_texture, sequence.saturating_mul(16_667)).ok().map_err(|e| e.to_string())?;
             let key=output.as_raw() as usize;
@@ -852,10 +1019,31 @@ mod tests {
                 ];
                 immediate.Unmap(&staging, 0);
                 for (actual, expected) in observed.into_iter().zip([82u8, 41, 145]) {
-                    assert!(actual.abs_diff(expected) <= 3, "{width}x{height}: luma {observed:?}, expected red/blue-right-edge/green-bottom-edge; padding must not stretch or clip the canvas");
+                    assert!(
+                        actual.abs_diff(expected) <= 3,
+                        "{width}x{height}: luma {observed:?}, expected red/blue-right-edge/green-bottom-edge; padding must not stretch or clip the canvas"
+                    );
                 }
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn preferred_luid_context_matches_requested_hardware_adapter() -> Result<(), String> {
+        let default_context =
+            pollster::block_on(gpu::GpuContext::new_native()).map_err(|e| e.to_string())?;
+        let luid = default_context
+            .d3d12_adapter_luid()
+            .ok_or("DX12 adapter LUID unavailable")?;
+        let matched =
+            pollster::block_on(gpu::GpuContext::new_native_with_preferred_luid(Some(luid)))
+                .map_err(|e| e.to_string())?;
+        assert_eq!(matched.d3d12_adapter_luid(), Some(luid));
+        assert!(
+            check_ready_before_render(1, "missing-stream").is_err(),
+            "check_ready_before_render must reject when no stream is open"
+        );
         Ok(())
     }
 }

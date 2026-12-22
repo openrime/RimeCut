@@ -30,6 +30,10 @@ import type {
 	TauriExportAudioBridge,
 	TauriExportAudioLease,
 } from "./native-export-audio";
+import type {
+	TauriExportFrameBridge,
+	TauriExportFrameLease,
+} from "./native-export-frame";
 import { nativeMediaSource } from "./native-media-source";
 
 export type TauriInvoke = <T>(
@@ -157,6 +161,7 @@ export interface TauriHeadlessEngineOptions {
 	readonly listen?: TauriEventListen;
 	readonly publicExportFallback?: TauriPublicExportFallback;
 	readonly exportAudioBridge?: TauriExportAudioBridge;
+	readonly exportFrameBridge?: TauriExportFrameBridge;
 	readonly exportTimers?: TauriExportTimers;
 	readonly capabilityFilter?: (
 		capabilities: readonly CapabilityDescriptor[],
@@ -216,6 +221,7 @@ export class TauriHeadlessEngine implements HeadlessEngine {
 			() => this.sessions.delete(descriptor.sessionId),
 			this.options.publicExportFallback,
 			this.options.exportAudioBridge,
+			this.options.exportFrameBridge,
 			this.options.exportTimers ?? defaultExportTimers,
 		);
 		this.sessions.set(descriptor.sessionId, session);
@@ -252,6 +258,7 @@ class TauriHeadlessSession implements HeadlessSession {
 			| TauriPublicExportFallback
 			| undefined,
 		private readonly exportAudioBridge: TauriExportAudioBridge | undefined,
+		private readonly exportFrameBridge: TauriExportFrameBridge | undefined,
 		private readonly exportTimers: TauriExportTimers,
 	) {
 		this.descriptor = descriptor;
@@ -456,11 +463,14 @@ class TauriHeadlessSession implements HeadlessSession {
 		const wantsHostAudio =
 			request.encoderConfig?.includeAudio === true &&
 			this.exportAudioBridge !== undefined &&
-			(this.exportAudioBridge.shouldBind?.() ?? true);
+			(this.exportAudioBridge.shouldBind?.(request) ?? true);
+		const wantsHostFrame =
+			this.exportFrameBridge !== undefined &&
+			(this.exportFrameBridge.shouldBind?.(request) ?? true);
 		// Bind the document and source descriptors at invocation. A fallback
 		// started later must never substitute a newer revision or source set.
 		const capturedDocument =
-			this.publicExportFallback || wantsHostAudio
+			this.publicExportFallback || wantsHostAudio || wantsHostFrame
 				? invoke<ProjectDocument>("headless_snapshot", { sessionId })
 				: null;
 		if (capturedDocument) void capturedDocument.catch(() => undefined);
@@ -468,10 +478,16 @@ class TauriHeadlessSession implements HeadlessSession {
 			structuredClone(source),
 		);
 		let audioLease: TauriExportAudioLease | null = null;
-		const releaseAudioLease = async (): Promise<void> => {
-			const owned = audioLease;
+		let frameLease: TauriExportFrameLease | null = null;
+		const releaseExportLeases = async (): Promise<void> => {
+			const ownedAudio = audioLease;
+			const ownedFrame = frameLease;
 			audioLease = null;
-			if (owned) await owned.dispose().catch(() => undefined);
+			frameLease = null;
+			await Promise.allSettled([
+				ownedAudio ? ownedAudio.dispose() : Promise.resolve(),
+				ownedFrame ? ownedFrame.dispose() : Promise.resolve(),
+			]);
 		};
 		const stop = (): void => {
 			stopped = true;
@@ -593,33 +609,41 @@ class TauriHeadlessSession implements HeadlessSession {
 			if (resultPromise) return resultPromise;
 			resultPromise = (async () => {
 				try {
-					if (wantsHostAudio && this.exportAudioBridge && capturedDocument) {
+					if ((wantsHostAudio || wantsHostFrame) && capturedDocument) {
 						const doc = await capturedDocument;
-						const sampleRate =
-							typeof request.encoderConfig?.audioSampleRate === "number"
-								? request.encoderConfig.audioSampleRate
-								: doc.timeline.sampleRate;
-						audioLease = await this.exportAudioBridge.open({
-							sessionId,
-							jobId: request.jobId,
-							sceneId: request.sceneId,
-							sampleRate,
-							document: doc,
-							mediaSources,
-						});
+						if (wantsHostFrame && this.exportFrameBridge) {
+							frameLease = await this.exportFrameBridge.open({
+								sessionId,
+								jobId: request.jobId,
+								sceneId: request.sceneId,
+								document: doc,
+								mediaSources,
+							});
+						}
+						if (wantsHostAudio && this.exportAudioBridge) {
+							const sampleRate =
+								typeof request.encoderConfig?.audioSampleRate === "number"
+									? request.encoderConfig.audioSampleRate
+									: doc.timeline.sampleRate;
+							audioLease = await this.exportAudioBridge.open({
+								sessionId,
+								jobId: request.jobId,
+								sceneId: request.sceneId,
+								sampleRate,
+								document: doc,
+								mediaSources,
+							});
+						}
 					}
+					const startArgs: Record<string, unknown> = {
+						sessionId,
+						request,
+					};
+					if (audioLease) startArgs.hostAudioChannels = audioLease.channels;
+					if (frameLease) startArgs.hostFrameBridge = true;
 					status = await invoke<ExportJobStatus>(
 						"headless_export_start",
-						audioLease
-							? {
-									sessionId,
-									request,
-									hostAudioChannels: audioLease.channels,
-								}
-							: {
-									sessionId,
-									request,
-								},
+						startArgs,
 					);
 					nativeStarted = true;
 					if (cancelRequested)
@@ -631,7 +655,7 @@ class TauriHeadlessSession implements HeadlessSession {
 						jobId: request.jobId,
 					});
 					if (result.status === "failed" && isPublicWebFallback(result.error)) {
-						await releaseAudioLease();
+						await releaseExportLeases();
 						return await runPublicFallback();
 					}
 					notify({
@@ -657,13 +681,13 @@ class TauriHeadlessSession implements HeadlessSession {
 						});
 					return nativeResult;
 				} catch (error) {
-					await releaseAudioLease();
+					await releaseExportLeases();
 					if (isPublicWebFallback(error) && this.publicExportFallback)
 						return await runPublicFallback();
 					publishFailure(error);
 					throw error;
 				} finally {
-					await releaseAudioLease();
+					await releaseExportLeases();
 					stop();
 				}
 			})();

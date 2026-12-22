@@ -91,6 +91,23 @@ pub enum ExportVideoCodec {
     Hevc,
 }
 
+/// Input to [`resolve_export_dimensions`].
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ExportDimensionsRequest {
+    pub resolution_height: u32,
+    pub render_width: u32,
+    pub render_height: u32,
+}
+
+/// Even-aligned output dimensions resolved by [`resolve_export_dimensions`].
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportDimensions {
+    pub width: u32,
+    pub height: u32,
+}
+
 /// Input to [`resolve_export_bitrate`].
 ///
 /// Width and height stay floating point to mirror the TypeScript caller's
@@ -340,6 +357,38 @@ pub fn resolve_export_bitrate(request: &ExportBitrateRequest) -> u64 {
     rounded.max(MIN_VIDEO_BITRATE) as u64
 }
 
+/// Resolve even-aligned export dimensions for a preset `resolutionHeight` and
+/// canvas aspect ratio (`renderWidth / renderHeight`).
+///
+/// For canvases wider than 16:9 (such as 2:1 panoramic or 21:9 ultrawide),
+/// anchor the standard 16:9 preset width (`round_even(resolutionHeight * 16 / 9)`,
+/// i.e. 1280/1920/2560/3840/7680) and divide by the canvas aspect ratio so 4K
+/// 2:1 resolves to `3840x1920` and 8K 2:1 resolves to `7680x3840` within
+/// hardware encoder width ceilings. Standard 16:9 and narrower/portrait
+/// canvases keep the height-fixed formula.
+pub fn resolve_export_dimensions(request: &ExportDimensionsRequest) -> ExportDimensions {
+    let preset_height = request.resolution_height.max(2);
+    let render_width = request.render_width.max(1);
+    let render_height = request.render_height.max(1);
+    if u64::from(render_width) * 9 > u64::from(render_height) * 16 {
+        let standard_width = (f64::from(preset_height) * 16.0 / 9.0 / 2.0).round() * 2.0;
+        let width = (standard_width as u32).max(2) & !1;
+        let scaled_height =
+            (f64::from(width) * f64::from(render_height) / f64::from(render_width) / 2.0).round()
+                * 2.0;
+        let height = (scaled_height as u32).max(2) & !1;
+        ExportDimensions { width, height }
+    } else {
+        let height = preset_height & !1;
+        let scaled_width =
+            (f64::from(preset_height) * f64::from(render_width) / f64::from(render_height) / 2.0)
+                .round()
+                * 2.0;
+        let width = (scaled_width as u32).max(2) & !1;
+        ExportDimensions { width, height }
+    }
+}
+
 /// Map an export container format to the video codec it carries.
 ///
 /// `"mp4"` carries AVC and `"mp4-hevc"` carries HEVC; other containers are
@@ -494,5 +543,41 @@ mod tests {
             r#"{"payloadVersion":1,"durationTicks":0,"fps":{"numerator":30,"denominator":1},"unexpected":true}"#, 
         )
         .is_err());
+    }
+
+    #[test]
+    fn panoramic_wide_export_dimensions_anchor_standard_width() {
+        let cases = [
+            // 2:1 panoramic canvas: anchor standard 16:9 width and divide by aspect.
+            (720, 3840, 1920, 1280, 640),
+            (1080, 3840, 1920, 1920, 960),
+            (1440, 3840, 1920, 2560, 1280),
+            (2160, 7680, 3840, 3840, 1920),
+            (4320, 7680, 3840, 7680, 3840),
+            // 21:9 ultrawide canvas.
+            (2160, 2560, 1080, 3840, 1620),
+            (4320, 2560, 1080, 7680, 3240),
+            // 16:9 and narrower/portrait canvases retain height-fixed dimensions.
+            (1080, 1920, 1080, 1920, 1080),
+            (2160, 1920, 1080, 3840, 2160),
+            (4320, 1920, 1080, 7680, 4320),
+            (1080, 1440, 1080, 1440, 1080),
+            (1080, 1080, 1080, 1080, 1080),
+            (1080, 1080, 1920, 608, 1080),
+        ];
+        for (resolution_height, render_width, render_height, expected_w, expected_h) in cases {
+            assert_eq!(
+                resolve_export_dimensions(&ExportDimensionsRequest {
+                    resolution_height,
+                    render_width,
+                    render_height,
+                }),
+                ExportDimensions {
+                    width: expected_w,
+                    height: expected_h,
+                },
+                "preset={resolution_height} canvas={render_width}x{render_height}"
+            );
+        }
     }
 }

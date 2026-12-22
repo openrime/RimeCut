@@ -12,6 +12,7 @@ import { downloadBlob } from "@/utils/browser";
 import { preparePixelMaskAssets } from "@/lib/pixelmask/prepare";
 import { EXPORT_SAMPLE_RATE } from "@/lib/media/audio";
 import { calculateTotalDuration } from "@/lib/timeline";
+import { featureRegistry } from "@/lib/plugins/registry";
 import { getMainScene } from "@/lib/scenes";
 import { TICKS_PER_SECOND } from "@/lib/wasm";
 import { projectTimelineScenePayloads } from "./headless-project-adapter";
@@ -388,7 +389,18 @@ export class RendererManager {
 		};
 		const height = options.resolutionHeight ?? settings.height;
 		const jobId = `export-${crypto.randomUUID()}`;
-		const locator = `${document.projectId}/${jobId}.${options.format}`;
+		const extension = options.format === "mp4-hevc" ? "mp4" : options.format;
+		const outputKey = `${jobId}.${extension}`;
+		const locator = `${document.projectId}/${outputKey}`;
+		const encodeState = featureRegistry
+			.getCodecBackendRouter()
+			.getSnapshot().encode;
+		const encodeBackend =
+			encodeState.selected === "native" &&
+			options.includeAudio === true &&
+			encodeState.capabilities?.encode.audioMux === false
+				? "web"
+				: (encodeState.selected ?? undefined);
 		const request = {
 			sessionId: session.describe().sessionId,
 			jobId,
@@ -409,6 +421,7 @@ export class RendererManager {
 				includeAudio: options.includeAudio === true,
 				resolutionHeight: height,
 				audioSampleRate: EXPORT_SAMPLE_RATE,
+				...(encodeBackend ? { backend: encodeBackend } : {}),
 			},
 		};
 		const job = session.export(request);
@@ -438,9 +451,7 @@ export class RendererManager {
 					error: result.error?.message,
 				};
 			}
-			const file = await new OPFSAdapter(document.projectId).get(
-				`${jobId}.${options.format}`,
-			);
+			const file = await new OPFSAdapter(document.projectId).get(outputKey);
 			if (!file || file.size !== result.output?.byteLength) {
 				return {
 					success: false,
@@ -456,7 +467,7 @@ export class RendererManager {
 			return {
 				success: true,
 				output: {
-					filename: `${activeProject.metadata.name}${options.sceneId === undefined ? "" : `-${capturedScene.name}`}.${options.format === "mp4-hevc" ? "mp4" : options.format}`,
+					filename: `${activeProject.metadata.name}${options.sceneId === undefined ? "" : `-${capturedScene.name}`}.${extension}`,
 					mimeType: result.output.mimeType,
 					byteLength: () => outputSize,
 					toBlob: async () => {
@@ -470,9 +481,7 @@ export class RendererManager {
 					},
 					discard: async () => {
 						outputFile = null;
-						await new OPFSAdapter(document.projectId).remove(
-							`${jobId}.${options.format}`,
-						);
+						await new OPFSAdapter(document.projectId).remove(outputKey);
 					},
 				},
 			};
@@ -486,9 +495,7 @@ export class RendererManager {
 			try {
 				subscription.unsubscribe();
 				if (!retainOutput)
-					await new OPFSAdapter(document.projectId).remove(
-						`${jobId}.${options.format}`,
-					);
+					await new OPFSAdapter(document.projectId).remove(outputKey);
 			} finally {
 				this._isExporting = false;
 			}

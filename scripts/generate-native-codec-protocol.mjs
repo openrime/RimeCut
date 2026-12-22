@@ -143,9 +143,14 @@ function rustType(spec) {
 
 function rustField(field, spec) {
 	let value = rustType(spec);
-	if (typeof spec === "object" && spec.optional && !value.startsWith("Option<"))
-		value = `Option<${value}>`;
-	return `    pub ${rustFieldName(field)}: ${value},`;
+	const isOptional = typeof spec === "object" && spec.optional === true;
+	const isNullable = typeof spec === "object" && spec.nullable === true;
+	if (isOptional && !value.startsWith("Option<")) value = `Option<${value}>`;
+	const attrs =
+		isOptional && !isNullable
+			? '    #[serde(default, skip_serializing_if = "Option::is_none")]\n'
+			: "";
+	return `${attrs}    pub ${rustFieldName(field)}: ${value},`;
 }
 
 function collectNamedTypes(spec, into) {
@@ -184,7 +189,7 @@ function rustBindings() {
 	const commands = Object.entries(schema.commands).filter(
 		([, definition]) => definition.platform === undefined,
 	);
-	const referenced = new Set();
+	const referenced = new Set(schema.rustExportTypes ?? []);
 	const payloads = [];
 	for (const [command, definition] of commands) {
 		if (definition.payload) {

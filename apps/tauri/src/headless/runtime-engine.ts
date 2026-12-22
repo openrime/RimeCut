@@ -17,6 +17,7 @@ import {
 } from "./provider-runtime";
 import { createPublicExportFallback } from "./public-export-fallback";
 import { createTauriExportAudioBridge } from "./native-export-audio";
+import { createTauriExportFrameBridge } from "./native-export-frame";
 import { createRelayHost } from "./relay-host";
 import { invokeNative, invokeNativeBinary } from "../tauri/native-plugin";
 import { getCurrentPlatform } from "@/lib/plugins/platform";
@@ -120,7 +121,8 @@ export async function createRuntimeEngine(): Promise<RuntimeEngineLease> {
 			(message) => handler(message.payload),
 			event.startsWith("rimecut:headless:worker-provider:") ||
 				event.startsWith("rimecut:headless:worker-open:") ||
-				event.startsWith("rimecut:headless:export-audio:")
+				event.startsWith("rimecut:headless:export-audio:") ||
+				event.startsWith("rimecut:headless:export-frame:")
 				? { target: { kind: "Webview", label: getCurrentWebview().label } }
 				: undefined,
 		);
@@ -144,6 +146,12 @@ export async function createRuntimeEngine(): Promise<RuntimeEngineLease> {
 					exportAudioBridge: createTauriExportAudioBridge({
 						invokeRaw: invokeCommand,
 						listen,
+					}),
+					exportFrameBridge: createTauriExportFrameBridge({
+						invokeRaw: invokeCommand,
+						invokeNative,
+						listen,
+						nativeCompositor,
 					}),
 				}),
 		);

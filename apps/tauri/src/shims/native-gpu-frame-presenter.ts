@@ -19,7 +19,15 @@ interface OpenStream {
 	epoch: number;
 }
 
-const PRESENT_BACKPRESSURE_TIMEOUT_MS = 250;
+const STREAM_START_TIMEOUT_MS = 5_000;
+const PRESENT_BACKPRESSURE_TIMEOUT_MS = 1_500;
+const STREAM_START_POLL_INTERVAL_MS = 4;
+const BACKPRESSURE_POLL_INTERVAL_MS = 1;
+
+export interface NativeGpuFramePresenterOptions {
+	readonly startTimeoutMs?: number;
+	readonly backpressureTimeoutMs?: number;
+}
 
 interface PendingPresentation {
 	stream: OpenStream;
@@ -49,16 +57,23 @@ export class NativeGpuFramePresenter {
 	private configuredSize: string | null = null;
 	private failure: unknown = null;
 	private preparing: Promise<void> | null = null;
+	private submitTail: Promise<void> = Promise.resolve();
+	private readonly startTimeoutMs: number;
+	private readonly backpressureTimeoutMs: number;
 
 	constructor(
 		readonly canvas: HTMLCanvasElement,
 		private readonly device: GPUDevice,
 		private readonly invokeCommand: typeof invoke,
+		options?: NativeGpuFramePresenterOptions,
 	) {
 		const context = canvas.getContext("webgpu");
 		if (!context)
 			throw new Error("native GPU preview requires a WebGPU canvas");
 		this.context = context;
+		this.startTimeoutMs = options?.startTimeoutMs ?? STREAM_START_TIMEOUT_MS;
+		this.backpressureTimeoutMs =
+			options?.backpressureTimeoutMs ?? PRESENT_BACKPRESSURE_TIMEOUT_MS;
 	}
 
 	static supported(): boolean {
@@ -139,6 +154,24 @@ export class NativeGpuFramePresenter {
 		onSubmitted?: () => void,
 	): Promise<boolean> {
 		if (this.disposed) return false;
+		// Serialize stream lifecycle + submission against DIRECT_RENDER_CONCURRENCY
+		// so a size change or initial open cannot close a sibling in-flight submit
+		// or signal D3D12 fences out of order, while browser delivery stays async.
+		const run = this.submitTail.then(() =>
+			this.presentSerialized(frame, onSubmitted),
+		);
+		this.submitTail = run.then(
+			() => undefined,
+			() => undefined,
+		);
+		return run;
+	}
+
+	private async presentSerialized(
+		frame: FrameDescriptor,
+		onSubmitted?: () => void,
+	): Promise<boolean> {
+		if (this.disposed) return false;
 		if (this.failure) throw this.failure;
 		if (this.disposed) return false;
 		const size = `${frame.width}x${frame.height}`;
@@ -149,13 +182,17 @@ export class NativeGpuFramePresenter {
 		const streamReady = this.streamReady;
 		if (!stream || !streamReady || this.disposed) return false;
 		const sequence = ++this.sequence;
-		// WebCodecs keeps decode and presentation decoupled. A native TextureStream
-		// ring that cannot admit a slot must therefore fail over promptly instead
-		// of holding the render queue behind an unbounded browser/GPU wait.
-		const deadline = performance.now() + PRESENT_BACKPRESSURE_TIMEOUT_MS;
+		// WebCodecs keeps decode and presentation decoupled. Allow enough budget
+		// for WebView2's cold StartRequested handshake (especially on heavy 8K
+		// dual-track media), while still failing over instead of stalling forever
+		// if the presentation ring stops returning slots.
+		const startDeadline = performance.now() + this.startTimeoutMs;
+		let backpressureDeadline: number | null = null;
 		while (!this.disposed && this.stream === stream) {
 			const result = await this.invokeCommand<{
 				ready: boolean;
+				starting?: boolean;
+				backpressure?: boolean;
 				sequence?: number;
 				epoch?: number;
 			}>("gpu_preview_stream_present", {
@@ -171,12 +208,25 @@ export class NativeGpuFramePresenter {
 				this.startDeliveryPump();
 				return true;
 			}
-			if (performance.now() >= deadline) {
-				throw new Error(
-					`native preview ring remained unavailable for ${PRESENT_BACKPRESSURE_TIMEOUT_MS}ms`,
-				);
+			const now = performance.now();
+			if (result.starting) {
+				if (now >= startDeadline) {
+					throw new Error(
+						`native preview stream did not start within ${this.startTimeoutMs}ms`,
+					);
+				}
+			} else {
+				backpressureDeadline ??= now + this.backpressureTimeoutMs;
+				if (now >= backpressureDeadline) {
+					throw new Error(
+						`native preview ring remained unavailable for ${this.backpressureTimeoutMs}ms`,
+					);
+				}
 			}
-			await new Promise<void>((resolve) => setTimeout(resolve, 1));
+			const pollIntervalMs = result.starting
+				? STREAM_START_POLL_INTERVAL_MS
+				: BACKPRESSURE_POLL_INTERVAL_MS;
+			await new Promise<void>((resolve) => setTimeout(resolve, pollIntervalMs));
 		}
 		return false;
 	}
@@ -283,6 +333,7 @@ export class NativeGpuFramePresenter {
 
 	async dispose(): Promise<void> {
 		this.disposed = true;
+		await this.submitTail.catch(() => undefined);
 		await this.preparing?.catch(() => undefined);
 		await this.closeStream();
 		this.context.unconfigure();

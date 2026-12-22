@@ -49,6 +49,7 @@ use rimecut_timeline::{
 use serde_json::{json, Map, Value};
 
 use super::export_audio::ExportAudioBridge;
+use super::export_frame::ExportFrameBridge;
 use crate::native_plugins::NativePluginRegistry;
 use crate::rendering::state::RenderState;
 
@@ -97,6 +98,7 @@ pub(super) struct NativeExportHost {
     render_state: Arc<Mutex<Option<RenderState>>>,
     media_sources: Arc<Mutex<HashMap<String, MediaSourceDescriptor>>>,
     audio_bridge: Arc<ExportAudioBridge>,
+    frame_bridge: Arc<ExportFrameBridge>,
     /// App-owned, export-only staging root. A `pool` destination is encoded
     /// here and then committed to browser OPFS by the transport; this is not a
     /// second media store.
@@ -110,12 +112,17 @@ impl NativeExportHost {
             render_state: Arc::new(Mutex::new(None)),
             media_sources: Arc::new(Mutex::new(HashMap::new())),
             audio_bridge: Arc::new(ExportAudioBridge::default()),
+            frame_bridge: Arc::new(ExportFrameBridge::default()),
             stage_root: Arc::new(Mutex::new(None)),
         }
     }
 
     pub(super) fn audio_bridge(&self) -> Arc<ExportAudioBridge> {
         self.audio_bridge.clone()
+    }
+
+    pub(super) fn frame_bridge(&self) -> Arc<ExportFrameBridge> {
+        self.frame_bridge.clone()
     }
 
     pub(super) fn attach_stage_root(&self, root: std::path::PathBuf) {
@@ -210,56 +217,77 @@ pub(super) fn factory(
     native_provider_id: &'static str,
 ) -> rimecut_headless::ExportJobDriverFactory {
     Arc::new(move |request, plan, snapshot| {
+        let strict_native = request
+            .encoder_config
+            .as_ref()
+            .and_then(|config| config.get("backend"))
+            .and_then(Value::as_str)
+            == Some("native");
+        let enforce_backend_policy = |error: EngineError| -> EngineError {
+            enforce_strict_native_policy(error, strict_native)
+        };
         let host_audio_channels = host.audio_bridge.channels_for_job(&request.job_id);
-        let config = Arc::new(resolve_native_export_config_with_options(
-            request,
-            plan,
-            snapshot,
-            native_provider_id,
-            host.stage_root().as_deref(),
-            host_audio_channels,
-            cfg!(target_os = "ios"),
-        )?);
+        let config = Arc::new(
+            resolve_native_export_config_with_options(
+                request,
+                plan,
+                snapshot,
+                native_provider_id,
+                host.stage_root().as_deref(),
+                host_audio_channels,
+                cfg!(target_os = "ios"),
+            )
+            .map_err(enforce_backend_policy)?,
+        );
         // Bind the session's media descriptors now. The host map is mutable
         // (`close_media`/`dispose` remove entries) but a submitted job must
         // keep the exact inputs the caller opened.
         let sources = host.capture_session_sources(&request.session_id);
         let registry = host.registry().ok_or_else(|| {
-            provider_unavailable(
+            enforce_backend_policy(provider_unavailable(
                 "native export requires the loaded native-codec plugin registry",
                 "runtime.media.codec/v1",
                 Some(native_provider_id),
-            )
+            ))
         })?;
         if config.include_audio {
             if let Some(static_caps) = registry.static_capabilities(NATIVE_CODEC_PLUGIN_ID) {
-                if static_caps
-                    .get("encode")
-                    .and_then(|encode| encode.get("audioMux"))
+                let encode = static_caps.get("encode");
+                // Only reject static `audioMux: false` when the static descriptor
+                // already advertises encode as available (e.g. Android). Platforms
+                // that probe hardware MFT availability at runtime (Windows) keep
+                // static `encode.available: false` and validate `audioMux` against
+                // live `codec_capabilities` in `NativeExportIo::begin`.
+                if encode
+                    .and_then(|encode| encode.get("available"))
                     .and_then(Value::as_bool)
-                    == Some(false)
+                    == Some(true)
+                    && encode
+                        .and_then(|encode| encode.get("audioMux"))
+                        .and_then(Value::as_bool)
+                        == Some(false)
                 {
-                    return Err(provider_unavailable(
+                    return Err(enforce_backend_policy(provider_unavailable(
                         "native codec does not support audio muxing",
                         "runtime.media.codec/v1",
                         Some(native_provider_id),
-                    ));
+                    )));
                 }
             }
         }
         let render_state = host.render_state().ok_or_else(|| {
-            provider_unavailable(
+            enforce_backend_policy(provider_unavailable(
                 "native export requires the shell RenderState to be attached",
                 "runtime.gpu.device/v1",
                 Some(native_provider_id),
-            )
+            ))
         })?;
         if render_state.gpu.lock().is_none() {
-            return Err(provider_unavailable(
+            return Err(enforce_backend_policy(provider_unavailable(
                 "native export GPU has not been initialized",
                 "runtime.gpu.device/v1",
                 Some(native_provider_id),
-            ));
+            )));
         }
         let io = Arc::new(NativeExportIo::new(
             config.clone(),
@@ -267,6 +295,7 @@ pub(super) fn factory(
             registry,
             render_state,
             host.audio_bridge(),
+            host.frame_bridge(),
         ));
         Ok(Arc::new(NativeExportDriver::new(config, io)) as Arc<dyn AsyncExportJobDriver>)
     })
@@ -280,6 +309,26 @@ pub(super) fn is_public_web_fallback(error: &EngineError) -> bool {
     error.detail.get("fallback").and_then(Value::as_str) == Some(PUBLIC_WEB_FALLBACK)
 }
 
+/// Explicit `encoderConfig.backend === "native"` requests must fail closed
+/// instead of silently falling back to the slow public WebCodecs pipeline.
+fn enforce_strict_native_policy(mut error: EngineError, strict_native: bool) -> EngineError {
+    if strict_native {
+        error.detail.remove("fallback");
+        error.detail.remove("preserveSessionProviders");
+    }
+    error
+}
+
+/// True when an explicit `backend: "web"` encode selection requested `public-web`
+/// routing without mutating the session's live decode codec/GPU providers.
+pub(super) fn should_preserve_session_providers(error: &EngineError) -> bool {
+    error
+        .detail
+        .get("preserveSessionProviders")
+        .and_then(Value::as_bool)
+        == Some(true)
+}
+
 #[derive(Debug, Clone)]
 pub(super) struct NativeExportConfig {
     pub request: ExportJobRequest,
@@ -290,6 +339,12 @@ pub(super) struct NativeExportConfig {
     pub media: HashMap<String, SceneFrameMedia>,
     pub media_is_video: HashMap<String, bool>,
     panoramic_media_ids: HashSet<String>,
+    /// True when the user explicitly selected `encoderConfig.backend === "native"`;
+    /// failures fail closed with diagnostics and never silently emit `public-web`.
+    pub strict_native_backend: bool,
+    /// Precomputed once per job from the immutable scene snapshot so scenes that
+    /// require host plugin preparation skip redundant Rust `build_scene_frame` work.
+    pub uses_host_frame_preparation: bool,
     pub width: u32,
     pub height: u32,
     pub position_scale: f64,
@@ -384,32 +439,45 @@ pub(super) fn resolve_native_export_config_with_options(
         )
     })?;
 
-    let codec_provider =
-        selected_provider(&document, "runtime.media.codec/v1").ok_or_else(|| {
-            provider_unavailable(
-                "export codec provider is not selected",
-                "runtime.media.codec/v1",
-                None,
-            )
-        })?;
-    let gpu_provider = selected_provider(&document, "runtime.gpu.device/v1").ok_or_else(|| {
-        provider_unavailable(
-            "export GPU provider is not selected",
-            "runtime.gpu.device/v1",
-            None,
-        )
-    })?;
-    if codec_provider != native_provider_id || gpu_provider != native_provider_id {
+    let config = request.encoder_config.as_ref().and_then(Value::as_object);
+    let requested_backend = config
+        .and_then(|config| config.get("backend"))
+        .and_then(Value::as_str);
+    if requested_backend == Some("web") {
         return Err(provider_unavailable(
-            "the selected codec/GPU provider pair is not the native runtime; the native driver cannot encode this request",
+            "export requested the public Web encoder backend",
             "runtime.media.codec/v1",
             Some(native_provider_id),
         )
-        .with_detail("codecProvider", codec_provider)
-        .with_detail("gpuProvider", gpu_provider));
+        .with_detail("preserveSessionProviders", true));
     }
-
-    let config = request.encoder_config.as_ref().and_then(Value::as_object);
+    if requested_backend != Some("native") {
+        let codec_provider =
+            selected_provider(&document, "runtime.media.codec/v1").ok_or_else(|| {
+                provider_unavailable(
+                    "export codec provider is not selected",
+                    "runtime.media.codec/v1",
+                    None,
+                )
+            })?;
+        let gpu_provider =
+            selected_provider(&document, "runtime.gpu.device/v1").ok_or_else(|| {
+                provider_unavailable(
+                    "export GPU provider is not selected",
+                    "runtime.gpu.device/v1",
+                    None,
+                )
+            })?;
+        if codec_provider != native_provider_id || gpu_provider != native_provider_id {
+            return Err(provider_unavailable(
+                "the selected codec/GPU provider pair is not the native runtime; the native driver cannot encode this request",
+                "runtime.media.codec/v1",
+                Some(native_provider_id),
+            )
+            .with_detail("codecProvider", codec_provider)
+            .with_detail("gpuProvider", gpu_provider));
+        }
+    }
     let render_width = document
         .render_settings
         .as_ref()
@@ -650,18 +718,27 @@ pub(super) fn resolve_native_export_config_with_options(
         ));
     }
 
+    let background = document
+        .render_settings
+        .as_ref()
+        .map(|settings| settings.background.clone());
+    let uses_host_frame_preparation = scene_requires_host_frame_preparation(
+        &scene.payload,
+        background.as_ref(),
+        &panoramic_media_ids,
+    );
+
     Ok(NativeExportConfig {
         request: request.clone(),
         plan: plan.clone(),
         provider_id: native_provider_id.to_owned(),
         scene_payload: scene.payload.clone(),
-        background: document
-            .render_settings
-            .as_ref()
-            .map(|settings| settings.background.clone()),
+        background,
         media,
         media_is_video,
         panoramic_media_ids,
+        strict_native_backend: requested_backend == Some("native"),
+        uses_host_frame_preparation,
         width,
         height,
         position_scale,
@@ -763,11 +840,13 @@ fn export_dimensions(
         .and_then(|config| json_u32(config.get("resolutionHeight")))
         .unwrap_or(render_height)
         .max(2);
-    let aspect = f64::from(render_width) / f64::from(render_height);
-    let scaled_width = (f64::from(resolution_height) * aspect / 2.0).round() * 2.0;
-    let width = (scaled_width as u32).max(2) & !1;
-    let height = resolution_height & !1;
-    Ok((width, height))
+    let resolved =
+        rimecut_timeline::resolve_export_dimensions(&rimecut_timeline::ExportDimensionsRequest {
+            resolution_height,
+            render_width,
+            render_height,
+        });
+    Ok((resolved.width, resolved.height))
 }
 
 fn json_u32(value: Option<&Value>) -> Option<u32> {
@@ -921,6 +1000,23 @@ pub(super) trait NativeExportSink: Send + Sync {
         textures: &'a [SceneFrameTexture],
         frame: &'a mut FrameDescriptor,
     ) -> BoxedFuture<'a, ()>;
+    fn supports_host_frame_preparation(&self) -> bool {
+        false
+    }
+    fn prepare_host_frame<'a>(
+        &'a self,
+        _index: i64,
+        _ticks: i64,
+        _pts_us: i64,
+    ) -> BoxedFuture<'a, Value> {
+        Box::pin(async move {
+            Err(EngineError::new(
+                EngineErrorCode::HostUnsupported,
+                "native export host frame bridge is not bound",
+            )
+            .with_detail("fallback", PUBLIC_WEB_FALLBACK))
+        })
+    }
     fn release<'a>(&'a self) -> BoxedFuture<'a, ()>;
 }
 
@@ -1060,6 +1156,10 @@ impl NativeResourceMaterializer {
             decoded_textures: Mutex::new(HashMap::new()),
             uploaded: Mutex::new(HashMap::new()),
         }
+    }
+
+    fn render_state(&self) -> &RenderState {
+        &self.render_state
     }
 
     fn media_key(&self, media_id: &str) -> String {
@@ -1774,9 +1874,12 @@ struct NativeExportIo {
     resources: NativeResourceMaterializer,
     codec: NativeCodecClient,
     audio_bridge: Option<Arc<ExportAudioBridge>>,
+    frame_bridge: Option<Arc<ExportFrameBridge>>,
     encoder_started: AtomicBool,
     frame_textures: Mutex<HashSet<String>>,
     frame_media_occurrences: Mutex<HashSet<String>>,
+    portable_textures: Mutex<HashSet<String>>,
+    frame_portable_textures: Mutex<HashSet<String>>,
 }
 
 impl NativeExportIo {
@@ -1786,13 +1889,15 @@ impl NativeExportIo {
         registry: Arc<NativePluginRegistry>,
         render_state: RenderState,
         audio_bridge: Arc<ExportAudioBridge>,
+        frame_bridge: Arc<ExportFrameBridge>,
     ) -> Self {
-        Self::with_codec_and_audio(
+        Self::with_codec_and_bridges(
             config,
             sources,
             NativeCodecClient::Registry(registry),
             render_state,
             Some(audio_bridge),
+            Some(frame_bridge),
         )
     }
 
@@ -1803,15 +1908,27 @@ impl NativeExportIo {
         codec: NativeCodecClient,
         render_state: RenderState,
     ) -> Self {
-        Self::with_codec_and_audio(config, sources, codec, render_state, None)
+        Self::with_codec_and_bridges(config, sources, codec, render_state, None, None)
     }
 
+    #[cfg(test)]
     fn with_codec_and_audio(
         config: Arc<NativeExportConfig>,
         sources: HashMap<String, MediaSourceDescriptor>,
         codec: NativeCodecClient,
         render_state: RenderState,
         audio_bridge: Option<Arc<ExportAudioBridge>>,
+    ) -> Self {
+        Self::with_codec_and_bridges(config, sources, codec, render_state, audio_bridge, None)
+    }
+
+    fn with_codec_and_bridges(
+        config: Arc<NativeExportConfig>,
+        sources: HashMap<String, MediaSourceDescriptor>,
+        codec: NativeCodecClient,
+        render_state: RenderState,
+        audio_bridge: Option<Arc<ExportAudioBridge>>,
+        frame_bridge: Option<Arc<ExportFrameBridge>>,
     ) -> Self {
         let resources = NativeResourceMaterializer::with_codec(
             MediaSourceCatalog::Captured(sources),
@@ -1827,14 +1944,49 @@ impl NativeExportIo {
             resources,
             codec,
             audio_bridge,
+            frame_bridge,
             encoder_started: AtomicBool::new(false),
             frame_textures: Mutex::new(HashSet::new()),
             frame_media_occurrences: Mutex::new(HashSet::new()),
+            portable_textures: Mutex::new(HashSet::new()),
+            frame_portable_textures: Mutex::new(HashSet::new()),
+        }
+    }
+
+    fn release_portable_textures(&self) {
+        let ids: Vec<String> = self.portable_textures.lock().drain().collect();
+        self.frame_portable_textures.lock().clear();
+        if !ids.is_empty() {
+            self.resources
+                .render_state()
+                .release_textures(ids.iter().map(String::as_str));
+        }
+    }
+
+    fn purge_unused_portable_textures(&self) {
+        let keep = self.frame_portable_textures.lock().clone();
+        let stale: Vec<String> = {
+            let mut uploaded = self.portable_textures.lock();
+            let stale: Vec<String> = uploaded
+                .iter()
+                .filter(|id| !keep.contains(*id))
+                .cloned()
+                .collect();
+            for id in &stale {
+                uploaded.remove(id);
+            }
+            stale
+        };
+        if !stale.is_empty() {
+            self.resources
+                .render_state()
+                .release_textures(stale.iter().map(String::as_str));
         }
     }
 
     fn release_textures(&self) {
         self.resources.release_textures();
+        self.release_portable_textures();
     }
 
     async fn close_open_media(&self) {
@@ -1945,6 +2097,29 @@ impl NativeExportSink for NativeExportIo {
                 )
                 .with_detail("fallback", PUBLIC_WEB_FALLBACK));
             }
+            if let Some(dim) = encode
+                .get("maxDimensions")
+                .and_then(|dims| dims.get(config.codec.as_str()))
+            {
+                let max_w = json_u32(dim.get("width"));
+                let max_h = json_u32(dim.get("height"));
+                if let (Some(max_w), Some(max_h)) = (max_w, max_h) {
+                    if config.width > max_w || config.height > max_h {
+                        return Err(EngineError::new(
+                            EngineErrorCode::HostUnsupported,
+                            format!(
+                                "native {} encoder supports at most {}x{}, requested {}x{}",
+                                config.codec, max_w, max_h, config.width, config.height
+                            ),
+                        )
+                        .with_detail("codec", config.codec.clone())
+                        .with_detail("maxWidth", max_w)
+                        .with_detail("maxHeight", max_h)
+                        .with_detail("width", config.width)
+                        .with_detail("height", config.height));
+                    }
+                }
+            }
             if config.include_audio {
                 if self.audio_bridge.is_none() {
                     return Err(missing_native_audio_source());
@@ -2010,6 +2185,7 @@ impl NativeExportSink for NativeExportIo {
             // long multi-cut exports.
             let keep = self.frame_textures.lock().clone();
             self.resources.purge_unused(&keep);
+            self.purge_unused_portable_textures();
             let keep_media = self.frame_media_occurrences.lock().clone();
             self.resources.purge_unused_media(&keep_media).await;
             Ok(())
@@ -2146,7 +2322,57 @@ impl NativeExportSink for NativeExportIo {
             keep.extend(report.ephemeral);
             *self.frame_textures.lock() = keep;
             *self.frame_media_occurrences.lock() = report.media_occurrences;
+            self.frame_portable_textures.lock().clear();
             Ok(())
+        })
+    }
+
+    fn supports_host_frame_preparation(&self) -> bool {
+        self.frame_bridge
+            .as_ref()
+            .is_some_and(|bridge| bridge.is_bound(&self.config.request.job_id))
+    }
+
+    fn prepare_host_frame<'a>(
+        &'a self,
+        index: i64,
+        ticks: i64,
+        pts_us: i64,
+    ) -> BoxedFuture<'a, Value> {
+        Box::pin(async move {
+            let Some(bridge) = self.frame_bridge.as_ref() else {
+                return Err(EngineError::new(
+                    EngineErrorCode::HostUnsupported,
+                    "native export host frame bridge is not bound",
+                )
+                .with_detail("fallback", PUBLIC_WEB_FALLBACK));
+            };
+            let payload = bridge
+                .request_frame(
+                    &self.config.request.session_id,
+                    &self.config.request.job_id,
+                    index,
+                    ticks,
+                    pts_us,
+                    self.config.width,
+                    self.config.height,
+                    self.config.position_scale,
+                )
+                .await?;
+            let (frame, uploaded_ids) =
+                super::materialize_portable_frame_tracked(self.resources.render_state(), &payload)?;
+            self.resources.drain_pending_publications()?;
+            let keep: HashSet<String> = uploaded_ids.into_iter().collect();
+            self.portable_textures.lock().extend(keep.iter().cloned());
+            *self.frame_portable_textures.lock() = keep;
+            self.frame_textures.lock().clear();
+            self.frame_media_occurrences.lock().clear();
+            serde_json::to_value(&frame).map_err(|error| {
+                EngineError::new(
+                    EngineErrorCode::ExportFailed,
+                    format!("failed to serialize host-prepared frame {index}: {error}"),
+                )
+            })
         })
     }
 
@@ -2224,6 +2450,128 @@ fn reject_missing_panorama_provider(
         }
     }
     Ok(())
+}
+
+fn reject_missing_gyro_provider(textures: &[SceneFrameTexture]) -> Result<(), EngineError> {
+    for texture in textures {
+        if let Some(child) = &texture.scene {
+            reject_missing_gyro_provider(&child.textures)?;
+        }
+        if texture.kind == "video"
+            && texture.params.get("gyro.enabled").and_then(Value::as_bool) == Some(true)
+        {
+            return Err(EngineError::new(
+                EngineErrorCode::HostUnsupported,
+                "native export requires a host gyro stabilization provider for the active clip",
+            )
+            .with_detail("diagnosticCode", "missing-gyro-provider")
+            .with_detail("occurrenceId", texture.occurrence_id.clone())
+            .with_detail("fallback", PUBLIC_WEB_FALLBACK));
+        }
+    }
+    Ok(())
+}
+
+fn textures_need_host_materialization(textures: &[SceneFrameTexture]) -> bool {
+    for texture in textures {
+        if let Some(child) = &texture.scene {
+            if reject_visual_diagnostics(&child.diagnostics).is_err()
+                || textures_need_host_materialization(&child.textures)
+            {
+                return true;
+            }
+        }
+        if matches!(texture.kind.as_str(), "gauge" | "sticker" | "pixelmask") {
+            return true;
+        }
+        if let Some(recipe) = texture.recipe.as_ref().and_then(Value::as_object) {
+            if recipe.get("shape").and_then(Value::as_str) == Some("pixelmask")
+                || recipe.contains_key("matteTextureId")
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn scene_elements_require_host_frame_preparation(
+    value: &Value,
+    panoramic_media_ids: &HashSet<String>,
+) -> bool {
+    match value {
+        Value::Array(items) => items
+            .iter()
+            .any(|item| scene_elements_require_host_frame_preparation(item, panoramic_media_ids)),
+        Value::Object(map) => {
+            if let Some(kind) = map.get("type").and_then(Value::as_str) {
+                if matches!(kind, "gauge" | "sticker" | "pixelmask" | "scene") {
+                    return true;
+                }
+                if matches!(kind, "video" | "image")
+                    && map
+                        .get("mediaId")
+                        .and_then(Value::as_str)
+                        .is_some_and(|id| panoramic_media_ids.contains(id))
+                {
+                    return true;
+                }
+            }
+            if let Some(params) = map.get("params").and_then(Value::as_object) {
+                if params.get("gyro.enabled").and_then(Value::as_bool) == Some(true) {
+                    return true;
+                }
+                if matches!(
+                    params.get("panorama.mode").and_then(Value::as_str),
+                    Some("little-planet" | "erp" | "avm")
+                ) {
+                    return true;
+                }
+            }
+            for key in ["effects", "effectGroups", "masks"] {
+                if map
+                    .get(key)
+                    .and_then(Value::as_array)
+                    .is_some_and(|arr| !arr.is_empty())
+                {
+                    return true;
+                }
+            }
+            if map.get("mask").is_some_and(|mask| !mask.is_null()) {
+                return true;
+            }
+            map.values().any(|child| {
+                matches!(child, Value::Object(_) | Value::Array(_))
+                    && scene_elements_require_host_frame_preparation(child, panoramic_media_ids)
+            })
+        }
+        _ => false,
+    }
+}
+
+fn scene_requires_host_frame_preparation(
+    scene_payload: &Value,
+    background: Option<&Value>,
+    panoramic_media_ids: &HashSet<String>,
+) -> bool {
+    if background
+        .and_then(|bg| bg.get("type"))
+        .and_then(Value::as_str)
+        == Some("blur")
+    {
+        return true;
+    }
+    scene_elements_require_host_frame_preparation(scene_payload, panoramic_media_ids)
+}
+
+fn needs_host_frame_preparation(
+    output: &rimecut_timeline::scene_frame::SceneFrameOutput,
+    panoramic_media_ids: &HashSet<String>,
+) -> bool {
+    reject_visual_diagnostics(&output.diagnostics).is_err()
+        || reject_missing_panorama_provider(&output.textures, panoramic_media_ids).is_err()
+        || reject_missing_gyro_provider(&output.textures).is_err()
+        || textures_need_host_materialization(&output.textures)
 }
 
 fn rewrite_texture_ids(frame: &mut FrameDescriptor, aliases: &HashMap<String, String>) {
@@ -2337,7 +2685,9 @@ impl AsyncExportJobDriver for NativeExportDriver {
                     "native export driver was initialized twice",
                 ));
             }
-            self.io.begin(&self.config).await?;
+            self.io.begin(&self.config).await.map_err(|error| {
+                enforce_strict_native_policy(error, self.config.strict_native_backend)
+            })?;
             Ok(ExportStepResult::bytes(0))
         })
     }
@@ -2351,47 +2701,65 @@ impl AsyncExportJobDriver for NativeExportDriver {
             if self.cancel_requested.load(Ordering::Acquire) {
                 return Err(self.cancelled());
             }
-            match step {
+            let strict = self.config.strict_native_backend;
+            let result: Result<ExportStepResult, EngineError> = match step {
                 ExportStep::Frame {
                     index,
                     ticks,
                     pts_us,
                     ..
                 } => {
-                    let time = ticks;
-                    let request = SceneFrameRequest {
-                        payload: self.config.scene_payload.clone(),
-                        time,
-                        width: self.config.width,
-                        height: self.config.height,
-                        position_scale: self.config.position_scale,
-                        background: self.config.background.clone(),
-                        media: self.config.media.clone(),
-                        contributions: json!({}),
-                    };
-                    let output = build_scene_frame(&request).map_err(|error| {
-                        EngineError::new(
-                            EngineErrorCode::ExportFailed,
-                            format!("Rust scene frame build failed at tick {time}: {error}"),
-                        )
-                        .with_detail("ticks", time)
-                    })?;
-                    reject_visual_diagnostics(&output.diagnostics)?;
-                    reject_missing_panorama_provider(
-                        &output.textures,
-                        &self.config.panoramic_media_ids,
-                    )?;
-                    let mut frame = output.frame;
-                    self.io.materialize(&output.textures, &mut frame).await?;
-                    let value = serde_json::to_value(&frame).map_err(|error| {
-                        EngineError::new(
-                            EngineErrorCode::ExportFailed,
-                            format!("failed to serialize frame {index}: {error}"),
-                        )
-                    })?;
                     let timestamp_secs = pts_us as f64 / 1_000_000.0;
-                    self.io.feed(value, timestamp_secs).await?;
-                    Ok(ExportStepResult::bytes(0))
+                    if self.config.uses_host_frame_preparation
+                        && self.io.supports_host_frame_preparation()
+                    {
+                        let value = self.io.prepare_host_frame(index, ticks, pts_us).await?;
+                        self.io.feed(value, timestamp_secs).await?;
+                        Ok(ExportStepResult::bytes(0))
+                    } else {
+                        let time = ticks;
+                        let request = SceneFrameRequest {
+                            payload: self.config.scene_payload.clone(),
+                            time,
+                            width: self.config.width,
+                            height: self.config.height,
+                            position_scale: self.config.position_scale,
+                            background: self.config.background.clone(),
+                            media: self.config.media.clone(),
+                            contributions: json!({}),
+                        };
+                        let output = build_scene_frame(&request).map_err(|error| {
+                            EngineError::new(
+                                EngineErrorCode::ExportFailed,
+                                format!("Rust scene frame build failed at tick {time}: {error}"),
+                            )
+                            .with_detail("ticks", time)
+                        })?;
+                        if needs_host_frame_preparation(&output, &self.config.panoramic_media_ids)
+                            && self.io.supports_host_frame_preparation()
+                        {
+                            let value = self.io.prepare_host_frame(index, ticks, pts_us).await?;
+                            self.io.feed(value, timestamp_secs).await?;
+                            Ok(ExportStepResult::bytes(0))
+                        } else {
+                            reject_visual_diagnostics(&output.diagnostics)?;
+                            reject_missing_panorama_provider(
+                                &output.textures,
+                                &self.config.panoramic_media_ids,
+                            )?;
+                            reject_missing_gyro_provider(&output.textures)?;
+                            let mut frame = output.frame;
+                            self.io.materialize(&output.textures, &mut frame).await?;
+                            let value = serde_json::to_value(&frame).map_err(|error| {
+                                EngineError::new(
+                                    EngineErrorCode::ExportFailed,
+                                    format!("failed to serialize frame {index}: {error}"),
+                                )
+                            })?;
+                            self.io.feed(value, timestamp_secs).await?;
+                            Ok(ExportStepResult::bytes(0))
+                        }
+                    }
                 }
                 ExportStep::AudioWindow {
                     start_sample,
@@ -2400,14 +2768,18 @@ impl AsyncExportJobDriver for NativeExportDriver {
                     ..
                 } => {
                     if !self.config.include_audio {
-                        return Err(missing_native_audio_source());
+                        return Err(enforce_strict_native_policy(
+                            missing_native_audio_source(),
+                            strict,
+                        ));
                     }
                     self.io
                         .feed_audio(start_sample, sample_count, sample_rate)
                         .await?;
                     Ok(ExportStepResult::bytes(0))
                 }
-            }
+            };
+            result.map_err(|error| enforce_strict_native_policy(error, strict))
         })
     }
 
@@ -4522,5 +4894,274 @@ mod tests {
                 && payload["magic"] == Value::String("RCA1".into())
                 && payload["byteLength"] == Value::from(20 + 4 * 2 * 4)
         }));
+    }
+
+    #[test]
+    fn explicit_web_backend_falls_back_preserving_session_providers() {
+        let mut request = request_at(MediaSourceKind::NativePath, None);
+        if let Some(cfg) = request
+            .encoder_config
+            .as_mut()
+            .and_then(Value::as_object_mut)
+        {
+            cfg.insert("backend".into(), Value::String("web".into()));
+        }
+        let snapshot = document_json("unused", false);
+        let error = resolve_native_export_config_with_options(
+            &request,
+            &plan(2),
+            &snapshot,
+            "org.rimecut.native-windows",
+            None,
+            None,
+            false,
+        )
+        .expect_err("explicit web backend must defer to public Web export");
+        assert!(is_public_web_fallback(&error));
+        assert!(should_preserve_session_providers(&error));
+    }
+
+    #[test]
+    fn explicit_native_backend_allows_native_export_with_web_decode_session() {
+        let mut request = request_at(MediaSourceKind::NativePath, None);
+        if let Some(cfg) = request
+            .encoder_config
+            .as_mut()
+            .and_then(Value::as_object_mut)
+        {
+            cfg.remove("width");
+            cfg.remove("height");
+            cfg.insert("backend".into(), Value::String("native".into()));
+            cfg.insert("resolutionHeight".into(), Value::from(2160));
+        }
+        let mut snapshot = document_json("unused", false);
+        snapshot["providers"] = json!({
+            "runtime.media.codec/v1": {
+                "providerId": "org.rimecut.web-codecs",
+                "capabilityVersion": "v1"
+            },
+            "runtime.gpu.device/v1": {
+                "providerId": "org.rimecut.web-gpu",
+                "capabilityVersion": "v1"
+            }
+        });
+        snapshot["renderSettings"]["width"] = json!(3840);
+        snapshot["renderSettings"]["height"] = json!(1920);
+        let config = resolve_native_export_config_with_options(
+            &request,
+            &plan(2),
+            &snapshot,
+            "org.rimecut.native-windows",
+            None,
+            None,
+            false,
+        )
+        .expect("explicit native encode backend succeeds while decode stays Web");
+        assert_eq!((config.width, config.height), (3840, 1920));
+    }
+
+    #[tokio::test]
+    async fn panoramic_scene_uses_host_frame_bridge_instead_of_public_web_fallback() {
+        let mut request = request_at(MediaSourceKind::NativePath, None);
+        if let Some(cfg) = request
+            .encoder_config
+            .as_mut()
+            .and_then(Value::as_object_mut)
+        {
+            cfg.remove("width");
+            cfg.remove("height");
+            cfg.insert("resolutionHeight".into(), Value::from(2160));
+            cfg.insert("backend".into(), Value::from("native"));
+        }
+        let mut snapshot = document_json("unused", false);
+        snapshot["renderSettings"]["width"] = json!(3840);
+        snapshot["renderSettings"]["height"] = json!(1920);
+        snapshot["media"] = json!([{
+            "mediaId": "pano-clip",
+            "descriptorVersion": 1,
+            "metadata": {
+                "type": "video",
+                "width": 3840,
+                "height": 3840,
+                "panoramic": {
+                    "projection": "fisheye",
+                    "needsStitching": true
+                }
+            }
+        }]);
+        snapshot["scenes"][0]["payload"]["tracks"]["main"]["elements"] = json!([{
+            "id": "el-pano",
+            "type": "video",
+            "mediaId": "pano-clip",
+            "startTime": 0,
+            "duration": 120_000,
+            "trimStart": 0,
+            "trimEnd": 0,
+            "params": {
+                "panorama.mode": "erp",
+                "panorama.stitchMode": "direct"
+            }
+        }]);
+        let export_plan = plan(1);
+        let config = Arc::new(
+            resolve_native_export_config_with_options(
+                &request,
+                &export_plan,
+                &snapshot,
+                "org.rimecut.native-windows",
+                None,
+                None,
+                false,
+            )
+            .expect("resolve panoramic export config"),
+        );
+        let frame_bridge = Arc::new(ExportFrameBridge::default());
+        let bridge_cb = frame_bridge.clone();
+        let host_requests = Arc::new(Mutex::new(Vec::<(i64, u32, u32)>::new()));
+        let host_requests_cb = host_requests.clone();
+        frame_bridge
+            .bind(
+                config.request.session_id.clone(),
+                config.request.job_id.clone(),
+                Arc::new(move |req| {
+                    let bridge = bridge_cb.clone();
+                    let recorded = host_requests_cb.clone();
+                    Box::pin(async move {
+                        recorded
+                            .lock()
+                            .push((req.frame_index, req.width, req.height));
+                        bridge.complete(
+                            &req.session_id,
+                            &req.job_id,
+                            &req.request_id,
+                            Ok(json!({
+                                "frame": {
+                                    "width": req.width,
+                                    "height": req.height,
+                                    "clear": { "color": [0.0, 0.0, 0.0, 1.0] },
+                                    "items": [],
+                                    "time": 0.0,
+                                    "frameIndex": req.frame_index
+                                },
+                                "textures": []
+                            })),
+                        )
+                    })
+                }),
+            )
+            .expect("bind frame bridge");
+        let fed_frames = Arc::new(Mutex::new(Vec::<Value>::new()));
+        let fed_frames_cb = fed_frames.clone();
+        let io = Arc::new(NativeExportIo::with_codec_and_bridges(
+            config.clone(),
+            HashMap::new(),
+            NativeCodecClient::Test(Arc::new(move |command, payload| match command {
+                "codec_capabilities" => Ok(json!({
+                    "encode": {
+                        "available": true,
+                        "codecs": ["h264"],
+                        "containers": ["mp4"],
+                        "audioMux": true
+                    }
+                })),
+                "export_begin" | "export_finish" => Ok(Value::Null),
+                "export_feed_frame" => {
+                    fed_frames_cb.lock().push(payload["frame"].clone());
+                    Ok(Value::Null)
+                }
+                other => Err(format!("unexpected command {other}")),
+            })),
+            crate::rendering::state::RenderState::new(),
+            None,
+            Some(frame_bridge),
+        ));
+        let driver = NativeExportDriver::with_io(config.clone(), io);
+        driver
+            .initialize(&snapshot)
+            .await
+            .expect("initialize panoramic export");
+        driver
+            .drive(
+                ExportStep::Frame {
+                    index: 0,
+                    ticks: 0,
+                    pts_us: 0,
+                    duration_us: 33_333,
+                },
+                &snapshot,
+            )
+            .await
+            .expect("panoramic frame must complete via host frame bridge");
+        assert_eq!(*host_requests.lock(), vec![(0, 3840, 1920)]);
+        assert_eq!(fed_frames.lock().len(), 1);
+        assert_eq!(fed_frames.lock()[0]["width"], 3840);
+        assert_eq!(fed_frames.lock()[0]["height"], 1920);
+        assert!(config.uses_host_frame_preparation);
+        assert!(config.strict_native_backend);
+    }
+
+    #[tokio::test]
+    async fn explicit_native_backend_fails_closed_without_public_web_fallback() {
+        let mut request = request_at(MediaSourceKind::NativePath, None);
+        request.encoder_config = Some(json!({
+            "format": "mp4",
+            "quality": "high",
+            "resolutionHeight": 4320,
+            "backend": "native"
+        }));
+        let mut snapshot = document_json("unused", false);
+        snapshot["renderSettings"]["width"] = json!(7680);
+        snapshot["renderSettings"]["height"] = json!(3840);
+        let export_plan = plan(1);
+        let config = Arc::new(
+            resolve_native_export_config_with_options(
+                &request,
+                &export_plan,
+                &snapshot,
+                "org.rimecut.native-windows",
+                None,
+                None,
+                false,
+            )
+            .expect("resolve explicit native export config"),
+        );
+        assert!(config.strict_native_backend);
+        assert!(!config.uses_host_frame_preparation);
+        assert_eq!((config.width, config.height), (7680, 3840));
+        // Exceeding probed hardware maxDimensions must fail closed without
+        // emitting `fallback: "public-web"`.
+        let io = Arc::new(NativeExportIo::with_codec_and_bridges(
+            config.clone(),
+            HashMap::new(),
+            NativeCodecClient::Test(Arc::new(|command, _| match command {
+                "codec_capabilities" => Ok(json!({
+                    "encode": {
+                        "available": true,
+                        "codecs": ["h264"],
+                        "containers": ["mp4"],
+                        "audioMux": true,
+                        "maxDimensions": { "h264": { "width": 4096, "height": 2304 } }
+                    }
+                })),
+                other => Err(format!("unexpected command {other}")),
+            })),
+            crate::rendering::state::RenderState::new(),
+            None,
+            None,
+        ));
+        let driver = NativeExportDriver::with_io(config.clone(), io);
+        let error = driver
+            .initialize(&snapshot)
+            .await
+            .expect_err("8K H.264 exceeding hardware maxDimensions must reject");
+        assert!(
+            !is_public_web_fallback(&error),
+            "explicit backend=\"native\" must fail closed, not emit public-web fallback: {error:?}"
+        );
+        assert!(
+            error.message.contains("4096x2304") && error.message.contains("7680x3840"),
+            "diagnostic should explain hardware ceiling vs requested dimensions: {}",
+            error.message
+        );
     }
 }

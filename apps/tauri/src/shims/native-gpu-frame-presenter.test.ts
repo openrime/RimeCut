@@ -118,6 +118,169 @@ test("native ring backpressure fails over instead of waiting indefinitely", asyn
 	await presenter.dispose();
 });
 
+test("concurrent present calls with a size change serialize without closing an in-flight submit", async () => {
+	let activeSubmits = 0;
+	let maxConcurrent = 0;
+	let streamClosedDuringSubmit = false;
+	let currentStreamId = 0;
+	let openStreamId: string | null = null;
+	const firstSubmitGate = Promise.withResolvers<void>();
+	const firstSubmitEntered = Promise.withResolvers<void>();
+	const calls: string[] = [];
+	globalValue("chrome", {
+		webview: {
+			getTextureStream(id: string) {
+				calls.push(`request-stream:${id}`);
+				const readable = new ReadableStream<VideoFrame>({
+					start(controller) {
+						controller.enqueue({ close() {} } as unknown as VideoFrame);
+					},
+				});
+				globalValue(
+					"MediaStreamTrackProcessor",
+					class {
+						readable = readable;
+					},
+				);
+				return Promise.resolve({
+					getVideoTracks: () => [{ stop() {} }],
+					getTracks: () => [{ stop() {} }],
+				} as unknown as MediaStream);
+			},
+		},
+	});
+	globalValue("navigator", {
+		gpu: { getPreferredCanvasFormat: () => "bgra8unorm" },
+	});
+	globalValue("GPUTextureUsage", { RENDER_ATTACHMENT: 1, COPY_DST: 2 });
+	const canvas = {
+		width: 0,
+		height: 0,
+		getContext: () => ({
+			configure() {},
+			getCurrentTexture: () => ({}),
+			unconfigure() {},
+		}),
+	} as unknown as HTMLCanvasElement;
+	const device = {
+		queue: {
+			copyExternalImageToTexture() {},
+			onSubmittedWorkDone: () => Promise.resolve(),
+		},
+	} as unknown as GPUDevice;
+	const invokeCommand = (async (
+		command: string,
+		args?: Record<string, unknown>,
+	) => {
+		if (command === "gpu_preview_stream_open") {
+			openStreamId = `stream-${++currentStreamId}`;
+			return { streamId: openStreamId, epoch: 1 };
+		}
+		if (command === "gpu_preview_stream_close") {
+			if (activeSubmits > 0) streamClosedDuringSubmit = true;
+			if (openStreamId === args?.streamId) openStreamId = null;
+			return undefined;
+		}
+		if (command === "gpu_preview_stream_present") {
+			activeSubmits++;
+			maxConcurrent = Math.max(maxConcurrent, activeSubmits);
+			try {
+				if (args?.streamId === "stream-1") {
+					firstSubmitEntered.resolve();
+					await firstSubmitGate.promise;
+				}
+				if (openStreamId !== args?.streamId)
+					throw new Error("native preview stream is closed");
+				return {
+					ready: true,
+					epoch: 1,
+					sequence: args?.sequence as number,
+				};
+			} finally {
+				activeSubmits--;
+			}
+		}
+	}) as typeof invoke;
+
+	const presenter = new NativeGpuFramePresenter(canvas, device, invokeCommand, {
+		startTimeoutMs: 500,
+		backpressureTimeoutMs: 250,
+	});
+	const first = presenter.present({ ...frame, width: 2048, height: 1024 });
+	await firstSubmitEntered.promise;
+	const second = presenter.present({ ...frame, width: 1200, height: 600 });
+	await Promise.resolve();
+	firstSubmitGate.resolve();
+	expect(await first).toBe(true);
+	expect(await second).toBe(true);
+	expect(maxConcurrent).toBe(1);
+	expect(streamClosedDuringSubmit).toBe(false);
+	await presenter.dispose();
+});
+
+test("cold stream startup waits past backpressure budget until StartRequested arrives", async () => {
+	let polls = 0;
+	const readable = new ReadableStream<VideoFrame>({
+		start(controller) {
+			controller.enqueue({ close() {} } as unknown as VideoFrame);
+		},
+	});
+	globalValue("chrome", {
+		webview: {
+			getTextureStream() {
+				return Promise.resolve({
+					getVideoTracks: () => [{ stop() {} }],
+					getTracks: () => [{ stop() {} }],
+				} as unknown as MediaStream);
+			},
+		},
+	});
+	globalValue(
+		"MediaStreamTrackProcessor",
+		class {
+			readable = readable;
+		},
+	);
+	globalValue("navigator", {
+		gpu: { getPreferredCanvasFormat: () => "bgra8unorm" },
+	});
+	globalValue("GPUTextureUsage", { RENDER_ATTACHMENT: 1, COPY_DST: 2 });
+	const canvas = {
+		width: 0,
+		height: 0,
+		getContext: () => ({
+			configure() {},
+			getCurrentTexture: () => ({}),
+			unconfigure() {},
+		}),
+	} as unknown as HTMLCanvasElement;
+	const device = {
+		queue: {
+			copyExternalImageToTexture() {},
+			onSubmittedWorkDone: () => Promise.resolve(),
+		},
+	} as unknown as GPUDevice;
+	const invokeCommand = (async (
+		command: string,
+		args?: Record<string, unknown>,
+	) => {
+		if (command === "gpu_preview_stream_open")
+			return { streamId: "stream", epoch: 1 };
+		if (command === "gpu_preview_stream_present") {
+			polls++;
+			if (polls < 5) return { ready: false, starting: true };
+			return { ready: true, epoch: 1, sequence: args?.sequence as number };
+		}
+	}) as typeof invoke;
+	const presenter = new NativeGpuFramePresenter(canvas, device, invokeCommand, {
+		startTimeoutMs: 500,
+		backpressureTimeoutMs: 5,
+	});
+	expect(await presenter.present(frame)).toBe(true);
+	expect(polls).toBe(5);
+	await presenter.dispose();
+});
+
 test("native source consumption admits prefetch before browser delivery completes", async () => {
 	const { presenter, calls, copyDone, deliver } = harness(true);
 	const submitted = Promise.withResolvers<void>();
