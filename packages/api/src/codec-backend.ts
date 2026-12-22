@@ -14,6 +14,27 @@ export type CodecName = "h264" | "hevc";
 export type DecodeCodecName = CodecName | "prores";
 export type NativeGpuInterop = "metal" | "d3d11" | "ahardwarebuffer" | "none";
 
+export interface CodecDimensions {
+	readonly width: number;
+	readonly height: number;
+}
+
+export type CodecEncodeMaxDimensions = Readonly<
+	Partial<Record<CodecName, CodecDimensions>>
+>;
+
+/**
+ * Spec-level maximum coded dimensions (H.264 Level 5.2 / HEVC Level 6.2)
+ * used only when a native codec plugin does not report hardware-probed
+ * `encode.maxDimensions`.
+ */
+export const SPEC_MAX_ENCODE_DIMENSIONS: Readonly<
+	Record<CodecName, CodecDimensions>
+> = {
+	h264: { width: 4096, height: 2304 },
+	hevc: { width: 8192, height: 4320 },
+};
+
 export const CODEC_ERROR_CODES = [
 	"backend-not-selected",
 	"plugin-not-loaded",
@@ -70,6 +91,7 @@ export interface CodecCapabilities {
 		readonly containers: readonly "mp4"[];
 		readonly audioMux: boolean;
 		readonly gpuInput: boolean;
+		readonly maxDimensions?: CodecEncodeMaxDimensions;
 		readonly path?: string;
 	};
 }

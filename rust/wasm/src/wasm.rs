@@ -308,6 +308,31 @@ pub fn resolve_export_bitrate_json(request_json: &str) -> String {
     .to_string()
 }
 
+/// Resolve even-aligned export dimensions through the shared timeline policy.
+///
+/// `request_json` is `{resolutionHeight,renderWidth,renderHeight}`.
+/// The response is `{"width":W,"height":H}` or `{"error":"..."}`.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen(js_name = resolveExportDimensionsJson)]
+pub fn resolve_export_dimensions_json(request_json: &str) -> String {
+    let request: rimecut_timeline::ExportDimensionsRequest =
+        match serde_json::from_str(request_json) {
+            Ok(request) => request,
+            Err(error) => {
+                return serde_json::json!({
+                    "error": format!("invalid export dimensions request: {error}"),
+                })
+                .to_string();
+            }
+        };
+    let resolved = rimecut_timeline::resolve_export_dimensions(&request);
+    serde_json::json!({
+        "width": resolved.width,
+        "height": resolved.height,
+    })
+    .to_string()
+}
+
 /// Map an export container format to its video codec.
 ///
 /// The response is `{"codec":"avc"|"hevc"}` or `{"error":"..."}`.

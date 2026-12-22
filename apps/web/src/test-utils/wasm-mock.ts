@@ -145,6 +145,8 @@ const wasmStub = () => ({
 		getMovementWasm().buildExportPlanJson(request),
 	resolveExportBitrateJson: (request: string) =>
 		getMovementWasm().resolveExportBitrateJson(request),
+	resolveExportDimensionsJson: (request: string) =>
+		getMovementWasm().resolveExportDimensionsJson(request),
 	resolveExportCodecJson: (format: string) =>
 		getMovementWasm().resolveExportCodecJson(format),
 	maskShapeGeometryJson: (request: string) =>

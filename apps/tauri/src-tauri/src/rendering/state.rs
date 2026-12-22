@@ -239,7 +239,11 @@ impl RenderRuntime {
                 .await
                 .map_err(|e| e.to_string())?
             } else {
-                GpuContext::new_native().await.map_err(|e| e.to_string())?
+                let preferred_luid =
+                    super::webview_transport::query_webview_adapter_luid(_window).await;
+                GpuContext::new_native_with_preferred_luid(preferred_luid)
+                    .await
+                    .map_err(|e| e.to_string())?
             }
             #[cfg(not(target_os = "windows"))]
             {

@@ -72,6 +72,14 @@ function portableTextureRecipeFor(
 		};
 	}
 	if (texture.kind === "rendered" && texture.recipe) {
+		if (
+			texture.recipe.kind === "mask-shape" &&
+			(texture.recipe.shape === "pixelmask" ||
+				(typeof texture.recipe.matteTextureId === "string" &&
+					texture.recipe.matteTextureId.length > 0))
+		) {
+			return null;
+		}
 		if (texture.recipe.kind === "solid-color") {
 			return {
 				id: texture.id,

@@ -49,7 +49,10 @@ import { getGaugeDefinition } from "@/lib/gauge/gauge-catalog";
 import type { FrameContribution } from "./scene-builder";
 import { Canvas2dPreviewCompositor } from "./canvas2d-preview-compositor";
 import { createOffscreenCanvas } from "./canvas-utils";
-import { compositorHost } from "./compositor/compositor-host";
+import {
+	compositorHost,
+	type RendererCompositor,
+} from "./compositor/compositor-host";
 import {
 	namespaceIndependentFrame,
 	scopePassIdentity,
@@ -98,7 +101,10 @@ import {
 	needsPanoramaAnalysisLuma,
 	getRendererVideoCache,
 } from "./video-cache-resolver";
-import type { RendererVideoFrame } from "./video-cache-resolver";
+import type {
+	RendererVideoCache,
+	RendererVideoFrame,
+} from "./video-cache-resolver";
 import { PreviewCaptureQueue } from "./preview-capture-queue";
 import {
 	attachSourceFrames,
@@ -153,6 +159,9 @@ export interface PrepareHostSceneFrameOptions {
 		submission: ProgramPassSubmission,
 		textures?: readonly TextureUploadDescriptor[],
 	) => Promise<readonly FrameReadback[]>;
+	/** Job-scoped video cache override (used by offline native export so it
+	 * decodes into its own isolated GPU sessions without touching preview). */
+	readonly videoCache?: RendererVideoCache;
 }
 
 type SceneTracksSource = {
@@ -379,6 +388,7 @@ async function acquireVideoSample({
 	asset,
 	exact,
 	analysisLuma,
+	videoCache,
 }: {
 	analysisLuma?: boolean;
 	occurrenceId: string;
@@ -387,13 +397,14 @@ async function acquireVideoSample({
 	sourceTime: number | undefined;
 	asset: MediaAsset;
 	exact: boolean;
+	videoCache?: RendererVideoCache;
 }): Promise<DecodedSample | null> {
 	if (sourceTime === undefined) {
 		throw new Error(
 			`Video texture for ${occurrenceId} has no Rust source time (${asset.id})`,
 		);
 	}
-	const cache = getRendererVideoCache();
+	const cache = videoCache ?? getRendererVideoCache();
 	const seconds = tickSeconds(Number(sourceTime));
 	const request = {
 		mediaId: asset.id,
@@ -453,12 +464,14 @@ async function acquireVideoSamples({
 	mediaById,
 	sourceOwner,
 	exact,
+	videoCache,
 }: {
 	metadata: SceneFrameMetadata;
 	mediaById: ReadonlyMap<string, MediaAsset>;
 	/** Surface that consumes these pixels; see `sourceInstanceKey`. */
 	sourceOwner: string;
 	exact: boolean;
+	videoCache?: RendererVideoCache;
 }): Promise<Map<string, DecodedSample>> {
 	const samples = new Map<string, DecodedSample>();
 	const pending: Promise<void>[] = [];
@@ -479,6 +492,7 @@ async function acquireVideoSamples({
 					sourceTime: entry.sourceTime,
 					asset,
 					exact,
+					videoCache,
 					analysisLuma:
 						!exact &&
 						needsPanoramaAnalysisLuma(
@@ -1612,6 +1626,7 @@ async function buildContributions({
 				outputWidth: request.width,
 				outputHeight: request.height,
 				frameIndex,
+				...(options.resources.isNativeGpu ? { nativeGpu: true } : {}),
 				animations: context.animations,
 				resolveParam: context.resolveParam,
 				resolveDiscreteParam: context.resolveDiscreteParam,
@@ -2263,11 +2278,109 @@ export class HostSceneResources {
 	/** Provider teardown enqueued by `dispose`; settles after GPU cleanup. */
 	private teardown: Promise<void> | null = null;
 
-	constructor({ sourceOwner }: { sourceOwner?: string } = {}) {
+	private readonly videoCache?: RendererVideoCache;
+	private readonly targetCompositor?: Pick<
+		RendererCompositor,
+		| "nativeGpu"
+		| "renderIndependent"
+		| "renderIndependentBitmap"
+		| "releaseIndependentNamespace"
+		| "releaseProgramResources"
+	>;
+
+	constructor({
+		sourceOwner,
+		videoCache,
+		compositor,
+	}: {
+		sourceOwner?: string;
+		videoCache?: RendererVideoCache;
+		compositor?: Pick<
+			RendererCompositor,
+			| "nativeGpu"
+			| "renderIndependent"
+			| "renderIndependentBitmap"
+			| "releaseIndependentNamespace"
+			| "releaseProgramResources"
+		>;
+	} = {}) {
 		this.sourceOwner = sourceOwner ?? this.namespace;
+		this.videoCache = videoCache;
+		this.targetCompositor = compositor;
 		// Provider resets name their own namespace; the host needs this
 		// surface's prefix to clear that provider's per-surface resources.
-		compositorHost.registerSurfaceScope(this.namespace);
+		if (!this.targetCompositor) {
+			compositorHost.registerSurfaceScope(this.namespace);
+		}
+	}
+
+	get isNativeGpu(): boolean {
+		return this.targetCompositor
+			? this.targetCompositor.nativeGpu === true
+			: compositorHost.nativeGpu;
+	}
+
+	async renderIndependentScene(
+		frame: FrameDescriptor,
+		textures: TextureUploadDescriptor[],
+		options: { namespace: string; width: number; height: number },
+	): Promise<CanvasImageSource | null> {
+		if (!this.targetCompositor) {
+			return (
+				(await compositorHost.renderIndependentBitmap(
+					frame,
+					textures,
+					options,
+				)) ?? (await compositorHost.renderIndependent(frame, textures))
+			);
+		}
+		const bitmap = await this.targetCompositor.renderIndependentBitmap?.(
+			frame,
+			textures,
+			options,
+		);
+		if (bitmap) return bitmap;
+		const result = await this.targetCompositor.renderIndependent?.(
+			frame,
+			textures,
+		);
+		if (!result) return null;
+		if (!(result instanceof Uint8Array)) return result;
+		const canvas = new OffscreenCanvas(frame.width, frame.height);
+		const context = canvas.getContext("2d");
+		if (!context) return null;
+		const rgba =
+			result.buffer instanceof ArrayBuffer
+				? new Uint8ClampedArray(
+						result.buffer,
+						result.byteOffset,
+						result.byteLength,
+					)
+				: new Uint8ClampedArray(result);
+		context.putImageData(new ImageData(rgba, frame.width, frame.height), 0, 0);
+		return canvas;
+	}
+
+	private releaseScopedIndependentNamespace(namespace: string): void {
+		if (this.targetCompositor) {
+			this.targetCompositor.releaseIndependentNamespace?.(namespace);
+			return;
+		}
+		compositorHost.releaseIndependentNamespace(namespace);
+	}
+
+	private releaseScopedProgramResources(namespace: string): Promise<void> {
+		if (this.targetCompositor) {
+			return Promise.resolve(
+				this.targetCompositor.releaseProgramResources?.(
+					`${this.namespace}${namespace}`,
+				),
+			);
+		}
+		return compositorHost.releaseSurfaceProgramResources(
+			this.namespace,
+			namespace,
+		);
 	}
 
 	assertActive(): void {
@@ -2320,7 +2433,7 @@ export class HostSceneResources {
 		for (const key of this.nestedNamespaces) {
 			if (occurrences.has(key)) continue;
 			this.nestedNamespaces.delete(key);
-			compositorHost.releaseIndependentNamespace(`${this.namespace}${key}:`);
+			this.releaseScopedIndependentNamespace(`${this.namespace}${key}:`);
 		}
 	}
 
@@ -2394,7 +2507,9 @@ export class HostSceneResources {
 			// closes land before the GPU namespaces are deleted.
 			if (this.sourceOwner !== TIMELINE_SOURCE_OWNER) {
 				try {
-					await getRendererVideoCache().releaseSourceOwner?.(this.sourceOwner);
+					await (
+						this.videoCache ?? getRendererVideoCache()
+					).releaseSourceOwner?.(this.sourceOwner);
 				} catch (error) {
 					console.warn(
 						`[scene-frame] surface decoder release failed (${this.namespace}):`,
@@ -2403,7 +2518,9 @@ export class HostSceneResources {
 				}
 			}
 			// Provider state is gone; NOW the surface's GPU namespaces can die.
-			compositorHost.unregisterSurfaceScope(this.namespace);
+			if (!this.targetCompositor) {
+				compositorHost.unregisterSurfaceScope(this.namespace);
+			}
 			try {
 				this.clear();
 			} catch (error) {
@@ -2434,14 +2551,12 @@ export class HostSceneResources {
 			// Release only this surface's copy; a provider reset must not drop a
 			// sibling surface's band atlas, and this path never invalidates the
 			// shared preview frame cache.
-			void compositorHost
-				.releaseSurfaceProgramResources(this.namespace, namespace)
-				.catch((error) => {
-					console.warn(
-						`[scene-frame] surface program resource release failed (${namespace}):`,
-						error,
-					);
-				});
+			void this.releaseScopedProgramResources(namespace).catch((error) => {
+				console.warn(
+					`[scene-frame] surface program resource release failed (${namespace}):`,
+					error,
+				);
+			});
 		}
 		this.programNamespaces.clear();
 		for (const surface of this.canvas2dSurfaces.values()) {
@@ -2450,7 +2565,7 @@ export class HostSceneResources {
 		}
 		this.canvas2dSurfaces.clear();
 		for (const occurrenceId of this.nestedNamespaces) {
-			compositorHost.releaseIndependentNamespace(
+			this.releaseScopedIndependentNamespace(
 				`${this.namespace}${occurrenceId}:`,
 			);
 		}
@@ -2458,7 +2573,7 @@ export class HostSceneResources {
 		this.reportedDiagnostics.clear();
 		this.gaugePreviousStates.clear();
 		releaseGaugeBitmapNamespace(this.namespace);
-		compositorHost.releaseIndependentNamespace(this.namespace);
+		this.releaseScopedIndependentNamespace(this.namespace);
 	}
 }
 
@@ -2753,17 +2868,15 @@ function createSceneTextureMaterializers({
 				nested.textures,
 				projectId,
 			);
-			const rendered =
-				(await compositorHost.renderIndependentBitmap(
-					nested.frame,
-					nestedTextures,
-					{
-						namespace: `${resources.namespace}${texture.occurrenceId}:`,
-						width: texture.width,
-						height: texture.height,
-					},
-				)) ??
-				(await compositorHost.renderIndependent(nested.frame, nestedTextures));
+			const rendered = await resources.renderIndependentScene(
+				nested.frame,
+				nestedTextures,
+				{
+					namespace: `${resources.namespace}${texture.occurrenceId}:`,
+					width: texture.width,
+					height: texture.height,
+				},
+			);
 			if (!rendered) {
 				throw new Error(`Nested scene texture unavailable: ${texture.id}`);
 			}
@@ -2875,6 +2988,7 @@ export async function prepareHostSceneFrame(
 		mediaById,
 		sourceOwner: decoderOwner(options),
 		exact: options.exact === true,
+		videoCache: options.videoCache,
 	});
 	const providerResources = new Map<string, TextureUploadDescriptor>();
 	const canvas2dDiagnostics: SceneFrameDiagnostic[] = [];

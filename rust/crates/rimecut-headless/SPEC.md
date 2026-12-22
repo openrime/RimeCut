@@ -48,7 +48,7 @@ Native consumer: [`../../../apps/tauri/src-tauri/src/headless/mod.rs`](../../../
 - Frame handles contain no pixels; callers end ownership with release_frame, and drivers/providers may be released only after session resource cleanup.
 - Driver failures must clean resources not returned to callers; shared-driver dispose_session ends only the specified session.
 - Readback uses the small shared-memory descriptor in [`src/readback.rs`](src/readback.rs) for format, stride and transfer location, not pixels embedded in JSON.
-- Export captures document/provider state and advances, reports progress and cancels through a job driver; encoding and materializing output remain host responsibilities.
+- Export captures document/provider state and advances, reports progress and cancels through a job driver; encoding and materializing output remain host responsibilities. `InMemoryExportJob::with_async_driver` enforces driver-to-session `runtime.media.codec/v1` identity parity unless the request explicitly sets `encoderConfig.backend = "native"`, permitting independent native hardware encoding while the session decode lease stays on WebCodecs.
 
 ## Current Catalog and Switching Implementation
 

@@ -52,6 +52,8 @@ import {
 	calculateExportVideoBitrate,
 	formatExportBitrateMbps,
 } from "@/lib/export/bitrate";
+import { calculateExportDimensions } from "@/lib/export/dimensions";
+import { featureRegistry } from "@/lib/plugins/registry";
 import { getExportVideoCodec } from "@/lib/export/encoder";
 import {
 	probeExportEncoder,
@@ -196,13 +198,23 @@ function ExportDialog({
 		);
 	const [saveTarget, setSaveTarget] = useState<ExportSaveTarget | null>(null);
 	const canvasSize = activeProject.settings.canvasSize;
-	const aspect = canvasSize.width / canvasSize.height;
+	const router = featureRegistry.getCodecBackendRouter();
+	const [encodeEpoch, setEncodeEpoch] = useState(
+		() => router.getSnapshot().encode.epoch,
+	);
+	useEffect(
+		() =>
+			router.subscribe(() => setEncodeEpoch(router.getSnapshot().encode.epoch)),
+		[router],
+	);
 	const exportSize = useMemo(
-		() => ({
-			width: Math.round((resolutionHeight * aspect) / 2) * 2,
-			height: resolutionHeight,
-		}),
-		[aspect, resolutionHeight],
+		() =>
+			calculateExportDimensions({
+				resolutionHeight,
+				renderWidth: canvasSize.width,
+				renderHeight: canvasSize.height,
+			}),
+		[canvasSize.height, canvasSize.width, resolutionHeight],
 	);
 	const [encoderAvailability, setEncoderAvailability] = useState<{
 		key: string;
@@ -210,14 +222,19 @@ function ExportDialog({
 	}>({ key: "", values: {} });
 
 	const fps = activeProject.settings.fps;
-	const encoderProbeKey = `${aspect.toFixed(6)}:${fps.numerator}/${fps.denominator}:${quality}:${String(shouldIncludeAudio)}`;
+	const encoderProbeKey = `${canvasSize.width}x${canvasSize.height}:${fps.numerator}/${fps.denominator}:${quality}:${String(shouldIncludeAudio)}:${encodeEpoch}`;
 	useEffect(() => {
 		let current = true;
 		const combos = EXPORT_RESOLUTION_PRESETS.flatMap((preset) => {
-			const width = Math.round((preset.height * aspect) / 2) * 2;
+			const size = calculateExportDimensions({
+				resolutionHeight: preset.height,
+				renderWidth: canvasSize.width,
+				renderHeight: canvasSize.height,
+			});
 			return SUPPORTED_EXPORT_FORMATS.map((candidate) => ({
-				height: preset.height,
-				width,
+				presetHeight: preset.height,
+				width: size.width,
+				height: size.height,
 				format: candidate,
 			}));
 		});
@@ -225,7 +242,7 @@ function ExportDialog({
 			combos.map(
 				async (combo) =>
 					[
-						availabilityKey(combo.height, combo.format),
+						availabilityKey(combo.presetHeight, combo.format),
 						await probeExportEncoder({
 							format: combo.format,
 							quality,
@@ -247,7 +264,14 @@ function ExportDialog({
 		return () => {
 			current = false;
 		};
-	}, [encoderProbeKey, aspect, fps, quality, shouldIncludeAudio]);
+	}, [
+		encoderProbeKey,
+		canvasSize.width,
+		canvasSize.height,
+		fps,
+		quality,
+		shouldIncludeAudio,
+	]);
 
 	const qualityBitrates = useMemo(() => {
 		const values: Partial<Record<ExportQuality, string>> = {};
@@ -530,8 +554,11 @@ function ExportDialog({
 												}}
 											>
 												{EXPORT_RESOLUTION_PRESETS.map((preset) => {
-													const width =
-														Math.round((preset.height * aspect) / 2) * 2;
+													const size = calculateExportDimensions({
+														resolutionHeight: preset.height,
+														renderWidth: canvasSize.width,
+														renderHeight: canvasSize.height,
+													});
 													const status =
 														resolutionAvailability[preset.height] ?? "checking";
 													const disabled = status === "unsupported";
@@ -551,7 +578,7 @@ function ExportDialog({
 																	disabled && "text-muted-foreground",
 																)}
 															>
-																{preset.label} ({width}×{preset.height})
+																{preset.label} ({size.width}×{size.height})
 															</Label>
 														</div>
 													);

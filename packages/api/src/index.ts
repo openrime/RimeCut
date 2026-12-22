@@ -41,6 +41,7 @@ export {
 	CODEC_ERROR_CODES,
 	isCodecErrorCode,
 	CodecBackendRouter,
+	SPEC_MAX_ENCODE_DIMENSIONS,
 } from "./codec-backend";
 export type {
 	CodecBackendActivationContext,
@@ -50,6 +51,8 @@ export type {
 	CodecBackendServices,
 	CodecCapabilities,
 	CodecDecodeSessionRequest,
+	CodecDimensions,
+	CodecEncodeMaxDimensions,
 	CodecEncodeSessionRequest,
 	CodecErrorCode,
 	CodecName,

@@ -10,11 +10,11 @@ use crate::session::{
     ExportResult, ExportResultStatus, SubscriptionHandle,
 };
 use parking_lot::Mutex;
-use rimecut_timeline::{export_audio_windows, export_frame_time, ticks_to_micros, ExportPlan};
+use rimecut_timeline::{ExportPlan, export_audio_windows, export_frame_time, ticks_to_micros};
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::Notify;
 
 pub(crate) fn export_plan_request(
@@ -42,7 +42,7 @@ pub(crate) fn export_plan_request(
             _ => {
                 return Err(export_error(
                     "export fps must contain unsigned numerator and denominator",
-                ))
+                ));
             }
         }
     } else {
@@ -187,17 +187,31 @@ fn selected_codec_provider(document_snapshot: &Value) -> Option<&str> {
 /// The driver, the document selection and the supplied codec lease must name
 /// one identity before the driver is initialized. A host that deliberately
 /// injects an explicit driver without a document selection is accepted when
-/// there is nothing to compare.
+/// there is nothing to compare. Explicit `encoderConfig.backend = "native"`
+/// permits native hardware encoding independently of the session's decode
+/// provider (for example Decode = WebCodecs + Encode = Native).
 fn provider_identity_mismatch(
+    request: &ExportJobRequest,
     document_snapshot: &Value,
     provider_set: Option<&ProviderSetLease>,
     driver_provider_id: &str,
 ) -> Option<EngineError> {
+    if request
+        .encoder_config
+        .as_ref()
+        .and_then(|config| config.get("backend"))
+        .and_then(Value::as_str)
+        == Some("native")
+    {
+        return None;
+    }
     if let Some(selected) = selected_codec_provider(document_snapshot) {
         if selected != driver_provider_id {
             return Some(EngineError::new(
                 EngineErrorCode::ProviderUnavailable,
-                format!("export driver provider \"{driver_provider_id}\" does not match selected codec provider \"{selected}\""),
+                format!(
+                    "export driver provider \"{driver_provider_id}\" does not match selected codec provider \"{selected}\""
+                ),
             ));
         }
     }
@@ -208,7 +222,9 @@ fn provider_identity_mismatch(
         if leased != driver_provider_id {
             return Some(EngineError::new(
                 EngineErrorCode::ProviderUnavailable,
-                format!("export driver provider \"{driver_provider_id}\" does not match leased codec provider \"{leased}\""),
+                format!(
+                    "export driver provider \"{driver_provider_id}\" does not match leased codec provider \"{leased}\""
+                ),
             ));
         }
     }
@@ -242,17 +258,21 @@ impl InMemoryExportJob {
     ) -> Self {
         let snapshot = Arc::new(document_snapshot);
         let provider_id = driver.provider_id().to_owned();
-        let controller =
-            match provider_identity_mismatch(&snapshot, provider_set.as_ref(), &provider_id) {
-                Some(error) => Err(error),
-                None => ExportJobController::with_bound_plan(
-                    request.clone(),
-                    Arc::clone(&snapshot),
-                    document_revision,
-                    plan,
-                    provider_id,
-                ),
-            };
+        let controller = match provider_identity_mismatch(
+            &request,
+            &snapshot,
+            provider_set.as_ref(),
+            &provider_id,
+        ) {
+            Some(error) => Err(error),
+            None => ExportJobController::with_bound_plan(
+                request.clone(),
+                Arc::clone(&snapshot),
+                document_revision,
+                plan,
+                provider_id,
+            ),
+        };
         let total_us = request.end_us.saturating_sub(request.start_us).max(0);
         let job = Self {
             request,
@@ -1140,7 +1160,7 @@ impl ExportJobController {
             ExportJobAction::Complete { .. } => {
                 return Err(export_error(
                     "terminal export action cannot be acknowledged",
-                ))
+                ));
             }
         }
         Ok(())

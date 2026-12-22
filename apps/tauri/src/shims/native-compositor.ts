@@ -231,10 +231,19 @@ export class NativeCompositor {
 		gpuPresentation = getCurrentPlatform() === "windows",
 		onPreviewFailure = async (error) => {
 			const { featureRegistry } = await import("@/lib/plugins/registry");
+			const detail = error instanceof Error ? error.message : String(error);
 			console.warn(
 				"[NativeCompositor] native GPU preview failed; selecting the Public pair",
 				error,
 			);
+			try {
+				const { toast } = await import("sonner");
+				toast.error("Native preview failed; switched back to WebCodecs", {
+					description: detail,
+				});
+			} catch {
+				// Non-UI/test environments may not mount toast consumers.
+			}
 			if (
 				featureRegistry.getCodecBackendRouter().getSnapshot().decode
 					.selected === "native" &&
@@ -1166,21 +1175,33 @@ export class NativeCompositor {
 
 	private scaleFrame(frame: FrameDescriptor): FrameDescriptor {
 		let s = this.renderScale;
-		if (this.gpuPresentation && this.canvas?.isConnected) {
-			const rect = this.canvas.getBoundingClientRect();
-			const density = window.devicePixelRatio || 1;
-			if (rect.width > 0 && rect.height > 0)
-				s = Math.min(
-					s,
-					(rect.width * density) / frame.width,
-					(rect.height * density) / frame.height,
-				);
+		if (this.gpuPresentation) {
+			const maxDim = Math.max(frame.width, frame.height);
+			if (maxDim > MAX_RENDER_DIMENSION) {
+				s = Math.min(s, MAX_RENDER_DIMENSION / maxDim);
+			}
+			if (this.canvas?.isConnected) {
+				const rect = this.canvas.getBoundingClientRect();
+				const density = window.devicePixelRatio || 1;
+				if (rect.width > 0 && rect.height > 0)
+					s = Math.min(
+						s,
+						(rect.width * density) / frame.width,
+						(rect.height * density) / frame.height,
+					);
+			}
 		}
 		if (s === 1) return frame;
+		const scaledWidth = this.gpuPresentation
+			? Math.max(2, Math.round((frame.width * s) / 2) * 2)
+			: Math.round(frame.width * s);
+		const scaledHeight = this.gpuPresentation
+			? Math.max(2, Math.round((frame.height * s) / 2) * 2)
+			: Math.round(frame.height * s);
 		return {
 			...frame,
-			width: Math.round(frame.width * s),
-			height: Math.round(frame.height * s),
+			width: scaledWidth,
+			height: scaledHeight,
 			items: frame.items.map((item) => {
 				if (item.type === "layer") {
 					return {
@@ -1307,6 +1328,25 @@ export class NativeCompositor {
 			frame: rewrittenFrame,
 			timestampSecs,
 		});
+	}
+
+	/** True once the native compositor fell back to the public WASM renderer. */
+	isFallbackActive(): boolean {
+		return this.fallbackActive;
+	}
+
+	/** Ensure host GPU and all registered plugin shaders (Direct/Adaptive
+	 * panorama, gyro stabilizer, and any deferred frame-referenced shaders)
+	 * are installed before native export runs. */
+	async ensurePluginShadersRegistered(frame?: FrameDescriptor): Promise<void> {
+		await this.ensureGpuReady();
+		if (this.fallbackActive) return;
+		const registration = this.registerPluginShaders();
+		if (registration) await registration;
+		if (frame) {
+			const deferredRegistration = this.registerFrameProgramShaders(frame);
+			if (deferredRegistration) await deferredRegistration;
+		}
 	}
 
 	/** Export ownership covers encode *and* the GPU surfaces it still holds. */

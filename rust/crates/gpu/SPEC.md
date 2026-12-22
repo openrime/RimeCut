@@ -17,7 +17,7 @@ Hosts create or attach a context, then pass it to compositor, effects, transitio
 ## Context and Pixel Contracts
 
 - The context retains instance, adapter, device, queue, fullscreen quad, sampler, layout and primary blit pipeline; the optional sRGB surface blit pipeline initializes lazily via `OnceLock` only when first needed.
-- Native non-surface hosts use `GpuContext::new_native()`, which on Windows constructs the DX12 `HighPerformance` adapter directly without a throwaway probe `request_adapter` (falling back to the default instance only if DX12 initialization fails), while surface hosts keep `create_instance()` + `new_with_instance_and_surface`.
+- Native non-surface hosts use `GpuContext::new_native()` (or on Windows `GpuContext::new_native_with_preferred_luid(Option<u64>)`, which enumerates hardware DX12 adapters to match a caller-supplied adapter LUID such as WebView2's `GetRenderAdapterLUID` before falling back to the `HighPerformance` DX12 adapter, avoiding both a throwaway probe `request_adapter` and cross-adapter preview mismatches on hybrid iGPU+dGPU systems), while surface hosts keep `create_instance()` + `new_with_instance_and_surface`.
 - The existing output blit pipeline also supports an explicit top-left viewport within a larger attachment. It clears the complete attachment and draws into the caller's positive, in-bounds viewport in that same pass; padding does not require another texture or copy pass. Ordinary view/surface blits retain their full-attachment behavior.
 - Native contexts may be built from instance/surface, or hosts may attach an existing device through `from_native_parts`.
 - Device descriptors are bounded by actual adapter limits; storage/compute are not assumed universally available.
