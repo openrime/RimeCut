@@ -28,6 +28,10 @@ import { mediaInputSourceAdapter } from "@/lib/media/input-source";
 import { mediaAssetToDescriptor } from "@/lib/headless/media-source-adapter";
 import { portableMediaMetadata } from "@/lib/headless/portable-media-metadata";
 import { initializeVideoFrameTimes } from "@rimecut/media-telemetry";
+import {
+	releaseAllGyroSessions,
+	releaseGyroSession,
+} from "@rimecut/plugin-gyro-stabilizer/runtime";
 import { checkMediaAdmission } from "@/lib/media/media-admission";
 import { restoreMediaAssetBackgroundTasks } from "@/lib/media/processing";
 import {
@@ -336,6 +340,11 @@ export class MediaManager {
 
 	private clearRuntimeCaches(asset: MediaAsset): void {
 		try {
+			releaseGyroSession(asset.id);
+		} catch (error) {
+			console.error(`Failed to release gyro session for ${asset.id}`, error);
+		}
+		try {
 			videoCache.clearVideo({ mediaId: asset.id });
 		} catch (error) {
 			console.error(`Failed to clear video cache for ${asset.id}`, error);
@@ -637,6 +646,19 @@ export class MediaManager {
 		}
 	}
 
+	private didGyroTelemetryChange(
+		previous: MediaAsset | undefined,
+		next: MediaAsset,
+	): boolean {
+		if (!previous) return false;
+		return (
+			previous.telemetryStatus !== next.telemetryStatus ||
+			previous.telemetryFingerprint !== next.telemetryFingerprint ||
+			JSON.stringify(previous.gyro ?? null) !==
+				JSON.stringify(next.gyro ?? null)
+		);
+	}
+
 	async refreshAsset({
 		projectId,
 		id,
@@ -650,13 +672,17 @@ export class MediaManager {
 		if (!(await this.admitAsset(reloaded))) return null;
 		if (this.editor.project.getActiveOrNull?.()?.metadata.id !== projectId)
 			return null;
+		const previous = this.archiveMap.get(id);
 		const normalized = this.normalizeAsset(reloaded);
+		const gyroChanged = this.didGyroTelemetryChange(previous, normalized);
+		if (gyroChanged) releaseGyroSession(id);
 		this.archiveMap.set(id, normalized);
 		if (this.assets.some((asset) => asset.id === id)) {
 			this.assets = this.assets.map((asset) =>
 				asset.id === id ? normalized : asset,
 			);
 			this.notify();
+			if (gyroChanged) this.editor.renderer?.invalidate?.();
 		}
 		return normalized;
 	}
@@ -804,6 +830,7 @@ export class MediaManager {
 			this.pendingImports.delete(reservation);
 		}
 		const normalized = this.displayAsset(this.normalizeAsset(asset));
+		releaseGyroSession(mediaId);
 		this.archiveMap.set(mediaId, normalized);
 		this.assets = [
 			...this.assets.filter((item) => item.id !== mediaId),
@@ -1012,6 +1039,7 @@ export class MediaManager {
 
 	clearAllAssets(): void {
 		this.cancelMediaAssetBackgroundTasks();
+		releaseAllGyroSessions();
 		waveformCache.clearAll();
 		thumbnailStripCache.clearAll();
 		this.revokeAssetUrlsFor([...this.archiveMap.values()]);
@@ -1164,6 +1192,9 @@ export class MediaManager {
 			}
 			if (workerFailed) throw workerError;
 			return current;
+		}
+		if (this.didGyroTelemetryChange(current, next)) {
+			releaseGyroSession(mediaId);
 		}
 		this.archiveMap.set(mediaId, next);
 		if (this.assets.some((asset) => asset.id === mediaId)) {
@@ -1385,12 +1416,20 @@ export class MediaManager {
 					return;
 				}
 			}
+			const gyroChanged = this.didGyroTelemetryChange(
+				previousAsset,
+				patchedAsset,
+			);
+			if (gyroChanged) {
+				releaseGyroSession(targetAssetId);
+			}
 			this.archiveMap.set(targetAssetId, patchedAsset);
 			if (this.assets.some((asset) => asset.id === targetAssetId)) {
 				this.assets = this.assets.map((asset) =>
 					asset.id === targetAssetId ? patchedAsset : asset,
 				);
 				this.notify();
+				if (gyroChanged) this.editor.renderer?.invalidate?.();
 			}
 			console.info(
 				`[media-import] phase=${stageId} persisted asset=${targetAssetId}`,

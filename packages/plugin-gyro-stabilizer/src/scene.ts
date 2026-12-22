@@ -12,17 +12,136 @@ import {
 	getActiveGyroMethodCatalog,
 	resolveAvailableGyroSelection,
 } from "./method-catalog";
-import { getGyroPoseSession, getGyroSessionProviders } from "./pose-sessions";
+import {
+	getGyroPoseSession,
+	getGyroSessionProviders,
+	onGyroSessionReset,
+	type GyroProviderPair,
+} from "./pose-sessions";
 import { prepareBasicStabilization, prepareGyroFrame } from "./runtime";
 import { notifyStabilizationUpdated } from "./runtime-services";
 
 const pendingInits = new Set<string>();
 
 const paramFingerprints = new Map<string, string>();
+const inFlightParamUpdates = new Map<
+	string,
+	{
+		readonly session: GyroPoseSession;
+		readonly fingerprint: string;
+		readonly generation: number;
+		readonly promise: Promise<void>;
+	}
+>();
+const paramUpdateGenerations = new Map<string, number>();
 const frameCache = new Map<
 	string,
 	{ ts: number; pass: Array<Record<string, unknown>> }
 >();
+
+function clearGyroSceneCache(assetId?: string): void {
+	if (assetId === undefined) {
+		pendingInits.clear();
+		paramFingerprints.clear();
+		inFlightParamUpdates.clear();
+		paramUpdateGenerations.clear();
+		frameCache.clear();
+		return;
+	}
+	pendingInits.delete(assetId);
+	paramFingerprints.delete(assetId);
+	inFlightParamUpdates.delete(assetId);
+	paramUpdateGenerations.set(
+		assetId,
+		(paramUpdateGenerations.get(assetId) ?? 0) + 1,
+	);
+	frameCache.delete(assetId);
+}
+
+let subscribedSessionReset = false;
+function ensureSessionResetSubscription(): void {
+	if (subscribedSessionReset) return;
+	subscribedSessionReset = true;
+	onGyroSessionReset(clearGyroSceneCache);
+}
+
+export function markGyroParamsApplied(
+	assetId: string,
+	params: GyroStabilizerRuntimeParams,
+): void {
+	ensureSessionResetSubscription();
+	paramFingerprints.set(assetId, runtimeParamFingerprint(params));
+	frameCache.delete(assetId);
+}
+
+export function hasAppliedGyroParams(
+	assetId: string,
+	params: GyroStabilizerRuntimeParams,
+): boolean {
+	return paramFingerprints.get(assetId) === runtimeParamFingerprint(params);
+}
+
+export function applyGyroSessionParams(
+	assetId: string,
+	session: GyroPoseSession,
+	providers: GyroProviderPair,
+	params: GyroStabilizerRuntimeParams,
+	isPanoramic: boolean,
+): void | Promise<void> {
+	ensureSessionResetSubscription();
+	const fingerprint = runtimeParamFingerprint(params);
+	if (paramFingerprints.get(assetId) === fingerprint) return;
+	const inFlight = inFlightParamUpdates.get(assetId);
+	if (inFlight?.session === session && inFlight.fingerprint === fingerprint) {
+		return inFlight.promise;
+	}
+	const generation = (paramUpdateGenerations.get(assetId) ?? 0) + 1;
+	paramUpdateGenerations.set(assetId, generation);
+	frameCache.delete(assetId);
+	let result: void | Promise<void>;
+	try {
+		result = providers.fusion.updateParams(session, params, isPanoramic);
+	} catch (error) {
+		if (paramUpdateGenerations.get(assetId) === generation) {
+			paramFingerprints.delete(assetId);
+		}
+		throw error;
+	}
+	if (!(result instanceof Promise)) {
+		if (
+			paramUpdateGenerations.get(assetId) === generation &&
+			getGyroPoseSession(assetId) === session
+		) {
+			paramFingerprints.set(assetId, fingerprint);
+			frameCache.delete(assetId);
+		}
+		return;
+	}
+	// invalidated while awaiting -> allow subsequent renders to retry.
+	paramFingerprints.delete(assetId);
+	const tracked = result
+		.then(() => {
+			if (
+				paramUpdateGenerations.get(assetId) === generation &&
+				getGyroPoseSession(assetId) === session
+			) {
+				paramFingerprints.set(assetId, fingerprint);
+				frameCache.delete(assetId);
+			}
+		})
+		.finally(() => {
+			if (inFlightParamUpdates.get(assetId)?.generation === generation) {
+				inFlightParamUpdates.delete(assetId);
+			}
+		});
+	inFlightParamUpdates.set(assetId, {
+		session,
+		fingerprint,
+		generation,
+		promise: tracked,
+	});
+	return tracked;
+}
 
 function runtimeParamFingerprint(params: GyroStabilizerRuntimeParams): string {
 	return `${params.mode}|${params.fusionMethod}|${params.gravityAssist}|${params.smoothingMethod}|${params.smoothness}|${params.perAxis}|${params.smoothnessPitch}|${params.smoothnessYaw}|${params.smoothnessRoll}|${params.horizonLock}|${params.horizonRoll}|${params.fixedRoll}|${params.fixedPitch}|${params.fixedYaw}|${params.fov}|${params.fixedView}|${params.framingPreview}|${params.lensCorrectionAmount}|${params.rollingShutterEnabled}|${params.frameReadoutTime}|${params.frameReadoutDirection}|${params.syncOffset}|${params.syncDriftPpm}|${params.dumpDebug}|${params.liveviewLimitPitch}|${params.liveviewLimitYaw}|${params.liveviewLimitRoll}|${params.panoramic}|${params.width}|${params.height}|${params.fps}|${params.duration}`;
@@ -168,6 +287,7 @@ export function buildStabilizationPass(ctx: {
 	if (!assetId || !gyro) return {};
 
 	const isPanoramic = !!mediaAsset.panoramic;
+	ensureSessionResetSubscription();
 	const session = getGyroPoseSession(assetId);
 	const providers = getGyroSessionProviders(assetId);
 
@@ -178,19 +298,26 @@ export function buildStabilizationPass(ctx: {
 		const stabilizerParams = buildParams(params, mediaAsset);
 		const fingerprint = runtimeParamFingerprint(stabilizerParams);
 		if (paramFingerprints.get(assetId) !== fingerprint) {
-			paramFingerprints.set(assetId, fingerprint);
-			frameCache.delete(assetId);
-			void Promise.resolve(
-				providers.fusion.updateParams(session, stabilizerParams, isPanoramic),
-			)
-				.then(() => {
-					if (paramFingerprints.get(assetId) === fingerprint)
-						frameCache.delete(assetId);
-					notifyStabilizationUpdated();
-				})
-				.catch((error: unknown) => {
-					console.warn("[gyro-stabilizer] Parameter update failed:", error);
-				});
+			try {
+				const update = applyGyroSessionParams(
+					assetId,
+					session,
+					providers,
+					stabilizerParams,
+					isPanoramic,
+				);
+				if (update instanceof Promise) {
+					void update
+						.then(() => {
+							notifyStabilizationUpdated();
+						})
+						.catch((error: unknown) => {
+							console.warn("[gyro-stabilizer] Parameter update failed:", error);
+						});
+				}
+			} catch (error) {
+				console.warn("[gyro-stabilizer] Parameter update failed:", error);
+			}
 		}
 	} else if (!pendingInits.has(assetId)) {
 		// First frame after enable: schedule the async prepare so the next

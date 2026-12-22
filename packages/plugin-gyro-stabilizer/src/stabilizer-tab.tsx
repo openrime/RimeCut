@@ -252,6 +252,7 @@ function StabilizerSliderField({
 			: storedValue;
 	const fractionDigits = getFractionDigitsForStep(step);
 	const pendingRef = useRef(value);
+	const hasUncommittedPreviewRef = useRef(false);
 	const [sliderValue, setSliderValue] = useState<number | null>(null);
 	const displayValue = sliderValue ?? value;
 	const previewValueRef = useRef<(nextValue: number) => void>(() => {});
@@ -260,6 +261,7 @@ function StabilizerSliderField({
 	const applyPreview = (nextValue: number) => {
 		const clamped = Math.max(min, Math.min(max, snapToStep(nextValue, step)));
 		pendingRef.current = clamped;
+		hasUncommittedPreviewRef.current = true;
 		setSliderValue(clamped);
 		editor.timeline.previewElements({
 			updates: [
@@ -291,10 +293,19 @@ function StabilizerSliderField({
 					true,
 				);
 	}
-	useEffect(() => () => schedulerRef.current?.cancel(), []);
+	useEffect(
+		() => () => {
+			schedulerRef.current?.cancel();
+			if (!hasUncommittedPreviewRef.current) return;
+			hasUncommittedPreviewRef.current = false;
+			editor.timeline.discardPreviewForElement({ elementId: element.id });
+		},
+		[editor.timeline, element.id],
+	);
 
 	const commit = (nextValue: number) => {
 		schedulerRef.current?.cancel();
+		hasUncommittedPreviewRef.current = false;
 		// The draft holds the complete params map and can shadow later edits.
 		editor.timeline.discardPreviewForElement({ elementId: element.id });
 		setSliderValue(null);
@@ -320,6 +331,7 @@ function StabilizerSliderField({
 	const preview = (nextValue: number) => {
 		const clamped = Math.max(min, Math.min(max, snapToStep(nextValue, step)));
 		pendingRef.current = clamped;
+		hasUncommittedPreviewRef.current = true;
 		setSliderValue(clamped);
 		schedulerRef.current?.schedule(clamped);
 	};
@@ -545,10 +557,11 @@ function StabilizerTabContent({
 	latestTiming.current = timingKey;
 	const latestParams = useRef(element.params);
 	latestParams.current = element.params;
-	const applySync = (
-		result: StabilizerSyncResult,
-		estimatedReadout?: number,
+	const updateGyroParams = (
+		patch: Record<string, unknown>,
+		base: Record<string, unknown> = element.params,
 	) => {
+		editor.timeline.discardPreviewForElement({ elementId: element.id });
 		editor.timeline.updateElements({
 			updates: [
 				{
@@ -556,18 +569,30 @@ function StabilizerTabContent({
 					elementId: element.id,
 					patch: {
 						params: {
-							...latestParams.current,
-							[syncOffsetParamKey]: result.offsetMs,
-							...(!causal && { "gyro.syncDriftPpm": result.clockDriftPpm }),
-							...(estimatedReadout !== undefined && {
-								"gyro.frameReadoutTime": estimatedReadout,
-								"gyro.rollingShutterEnabled": true,
-							}),
+							...base,
+							...patch,
 						},
 					},
 				},
 			],
 		});
+	};
+
+	const applySync = (
+		result: StabilizerSyncResult,
+		estimatedReadout?: number,
+	) => {
+		updateGyroParams(
+			{
+				[syncOffsetParamKey]: result.offsetMs,
+				...(!causal && { "gyro.syncDriftPpm": result.clockDriftPpm }),
+				...(estimatedReadout !== undefined && {
+					"gyro.frameReadoutTime": estimatedReadout,
+					"gyro.rollingShutterEnabled": true,
+				}),
+			},
+			latestParams.current,
+		);
 	};
 	const runAutoSync = async (estimateReadout = false) => {
 		if (!assetId || !source || !durationSeconds || !syncProvider) return;
@@ -641,16 +666,7 @@ function StabilizerTabContent({
 	};
 
 	const setEnabled = (checked: boolean) => {
-		editor.timeline.discardPreviewForElement({ elementId: element.id });
-		editor.timeline.updateElements({
-			updates: [
-				{
-					trackId,
-					elementId: element.id,
-					patch: { params: { ...element.params, "gyro.enabled": checked } },
-				},
-			],
-		});
+		updateGyroParams({ "gyro.enabled": checked });
 	};
 
 	const changeMethod = (
@@ -668,20 +684,9 @@ function StabilizerTabContent({
 			},
 			catalog,
 		);
-		editor.timeline.updateElements({
-			updates: [
-				{
-					trackId,
-					elementId: element.id,
-					patch: {
-						params: {
-							...element.params,
-							[fusionParamKey]: next.fusion,
-							[smoothingParamKey]: next.smoothing,
-						},
-					},
-				},
-			],
+		updateGyroParams({
+			[fusionParamKey]: next.fusion,
+			[smoothingParamKey]: next.smoothing,
 		});
 	};
 
@@ -714,17 +719,7 @@ function StabilizerTabContent({
 								<Select
 									value={selection.mode}
 									onValueChange={(next) => {
-										editor.timeline.updateElements({
-											updates: [
-												{
-													trackId,
-													elementId: element.id,
-													patch: {
-														params: { ...element.params, "gyro.mode": next },
-													},
-												},
-											],
-										});
+										updateGyroParams({ "gyro.mode": next });
 									}}
 								>
 									<SelectTrigger className="w-full">
@@ -783,20 +778,7 @@ function StabilizerTabContent({
 											<Switch
 												checked={gravityAssist}
 												onCheckedChange={(checked) => {
-													editor.timeline.updateElements({
-														updates: [
-															{
-																trackId,
-																elementId: element.id,
-																patch: {
-																	params: {
-																		...element.params,
-																		[gravityParamKey]: checked,
-																	},
-																},
-															},
-														],
-													});
+													updateGyroParams({ [gravityParamKey]: checked });
 												}}
 											/>
 										</SectionField>
@@ -915,20 +897,7 @@ function StabilizerTabContent({
 										<Switch
 											checked={perAxis}
 											onCheckedChange={(checked) => {
-												editor.timeline.updateElements({
-													updates: [
-														{
-															trackId,
-															elementId: element.id,
-															patch: {
-																params: {
-																	...element.params,
-																	"gyro.perAxis": checked,
-																},
-															},
-														},
-													],
-												});
+												updateGyroParams({ "gyro.perAxis": checked });
 											}}
 										/>
 									</SectionField>
@@ -1156,19 +1125,8 @@ function StabilizerTabContent({
 									<Switch
 										checked={rollingShutterEnabled}
 										onCheckedChange={(checked) => {
-											editor.timeline.updateElements({
-												updates: [
-													{
-														trackId,
-														elementId: element.id,
-														patch: {
-															params: {
-																...element.params,
-																"gyro.rollingShutterEnabled": checked,
-															},
-														},
-													},
-												],
+											updateGyroParams({
+												"gyro.rollingShutterEnabled": checked,
 											});
 										}}
 									/>
@@ -1194,19 +1152,8 @@ function StabilizerTabContent({
 										disabled={!rollingShutterEnabled}
 										value={readoutDirection}
 										onValueChange={(next) => {
-											editor.timeline.updateElements({
-												updates: [
-													{
-														trackId,
-														elementId: element.id,
-														patch: {
-															params: {
-																...element.params,
-																"gyro.frameReadoutDirection": next,
-															},
-														},
-													},
-												],
+											updateGyroParams({
+												"gyro.frameReadoutDirection": next,
 											});
 										}}
 									>
@@ -1339,20 +1286,7 @@ function StabilizerTabContent({
 									<Switch
 										checked={dumpDebug}
 										onCheckedChange={(checked) => {
-											editor.timeline.updateElements({
-												updates: [
-													{
-														trackId,
-														elementId: element.id,
-														patch: {
-															params: {
-																...element.params,
-																"gyro.dumpDebug": checked,
-															},
-														},
-													},
-												],
-											});
+											updateGyroParams({ "gyro.dumpDebug": checked });
 										}}
 									/>
 								</SectionField>

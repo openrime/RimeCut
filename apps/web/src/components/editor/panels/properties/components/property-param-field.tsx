@@ -344,6 +344,15 @@ function NumberParamField({
 		setSliderValue(null);
 	}, [commitTick]);
 
+	useEffect(
+		() => () => {
+			if (!pendingCommitRef.current) return;
+			pendingCommitRef.current = false;
+			latestOnCommitRef.current();
+		},
+		[],
+	);
+
 	const maxFractionDigits = getFractionDigitsForStep({ step });
 
 	const typedPreviewRef = useRef(false);

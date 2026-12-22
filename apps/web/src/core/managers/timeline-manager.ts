@@ -745,7 +745,13 @@ export class TimelineManager {
 		pushHistory: boolean,
 	): Promise<void> {
 		const requested = structuredClone(updates);
+		for (const { trackId, elementId } of requested) {
+			this.discardEffectPreview({ trackId, elementId });
+		}
 		await this.runEffectMutation(undefined, async (scene, adapter) => {
+			for (const { trackId, elementId } of requested) {
+				this.discardEffectPreview({ trackId, elementId });
+			}
 			const operations = effectListOperations(scene.tracks, requested);
 			if (operations.length === 0) return;
 			await this.commitContributionCommand(scene, adapter, {
@@ -1654,6 +1660,9 @@ export class TimelineManager {
 				);
 		}
 		if (targets.size === 0) return;
+		for (const reference of targets.values()) {
+			this.discardPreviewForElement({ elementId: reference.elementId });
+		}
 		const previousSelection = this.editor.selection.getSnapshot();
 		const result = await adapter.executeTimelineEdit(
 			{
@@ -2090,6 +2099,11 @@ export class TimelineManager {
 			editIsCurrent ? "merge" : "replace",
 		);
 		if (operations.length === 0) return false;
+		if (!editIsCurrent) {
+			for (const { trackId, elementId } of updates) {
+				this.discardParameterPreview({ trackId, elementId });
+			}
+		}
 		const run = this.parameterCommitQueue.then(async () => {
 			if (editIsCurrent && !editIsCurrent()) return false;
 			if (
@@ -2132,6 +2146,9 @@ export class TimelineManager {
 				this.editor.scenes.getActiveSceneOrNull()?.id !== scene.id
 			)
 				return false;
+			for (const { trackId, elementId } of updates) {
+				this.discardParameterPreview({ trackId, elementId });
+			}
 			if (pushHistory)
 				this.editor.command.pushProtocolEdit({
 					previousSelection,
@@ -2164,7 +2181,9 @@ export class TimelineManager {
 				([, value]) => value !== undefined,
 			),
 		);
+		this.discardEffectPreview({ trackId, elementId });
 		return this.runEffectMutation("", async (scene, adapter) => {
+			this.discardEffectPreview({ trackId, elementId });
 			if (effectTargets(scene.tracks, trackId, elementId).length === 0)
 				return "";
 			const instance = buildDefaultEffectInstance({ effectType });
@@ -2194,7 +2213,9 @@ export class TimelineManager {
 		elementId: string;
 		effectId: string;
 	}): Promise<void> {
+		this.discardEffectPreview({ trackId, elementId });
 		await this.runEffectMutation(undefined, async (scene, adapter) => {
+			this.discardEffectPreview({ trackId, elementId });
 			if (effectTargets(scene.tracks, trackId, elementId).length === 0) return;
 			await this.commitContributionCommand(scene, adapter, {
 				kind: "timeline.edit-effect",
@@ -2583,6 +2604,113 @@ export class TimelineManager {
 		this.notify();
 	}
 
+	discardEffectPreview({
+		trackId,
+		elementId,
+		effectId,
+	}: {
+		trackId: string;
+		elementId: string;
+		effectId?: string;
+	}): void {
+		const key = `${trackId}\u0000${elementId}`;
+		let changed = false;
+		const legacy = this.previewOverlay.get(elementId);
+		if (legacy && "effects" in legacy) {
+			const effects = (legacy as Partial<VisualElement>).effects;
+			if (
+				!effectId ||
+				!Array.isArray(effects) ||
+				effects.some((effect) => effect.id === effectId)
+			) {
+				const { effects: _effects, ...rest } = legacy as Partial<VisualElement>;
+				if (Object.keys(rest).length === 0) {
+					this.previewOverlay.delete(elementId);
+				} else {
+					this.previewOverlay.set(elementId, rest);
+				}
+				changed = true;
+			}
+		}
+		const entry = this.effectPreviewOverlay.get(key);
+		if (entry && "effects" in entry.patch) {
+			const effects = (entry.patch as Partial<VisualElement>).effects;
+			if (
+				!effectId ||
+				!Array.isArray(effects) ||
+				effects.some((effect) => effect.id === effectId)
+			) {
+				this.effectPreviewOverlay.delete(key);
+				const { effects: _effects, ...rest } =
+					entry.patch as Partial<VisualElement>;
+				const intents = this.maskPreviewIntents.get(entry);
+				if (Object.keys(rest).length > 0 || intents) {
+					const retained = {
+						trackId,
+						elementId,
+						patch: rest as Partial<TimelineElement>,
+					};
+					const origin = this.effectPreviewOrigins.get(entry);
+					if (origin) this.effectPreviewOrigins.set(retained, origin);
+					if (intents) this.maskPreviewIntents.set(retained, intents);
+					this.effectPreviewOverlay.set(key, retained);
+				} else {
+					this.effectPreviewOrigins.delete(entry);
+					this.maskPreviewIntents.delete(entry);
+				}
+				changed = true;
+			}
+		}
+		if (!changed) return;
+		this.previewTracks = null;
+		this.notify();
+	}
+
+	discardParameterPreview({
+		trackId,
+		elementId,
+	}: {
+		trackId: string;
+		elementId: string;
+	}): void {
+		const key = `${trackId}\u0000${elementId}`;
+		let changed = false;
+		const legacy = this.previewOverlay.get(elementId);
+		if (legacy && "params" in legacy) {
+			const { params: _params, ...rest } = legacy;
+			if (Object.keys(rest).length === 0) {
+				this.previewOverlay.delete(elementId);
+			} else {
+				this.previewOverlay.set(elementId, rest);
+			}
+			changed = true;
+		}
+		const entry = this.effectPreviewOverlay.get(key);
+		if (entry && "params" in entry.patch) {
+			this.effectPreviewOverlay.delete(key);
+			const { params: _params, ...rest } = entry.patch;
+			const intents = this.maskPreviewIntents.get(entry);
+			if (Object.keys(rest).length > 0 || intents) {
+				const retained = {
+					trackId,
+					elementId,
+					patch: rest as Partial<TimelineElement>,
+				};
+				const origin = this.effectPreviewOrigins.get(entry);
+				if (origin) this.effectPreviewOrigins.set(retained, origin);
+				if (intents) this.maskPreviewIntents.set(retained, intents);
+				this.effectPreviewOverlay.set(key, retained);
+			} else {
+				this.effectPreviewOrigins.delete(entry);
+				this.maskPreviewIntents.delete(entry);
+			}
+			changed = true;
+		}
+		if (!changed) return;
+		this.previewTracks = null;
+		this.notify();
+	}
+
 	async updateClipEffectParams({
 		trackId,
 		elementId,
@@ -2601,7 +2729,9 @@ export class TimelineManager {
 				(entry): entry is [string, ParamValue] => entry[1] !== undefined,
 			),
 		);
+		this.discardEffectPreview({ trackId, elementId });
 		await this.runEffectMutation(undefined, async (scene, adapter) => {
+			this.discardEffectPreview({ trackId, elementId });
 			if (effectTargets(scene.tracks, trackId, elementId).length === 0) return;
 			await this.commitContributionCommand(scene, adapter, {
 				kind: "timeline.edit-effect",
@@ -2630,7 +2760,9 @@ export class TimelineManager {
 		elementId: string;
 		effectId: string;
 	}): Promise<void> {
+		this.discardEffectPreview({ trackId, elementId });
 		await this.runEffectMutation(undefined, async (scene, adapter) => {
+			this.discardEffectPreview({ trackId, elementId });
 			if (effectTargets(scene.tracks, trackId, elementId).length === 0) return;
 			await this.commitContributionCommand(
 				scene,
@@ -2743,7 +2875,9 @@ export class TimelineManager {
 		fromIndex: number;
 		toIndex: number;
 	}): Promise<void> {
+		this.discardEffectPreview({ trackId, elementId });
 		await this.runEffectMutation(undefined, async (scene, adapter) => {
+			this.discardEffectPreview({ trackId, elementId });
 			const targets = effectTargets(scene.tracks, trackId, elementId);
 			if (targets.length === 0) return;
 			if (

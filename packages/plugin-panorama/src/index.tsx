@@ -533,13 +533,20 @@ const panoramaFeature: RimeCutFeatureModule = {
 							| {
 									hasImu?: boolean;
 									hasQuaternions?: boolean;
+									hasCurrentOrientations?: boolean;
+									hasDeviceStabilization?: boolean;
 									frameReadoutTime?: number;
 									frameReadoutDirection?: string;
 							  }
 							| undefined;
 						const isStabEnabled =
 							!!ctx.params["gyro.enabled"] &&
-							!!(gyro?.hasImu || gyro?.hasQuaternions);
+							!!(
+								gyro?.hasImu ||
+								gyro?.hasQuaternions ||
+								gyro?.hasCurrentOrientations ||
+								gyro?.hasDeviceStabilization
+							);
 						const embeddedCalibration = getEffectivePanoramaCalibration(
 							ctx.mediaAsset,
 						);
@@ -906,13 +913,20 @@ const panoramaFeature: RimeCutFeatureModule = {
 						| {
 								hasImu?: boolean;
 								hasQuaternions?: boolean;
+								hasCurrentOrientations?: boolean;
+								hasDeviceStabilization?: boolean;
 								frameReadoutTime?: number;
 								frameReadoutDirection?: string;
 						  }
 						| undefined;
 					const isStabEnabled =
 						!!ctx.params["gyro.enabled"] &&
-						!!(gyro?.hasImu || gyro?.hasQuaternions);
+						!!(
+							gyro?.hasImu ||
+							gyro?.hasQuaternions ||
+							gyro?.hasCurrentOrientations ||
+							gyro?.hasDeviceStabilization
+						);
 					const embeddedCalibration = getEffectivePanoramaCalibration(
 						ctx.mediaAsset,
 					);

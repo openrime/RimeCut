@@ -138,6 +138,10 @@ export class NativeCompositor {
 		string,
 		Promise<void>
 	>();
+	private readonly registeredShaderIds = new Set<string>();
+	private readonly shaderRegistrations = new Map<string, Promise<void>>();
+	private readonly skippedStorageShaderIds = new Set<string>();
+	private supportsStorageBuffers: boolean | null = null;
 	private requestedSize: { width: number; height: number } | null = null;
 	/**
 	 * Set once the host published a session this side has verified. Main-thread
@@ -393,6 +397,10 @@ export class NativeCompositor {
 		this.gpuSessionVerified = false;
 		this.programShaders.clear();
 		this.programShaderRegistrations.clear();
+		this.registeredShaderIds.clear();
+		this.shaderRegistrations.clear();
+		this.skippedStorageShaderIds.clear();
+		this.supportsStorageBuffers = null;
 		this.pendingTextures.clear();
 		this.pendingLut3dAssets.clear();
 		this.pendingImageLoads.clear();
@@ -540,33 +548,76 @@ export class NativeCompositor {
 			}
 		}
 	}
-	private async registerPluginShaders() {
-		const supportsStorageBuffers = await this.invokeCommand<boolean>(
-			"gpu_supports_storage_buffers",
-		);
+	private registerPluginShaders(): Promise<void> | undefined {
+		const pendingShaders: ShaderRegistration[] = [];
 		for (const shaders of injectionDispatcher.dispatch(
 			"render.shaderRegister",
 			undefined,
 		)) {
 			for (const shader of shaders) {
-				if (shader.requiresStorage && !supportsStorageBuffers) {
-					console.warn(
-						`[NativeCompositor] skipping storage-buffer plugin shader "${shader.id}" because the device does not support storage buffers`,
-					);
-					continue;
-				}
 				if (shader.onProgramPass) {
 					this.programShaders.set(shader.id, shader);
 					continue;
 				}
-				try {
-					await this.registerPluginShader(shader);
-				} catch (err) {
-					console.warn(
-						`[NativeCompositor] failed to register shader "${shader.id}":`,
-						err,
-					);
+				if (
+					this.registeredShaderIds.has(shader.id) ||
+					this.skippedStorageShaderIds.has(shader.id)
+				) {
+					continue;
 				}
+				pendingShaders.push(shader);
+			}
+		}
+		if (pendingShaders.length === 0 && this.supportsStorageBuffers !== null) {
+			return undefined;
+		}
+		return this.flushPendingPluginShaders(pendingShaders);
+	}
+
+	private async flushPendingPluginShaders(
+		pendingShaders: readonly ShaderRegistration[],
+	): Promise<void> {
+		if (this.supportsStorageBuffers === null) {
+			this.supportsStorageBuffers = await this.invokeCommand<boolean>(
+				"gpu_supports_storage_buffers",
+			);
+		}
+		if (pendingShaders.length === 0) return;
+		const supportsStorageBuffers = this.supportsStorageBuffers;
+		for (const shader of pendingShaders) {
+			if (
+				this.registeredShaderIds.has(shader.id) ||
+				this.skippedStorageShaderIds.has(shader.id)
+			) {
+				continue;
+			}
+			if (shader.requiresStorage && !supportsStorageBuffers) {
+				this.skippedStorageShaderIds.add(shader.id);
+				console.warn(
+					`[NativeCompositor] skipping storage-buffer plugin shader "${shader.id}" because the device does not support storage buffers`,
+				);
+				continue;
+			}
+			let registration = this.shaderRegistrations.get(shader.id);
+			if (!registration) {
+				registration = this.registerPluginShader(shader)
+					.then(() => {
+						this.registeredShaderIds.add(shader.id);
+					})
+					.finally(() => {
+						if (this.shaderRegistrations.get(shader.id) === registration) {
+							this.shaderRegistrations.delete(shader.id);
+						}
+					});
+				this.shaderRegistrations.set(shader.id, registration);
+			}
+			try {
+				await registration;
+			} catch (err) {
+				console.warn(
+					`[NativeCompositor] failed to register shader "${shader.id}":`,
+					err,
+				);
 			}
 		}
 	}
@@ -893,6 +944,8 @@ export class NativeCompositor {
 			this.syncTextures(namespaced.textures, false);
 		}
 		try {
+			const shaderRegistration = this.registerPluginShaders();
+			if (shaderRegistration) await shaderRegistration;
 			if (
 				this.pendingTextures.size > 0 ||
 				this.pendingImageLoads.size > 0 ||
@@ -1018,6 +1071,8 @@ export class NativeCompositor {
 			);
 		}
 		if (!this.gpuReady) throw new Error("GPU not initialized");
+		const shaderRegistration = this.registerPluginShaders();
+		if (shaderRegistration) await shaderRegistration;
 		this.syncTextures(textures);
 		await this.uploadPendingTextures();
 		const rewritten = this.rewriteTextureIds(this.applyPositionOffsets(frame));
@@ -1166,6 +1221,8 @@ export class NativeCompositor {
 		timestampSecs: number,
 	): Promise<void> {
 		if (!this.gpuReady) throw new Error("GPU not initialized");
+		const shaderRegistration = this.registerPluginShaders();
+		if (shaderRegistration) await shaderRegistration;
 		await this.uploadPendingTextures();
 		const rewrittenFrame = this.rewriteTextureIds(
 			this.applyPositionOffsets(frame),
@@ -1249,6 +1306,8 @@ export class NativeCompositor {
 		if (!this.gpuReady) {
 			throw new Error("GPU not initialized for program pass submission");
 		}
+		const shaderRegistration = this.registerPluginShaders();
+		if (shaderRegistration) await shaderRegistration;
 		await this.registerProgramPassShaders(submission);
 		if (textures.length > 0) {
 			this.syncTextures(textures as TextureUploadDescriptor[], false);
@@ -1445,6 +1504,8 @@ export class NativeCompositor {
 			return false;
 		}
 		if (queued.textures) this.syncTextures(queued.textures);
+		const shaderRegistration = this.registerPluginShaders();
+		if (shaderRegistration) await shaderRegistration;
 		await this.uploadPendingTextures();
 		if (!isCurrent()) return false;
 

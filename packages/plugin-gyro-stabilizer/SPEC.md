@@ -23,7 +23,9 @@ depends-on: [package-api, package-gyro-contract, package-gyro-engine-wasm, packa
 - UI `init` calls `src/runtime-services.ts`, sets the asset service and obtains fusion/filter; either missing capability is an error.
 - A Worker loading the default runtime module must still init the same module instance; loader-free paths instead inject paired implementations and synchronize the catalog through `setGyroSessionProviders`.
 - fusion and filter must reference the same `methodCatalog`; mixed pairs are rejected before use.
-- Each asset record stores both the session and its creating provider pair; release must not use a subsequently selected implementation.
+- Each asset record stores both the session and its creating provider pair; release must not use a subsequently selected implementation. Newly created sessions run initial `fusion.updateParams` before being published to `poseSessions` (releasing the embryonic session if initial configuration throws) and record their applied parameter fingerprint atomically on publication.
+- Asynchronous parameter updates track in-flight work separately from committed `paramFingerprints`: failed or superseded updates do not mark a fingerprint as applied, allowing subsequent renders to retry, and `src/scene.ts` lazily subscribes to `onGyroSessionReset` from `src/pose-sessions.ts` (avoiding circular module-init TDZ hazards) so `setGyroPoseSession`, `releaseGyroSession`, and `releaseAllGyroSessions` atomically clear pending session initializations, parameter fingerprints, in-flight parameter trackers and cached frame transforms for the affected asset(s).
+- Discrete parameter updates and unmounting slider/numeric drafts in `src/stabilizer-tab.tsx` discard uncommitted per-element preview overlays so unblurred WebKit/WKWebView drafts cannot shadow canonical stabilization settings.
 - Available methods for parameters, UI and skills come from the current catalog; historical parameter values are not direct evidence of current algorithm availability.
 
 ## Frame Semantics and Failures

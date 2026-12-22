@@ -1,4 +1,11 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { PUBLIC_GYRO_METHOD_CATALOG } from "@rimecut/gyro-contract";
+import {
+	getGyroPoseSession,
+	prepareBasicStabilization,
+	releaseAllGyroSessions,
+	setGyroSessionProviders,
+} from "@rimecut/plugin-gyro-stabilizer/runtime";
 import type { EditorCore } from "@/core";
 import type { MediaAsset } from "@/lib/media/types";
 import { registerMediaAssetBackgroundTask } from "@/lib/media/background-processing";
@@ -385,5 +392,113 @@ describe("MediaManager staged patches", () => {
 			telemetryStatus: "ready",
 			gyro: { hasImu: true },
 		});
+	});
+
+	test("releases main-thread gyro pose sessions when background telemetry updates or project assets clear", async () => {
+		const released: string[] = [];
+		setGyroSessionProviders({
+			fusion: {
+				methodCatalog: PUBLIC_GYRO_METHOD_CATALOG,
+				supportedMethods: [1],
+				async integrate(input) {
+					return {
+						id: `main-gyro:${input.assetId}`,
+						assetId: input.assetId,
+						payload: {},
+					};
+				},
+				reintegrate() {},
+				getCorrection: () => undefined,
+				getRollingShutterCorrections: () => undefined,
+				getFrameTransform: () => undefined,
+				updateParams() {},
+				release(session) {
+					released.push(session.id);
+				},
+			},
+			filter: {
+				methodCatalog: PUBLIC_GYRO_METHOD_CATALOG,
+				supportedMethods: [1],
+				async smooth() {},
+			},
+		});
+		let invalidations = 0;
+		const manager = new MediaManager({
+			project: { getActiveOrNull: () => ({ metadata: { id: "project" } }) },
+			renderer: {
+				invalidate: () => {
+					invalidations++;
+				},
+			},
+		} as unknown as EditorCore);
+		const save = spyOn(storageService, "saveMediaAsset").mockResolvedValue();
+		try {
+			const first = {
+				...mediaAsset("gyro-upgrade"),
+				width: 1920,
+				height: 1080,
+				fps: 30,
+				duration: 5,
+				telemetryStatus: "pending" as const,
+				gyro: { hasImu: true, hasQuaternions: false },
+			};
+			const second = {
+				...mediaAsset("gyro-clear"),
+				width: 1920,
+				height: 1080,
+				fps: 30,
+				duration: 5,
+				telemetryStatus: "ready" as const,
+				gyro: { hasImu: true, hasQuaternions: false },
+			};
+			manager.setAssets({ assets: [first, second] });
+			await prepareBasicStabilization("gyro-upgrade", first, {
+				"gyro.enabled": true,
+			});
+			await prepareBasicStabilization("gyro-clear", second, {
+				"gyro.enabled": true,
+			});
+			expect(getGyroPoseSession("gyro-upgrade")?.id).toBe(
+				"main-gyro:gyro-upgrade",
+			);
+			expect(getGyroPoseSession("gyro-clear")?.id).toBe("main-gyro:gyro-clear");
+
+			const staged = mediaAsset("gyro-upgrade-stage");
+			registerMediaAssetBackgroundTask({
+				asset: staged,
+				task: {
+					stages: [
+						{
+							id: "telemetry",
+							run: async () => ({
+								telemetryStatus: "ready",
+								telemetryFingerprint: "fingerprint-v2",
+								gyro: { hasImu: true, sampleCount: 500 },
+							}),
+						},
+					],
+				},
+			});
+			await manager.startMediaAssetBackgroundTask({
+				projectId: "project",
+				sourceAsset: staged,
+				targetAssetId: "gyro-upgrade",
+			});
+
+			expect(getGyroPoseSession("gyro-upgrade")).toBeUndefined();
+			expect(released).toEqual(["main-gyro:gyro-upgrade"]);
+			expect(invalidations).toBeGreaterThanOrEqual(1);
+
+			manager.clearAllAssets();
+			expect(getGyroPoseSession("gyro-clear")).toBeUndefined();
+			expect(released).toEqual([
+				"main-gyro:gyro-upgrade",
+				"main-gyro:gyro-clear",
+			]);
+		} finally {
+			save.mockRestore();
+			releaseAllGyroSessions();
+			setGyroSessionProviders(null);
+		}
 	});
 });

@@ -14,6 +14,7 @@ import { ScenesManager } from "@/core/managers/scenes-manager";
 import { SelectionManager } from "@/core/managers/selection-manager";
 import { TimelineManager } from "@/core/managers/timeline-manager";
 import { registerDefaultEffects } from "@/lib/effects";
+import type { Effect as ClipEffect } from "@/lib/effects/types";
 import type { TScene } from "@/lib/timeline";
 import seed from "../../../../../../packages/api/__tests__/fixtures/timeline-edit-conformance.golden.json";
 import golden from "../../../../../../packages/api/__tests__/fixtures/timeline-scene.golden.json";
@@ -1617,6 +1618,170 @@ test("two pending same-target previews compose fields until both native batches 
 		release();
 		await first?.catch(() => undefined);
 		await second?.catch(() => undefined);
+		await f.dispose();
+	}
+});
+
+test("removing a LUT clears uncommitted effect preview overlays and blocks late preview resurrection while preserving sibling mask previews", async () => {
+	const f = await openFixture();
+	try {
+		const lutId = await f.editor.timeline.addClipEffect({
+			trackId: "source-main",
+			elementId: "source-video",
+			effectType: "effect-lut",
+			initialParams: {
+				lutFile: "/effects/luts/Apple/Apple Intense.png",
+				lutFormat: "png-2d",
+				intensity: 1,
+			},
+		});
+		expect(lutId).not.toBe("");
+		const currentEffects = effects(scene(await f.session.snapshot()));
+		expect(currentEffects.some((effect) => effect.id === lutId)).toBe(true);
+
+		// Simulate editing LUT intensity on macOS WKWebView (where clicking the
+		// Remove button does not blur a focused input) alongside an active mask preview.
+		const previewEffects: ClipEffect[] = [
+			{
+				id: "legacy",
+				type: "effect-brightness",
+				enabled: true,
+				params: { bright: 0.2 },
+			},
+			{
+				id: lutId,
+				type: "effect-lut",
+				enabled: true,
+				params: {
+					lutFile: "/effects/luts/Apple/Apple Intense.png",
+					lutFormat: "png-2d",
+					intensity: 0.45,
+				},
+			},
+		];
+		const siblingMasks = [
+			{
+				id: "mask-keep",
+				type: "rectangle" as const,
+				params: {
+					centerX: 0,
+					centerY: 0,
+					width: 0.5,
+					height: 0.5,
+					rotation: 0,
+					scale: 1,
+					feather: 0,
+					inverted: false,
+					strokeWidth: 0,
+					strokeColor: "#ffffff",
+					strokeAlign: "center" as const,
+				},
+			},
+		];
+		f.editor.timeline.previewElements({
+			updates: [
+				{
+					trackId: "source-main",
+					elementId: "source-video",
+					updates: {
+						effects: previewEffects,
+						masks: siblingMasks,
+					},
+				},
+			],
+		});
+
+		await f.editor.timeline.removeClipEffect({
+			trackId: "source-main",
+			elementId: "source-video",
+			effectId: lutId,
+		});
+
+		const previewVideo = f.editor.timeline.getPreviewTracks()?.main.elements[0];
+		if (previewVideo?.type !== "video")
+			throw new Error("expected preview video element");
+		expect(
+			previewVideo.effects?.some((effect) => effect.id === lutId) ?? false,
+		).toBe(false);
+		expect(previewVideo.masks).toEqual(siblingMasks);
+
+		const patchesAfterRemove = f.editor.timeline
+			.getPreviewElementPatches()
+			.find(
+				(entry) =>
+					entry.trackId === "source-main" && entry.elementId === "source-video",
+			);
+		expect(patchesAfterRemove && "effects" in patchesAfterRemove.patch).toBe(
+			false,
+		);
+		expect(patchesAfterRemove?.patch).toMatchObject({ masks: siblingMasks });
+
+		// A deferred slider/input commit arriving after deletion must not resurrect the LUT.
+		await f.editor.timeline.commitPreview();
+		const finalSnapshot = await f.session.snapshot();
+		expect(
+			effects(scene(finalSnapshot)).some((effect) => effect.id === lutId),
+		).toBe(false);
+		expect(
+			(
+				f.editor.timeline.getPreviewTracks()?.main.elements[0] as
+					| { effects?: Array<{ id: string }> }
+					| undefined
+			)?.effects?.some((effect) => effect.id === lutId) ?? false,
+		).toBe(false);
+	} finally {
+		await f.dispose();
+	}
+});
+
+test("committing element parameters clears stale uncommitted parameter previews without dropping active effect previews", async () => {
+	const f = await openFixture();
+	try {
+		const previewEffects: ClipEffect[] = [
+			{
+				id: "retained-effect-preview",
+				type: "effect-brightness",
+				enabled: true,
+				params: { bright: 0.35 },
+			},
+		];
+		f.editor.timeline.previewElements({
+			updates: [
+				{
+					trackId: "source-main",
+					elementId: "source-video",
+					updates: {
+						params: { opacity: 0.15 },
+						effects: previewEffects,
+					},
+				},
+			],
+		});
+
+		await f.editor.timeline.updateElements({
+			updates: [
+				{
+					trackId: "source-main",
+					elementId: "source-video",
+					patch: { params: { opacity: 0.9 } },
+				},
+			],
+		});
+
+		const previewVideo = f.editor.timeline.getPreviewTracks()?.main.elements[0];
+		expect(previewVideo?.params.opacity).toBe(0.9);
+		if (previewVideo?.type !== "video")
+			throw new Error("expected preview video element");
+		expect(previewVideo.effects).toEqual(previewEffects);
+		const workerPatch = f.editor.timeline
+			.getPreviewElementPatches()
+			.find(
+				(entry) =>
+					entry.trackId === "source-main" && entry.elementId === "source-video",
+			);
+		expect(workerPatch && "params" in workerPatch.patch).toBe(false);
+		expect(workerPatch?.patch).toMatchObject({ effects: previewEffects });
+	} finally {
 		await f.dispose();
 	}
 });

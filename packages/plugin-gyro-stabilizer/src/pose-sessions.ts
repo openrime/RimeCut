@@ -21,6 +21,22 @@ interface GyroSessionRecord {
 }
 
 const poseSessions = new Map<string, GyroSessionRecord>();
+let sessionLifecycleListeners: Set<(assetId?: string) => void> | undefined;
+
+export function onGyroSessionReset(
+	listener: (assetId?: string) => void,
+): () => void {
+	sessionLifecycleListeners ??= new Set();
+	sessionLifecycleListeners.add(listener);
+	return () => sessionLifecycleListeners?.delete(listener);
+}
+
+function notifyGyroSessionReset(assetId?: string): void {
+	if (!sessionLifecycleListeners) return;
+	for (const listener of sessionLifecycleListeners) {
+		listener(assetId);
+	}
+}
 
 let injected: GyroProviderPair | null = null;
 
@@ -68,6 +84,7 @@ export function setGyroPoseSession(
 	providers: GyroProviderPair = resolveGyroProviders(),
 ): void {
 	assertAtomicProviderPair(providers);
+	notifyGyroSessionReset(assetId);
 	poseSessions.set(assetId, { session, providers });
 }
 
@@ -109,23 +126,29 @@ function assertAtomicProviderPair(providers: GyroProviderPair): void {
 	}
 }
 
-const pendingSessions = new Map<
-	string,
-	{ providers: GyroProviderPair; ready: Promise<void> }
->();
+let pendingSessions:
+	| Map<string, { providers: GyroProviderPair; ready: Promise<void> }>
+	| undefined;
+
+function getPendingSessions() {
+	pendingSessions ??= new Map();
+	return pendingSessions;
+}
 
 export function prepareGyroPoseSession(
 	assetId: string,
 	providers: GyroProviderPair,
 	create: () => Promise<GyroPoseSession>,
+	onPublished?: (session: GyroPoseSession) => void,
 ): Promise<void> {
+	const pendingMap = getPendingSessions();
 	const current = poseSessions.get(assetId);
 	if (
 		current?.providers.fusion === providers.fusion &&
 		current.providers.filter === providers.filter
 	)
 		return Promise.resolve();
-	const pending = pendingSessions.get(assetId);
+	const pending = pendingMap.get(assetId);
 	if (
 		pending?.providers.fusion === providers.fusion &&
 		pending.providers.filter === providers.filter
@@ -135,21 +158,24 @@ export function prepareGyroPoseSession(
 	const ready = Promise.resolve()
 		.then(create)
 		.then((session) => {
-			if (pendingSessions.get(assetId)?.ready === ready)
+			if (pendingMap.get(assetId)?.ready === ready) {
 				setGyroPoseSession(assetId, session, providers);
-			else providers.fusion.release(session);
+				onPublished?.(session);
+			} else {
+				providers.fusion.release(session);
+			}
 		})
 		.finally(() => {
-			if (pendingSessions.get(assetId)?.ready === ready)
-				pendingSessions.delete(assetId);
+			if (pendingMap.get(assetId)?.ready === ready) pendingMap.delete(assetId);
 		});
-	pendingSessions.set(assetId, { providers, ready });
+	pendingMap.set(assetId, { providers, ready });
 	return ready;
 }
 
 export function releaseGyroSession(assetId: string): void {
-	pendingSessions.delete(assetId);
+	pendingSessions?.delete(assetId);
 	releaseSourcePoseSamples(assetId);
+	notifyGyroSessionReset(assetId);
 	const record = poseSessions.get(assetId);
 	if (!record) return;
 	poseSessions.delete(assetId);
@@ -157,8 +183,9 @@ export function releaseGyroSession(assetId: string): void {
 }
 
 export function releaseAllGyroSessions(): void {
-	pendingSessions.clear();
+	pendingSessions?.clear();
 	releaseSourcePoseSamples();
+	notifyGyroSessionReset();
 	for (const assetId of [...poseSessions.keys()]) {
 		releaseGyroSession(assetId);
 	}
