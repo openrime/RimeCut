@@ -99,28 +99,43 @@ fn ranged_export_uses_relative_pts_absolute_source_addresses_and_monotonic_progr
     assert_eq!(initialize["kind"], "initialize");
     assert_eq!(initialize["documentSnapshot"]["revision"]["counter"], 4);
     ack(&mut controller, &initialize, 0);
+
+    // Audio window 0 (0..100ms) is emitted chronologically before frame 0 (pts 0)
+    // without advancing completedMicroseconds past unrendered video.
+    let audio0 = action(&mut controller);
+    assert_eq!(audio0["kind"], "audioWindow");
+    assert_eq!(audio0["startSample"], 48_000);
+    assert_eq!(audio0["sampleCount"], 4_800);
+    assert_eq!(audio0["sampleRate"], 48_000);
+    assert_eq!(audio0["startUs"], 1_000_000);
+    assert_eq!(audio0["ptsUs"], 0);
+    let after_audio0 = ack(&mut controller, &audio0, 256);
+    assert_eq!(after_audio0["completedMicroseconds"], 0);
+
     let first = action(&mut controller);
     assert_eq!(first["kind"], "frame");
     assert_eq!(first["ticks"], 120_000);
     assert_eq!(first["ptsUs"], 0);
     assert_eq!(first["durationUs"], 100_000);
-    ack(&mut controller, &first, 4096);
+    let after_first = ack(&mut controller, &first, 4096);
+    assert_eq!(after_first["completedMicroseconds"], 100_000);
+
+    // Audio window 1 (100..200ms) is emitted chronologically before frame 1 (pts 100ms).
+    let audio1 = action(&mut controller);
+    assert_eq!(audio1["kind"], "audioWindow");
+    assert_eq!(audio1["startSample"], 52_800);
+    assert_eq!(audio1["sampleCount"], 4_800);
+    assert_eq!(audio1["ptsUs"], 100_000);
+    let after_audio1 = ack(&mut controller, &audio1, 256);
+    assert_eq!(after_audio1["completedMicroseconds"], 100_000);
+
     let second = action(&mut controller);
+    assert_eq!(second["kind"], "frame");
     assert_eq!(second["ticks"], 132_000);
     assert_eq!(second["ptsUs"], 100_000);
     let after_video = ack(&mut controller, &second, 4096);
     assert_eq!(after_video["completedMicroseconds"], 200_000);
-    let audio = action(&mut controller);
-    assert_eq!(audio["kind"], "audioWindow");
-    assert_eq!(audio["startSample"], 48_000);
-    assert_eq!(audio["sampleCount"], 4_800);
-    assert_eq!(audio["sampleRate"], 48_000);
-    assert_eq!(audio["startUs"], 1_000_000);
-    assert_eq!(audio["ptsUs"], 0);
-    let after_audio = ack(&mut controller, &audio, 256);
-    assert_eq!(after_audio["completedMicroseconds"], 200_000);
-    let audio = action(&mut controller);
-    ack(&mut controller, &audio, 256);
+
     let finalize = action(&mut controller);
     assert_eq!(finalize["kind"], "finalize");
     let terminal = ack(&mut controller, &finalize, 1234);
@@ -131,6 +146,70 @@ fn ranged_export_uses_relative_pts_absolute_source_addresses_and_monotonic_progr
         .request_cancel()
         .expect("terminal cancel is harmless");
     assert_eq!(action(&mut controller)["result"]["status"], "succeeded");
+}
+
+#[test]
+fn multi_second_export_interleaves_audio_windows_with_video_frames() {
+    let mut doc = document_value();
+    doc["timeline"]["durationMicroseconds"] = json!(5_000_000);
+    doc["timeline"]["frameRateNumerator"] = json!(25);
+    doc["timeline"]["frameRateDenominator"] = json!(1);
+    let mut req = request();
+    req.start_us = 0;
+    req.end_us = 5_000_000;
+    req.encoder_config = Some(json!({
+        "includeAudio": true,
+        "audioWindowSizeMs": 250,
+        "includeTailFrame": false
+    }));
+    let mut controller = ExportJobController::new(req, doc).expect("controller");
+    let init = action(&mut controller);
+    assert_eq!(init["kind"], "initialize");
+    ack(&mut controller, &init, 0);
+
+    let mut frame_count = 0usize;
+    let mut audio_count = 0usize;
+    let mut max_audio_end_us = 0i64;
+    let mut prev_progress = 0i64;
+    loop {
+        let next = action(&mut controller);
+        match next["kind"].as_str().unwrap_or_default() {
+            "audioWindow" => {
+                audio_count += 1;
+                let start_us = next["startUs"].as_i64().unwrap();
+                let end_us = next["endUs"].as_i64().unwrap();
+                assert!(end_us >= start_us);
+                max_audio_end_us = max_audio_end_us.max(end_us);
+                let snap = ack(&mut controller, &next, 0);
+                let progress = snap["completedMicroseconds"].as_i64().unwrap();
+                assert!(progress >= prev_progress);
+                prev_progress = progress;
+            }
+            "frame" => {
+                frame_count += 1;
+                let pts_us = next["ptsUs"].as_i64().unwrap();
+                // Audio has always been scheduled through at least this frame's PTS so
+                // streaming MP4 muxers never starve the audio stream while encoding video.
+                assert!(
+                    max_audio_end_us >= pts_us,
+                    "frame pts {pts_us} outran scheduled audio end {max_audio_end_us}"
+                );
+                let snap = ack(&mut controller, &next, 0);
+                let progress = snap["completedMicroseconds"].as_i64().unwrap();
+                assert!(progress >= prev_progress);
+                prev_progress = progress;
+            }
+            "finalize" => {
+                let snap = ack(&mut controller, &next, 4096);
+                assert_eq!(snap["status"], "succeeded");
+                break;
+            }
+            other => panic!("unexpected export action: {other}"),
+        }
+    }
+    assert_eq!(frame_count, 125);
+    assert_eq!(audio_count, 20);
+    assert_eq!(prev_progress, 5_000_000);
 }
 
 #[test]
