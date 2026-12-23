@@ -88,9 +88,17 @@ const createGpuStub = () => {
 			if (!initialized) return;
 			events.push("release-export-frame");
 		},
+		releaseTexture: (id: string) => {
+			requireSession("releaseTexture");
+			events.push(`release-texture:${id}`);
+		},
 		releaseIndependentFrameSurface: (surfaceId: string) => {
 			if (!initialized) return;
 			events.push(`release-independent:${surfaceId}`);
+		},
+		releaseGpuScopes: () => {
+			if (!initialized) return;
+			events.push("release-gpu-scopes");
 		},
 		releaseScopeTap: () => {
 			if (!initialized) return;
@@ -566,4 +574,219 @@ test("deduplicates concurrent WASM GPU initializations and retries cleanly after
 	expect(calls).toBe(2);
 	gate.resolve();
 	await Promise.all([retryFirst, retrySecond]);
+});
+
+test("shared WASM runtime handoff re-initializes the fallback compositor for independent thumbnails across repeated surface cycles", async () => {
+	const originalCreateImageBitmap = Object.getOwnPropertyDescriptor(
+		globalThis,
+		"createImageBitmap",
+	);
+	const originalOffscreenCanvas = Object.getOwnPropertyDescriptor(
+		globalThis,
+		"OffscreenCanvas",
+	);
+	class StubOffscreenCanvas {
+		constructor(
+			public width: number,
+			public height: number,
+		) {}
+		getContext() {
+			return {
+				clearRect() {},
+				drawImage() {},
+			};
+		}
+	}
+	Object.defineProperty(globalThis, "OffscreenCanvas", {
+		configurable: true,
+		value: StubOffscreenCanvas,
+	});
+	Object.defineProperty(globalThis, "createImageBitmap", {
+		configurable: true,
+		value: async (
+			source: { width: number; height: number },
+			options?: ImageBitmapOptions,
+		) =>
+			({
+				width: options?.resizeWidth ?? source.width,
+				height: options?.resizeHeight ?? source.height,
+				close() {},
+			}) as ImageBitmap,
+	});
+	const base = createGpuStub();
+	const textures = new Set<string>();
+	const shaders = new Set<string>();
+	const stub = {
+		...base,
+		initCompositorOffscreen(
+			canvas: OffscreenCanvas,
+			width: number,
+			height: number,
+		) {
+			textures.clear();
+			shaders.clear();
+			base.initCompositorOffscreen(canvas, width, height);
+		},
+		releaseCompositor() {
+			textures.clear();
+			shaders.clear();
+			base.releaseCompositor();
+		},
+		registerPluginShader(signature: { id: string }) {
+			base.registerPluginShader(signature);
+			shaders.add(signature.id);
+		},
+		uploadTexture(upload: { id: string }) {
+			base.uploadTexture(upload);
+			textures.add(upload.id);
+		},
+		releaseTexture(id: string) {
+			base.releaseTexture(id);
+			textures.delete(id);
+		},
+		async renderIndependentFrameSurface(options: {
+			frame: FrameDescriptor;
+			surfaceId: string;
+		}) {
+			if (!base.isInitialized()) {
+				throw new Error(
+					"Compositor is not initialized. Call initCompositor() first.",
+				);
+			}
+			if (!shaders.has("panorama-direct-test")) {
+				throw new Error("Missing plugin shader panorama-direct-test");
+			}
+			const layer = options.frame.items[0];
+			if (!layer || layer.type !== "layer" || !textures.has(layer.textureId)) {
+				throw new Error("Missing uploaded thumbnail texture");
+			}
+			return new StubOffscreenCanvas(
+				options.frame.width,
+				options.frame.height,
+			) as unknown as OffscreenCanvas;
+		},
+	};
+	const unregister = registerTestShader("panorama-direct-test");
+	const fallback = new WasmCompositor(stub, testCanvas());
+	const thumbnailFrame = (time: number): FrameDescriptor => ({
+		width: 192,
+		height: 96,
+		clear: { color: [0, 0, 0, 1] },
+		time,
+		items: [
+			{
+				type: "layer",
+				textureId: "thumb-front",
+				transform: {
+					centerX: 96,
+					centerY: 48,
+					width: 192,
+					height: 96,
+					rotationDegrees: 0,
+					flipX: false,
+					flipY: false,
+				},
+				opacity: 1,
+				blendMode: "normal",
+				preTransformPasses: [{ shader: "panorama-direct-test", uniforms: {} }],
+				effectPassGroups: [],
+				masks: [],
+			},
+		],
+	});
+	const thumbnailTexture = (hash: string) => ({
+		kind: "external" as const,
+		id: "thumb-front",
+		source: new StubOffscreenCanvas(64, 64) as unknown as OffscreenCanvas,
+		width: 64,
+		height: 64,
+		contentHash: hash,
+	});
+	try {
+		// Cycle 1 (Native decode): fallback compositor owns the shared runtime.
+		const first = await fallback.renderIndependentBitmap(
+			thumbnailFrame(0),
+			[thumbnailTexture("0")],
+			{ namespace: "__thumbnail:1:", width: 192, height: 96 },
+		);
+		expect(first).toMatchObject({ width: 192, height: 96 });
+		fallback.releaseIndependentNamespace("__thumbnail:1:");
+
+		// Switch Native -> Web -> Native twice.
+		for (let cycle = 2; cycle <= 3; cycle++) {
+			const surface = new WasmCompositor(stub, testCanvas());
+			surface.ensureInitialized({ width: 640, height: 360 });
+			expect(surface.render(frame(640, 360))).toBe(true);
+			await surface.dispose();
+			expect(base.isInitialized()).toBe(false);
+
+			const bitmap = await fallback.renderIndependentBitmap(
+				thumbnailFrame(cycle),
+				[thumbnailTexture(String(cycle))],
+				{ namespace: `__thumbnail:${cycle}:`, width: 192, height: 96 },
+			);
+			expect(bitmap).toMatchObject({ width: 192, height: 96 });
+			expect(base.isInitialized()).toBe(true);
+			fallback.releaseIndependentNamespace(`__thumbnail:${cycle}:`);
+		}
+	} finally {
+		unregister();
+		if (originalOffscreenCanvas) {
+			Object.defineProperty(
+				globalThis,
+				"OffscreenCanvas",
+				originalOffscreenCanvas,
+			);
+		} else {
+			Reflect.deleteProperty(globalThis, "OffscreenCanvas");
+		}
+		if (originalCreateImageBitmap) {
+			Object.defineProperty(
+				globalThis,
+				"createImageBitmap",
+				originalCreateImageBitmap,
+			);
+		} else {
+			Reflect.deleteProperty(globalThis, "createImageBitmap");
+		}
+	}
+});
+
+test("disposing a displaced WasmCompositor does not release its successor's live runtime", async () => {
+	const stub = createGpuStub();
+	const first = new WasmCompositor(stub, testCanvas());
+	first.ensureInitialized({ width: 64, height: 36 });
+	first.syncTextures([videoTexture("first-clip")]);
+
+	const second = new WasmCompositor(stub, testCanvas());
+	second.ensureInitialized({ width: 128, height: 72 });
+	second.syncTextures([videoTexture("second-clip")]);
+	stub.events.length = 0;
+
+	first.releaseGpuScopes();
+	first.releaseReadbackTap();
+	first.resetProgramResources("ns");
+	first.releaseIndependentNamespace("__thumb:");
+	await first.dispose();
+
+	expect(stub.isInitialized()).toBe(true);
+	expect(stub.events).toEqual([]);
+	expect(second.render(frame(128, 72))).toBe(true);
+	expect(stub.events).toEqual(["render-frame"]);
+});
+
+test("releasing an independent namespace after another compositor dropped the shared runtime does not throw", async () => {
+	const stub = createGpuStub();
+	const fallback = new WasmCompositor(stub, testCanvas());
+	fallback.ensureInitialized({ width: 64, height: 36 });
+	fallback.syncTextures([videoTexture("__thumb:stale:front")]);
+
+	const surface = new WasmCompositor(stub, testCanvas());
+	surface.ensureInitialized({ width: 128, height: 72 });
+	await surface.dispose();
+	expect(stub.isInitialized()).toBe(false);
+
+	expect(() =>
+		fallback.releaseIndependentNamespace("__thumb:stale:"),
+	).not.toThrow();
 });

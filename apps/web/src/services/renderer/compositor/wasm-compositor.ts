@@ -115,6 +115,16 @@ function toFrameReadbacks(
 	}));
 }
 
+/**
+ * Rust's WASM compositor owns a single thread-local `COMPOSITOR_RUNTIME` per
+ * loaded WASM module. Multiple `WasmCompositor` instances in the same realm
+ * (such as the fallback `wasmCompositor` singleton and per-surface
+ * `WorkerCompositor` instances) share that runtime. Track the active JS owner
+ * per guarded binding object so taking ownership evicts any displaced owner's
+ * cached state and non-owners cannot release a live successor's runtime.
+ */
+const activeSessionOwners = new WeakMap<object, WasmCompositor>();
+
 export class WasmCompositor {
 	private canvas: HTMLCanvasElement | OffscreenCanvas | null = null;
 	private readonly rawWasm: WasmCompositorBindings;
@@ -166,6 +176,31 @@ export class WasmCompositor {
 		if (failure) throw failure;
 	}
 
+	private ownedByOther(): boolean {
+		const owner = activeSessionOwners.get(this.wasm);
+		return owner !== undefined && owner !== this;
+	}
+
+	private ownsActiveSession(): boolean {
+		return this.sessionActive && !this.ownedByOther();
+	}
+
+	private resetSessionMirrorState(): void {
+		this.sessionActive = false;
+		this.cache.clear();
+		this.preparedVideoIds.clear();
+		this.stagingCanvases.clear();
+		this.presentedTextureIds.clear();
+		this.independentNamespaces.clear();
+		this.registeredShaderIds.clear();
+		this.lastFrameFingerprint = null;
+		this.lastFrameDescriptor = null;
+		this.texturesChangedThisFrame = false;
+		this.initializedSize = null;
+		this.pendingResize = null;
+		this.independentRenderId = 0;
+	}
+
 	async ensureGpuReady(): Promise<void> {
 		if (this.disposed) throw new Error("compositor-disposed");
 		await initializeWasmGpuOnce(this.rawWasm.initializeGpu, () =>
@@ -187,7 +222,7 @@ export class WasmCompositor {
 		height: number;
 	}) {
 		this.assertHealthy();
-		if (!this.canvas || !this.sessionActive) {
+		if (!this.canvas || !this.ownsActiveSession()) {
 			this.initializeSession(width, height);
 			return;
 		}
@@ -234,35 +269,41 @@ export class WasmCompositor {
 	 */
 	private initializeSession(width: number, height: number) {
 		const retained = this.canvas;
-		if (retained) {
-			if (this.surfaceKind === "offscreen") {
-				this.wasm.initCompositorOffscreen(
-					retained as OffscreenCanvas,
-					width,
-					height,
-				);
-			} else {
-				this.wasm.initCompositor(width, height);
-				this.canvas = this.wasm.getCompositorCanvas() as HTMLCanvasElement;
-			}
-		} else {
-			const offscreenCanvas =
-				this.ownedOffscreenCanvas ??
+		const targetOffscreen = retained
+			? this.surfaceKind === "offscreen"
+				? (retained as OffscreenCanvas)
+				: null
+			: (this.ownedOffscreenCanvas ??
 				(typeof document === "undefined"
 					? createBackingCanvas({ width, height })
-					: null);
-			if (offscreenCanvas) {
-				this.wasm.initCompositorOffscreen(offscreenCanvas, width, height);
-				this.canvas = offscreenCanvas;
-				this.surfaceKind = "offscreen";
-			} else {
-				this.wasm.initCompositor(width, height);
-				this.canvas = this.wasm.getCompositorCanvas() as HTMLCanvasElement;
-				this.surfaceKind = "html";
+					: null));
+		const previousOwner = activeSessionOwners.get(this.wasm);
+		if (targetOffscreen) {
+			if (previousOwner && previousOwner !== this) {
+				if (typeof this.wasm.releaseCompositor === "function") {
+					// Release the displaced runtime before creating the new offscreen
+					// surface so Rust unconfigures prior swapchains and independent
+					// surfaces cleanly instead of leaking them across replace.
+					this.wasm.releaseCompositor();
+				}
+				activeSessionOwners.delete(this.wasm);
+				previousOwner.resetSessionMirrorState();
+			}
+			this.wasm.initCompositorOffscreen(targetOffscreen, width, height);
+			this.canvas = targetOffscreen;
+			this.surfaceKind = "offscreen";
+		} else {
+			this.wasm.initCompositor(width, height);
+			this.canvas = this.wasm.getCompositorCanvas() as HTMLCanvasElement;
+			this.surfaceKind = "html";
+			if (previousOwner && previousOwner !== this) {
+				previousOwner.resetSessionMirrorState();
 			}
 		}
+		this.resetSessionMirrorState();
 		this.initializedSize = { width, height };
 		this.sessionActive = true;
+		activeSessionOwners.set(this.wasm, this);
 		this.registerPluginShaders();
 	}
 
@@ -364,6 +405,7 @@ export class WasmCompositor {
 		if (
 			this.exportActive ||
 			this.renderQueue.isActive ||
+			!this.ownsActiveSession() ||
 			!this.lastFrameDescriptor
 		) {
 			return false;
@@ -447,7 +489,8 @@ export class WasmCompositor {
 		width: number,
 		height: number,
 	): Promise<Uint8Array | null> {
-		if (this.disposed || !this.lastFrameDescriptor) return null;
+		if (this.disposed || this.ownedByOther() || !this.lastFrameDescriptor)
+			return null;
 		try {
 			this.wasm.ensureScopeTap(width, height);
 			return await this.wasm.sampleScopeFrame(this.lastFrameDescriptor);
@@ -476,7 +519,8 @@ export class WasmCompositor {
 		width: number,
 		height: number,
 	): Promise<Uint8Array | null> {
-		if (this.disposed || !this.wasm.sampleOutputTap) return null;
+		if (this.disposed || this.ownedByOther() || !this.wasm.sampleOutputTap)
+			return null;
 		try {
 			this.wasm.ensureScopeTap(width, height);
 			return await this.wasm.sampleOutputTap(captureId);
@@ -490,12 +534,14 @@ export class WasmCompositor {
 	}
 
 	armGpuScopes(kindsMask: number, captureId: string): boolean {
+		if (this.ownedByOther()) return false;
 		const armed = this.wasm.armGpuScopes?.(kindsMask, captureId) ?? false;
 		if (armed) this.lastFrameFingerprint = null;
 		return armed;
 	}
 
 	captureGpuScopeSurface(): Promise<OffscreenCanvas | null> {
+		if (this.ownedByOther()) return Promise.resolve(null);
 		return this.trackSessionWork(
 			(this.wasm.captureGpuScopeSurface?.() ?? Promise.resolve(null)).then(
 				(canvas) => canvas ?? null,
@@ -504,10 +550,12 @@ export class WasmCompositor {
 	}
 
 	releaseGpuScopes(): void {
+		if (this.ownedByOther()) return;
 		this.wasm.releaseGpuScopes?.();
 	}
 
 	releaseReadbackTap(): void {
+		if (this.ownedByOther()) return;
 		this.wasm.releaseScopeTap();
 	}
 
@@ -527,7 +575,7 @@ export class WasmCompositor {
 			textures?.splice(0);
 			return false;
 		}
-		if (!this.canvas || !this.sessionActive) {
+		if (!this.canvas || !this.ownsActiveSession()) {
 			// A released session rebuilds lazily here so the preview keeps
 			// rendering even if the caller did not re-run prepare.
 			this.ensureInitializedForOwner({
@@ -582,6 +630,12 @@ export class WasmCompositor {
 		if (!isCurrent()) {
 			queued.textures?.splice(0);
 			return false;
+		}
+		if (!this.canvas || !this.ownsActiveSession()) {
+			this.ensureInitializedForOwner({
+				width: queued.frame.width,
+				height: queued.frame.height,
+			});
 		}
 		if (queued.textures) this.syncTextures(queued.textures);
 		const presented = this.renderDirect(queued.frame);
@@ -679,28 +733,27 @@ export class WasmCompositor {
 		}
 		this.assertSessionReleaseBinding();
 		await this.drainSessionWork();
+		const canReleaseSharedRuntime = !this.ownedByOther();
 		this.releaseSessionGpuResources();
 		// The scope/output tap owns a readback buffer outside the runtime;
-		// drop it only once the runtime release is known to be available.
-		this.wasm.releaseScopeTap();
+		// drop it only once the runtime release is known to be available and
+		// another compositor does not own the shared runtime.
+		if (canReleaseSharedRuntime) {
+			this.wasm.releaseScopeTap();
+		}
 
-		this.cache.clear();
-		this.preparedVideoIds.clear();
-		this.stagingCanvases.clear();
-		this.presentedTextureIds.clear();
-		this.independentNamespaces.clear();
+		this.resetSessionMirrorState();
 		this.independentBitmapTails.clear();
-		this.registeredShaderIds.clear();
-		this.lastFrameFingerprint = null;
-		this.lastFrameDescriptor = null;
-		this.texturesChangedThisFrame = false;
-		this.initializedSize = null;
-		this.pendingResize = null;
-		this.independentRenderId = 0;
 	}
 
 	private releaseSessionGpuResources(): void {
-		this.wasm.releaseCompositor();
+		const owner = activeSessionOwners.get(this.wasm);
+		if (owner === this) {
+			this.wasm.releaseCompositor();
+			activeSessionOwners.delete(this.wasm);
+		} else if (owner === undefined) {
+			this.wasm.releaseCompositor();
+		}
 		this.sessionActive = false;
 	}
 
@@ -710,50 +763,45 @@ export class WasmCompositor {
 			// Cleanup exports can trap on the leaked Rust borrow too. The Worker
 			// host terminates this realm; a main-thread host requires a reload.
 			this.disposed = true;
-			this.cache.clear();
-			this.preparedVideoIds.clear();
-			this.stagingCanvases.clear();
-			this.presentedTextureIds.clear();
-			this.independentNamespaces.clear();
+			if (activeSessionOwners.get(this.wasm) === this) {
+				activeSessionOwners.delete(this.wasm);
+			}
+			this.resetSessionMirrorState();
 			this.independentBitmapTails.clear();
-			this.registeredShaderIds.clear();
-			this.lastFrameFingerprint = null;
-			this.lastFrameDescriptor = null;
 			this.canvas = null;
-			this.sessionActive = false;
 			return;
 		}
 		this.assertSessionReleaseBinding();
 		this.disposed = true;
 		await this.renderQueue.invalidateAndWait();
 		await this.drainInFlightSessionWork();
+		const ownsSharedRuntime = this.ownsActiveSession();
 		if (this.exportActive) {
 			try {
-				this.wasm.resetExportFrameSurface();
+				if (ownsSharedRuntime) {
+					this.wasm.resetExportFrameSurface();
+				}
 			} finally {
 				this.exportActive = false;
 			}
 		}
-		this.releaseTextureIds([...this.cache.keys()]);
-		for (const namespace of this.independentNamespaces) {
-			try {
-				this.wasm.releaseIndependentFrameSurface?.(namespace);
-			} catch (error) {
-				console.warn(
-					"[compositor] Independent surface disposal failed:",
-					error,
-				);
+		if (ownsSharedRuntime) {
+			this.releaseTextureIds([...this.cache.keys()]);
+			for (const namespace of this.independentNamespaces) {
+				try {
+					this.wasm.releaseIndependentFrameSurface?.(namespace);
+				} catch (error) {
+					console.warn(
+						"[compositor] Independent surface disposal failed:",
+						error,
+					);
+				}
 			}
 		}
 		this.releaseSessionGpuResources();
-		this.presentedTextureIds.clear();
-		this.independentNamespaces.clear();
+		this.resetSessionMirrorState();
 		this.independentBitmapTails.clear();
-		this.lastFrameFingerprint = null;
-		this.lastFrameDescriptor = null;
-		this.initializedSize = null;
 		this.canvas = null;
-		this.registeredShaderIds.clear();
 	}
 
 	/**
@@ -792,7 +840,9 @@ export class WasmCompositor {
 
 	/** Release the named GPU resources a provider owns ("" clears all). */
 	resetProgramResources(namespace?: string): void {
-		this.wasm.resetProgramResources?.(namespace);
+		if (!this.ownedByOther()) {
+			this.wasm.resetProgramResources?.(namespace);
+		}
 		this.invalidateFrameCache();
 	}
 
@@ -801,7 +851,7 @@ export class WasmCompositor {
 	 * cache. Surface disposal frees only its own scoped resources.
 	 */
 	releaseProgramResources(namespace: string): void {
-		if (!namespace) return;
+		if (!namespace || this.ownedByOther()) return;
 		this.wasm.resetProgramResources?.(namespace);
 	}
 
@@ -818,7 +868,7 @@ export class WasmCompositor {
 		this.exportActive = true;
 		try {
 			await this.renderQueue.invalidateAndWait();
-			if (!this.canvas || !this.sessionActive) {
+			if (!this.canvas || !this.ownsActiveSession()) {
 				this.ensureInitializedForOwner({ width, height });
 			}
 		} catch (error) {
@@ -829,7 +879,9 @@ export class WasmCompositor {
 
 	endExport(): void {
 		try {
-			this.wasm.resetExportFrameSurface();
+			if (!this.ownedByOther()) {
+				this.wasm.resetExportFrameSurface();
+			}
 		} finally {
 			this.exportActive = false;
 		}
@@ -862,7 +914,7 @@ export class WasmCompositor {
 		frame: FrameDescriptor,
 		textures: TextureUploadDescriptor[],
 	): Promise<ExportFrameLease> {
-		if (!this.canvas || !this.sessionActive) {
+		if (!this.canvas || !this.ownsActiveSession()) {
 			this.ensureInitializedForOwner({
 				width: frame.width,
 				height: frame.height,
@@ -885,7 +937,9 @@ export class WasmCompositor {
 			release: () => {
 				if (released) return;
 				released = true;
-				this.wasm.releaseExportFrame();
+				if (!this.ownedByOther()) {
+					this.wasm.releaseExportFrame();
+				}
 			},
 		};
 	}
@@ -941,7 +995,7 @@ export class WasmCompositor {
 		textures: TextureUploadDescriptor[],
 		options?: { namespace?: string },
 	): Promise<Uint8Array | CanvasImageSource | null> {
-		if (!this.canvas || !this.sessionActive) {
+		if (!this.canvas || !this.ownsActiveSession()) {
 			this.ensureInitializedForOwner({
 				width: frame.width,
 				height: frame.height,
@@ -995,13 +1049,6 @@ export class WasmCompositor {
 		) {
 			return null;
 		}
-		if (!this.canvas || !this.sessionActive) {
-			this.ensureInitializedForOwner({
-				width: frame.width,
-				height: frame.height,
-			});
-		}
-		this.registerPluginShaders(collectFramePassShaders(frame));
 		const previous = this.independentBitmapTails.get(options.namespace);
 		let release!: () => void;
 		const current = new Promise<void>((resolve) => {
@@ -1012,6 +1059,13 @@ export class WasmCompositor {
 		if (previous) await previous;
 		try {
 			if (this.disposed) return null;
+			if (!this.canvas || !this.ownsActiveSession()) {
+				this.ensureInitializedForOwner({
+					width: frame.width,
+					height: frame.height,
+				});
+			}
+			this.registerPluginShaders(collectFramePassShaders(frame));
 			this.independentNamespaces.add(options.namespace);
 			const namespaced = namespaceIndependentFrame(
 				frame,
@@ -1046,8 +1100,19 @@ export class WasmCompositor {
 		if (!namespace) return;
 		this.independentNamespaces.delete(namespace);
 		const ids = [...this.cache.keys()].filter((id) => id.startsWith(namespace));
-		this.releaseTextureIds(ids);
-		this.wasm.releaseIndependentFrameSurface?.(namespace);
+		if (this.ownsActiveSession()) {
+			this.releaseTextureIds(ids);
+			this.wasm.releaseIndependentFrameSurface?.(namespace);
+		} else {
+			for (const id of ids) {
+				const entry = this.cache.get(id);
+				if (entry?.kind === "video-frame" && entry.preparedFor) {
+					this.preparedVideoIds.delete(entry.preparedFor);
+				}
+				this.cache.delete(id);
+				this.stagingCanvases.delete(id);
+			}
+		}
 		this.independentBitmapTails.delete(namespace);
 	}
 
