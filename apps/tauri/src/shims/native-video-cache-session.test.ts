@@ -739,11 +739,14 @@ test("owner release retires both GPU outputs before closing its decoder", async 
 		time: 0,
 	});
 	await cache.releaseAll();
-	expect(events).toHaveLength(4);
+	expect(events).toHaveLength(7);
 	expect(events[0]).toEndWith(":frame");
 	expect(events[1]).toEndWith(":frame:0");
 	expect(events[2]).toEndWith(":frame:1");
-	expect(events[3]).toBe("decoder-close");
+	expect(events[3]).toEndWith(":frame:2");
+	expect(events[4]).toEndWith(":frame:3");
+	expect(events[5]).toEndWith(":frame:4");
+	expect(events[6]).toBe("decoder-close");
 });
 
 test("a failed GPU slot retirement still drains and closes the decoder", async () => {
@@ -766,7 +769,7 @@ test("a failed GPU slot retirement still drains and closes the decoder", async (
 	try {
 		await cache.getFrameAt({ mediaId: "retired", source: SOURCE, time: 0 });
 		await cache.releaseAll();
-		expect(events).toHaveLength(4);
+		expect(events).toHaveLength(7);
 		expect(events.at(-1)).toBe("close");
 		expect(warning).toHaveBeenCalledTimes(1);
 	} finally {

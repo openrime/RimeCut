@@ -63,20 +63,22 @@ struct TextureVtable {
 const ENVIRONMENT12_IID: GUID = GUID::from_u128(0x96c27a45_f142_4873_80ad_9d0cd899b2b9);
 
 struct PreviewStream {
+    // Drop GPU-dependent children (keyed-mutex leases, event queries, video
+    // processor views, unwrapped render target, fence) before releasing the
+    // WebView2 TextureStream and D3D11-on-12 wrapper.
+    pending: std::collections::VecDeque<PendingPresentation>,
+    completion_queries: Vec<(usize, ID3D11Query)>,
+    processor: Option<StreamProcessor>,
+    input_target: Option<(u32, u32, ID3D11Texture2D, gpu::wgpu::Texture)>,
+    render_fence: Option<ID3D12Fence>,
     textures: Vec<IUnknown>,
     _start_handler: IUnknown,
     _stream: IUnknown,
     _device: ID3D11Device,
+    _presentation_device: gpu::native_codec::WindowsOn12Device,
     stream_id: String,
-
     epoch: u64,
     started: Arc<AtomicBool>,
-    processor: Option<StreamProcessor>,
-    _presentation_device: gpu::native_codec::WindowsOn12Device,
-    input_target: Option<(u32, u32, ID3D11Texture2D, gpu::wgpu::Texture)>,
-    render_fence: Option<ID3D12Fence>,
-    pending: std::collections::VecDeque<PendingPresentation>,
-    completion_queries: Vec<(usize, ID3D11Query)>,
     alive: Arc<AtomicBool>,
     pending_count: Arc<AtomicU32>,
     closing: bool,
@@ -147,6 +149,80 @@ impl Drop for SharedTextureWrite {
     fn drop(&mut self) {
         if let Err(error) = self.release() {
             eprintln!("{error}");
+        }
+    }
+}
+
+/// RAII guard pairing `ID3D11On12Device2::UnwrapUnderlyingResource` with
+/// `ReturnUnderlyingResource` across early error returns.
+struct UnwrappedInputGuard<'a> {
+    interop: &'a ID3D11On12Device2,
+    input: &'a ID3D11Texture2D,
+    returned: bool,
+}
+
+impl<'a> UnwrappedInputGuard<'a> {
+    unsafe fn unwrap(
+        interop: &'a ID3D11On12Device2,
+        input: &'a ID3D11Texture2D,
+        queue: &ID3D12CommandQueue,
+    ) -> Result<(Self, ID3D12Resource), String> {
+        // SAFETY: caller owns live COM references on the same D3D12 device.
+        let resource: ID3D12Resource = unsafe { interop.UnwrapUnderlyingResource(input, queue) }
+            .map_err(|e| e.to_string())?;
+        Ok((
+            Self {
+                interop,
+                input,
+                returned: false,
+            },
+            resource,
+        ))
+    }
+
+    fn return_idle(mut self) -> Result<(), String> {
+        // SAFETY: no commands were submitted against the unwrapped resource.
+        unsafe {
+            self.interop
+                .ReturnUnderlyingResource(self.input, 0, std::ptr::null(), std::ptr::null())
+        }
+        .map_err(|e| e.to_string())?;
+        self.returned = true;
+        Ok(())
+    }
+
+    fn return_with_fence(mut self, fence: &ID3D12Fence, value: u64) -> Result<(), String> {
+        // SAFETY: caller signaled `fence` to `value` on the queue that used `input`.
+        unsafe {
+            self.interop.ReturnUnderlyingResource(
+                self.input,
+                1,
+                &value,
+                [Some(fence.clone())].as_ptr(),
+            )
+        }
+        .map_err(|e| e.to_string())?;
+        self.returned = true;
+        Ok(())
+    }
+}
+
+impl Drop for UnwrappedInputGuard<'_> {
+    fn drop(&mut self) {
+        if !self.returned {
+            // SAFETY: unwind/error path before GPU submission; return without
+            // leaving the texture permanently unwrapped inside D3D11-on-12.
+            if let Err(error) = unsafe {
+                self.interop.ReturnUnderlyingResource(
+                    self.input,
+                    0,
+                    std::ptr::null(),
+                    std::ptr::null(),
+                )
+            } {
+                eprintln!("[gpu] preview ReturnUnderlyingResource cleanup failed: {error}");
+            }
+            self.returned = true;
         }
     }
 }
@@ -313,10 +389,12 @@ pub(super) fn initialize(
     // SAFETY: wrap the existing host device/queue. The UI-thread probe retains
     // the D3D11 wrapper; no second independent GPU context is created.
     let _ = video_device;
-    // Separate D3D11 immediate-context state for presentation; the wrapper
-    // uses the exact same host D3D12 device/queue and introduces no copy.
-    // Decoder command sequences must not share mutable video context state.
-    let presentation_device = gpu::native_codec::WindowsOn12Device::new(context)?;
+    // Separate D3D11-on-12 wrapper with its own dedicated DIRECT queue on the
+    // exact same host D3D12 device: presentation flushes, queries, keyed
+    // mutexes, and Unwrap/ReturnUnderlyingResource never contend with wgpu's
+    // graphics queue or the decoder wrapper.
+    let presentation_device =
+        gpu::native_codec::WindowsOn12Device::new_with_dedicated_queue(context)?;
     let device = presentation_device.device().clone();
 
     let stream_id = format!(
@@ -435,10 +513,13 @@ fn poll_completions() -> Result<(), String> {
     })?;
     RETIRED_STREAMS.with(|retired| {
         let mut retired = retired.borrow_mut();
-        for stream in retired.iter_mut() {
-            poll_stream(stream)?;
-        }
-        retired.retain(|stream| !stream.pending.is_empty());
+        retired.retain_mut(|stream| match poll_stream(stream) {
+            Ok(()) => !stream.pending.is_empty(),
+            Err(error) => {
+                eprintln!("[gpu] retired native preview completion failed: {error}");
+                false
+            }
+        });
         Ok(())
     })
 }
@@ -624,9 +705,8 @@ pub(super) fn present_frame(
                     )
                     .map_err(|e| format!("preview render target: {e}"))?;
                 let input: ID3D11Texture2D = input.ok_or("preview render target missing")?;
-                let raw: ID3D12Resource = interop
-                    .UnwrapUnderlyingResource(&input, hal.raw_queue())
-                    .map_err(|e| e.to_string())?;
+                let (unwrap_guard, raw) =
+                    UnwrappedInputGuard::unwrap(&interop, &input, hal.raw_queue())?;
                 let size = gpu::wgpu::Extent3d {
                     width,
                     height,
@@ -657,18 +737,26 @@ pub(super) fn present_frame(
                             view_formats: &[],
                         },
                     );
-                interop
-                    .ReturnUnderlyingResource(&input, 0, std::ptr::null(), std::ptr::null())
-                    .map_err(|e| e.to_string())?;
+                unwrap_guard.return_idle()?;
                 stream.input_target = Some((width, height, input, target));
             }
+            if stream.render_fence.is_none() {
+                stream.render_fence = Some(
+                    hal.raw_device()
+                        .CreateFence(0, D3D12_FENCE_FLAG_NONE)
+                        .map_err(|e| e.to_string())?,
+                );
+            }
+            let fence = stream
+                .render_fence
+                .as_ref()
+                .ok_or("preview render fence missing")?;
             let (_, _, input, scene) = stream
                 .input_target
                 .as_ref()
                 .ok_or("missing preview render target")?;
-            let _: ID3D12Resource = interop
-                .UnwrapUnderlyingResource(input, hal.raw_queue())
-                .map_err(|e| e.to_string())?;
+            let (unwrap_guard, _raw) =
+                UnwrappedInputGuard::unwrap(&interop, input, hal.raw_queue())?;
             hal.raw_device().GetDeviceRemovedReason().map_err(|e| {
                 format!("native preview device unavailable after checkout: {e}")
             })?;
@@ -689,23 +777,10 @@ pub(super) fn present_frame(
                 }),
             );
             runtime.context.queue().submit([commands, release.finish()]);
-            if stream.render_fence.is_none() {
-                stream.render_fence = Some(
-                    hal.raw_device()
-                        .CreateFence(0, D3D12_FENCE_FLAG_NONE)
-                        .map_err(|e| e.to_string())?,
-                );
-            }
-            let fence = stream
-                .render_fence
-                .as_ref()
-                .ok_or("preview render fence missing")?;
             hal.raw_queue()
                 .Signal(fence, sequence)
                 .map_err(|e| e.to_string())?;
-            interop
-                .ReturnUnderlyingResource(input, 1, &sequence, [Some(fence.clone())].as_ptr())
-                .map_err(|e| e.to_string())?;
+            unwrap_guard.return_with_fence(fence, sequence)?;
             let converted = stream
                 .processor
                 .as_mut()
@@ -1044,6 +1119,117 @@ mod tests {
             check_ready_before_render(1, "missing-stream").is_err(),
             "check_ready_before_render must reject when no stream is open"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn dedicated_queue_stream_processor_recovers_after_early_unwrap_drop() -> Result<(), String> {
+        let context =
+            pollster::block_on(gpu::GpuContext::new_native()).map_err(|e| e.to_string())?;
+        let on12 = gpu::native_codec::WindowsOn12Device::new_with_dedicated_queue(&context)?;
+        let device = on12.device();
+        let interop: ID3D11On12Device2 = device.cast().map_err(|e| e.to_string())?;
+        // SAFETY: all COM resources belong to this test-owned host context and
+        // dedicated presentation queue, and completion is awaited before drop.
+        unsafe {
+            let hal = context
+                .device()
+                .as_hal::<gpu::wgpu::hal::dx12::Api>()
+                .ok_or("DX12 host required")?;
+            let mut input = None;
+            device
+                .CreateTexture2D(
+                    &D3D11_TEXTURE2D_DESC {
+                        Width: 64,
+                        Height: 64,
+                        MipLevels: 1,
+                        ArraySize: 1,
+                        Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                        SampleDesc: DXGI_SAMPLE_DESC {
+                            Count: 1,
+                            Quality: 0,
+                        },
+                        Usage: D3D11_USAGE_DEFAULT,
+                        BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0)
+                            as u32,
+                        ..Default::default()
+                    },
+                    None,
+                    Some(&mut input),
+                )
+                .map_err(|e| e.to_string())?;
+            let input = input.ok_or("input missing")?;
+            let mut output = None;
+            device
+                .CreateTexture2D(
+                    &D3D11_TEXTURE2D_DESC {
+                        Width: 64,
+                        Height: 64,
+                        MipLevels: 1,
+                        ArraySize: 1,
+                        Format: DXGI_FORMAT_NV12,
+                        SampleDesc: DXGI_SAMPLE_DESC {
+                            Count: 1,
+                            Quality: 0,
+                        },
+                        Usage: D3D11_USAGE_DEFAULT,
+                        BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
+                        ..Default::default()
+                    },
+                    None,
+                    Some(&mut output),
+                )
+                .map_err(|e| e.to_string())?;
+            let output = output.ok_or("output missing")?;
+
+            // Simulate an error between UnwrapUnderlyingResource and submission:
+            // dropping the guard must return the resource so the next frame succeeds.
+            {
+                let (_guard, _raw) =
+                    UnwrappedInputGuard::unwrap(&interop, &input, hal.raw_queue())?;
+            }
+
+            let (guard, _raw) = UnwrappedInputGuard::unwrap(&interop, &input, hal.raw_queue())?;
+            let fence: ID3D12Fence = hal
+                .raw_device()
+                .CreateFence(0, D3D12_FENCE_FLAG_NONE)
+                .map_err(|e| e.to_string())?;
+            hal.raw_queue()
+                .Signal(&fence, 1)
+                .map_err(|e| e.to_string())?;
+            guard.return_with_fence(&fence, 1)?;
+
+            let mut processor = StreamProcessor::new(device, 64, 64)?;
+            processor.convert(&input, &output, 1)?;
+            let immediate = device.GetImmediateContext().map_err(|e| e.to_string())?;
+            let mut query = None;
+            device
+                .CreateQuery(
+                    &D3D11_QUERY_DESC {
+                        Query: D3D11_QUERY_EVENT,
+                        MiscFlags: 0,
+                    },
+                    Some(&mut query),
+                )
+                .map_err(|e| e.to_string())?;
+            let query = query.ok_or("query missing")?;
+            immediate.End(&query);
+            immediate.Flush();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            loop {
+                let mut done = 0u32;
+                immediate
+                    .GetData(&query, Some((&mut done as *mut u32).cast()), 4, 0)
+                    .map_err(|e| e.to_string())?;
+                if done != 0 {
+                    break;
+                }
+                if std::time::Instant::now() >= deadline {
+                    return Err("dedicated-queue StreamProcessor conversion timed out".into());
+                }
+                std::thread::yield_now();
+            }
+        }
         Ok(())
     }
 }
