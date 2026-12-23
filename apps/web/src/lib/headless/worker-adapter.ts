@@ -873,6 +873,9 @@ export function createHeadlessWorkerHandler(
 					thumbnails.expectPreview(payload.sessionId, true);
 					if (payload.canvas) {
 						const canvas = payload.canvas;
+						// Drain thumbnail streams using the previous or fallback
+						// compositor before replacing the shared WASM runtime.
+						await thumbnails.cancelStreams(payload.sessionId);
 						// Compositor installs must land in main-thread message order.
 						// The engine attach above already ran; serializing the map
 						// mutation prevents a slow initialize() from racing a later
@@ -2464,6 +2467,8 @@ class WorkerSession implements HeadlessSession {
 	private thumbnailPreviewSurfaceActive = false;
 	private panoramaPreviewOverrides: WorkerPanoramaPreviewOverrides = [];
 	private surfaceOperationTail = Promise.resolve();
+	private providerOperationTail: Promise<void> | null = null;
+	private pendingProviderOperations = 0;
 	private decodeClockMediaId: string | null = null;
 	private decodeClockInstanceKey: string | undefined;
 	private decodeHeldSourceSeconds: number | null = null;
@@ -2538,9 +2543,13 @@ class WorkerSession implements HeadlessSession {
 					},
 				}
 			: request;
-		// A queued detach drains the old compositor's thumbnail jobs in the Worker.
-		// Send new jobs only after that drain and the replacement attach settle.
-		return this.surfaceOperationTail.then(() => {
+		// A queued detach drains the old compositor's thumbnail jobs in the Worker,
+		// and a provider switch swaps codec/GPU leases and refreshes the descriptor.
+		// Send new jobs only after both queues settle.
+		const barrier = this.providerOperationTail
+			? Promise.all([this.surfaceOperationTail, this.providerOperationTail])
+			: this.surfaceOperationTail;
+		return barrier.then(() => {
 			this.assertLive();
 			return this.call<string>("thumbnailStart", {
 				sessionId: this.descriptorValue.sessionId,
@@ -2666,13 +2675,14 @@ class WorkerSession implements HeadlessSession {
 
 	attachSurface(surface: RenderSurfaceDescriptor): Promise<void> {
 		this.assertLive();
-		this.invalidateThumbnails(true);
-		return this.enqueueSurfaceOperation(() =>
+		const run = this.enqueueSurfaceOperation(() =>
 			this.call<void>("attachSurface", {
 				sessionId: this.descriptorValue.sessionId,
 				surface,
 			}),
 		);
+		this.invalidateThumbnails(true);
+		return run;
 	}
 
 	attachOffscreenSurface(
@@ -2680,25 +2690,27 @@ class WorkerSession implements HeadlessSession {
 		canvas: OffscreenCanvas,
 	): Promise<void> {
 		this.assertLive();
-		this.invalidateThumbnails(true);
-		return this.enqueueSurfaceOperation(() =>
+		const run = this.enqueueSurfaceOperation(() =>
 			this.call<void>(
 				"attachSurface",
 				{ sessionId: this.descriptorValue.sessionId, surface, canvas },
 				[canvas],
 			),
 		);
+		this.invalidateThumbnails(true);
+		return run;
 	}
 
 	detachSurface(surfaceId: string): Promise<void> {
 		this.assertLive();
-		this.invalidateThumbnails(true);
-		return this.enqueueSurfaceOperation(() =>
+		const run = this.enqueueSurfaceOperation(() =>
 			this.call<void>("detachSurface", {
 				sessionId: this.descriptorValue.sessionId,
 				surfaceId,
 			}),
 		);
+		this.invalidateThumbnails(true);
+		return run;
 	}
 
 	private enqueueSurfaceOperation(
@@ -2707,6 +2719,23 @@ class WorkerSession implements HeadlessSession {
 		const run = this.surfaceOperationTail.then(operation);
 		this.surfaceOperationTail = run.catch(() => undefined);
 		return run;
+	}
+
+	private beginProviderOperation(): () => void {
+		const gate = Promise.withResolvers<void>();
+		this.pendingProviderOperations += 1;
+		const previous = this.providerOperationTail;
+		const next = (
+			previous ? Promise.all([previous, gate.promise]) : gate.promise
+		).then(() => undefined);
+		this.providerOperationTail = next;
+		return () => {
+			gate.resolve();
+			this.pendingProviderOperations -= 1;
+			if (this.pendingProviderOperations === 0) {
+				this.providerOperationTail = null;
+			}
+		};
 	}
 
 	describe(): SessionDescriptor {
@@ -2764,38 +2793,48 @@ class WorkerSession implements HeadlessSession {
 		request: SelectProviderRequest,
 	): Promise<ProjectCommandResult> {
 		this.assertLive();
+		const finishProviderOperation = this.beginProviderOperation();
 		this.invalidateThumbnails();
-		const result = await this.call<ProjectCommandResult>("selectProvider", {
-			sessionId: this.descriptorValue.sessionId,
-			request,
-		});
-		this.updateDescriptor(result);
-		if (result.status !== "failed" || result.error.detail?.committed === true)
-			await this.refreshDescriptor();
-		return result;
+		try {
+			const result = await this.call<ProjectCommandResult>("selectProvider", {
+				sessionId: this.descriptorValue.sessionId,
+				request,
+			});
+			this.updateDescriptor(result);
+			if (result.status !== "failed" || result.error.detail?.committed === true)
+				await this.refreshDescriptor();
+			return result;
+		} finally {
+			finishProviderOperation();
+		}
 	}
 	async apply(command: ProjectCommand): Promise<ProjectCommandResult> {
 		this.assertLive();
-		if (
+		const isProviderCommand =
 			command.kind === "project.set-provider" ||
 			command.kind === "project.set-providers" ||
-			command.kind === "project.clear-provider"
-		)
-			this.invalidateThumbnails();
-		const result = await this.call<ProjectCommandResult>("apply", {
-			sessionId: this.descriptorValue.sessionId,
-			command,
-		});
-		this.updateDescriptor(result);
-		if (
-			(result.status !== "failed" || result.error.detail?.committed === true) &&
-			(command.kind === "project.set-provider" ||
-				command.kind === "project.set-providers" ||
-				command.kind === "project.clear-provider")
-		) {
-			await this.refreshDescriptor();
+			command.kind === "project.clear-provider";
+		const finishProviderOperation = isProviderCommand
+			? this.beginProviderOperation()
+			: null;
+		if (isProviderCommand) this.invalidateThumbnails();
+		try {
+			const result = await this.call<ProjectCommandResult>("apply", {
+				sessionId: this.descriptorValue.sessionId,
+				command,
+			});
+			this.updateDescriptor(result);
+			if (
+				(result.status !== "failed" ||
+					result.error.detail?.committed === true) &&
+				isProviderCommand
+			) {
+				await this.refreshDescriptor();
+			}
+			return result;
+		} finally {
+			finishProviderOperation?.();
 		}
-		return result;
 	}
 
 	async executeEdit(command: TimelineEditCommand): Promise<TimelineEditResult> {

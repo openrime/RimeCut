@@ -8,6 +8,7 @@ import {
 	type HeadlessWorkerScope,
 	type WorkerSurfaceSession,
 } from "./worker-adapter";
+import type { HeadlessEngine } from "@rimecut/api/headless";
 import {
 	createInMemoryEngine,
 	type ProjectDocument,
@@ -2254,6 +2255,308 @@ test("a local AbortSignal cancels the real Worker job without crossing structure
 		expect(job.status).toBe("cancelled");
 	} finally {
 		await session.dispose();
+		await cleanup();
+	}
+});
+
+test("worker queues new thumbnail work until an in-flight provider switch and descriptor refresh finish", async () => {
+	const posted: Array<{ id: number; method: string; payload?: unknown }> = [];
+	let onmessage: ((event: MessageEvent) => void) | null = null;
+	const dispatchToClient = (data: unknown) => {
+		const handler = worker.onmessage;
+		if (handler) handler.call(worker, { data } as MessageEvent);
+	};
+	const worker = {
+		get onmessage() {
+			return onmessage;
+		},
+		set onmessage(value: ((event: MessageEvent) => void) | null) {
+			onmessage = value;
+		},
+		onerror: null as Worker["onerror"],
+		onmessageerror: null as Worker["onmessageerror"],
+		postMessage(message: { id: number; method: string; payload?: unknown }) {
+			posted.push(message);
+			if (message.method === "listCapabilities") {
+				queueMicrotask(() =>
+					dispatchToClient({
+						kind: "response",
+						id: message.id,
+						ok: true,
+						value: [],
+					}),
+				);
+			}
+			if (message.method === "openSession") {
+				queueMicrotask(() =>
+					dispatchToClient({
+						kind: "response",
+						id: message.id,
+						ok: true,
+						value: {
+							sessionId: "session",
+							state: "ready",
+							projectId: "worker",
+							revision: { counter: 0, hash: "0".repeat(64) },
+							providers: {
+								"runtime.media.codec/v1": {
+									providerId: "org.rimecut.native-windows",
+									capabilityVersion: "v1",
+								},
+							},
+						},
+					}),
+				);
+			}
+		},
+	} as unknown as Worker;
+	const engine = await createWorkerHeadlessEngine(worker);
+	const session = (await engine.openSession({
+		document,
+	})) as WorkerSurfaceSession;
+
+	const startedThumbnails: Array<Promise<string>> = [];
+	const unsubscribe = session.subscribeThumbnailLifecycle(() => {
+		if (startedThumbnails.length > 0) return;
+		startedThumbnails.push(
+			session.startThumbnailStream({
+				asset: {
+					id: "pano",
+					name: "pano.rimv",
+					type: "video",
+					size: 0,
+					lastModified: 1,
+					source: { kind: "file", file: new File([], "pano.rimv") },
+				},
+				targetFrameCount: 4,
+				frameHeight: 96,
+			}),
+		);
+	});
+	try {
+		const switchPromise = session.apply({
+			kind: "project.set-providers",
+			commandId: "switch-to-web",
+			expectedRevision: 0,
+			payload: {
+				providers: {
+					"runtime.media.codec/v1": {
+						providerId: "org.rimecut.web-codec",
+						capabilityVersion: "v1",
+					},
+				},
+			},
+		});
+
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(startedThumbnails).toHaveLength(1);
+		expect(posted.map((entry) => entry.method)).toEqual([
+			"listCapabilities",
+			"openSession",
+			"apply",
+		]);
+
+		const applyRequest = posted.at(-1);
+		if (!applyRequest || applyRequest.method !== "apply")
+			throw new Error("Expected apply request");
+		dispatchToClient({
+			kind: "response",
+			id: applyRequest.id,
+			ok: true,
+			value: {
+				status: "applied",
+				commandId: "switch-to-web",
+				nextRevision: { counter: 1, hash: "1".repeat(64) },
+				patch: { ops: [] },
+				document,
+			},
+		});
+
+		await Promise.resolve();
+		await Promise.resolve();
+		// Still gated while refreshDescriptor ("describe") is in flight.
+		expect(posted.map((entry) => entry.method)).toEqual([
+			"listCapabilities",
+			"openSession",
+			"apply",
+			"describe",
+		]);
+
+		const describeRequest = posted.at(-1);
+		if (!describeRequest || describeRequest.method !== "describe")
+			throw new Error("Expected describe request");
+		dispatchToClient({
+			kind: "response",
+			id: describeRequest.id,
+			ok: true,
+			value: {
+				sessionId: "session",
+				state: "ready",
+				projectId: "worker",
+				revision: { counter: 1, hash: "1".repeat(64) },
+				providers: {
+					"runtime.media.codec/v1": {
+						providerId: "org.rimecut.web-codec",
+						capabilityVersion: "v1",
+					},
+				},
+			},
+		});
+
+		await switchPromise;
+		await Promise.resolve();
+		await Promise.resolve();
+		const thumbnailRequest = posted.at(-1);
+		if (thumbnailRequest?.method !== "thumbnailStart")
+			throw new Error("Expected thumbnailStart after provider switch settled");
+		dispatchToClient({
+			kind: "response",
+			id: thumbnailRequest.id,
+			ok: true,
+			value: "thumbnail-after-switch",
+		});
+		expect(await startedThumbnails[0]).toBe("thumbnail-after-switch");
+	} finally {
+		unsubscribe();
+	}
+});
+
+test("worker attachSurface drains an in-flight thumbnail stream before initializing the new compositor", async () => {
+	const responses: Array<{ id?: number; ok?: boolean; value?: unknown }> = [];
+	const events: string[] = [];
+	const openStarted = Promise.withResolvers<number>();
+	const releaseOpen = Promise.withResolvers<void>();
+	const scope: HeadlessWorkerScope = {
+		onmessage: null,
+		postMessage(message) {
+			const record = message as {
+				kind?: string;
+				id?: number;
+				command?: string;
+				ok?: boolean;
+				value?: unknown;
+			};
+			if (record.kind === "native-invoke-request" && record.id !== undefined) {
+				const invokeId = record.id;
+				events.push(`native:${record.command}`);
+				if (record.command === "media_open") {
+					openStarted.resolve(invokeId);
+					void releaseOpen.promise.then(() => {
+						scope.onmessage?.({
+							data: {
+								kind: "native-invoke-response",
+								id: invokeId,
+								ok: true,
+								value: { durationSecs: 10, videoTrackCount: 1 },
+							},
+						} as MessageEvent);
+					});
+					return;
+				}
+				if (record.command === "media_close") {
+					queueMicrotask(() => {
+						scope.onmessage?.({
+							data: {
+								kind: "native-invoke-response",
+								id: invokeId,
+								ok: true,
+								value: undefined,
+							},
+						} as MessageEvent);
+					});
+					return;
+				}
+			}
+			responses.push(record);
+		},
+	};
+	const nativeDocument = {
+		...document,
+		providers: {
+			"runtime.media.codec/v1": {
+				providerId: "org.rimecut.native-windows",
+				capabilityVersion: "v1",
+			},
+		},
+	};
+	const engine = createInMemoryEngine();
+	const nativeOpen = engine.openSession.bind(engine);
+	const nativeSessionEngine: HeadlessEngine = {
+		...engine,
+		async openSession(options) {
+			const session = await nativeOpen(options);
+			const descriptor = session.describe();
+			const patched = Object.create(
+				Object.getPrototypeOf(session),
+				Object.getOwnPropertyDescriptors(session),
+			) as typeof session;
+			patched.describe = () => ({
+				...descriptor,
+				providers: nativeDocument.providers,
+			});
+			return patched;
+		},
+	};
+	const cleanup = createHeadlessWorkerHandler(scope, nativeSessionEngine, {
+		enableNativeCodecBridge: true,
+		createCompositor: async () => ({
+			initialize: async () => {
+				events.push("compositor:init");
+			},
+			provider: () => ({}) as never,
+			dispose: async () => undefined,
+			render: async () => true,
+		}),
+	});
+	const send = (id: number, method: string, payload: unknown) =>
+		scope.onmessage?.({ data: { id, method, payload } } as MessageEvent);
+	try {
+		await send(1, "openSession", { document });
+		const sessionId = (responses[0]?.value as { sessionId: string }).sessionId;
+		await send(2, "thumbnailStart", {
+			sessionId,
+			request: {
+				asset: {
+					id: "in-flight-pano",
+					name: "pano.rimv",
+					type: "video",
+					size: 0,
+					lastModified: 1,
+					source: { kind: "native-path", path: "D:/media/pano.rimv" },
+				},
+				targetFrameCount: 4,
+				frameHeight: 96,
+			},
+		});
+		const jobId = responses.find((entry) => entry.id === 2)?.value as string;
+		const nextPending = send(3, "thumbnailNext", { sessionId, jobId });
+		await openStarted.promise;
+
+		const attachPending = send(4, "attachSurface", {
+			sessionId,
+			surface: {
+				surfaceId: "preview",
+				kind: "offscreen-canvas",
+				width: 16,
+				height: 16,
+				version: 1,
+			},
+			canvas: {} as OffscreenCanvas,
+		});
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(events).toEqual(["native:media_open"]);
+
+		releaseOpen.resolve();
+		await Promise.all([attachPending, nextPending]);
+		expect(events).toEqual([
+			"native:media_open",
+			"native:media_close",
+			"compositor:init",
+		]);
+		await send(5, "dispose", sessionId);
+	} finally {
 		await cleanup();
 	}
 });
