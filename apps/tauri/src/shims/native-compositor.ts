@@ -1386,8 +1386,14 @@ export class NativeCompositor {
 			this.fallback.endExport();
 			return;
 		}
+		const wasActive = this.exportActive || this.exportPending;
 		this.exportActive = false;
 		this.exportPending = false;
+		if (wasActive && this.gpuReady) {
+			void this.invokeCommand("gpu_trim_transient_pools").catch(
+				() => undefined,
+			);
+		}
 	}
 
 	/**

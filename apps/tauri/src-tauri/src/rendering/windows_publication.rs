@@ -107,6 +107,10 @@ fn cached_planar_import<'a>(
     }
     let imported = cache.get_mut(&key).ok_or("missing planar import")?;
     imported.last_used = generation;
+    if imported.owner != owner {
+        imported.owner.clear();
+        imported.owner.push_str(owner);
+    }
     Ok(imported)
 }
 
@@ -939,6 +943,55 @@ mod tests {
         assert_ne!(
             first, next,
             "a retired owner's wrapper must not survive source close"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn planar_import_updates_owner_when_reused_by_another_texture() -> Result<(), String> {
+        use gpu::{wgpu, GpuContext};
+        let context = pollster::block_on(async {
+            let instance = GpuContext::create_instance().await;
+            GpuContext::new_with_instance_and_surface(instance, None).await
+        })
+        .map_err(|e| e.to_string())?;
+        let texture = context.device().create_texture(&wgpu::TextureDescriptor {
+            label: Some("planar-owner-reassign-test"),
+            size: wgpu::Extent3d {
+                width: 64,
+                height: 64,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::NV12,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        // SAFETY: this test owns the texture on this retained DX12 context.
+        let resource = unsafe {
+            texture
+                .as_hal::<wgpu::hal::dx12::Api>()
+                .ok_or("expected DX12 test adapter")?
+                .raw_resource()
+                .clone()
+        };
+        let mut imports = std::collections::HashMap::new();
+        super::cached_planar_import(&mut imports, &context, &resource, 0, "video:a:frame:0", 1)?;
+        let reassigned = super::cached_planar_import(
+            &mut imports,
+            &context,
+            &resource,
+            0,
+            "video:b:frame:0",
+            2,
+        )?;
+        assert_eq!(reassigned.owner, "video:b:frame:0");
+        imports.retain(|_, imported| imported.owner != "video:b:frame:0");
+        assert!(
+            imports.is_empty(),
+            "releasing the latest owner must evict the reused planar import"
         );
         Ok(())
     }

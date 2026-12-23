@@ -328,3 +328,38 @@ test("failed preparation releases every snapshot already adopted by the frame", 
 		composite.mockRestore();
 	}
 });
+
+test("HostSceneResources.whenDisposed awaits async releaseProgramResources before settling", async () => {
+	const gate: { resolve?: () => void } = {};
+	const releasedNamespaces: string[] = [];
+	const resources = new HostSceneResources({
+		compositor: {
+			nativeGpu: true,
+			releaseProgramResources: (namespace: string) => {
+				releasedNamespaces.push(namespace);
+				return new Promise<void>((resolve) => {
+					gate.resolve = resolve;
+				});
+			},
+		},
+	});
+	resources.trackProgramNamespace("disflow/test-clip");
+
+	let settled = false;
+	resources.dispose();
+	const disposed = resources.whenDisposed().then(() => {
+		settled = true;
+	});
+
+	await Promise.resolve();
+	await Promise.resolve();
+	await Promise.resolve();
+	expect(releasedNamespaces).toEqual([
+		`${resources.namespace}disflow/test-clip`,
+	]);
+	expect(settled).toBe(false);
+
+	gate.resolve?.();
+	await disposed;
+	expect(settled).toBe(true);
+});

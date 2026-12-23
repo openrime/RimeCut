@@ -261,6 +261,7 @@ impl ProgramResources {
     pub fn ensure_buffer(
         &mut self,
         context: &GpuContext,
+        clear_encoder: Option<&mut wgpu::CommandEncoder>,
         namespace: &str,
         id: &str,
         size: u64,
@@ -325,14 +326,18 @@ impl ProgramResources {
                 context.device().create_buffer(&descriptor)
             };
             if zero_initialize {
-                let mut encoder =
-                    context
-                        .device()
-                        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                            label: Some("program-clear-buffer"),
-                        });
-                encoder.clear_buffer(&buffer, 0, None);
-                context.queue().submit([encoder.finish()]);
+                if let Some(encoder) = clear_encoder {
+                    encoder.clear_buffer(&buffer, 0, None);
+                } else {
+                    let mut encoder =
+                        context
+                            .device()
+                            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                                label: Some("program-clear-buffer"),
+                            });
+                    encoder.clear_buffer(&buffer, 0, None);
+                    context.queue().submit([encoder.finish()]);
+                }
             }
             self.buffers.insert(
                 key,

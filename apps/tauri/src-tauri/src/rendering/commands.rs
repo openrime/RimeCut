@@ -1246,6 +1246,21 @@ pub fn gpu_reset_program_resources(
     Ok(())
 }
 
+/// Drop transient intermediate/output pool textures and effect ping-pong
+/// buffers while keeping uploaded media textures, program resources, pipelines
+/// and LUT assets. Called when an export finishes or cancels so high-resolution
+/// export scratch targets return to the GPU allocator immediately.
+#[tauri::command]
+pub fn gpu_trim_transient_pools(state: State<'_, RenderState>) -> Result<(), String> {
+    let mut guard = state.gpu.lock();
+    let Some(rt) = guard.as_mut() else {
+        return Ok(());
+    };
+    rt.compositor.trim_transient_pools();
+    rt.effects.trim_transient_buffers();
+    Ok(())
+}
+
 /// Release every session-scoped GPU resource for a codec/host session switch:
 /// textures, program resources, readback staging, intermediate pools, output
 /// taps and the preview readback ring. The shared GPU context, device,

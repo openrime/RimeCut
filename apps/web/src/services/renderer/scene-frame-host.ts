@@ -1286,18 +1286,20 @@ export function preparedFramePlan(
 
 /**
  * Dispatch presented-frame feedback for a frame that actually reached the
- * canvas. Providers that adapt on the shown result submit their passes here;
- * Direct registers no handler. Never blocks the render path.
+ * canvas and await all async `render.framePresented` handlers. Used by offline
+ * export so post-frame provider feedback passes finish before export frame
+ * textures or session program resources are retired.
  */
-export function dispatchFramePresented(
+export async function dispatchFramePresentedAsync(
 	prepared: object,
 	presented: boolean,
 	runProgramPasses?: (
 		submission: ProgramPassSubmission,
 	) => Promise<readonly FrameReadback[]>,
-): void {
+): Promise<void> {
 	const plan = preparedFramePlans.get(prepared);
 	if (!plan) return;
+	const pending: Promise<unknown>[] = [];
 	for (const entry of plan.entries) {
 		const ctx: RenderFramePresentedContext = {
 			instanceKey: entry.instanceKey,
@@ -1331,12 +1333,30 @@ export function dispatchFramePresented(
 					}
 				: {}),
 		};
-		void injectionDispatcher
-			.dispatchAsync("render.framePresented", ctx)
-			.catch((error) => {
-				console.warn("[scene-frame] presented feedback failed:", error);
-			});
+		pending.push(
+			injectionDispatcher
+				.dispatchAsync("render.framePresented", ctx)
+				.catch((error) => {
+					console.warn("[scene-frame] presented feedback failed:", error);
+				}),
+		);
 	}
+	await Promise.allSettled(pending);
+}
+
+/**
+ * Dispatch presented-frame feedback for a frame that actually reached the
+ * canvas. Providers that adapt on the shown result submit their passes here;
+ * Direct registers no handler. Never blocks the render path.
+ */
+export function dispatchFramePresented(
+	prepared: object,
+	presented: boolean,
+	runProgramPasses?: (
+		submission: ProgramPassSubmission,
+	) => Promise<readonly FrameReadback[]>,
+): void {
+	void dispatchFramePresentedAsync(prepared, presented, runProgramPasses);
 }
 
 /** This frame's prepare/present submission identity, reused after present. */
@@ -2522,7 +2542,7 @@ export class HostSceneResources {
 				compositorHost.unregisterSurfaceScope(this.namespace);
 			}
 			try {
-				this.clear();
+				await Promise.allSettled(this.clearAndCollectProgramCleanup());
 			} catch (error) {
 				console.warn(
 					`[scene-frame] surface cleanup failed (${this.namespace}):`,
@@ -2547,16 +2567,23 @@ export class HostSceneResources {
 	}
 
 	private clear(): void {
+		void this.clearAndCollectProgramCleanup();
+	}
+
+	private clearAndCollectProgramCleanup(): Promise<void>[] {
+		const pendingProgramCleanup: Promise<void>[] = [];
 		for (const namespace of this.programNamespaces) {
 			// Release only this surface's copy; a provider reset must not drop a
 			// sibling surface's band atlas, and this path never invalidates the
 			// shared preview frame cache.
-			void this.releaseScopedProgramResources(namespace).catch((error) => {
-				console.warn(
-					`[scene-frame] surface program resource release failed (${namespace}):`,
-					error,
-				);
-			});
+			pendingProgramCleanup.push(
+				this.releaseScopedProgramResources(namespace).catch((error) => {
+					console.warn(
+						`[scene-frame] surface program resource release failed (${namespace}):`,
+						error,
+					);
+				}),
+			);
 		}
 		this.programNamespaces.clear();
 		for (const surface of this.canvas2dSurfaces.values()) {
@@ -2574,6 +2601,7 @@ export class HostSceneResources {
 		this.gaugePreviousStates.clear();
 		releaseGaugeBitmapNamespace(this.namespace);
 		this.releaseScopedIndependentNamespace(this.namespace);
+		return pendingProgramCleanup;
 	}
 }
 

@@ -9,7 +9,9 @@ pub use builtin::{
     resolve_builtin_passes,
 };
 pub use cube_lut::{CubeLut, CubeLutError, parse_cube};
-pub use pipeline::{ApplyEffectsOptions, EffectPipeline, EffectsError, ProgramBindingValue};
+pub use pipeline::{
+    ApplyEffectsOptions, EffectPipeline, EffectsError, PreparedComputeDispatch, ProgramBindingValue,
+};
 pub use program::{
     BindingDecl, BindingKind, PassClear, PassCopy, PassOp, PassResourceDecl, PassStorageBinding,
     PassTarget, PassTextureBinding, ProgramTextureFormat, ReadbackFormat, ReadbackResult,

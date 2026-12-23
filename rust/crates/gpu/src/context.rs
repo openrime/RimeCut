@@ -333,7 +333,11 @@ impl GpuContext {
             label: Some("gpu-device"),
             required_features,
             required_limits,
-            memory_hints: wgpu::MemoryHints::Performance,
+            // Use smaller suballocator memory blocks (8-64 MiB device / 4-32 MiB
+            // host on DX12/Vulkan) so transient 8K export targets release VRAM
+            // back to the OS immediately when trimmed instead of remaining
+            // pinned inside 256 MiB heaps alongside small preview resources.
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
             experimental_features: wgpu::ExperimentalFeatures::disabled(),
             trace: wgpu::Trace::Off,
         }

@@ -21,7 +21,7 @@ import type {
 	SceneFrameMetadata,
 } from "@/services/renderer/scene-frame-adapter";
 import {
-	dispatchFramePresented,
+	dispatchFramePresentedAsync,
 	HostSceneResources,
 	prepareHostSceneFrame,
 	type PrepareHostSceneFrameOptions,
@@ -130,6 +130,7 @@ export class NativeExportVideoCache implements RendererVideoCache {
 	private readonly opened = new Map<string, OpenedExportMedia>();
 	private readonly opening = new Map<string, Promise<OpenedExportMedia>>();
 	private readonly decodedTextureIds = new Set<string>();
+	private readonly sessionTextureIds = new Map<string, Set<string>>();
 	private readonly frameSessionKeys = new Set<string>();
 	private readonly frameTextureIds = new Set<string>();
 	private policyReady: Promise<void> | null = null;
@@ -224,6 +225,28 @@ export class NativeExportVideoCache implements RendererVideoCache {
 		}
 	}
 
+	private recordSessionTexture(sessionKey: string, textureId: string): void {
+		this.decodedTextureIds.add(textureId);
+		this.frameTextureIds.add(textureId);
+		let owned = this.sessionTextureIds.get(sessionKey);
+		if (!owned) {
+			owned = new Set();
+			this.sessionTextureIds.set(sessionKey, owned);
+		}
+		owned.add(textureId);
+	}
+
+	private async releaseTextureIds(
+		textureIds: readonly string[],
+	): Promise<void> {
+		if (textureIds.length === 0) return;
+		await Promise.allSettled(
+			textureIds.map((id) =>
+				this.invokeRaw("gpu_release_texture", { id }).catch(() => undefined),
+			),
+		);
+	}
+
 	/** Reset active per-frame tracking before preparing the next export frame. */
 	beginFrame(): void {
 		this.frameSessionKeys.clear();
@@ -236,6 +259,9 @@ export class NativeExportVideoCache implements RendererVideoCache {
 	 * `N` after `export_feed_frame(N - 1)` finishes, so resources from prior cuts
 	 * are guaranteed consumed and retiring them here bounds VRAM and DXVA session
 	 * counts across long multi-cut exports.
+	 *
+	 * GPU textures are released BEFORE closing native decoders so D3D12 planar
+	 * import wrappers drop their COM references before DXVA tears down its pool.
 	 */
 	async retireUnusedAfterFrame(): Promise<void> {
 		const staleTextures: string[] = [];
@@ -245,20 +271,27 @@ export class NativeExportVideoCache implements RendererVideoCache {
 				staleTextures.push(id);
 			}
 		}
+		if (staleTextures.length > 0) {
+			for (const [key, owned] of this.sessionTextureIds.entries()) {
+				for (const id of staleTextures) owned.delete(id);
+				if (owned.size === 0) this.sessionTextureIds.delete(key);
+			}
+		}
 		const staleSessions: OpenedExportMedia[] = [];
 		for (const [key, entry] of [...this.opened.entries()]) {
 			if (!this.frameSessionKeys.has(key)) {
 				this.opened.delete(key);
+				this.sessionTextureIds.delete(key);
 				staleSessions.push(entry);
 			}
 		}
 		if (staleTextures.length === 0 && staleSessions.length === 0) return;
-		await Promise.allSettled([
-			...staleSessions.map((entry) => this.closeOpened(entry)),
-			...staleTextures.map((id) =>
-				this.invokeRaw("gpu_release_texture", { id }).catch(() => undefined),
-			),
-		]);
+		await this.releaseTextureIds(staleTextures);
+		if (staleSessions.length > 0) {
+			await Promise.allSettled(
+				staleSessions.map((entry) => this.closeOpened(entry)),
+			);
+		}
 	}
 
 	async getFrameAt(
@@ -290,8 +323,7 @@ export class NativeExportVideoCache implements RendererVideoCache {
 				info.rearNativeMediaId,
 				targetTime,
 			);
-			this.decodedTextureIds.add(rear.textureId);
-			this.frameTextureIds.add(rear.textureId);
+			this.recordSessionTexture(sessionKey, rear.textureId);
 			return {
 				kind: "native-texture",
 				textureId: rear.textureId,
@@ -312,11 +344,9 @@ export class NativeExportVideoCache implements RendererVideoCache {
 					)
 				: Promise.resolve(null),
 		]);
-		this.decodedTextureIds.add(front.textureId);
-		this.frameTextureIds.add(front.textureId);
+		this.recordSessionTexture(sessionKey, front.textureId);
 		if (rear) {
-			this.decodedTextureIds.add(rear.textureId);
-			this.frameTextureIds.add(rear.textureId);
+			this.recordSessionTexture(sessionKey, rear.textureId);
 		}
 
 		const pairedRear: DecodedFrame | null = rear
@@ -351,11 +381,21 @@ export class NativeExportVideoCache implements RendererVideoCache {
 
 	async releaseSourceOwner(owner: string): Promise<void> {
 		const entries: OpenedExportMedia[] = [];
+		const textureIds = new Set<string>();
 		for (const [key, entry] of [...this.opened.entries()]) {
 			if (!key.includes(`::${owner}`)) continue;
 			this.opened.delete(key);
 			entries.push(entry);
+			const owned = this.sessionTextureIds.get(key);
+			if (owned) {
+				for (const id of owned) {
+					textureIds.add(id);
+					this.decodedTextureIds.delete(id);
+				}
+				this.sessionTextureIds.delete(key);
+			}
 		}
+		await this.releaseTextureIds([...textureIds]);
 		await Promise.allSettled(entries.map((entry) => this.closeOpened(entry)));
 	}
 
@@ -363,16 +403,13 @@ export class NativeExportVideoCache implements RendererVideoCache {
 		if (this.disposed) return;
 		this.disposed = true;
 		await Promise.allSettled([...this.opening.values()]);
+		const textureIds = [...this.decodedTextureIds];
+		this.decodedTextureIds.clear();
+		this.sessionTextureIds.clear();
+		await this.releaseTextureIds(textureIds);
 		const entries = [...this.opened.values()];
 		this.opened.clear();
 		await Promise.allSettled(entries.map((entry) => this.closeOpened(entry)));
-		const textureIds = [...this.decodedTextureIds];
-		this.decodedTextureIds.clear();
-		await Promise.allSettled(
-			textureIds.map((id) =>
-				this.invokeRaw("gpu_release_texture", { id }).catch(() => undefined),
-			),
-		);
 	}
 
 	private async closeOpened(entry: OpenedExportMedia): Promise<void> {
@@ -614,12 +651,16 @@ export function createTauriExportFrameBridge({
 									uploader,
 									scope,
 								);
-								dispatchFramePresented(prepared, true, (submission) =>
-									nativeCompositor.runProgramPasses(submission),
+								await dispatchFramePresentedAsync(
+									prepared,
+									true,
+									(submission) => nativeCompositor.runProgramPasses(submission),
 								);
 							} catch (error) {
-								dispatchFramePresented(prepared, false, (submission) =>
-									nativeCompositor.runProgramPasses(submission),
+								await dispatchFramePresentedAsync(
+									prepared,
+									false,
+									(submission) => nativeCompositor.runProgramPasses(submission),
 								);
 								throw error;
 							} finally {

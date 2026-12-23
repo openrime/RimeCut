@@ -3,8 +3,8 @@ use std::sync::OnceLock;
 
 use bytemuck::{Pod, Zeroable};
 use effects::{
-    ApplyEffectsOptions, EffectPass, EffectPipeline, PassOp, PassTarget, ProgramBindingValue,
-    ReadbackSpec, ResourceRef, ResourceRefKind, ShaderSignature, StorageValue,
+    ApplyEffectsOptions, EffectPass, EffectPipeline, PassOp, PassTarget, PreparedComputeDispatch,
+    ProgramBindingValue, ReadbackSpec, ResourceRef, ResourceRefKind, ShaderSignature, StorageValue,
 };
 use gpu::{FULLSCREEN_SHADER_SOURCE, GpuContext, wgpu};
 use masks::{ApplyMaskFeatherOptions, MaskFeatherPipeline};
@@ -1166,6 +1166,17 @@ impl Compositor {
         self.last_surface_config = None;
     }
 
+    /// Release transient intermediate/output pool textures and effect ping-pong
+    /// buffers while retaining uploaded media textures, program resources,
+    /// pipelines and LUT assets. Used at export completion/cancellation so
+    /// high-resolution export scratch textures return to the GPU allocator
+    /// immediately before preview resumes.
+    pub fn trim_transient_pools(&mut self) {
+        self.texture_pool.clear();
+        self.output_pool.clear();
+        self.effects.trim_transient_buffers();
+    }
+
     /// `(named textures, named buffers)` currently retained for providers.
     pub fn program_resource_counts(&self) -> (usize, usize) {
         self.program.resource_counts()
@@ -1492,7 +1503,7 @@ impl Compositor {
         context: &GpuContext,
         frame: &FrameDescriptor,
     ) -> Result<(wgpu::Texture, wgpu::CommandBuffer), CompositorError> {
-        self.encode_frame_with_target(context, frame, None, false)
+        self.encode_frame_with_target(context, frame, None, false, false)
     }
 
     /// Encode an auxiliary/independent scene without evicting non-persistent
@@ -1502,7 +1513,7 @@ impl Compositor {
         context: &GpuContext,
         frame: &FrameDescriptor,
     ) -> Result<(wgpu::Texture, wgpu::CommandBuffer), CompositorError> {
-        self.encode_frame_with_target(context, frame, None, true)
+        self.encode_frame_with_target(context, frame, None, true, false)
     }
 
     /// Render directly into a compatible same-device output target. This
@@ -1516,7 +1527,23 @@ impl Compositor {
         target: &wgpu::Texture,
     ) -> Result<wgpu::CommandBuffer, CompositorError> {
         self.validate_output_target(context, frame, target)?;
-        let (_, commands) = self.encode_frame_with_target(context, frame, Some(target), false)?;
+        let (_, commands) =
+            self.encode_frame_with_target(context, frame, Some(target), false, false)?;
+        Ok(commands)
+    }
+
+    /// Render directly into a compatible same-device output target and append a
+    /// `TextureUses::PRESENT` resource transition onto the same command encoder,
+    /// avoiding a second `CommandEncoder` per presented preview frame.
+    pub fn encode_frame_into_present_texture(
+        &mut self,
+        context: &GpuContext,
+        frame: &FrameDescriptor,
+        target: &wgpu::Texture,
+    ) -> Result<wgpu::CommandBuffer, CompositorError> {
+        self.validate_output_target(context, frame, target)?;
+        let (_, commands) =
+            self.encode_frame_with_target(context, frame, Some(target), false, true)?;
         Ok(commands)
     }
 
@@ -1529,7 +1556,8 @@ impl Compositor {
         target: &wgpu::Texture,
     ) -> Result<wgpu::CommandBuffer, CompositorError> {
         self.validate_output_target(context, frame, target)?;
-        let (_, commands) = self.encode_frame_with_target(context, frame, Some(target), true)?;
+        let (_, commands) =
+            self.encode_frame_with_target(context, frame, Some(target), true, false)?;
         Ok(commands)
     }
 
@@ -1563,6 +1591,7 @@ impl Compositor {
         frame: &FrameDescriptor,
         target: Option<&wgpu::Texture>,
         independent: bool,
+        transition_target_to_present: bool,
     ) -> Result<(wgpu::Texture, wgpu::CommandBuffer), CompositorError> {
         self.texture_pool.recycle_frame();
         self.motion_uniform_cursor = 0;
@@ -1579,7 +1608,7 @@ impl Compositor {
             self.program.begin_frame();
         }
         self.clear_globe_cache();
-        let result = self.encode_frame_body(context, frame, target);
+        let result = self.encode_frame_body(context, frame, target, transition_target_to_present);
         if independent {
             self.program.sweep_independent();
         } else if result.is_ok() {
@@ -1622,6 +1651,7 @@ impl Compositor {
         context: &GpuContext,
         frame: &FrameDescriptor,
         target: Option<&wgpu::Texture>,
+        transition_target_to_present: bool,
     ) -> Result<(wgpu::Texture, wgpu::CommandBuffer), CompositorError> {
         let mut encoder =
             context
@@ -1651,6 +1681,16 @@ impl Compositor {
                 frame.height,
                 true,
             )?;
+            if transition_target_to_present {
+                encoder.transition_resources(
+                    std::iter::empty(),
+                    std::iter::once(wgpu::TextureTransition {
+                        texture: &output,
+                        selector: None,
+                        state: wgpu::TextureUses::PRESENT,
+                    }),
+                );
+            }
             return Ok((output, encoder.finish()));
         }
         let mut scene = self.create_cleared_texture(
@@ -1765,6 +1805,16 @@ impl Compositor {
             "compositor-sdr-output",
         );
         self.texture_pool.release(&scene);
+        if transition_target_to_present {
+            encoder.transition_resources(
+                std::iter::empty(),
+                std::iter::once(wgpu::TextureTransition {
+                    texture: &output,
+                    selector: None,
+                    state: wgpu::TextureUses::PRESENT,
+                }),
+            );
+        }
         Ok((output, encoder.finish()))
     }
 
@@ -2298,11 +2348,80 @@ impl Compositor {
             return Ok(None);
         }
         let mut chain: Option<wgpu::Texture> = None;
-        for pass in passes {
+        let mut index = 0;
+        while index < passes.len() {
+            let pass = &passes[index];
             if readbacks.is_none() && (pass.readback.is_some() || pass.op == PassOp::Readback) {
                 return Err(CompositorError::ProgramResource(
                     "Frame passes cannot request readback. Submit readback passes through runProgramPasses.".into(),
                 ));
+            }
+            if pass.op == PassOp::Compute {
+                // Batch maximal consecutive compute passes into one
+                // `wgpu::ComputePass` (stopping right after any pass that
+                // requests a readback). WebGPU/wgpu gives each dispatch its own
+                // usage scope and inserts required resource/UAV barriers while
+                // avoiding one DX12 `ID3D12GraphicsCommandList` per dispatch.
+                let mut prepared = Vec::new();
+                let mut trailing_readback: Option<(String, &ReadbackSpec)> = None;
+                while index < passes.len() && passes[index].op == PassOp::Compute {
+                    let compute_pass = &passes[index];
+                    if readbacks.is_none() && compute_pass.readback.is_some() {
+                        return Err(CompositorError::ProgramResource(
+                            "Frame passes cannot request readback. Submit readback passes through runProgramPasses.".into(),
+                        ));
+                    }
+                    let input = if compute_pass.capture_only {
+                        source.clone()
+                    } else {
+                        chain.clone().unwrap_or_else(|| source.clone())
+                    };
+                    let namespace = compute_pass.namespace().to_owned();
+                    for decl in &compute_pass.resources {
+                        self.ensure_program_resource(context, encoder, &namespace, decl)?;
+                    }
+                    let aux = self.resolve_pass_aux(&namespace, compute_pass);
+                    let dispatch = self.prepare_compute_program_op(
+                        context,
+                        frame,
+                        compute_pass,
+                        source,
+                        aux.as_ref().or(auxiliary),
+                        width,
+                        height,
+                    )?;
+                    prepared.push(dispatch);
+                    if !compute_pass.capture_only {
+                        chain = Some(input);
+                    }
+                    index += 1;
+                    if let Some(spec) = &compute_pass.readback {
+                        trailing_readback = Some((namespace, spec));
+                        break;
+                    }
+                }
+                {
+                    let mut compute_pass =
+                        encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                            label: Some("program-compute-pass"),
+                            timestamp_writes: None,
+                        });
+                    for dispatch in &prepared {
+                        dispatch.record(&mut compute_pass);
+                    }
+                }
+                if let (Some((namespace, spec)), Some(readbacks)) =
+                    (trailing_readback, readbacks.as_deref_mut())
+                {
+                    readbacks.push(self.encode_readback(
+                        context,
+                        encoder,
+                        &namespace,
+                        spec,
+                        frame.frame_index,
+                    )?);
+                }
+                continue;
             }
             let input = if pass.capture_only {
                 source.clone()
@@ -2311,7 +2430,7 @@ impl Compositor {
             };
             let namespace = pass.namespace().to_owned();
             for decl in &pass.resources {
-                self.ensure_program_resource(context, &namespace, decl)?;
+                self.ensure_program_resource(context, encoder, &namespace, decl)?;
             }
             let aux = self.resolve_pass_aux(&namespace, pass);
             let outcome = self.execute_program_op(
@@ -2352,6 +2471,7 @@ impl Compositor {
                     frame.frame_index,
                 )?);
             }
+            index += 1;
         }
         Ok(chain)
     }
@@ -2359,6 +2479,7 @@ impl Compositor {
     fn ensure_program_resource(
         &mut self,
         context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
         namespace: &str,
         decl: &effects::PassResourceDecl,
     ) -> Result<(), CompositorError> {
@@ -2390,6 +2511,7 @@ impl Compositor {
                 self.program
                     .ensure_buffer(
                         context,
+                        Some(encoder),
                         namespace,
                         id,
                         *size_bytes,
@@ -2558,6 +2680,80 @@ impl Compositor {
         )))
     }
 
+    fn prepare_compute_program_op(
+        &mut self,
+        context: &GpuContext,
+        frame: &FrameDescriptor,
+        pass: &EffectPass,
+        frame_source: &wgpu::Texture,
+        aux: Option<&wgpu::Texture>,
+        width: u32,
+        height: u32,
+    ) -> Result<PreparedComputeDispatch, CompositorError> {
+        let namespace = pass.namespace().to_owned();
+        let mut textures: Vec<wgpu::Texture> = Vec::new();
+        for binding in &pass.textures {
+            textures.push(self.resolve_texture_ref(
+                &namespace,
+                &binding.texture,
+                frame_source,
+                aux,
+            )?);
+        }
+        let mut inline_buffers: Vec<(wgpu::Buffer, u64, u64)> = Vec::new();
+        let mut named_buffers: Vec<wgpu::Buffer> = Vec::new();
+        for binding in &pass.storage {
+            match &binding.buffer {
+                StorageValue::Inline { data } => {
+                    inline_buffers.push(self.effects.upload_program_storage(context, data));
+                }
+                StorageValue::Named { id } | StorageValue::Tap { id } => {
+                    let key = resource_key(&namespace, id);
+                    let buffer = self.program.touch_buffer(&key).cloned().ok_or_else(|| {
+                        CompositorError::ProgramResource(format!(
+                            "storage binding '{key}' does not exist; declare it in resources[]"
+                        ))
+                    })?;
+                    named_buffers.push(buffer);
+                }
+            }
+        }
+        let mut values: Vec<ProgramBindingValue<'_>> = Vec::new();
+        for (binding, texture) in pass.textures.iter().zip(textures.iter()) {
+            values.push(ProgramBindingValue::texture(
+                binding.group,
+                binding.binding,
+                texture,
+            ));
+        }
+        let mut inline_index = 0usize;
+        let mut named_index = 0usize;
+        for binding in &pass.storage {
+            let value = match &binding.buffer {
+                StorageValue::Inline { .. } => {
+                    let (buffer, offset, size) = &inline_buffers[inline_index];
+                    inline_index += 1;
+                    ProgramBindingValue::buffer_window(
+                        binding.group,
+                        binding.binding,
+                        buffer,
+                        *offset,
+                        *size,
+                    )
+                }
+                StorageValue::Named { .. } | StorageValue::Tap { .. } => {
+                    let buffer = &named_buffers[named_index];
+                    named_index += 1;
+                    ProgramBindingValue::buffer(binding.group, binding.binding, buffer)
+                }
+            };
+            values.push(value);
+        }
+        self.effects
+            .prepare_program_compute_pass(context, pass, &values, width, height, frame.time)
+            .map_err(Into::into)
+    }
+
     fn execute_program_op(
         &mut self,
         context: &GpuContext,
@@ -2683,69 +2879,20 @@ impl Compositor {
                 }
             }
             PassOp::Compute => {
-                let mut textures: Vec<wgpu::Texture> = Vec::new();
-                for binding in &pass.textures {
-                    textures.push(self.resolve_texture_ref(
-                        &namespace,
-                        &binding.texture,
-                        frame_source,
-                        aux,
-                    )?);
-                }
-                let mut inline_buffers: Vec<(wgpu::Buffer, u64, u64)> = Vec::new();
-                let mut named_buffers: Vec<wgpu::Buffer> = Vec::new();
-                for binding in &pass.storage {
-                    match &binding.buffer {
-                        StorageValue::Inline { data } => {
-                            inline_buffers.push(self.effects.upload_program_storage(context, data));
-                        }
-                        StorageValue::Named { id } | StorageValue::Tap { id } => {
-                            let key = resource_key(&namespace, id);
-                            let buffer = self.program.touch_buffer(&key).cloned().ok_or_else(
-                                || {
-                                    CompositorError::ProgramResource(format!(
-                                        "storage binding '{key}' does not exist; declare it in resources[]"
-                                    ))
-                                },
-                            )?;
-                            named_buffers.push(buffer);
-                        }
-                    }
-                }
-                let mut values: Vec<ProgramBindingValue<'_>> = Vec::new();
-                for (binding, texture) in pass.textures.iter().zip(textures.iter()) {
-                    values.push(ProgramBindingValue::texture(
-                        binding.group,
-                        binding.binding,
-                        texture,
-                    ));
-                }
-                let mut inline_index = 0usize;
-                let mut named_index = 0usize;
-                for binding in &pass.storage {
-                    let value = match &binding.buffer {
-                        StorageValue::Inline { .. } => {
-                            let (buffer, offset, size) = &inline_buffers[inline_index];
-                            inline_index += 1;
-                            ProgramBindingValue::buffer_window(
-                                binding.group,
-                                binding.binding,
-                                buffer,
-                                *offset,
-                                *size,
-                            )
-                        }
-                        StorageValue::Named { .. } | StorageValue::Tap { .. } => {
-                            let buffer = &named_buffers[named_index];
-                            named_index += 1;
-                            ProgramBindingValue::buffer(binding.group, binding.binding, buffer)
-                        }
-                    };
-                    values.push(value);
-                }
-                self.effects.encode_program_compute_pass(
-                    context, encoder, pass, &values, width, height, frame.time,
+                let prepared = self.prepare_compute_program_op(
+                    context,
+                    frame,
+                    pass,
+                    frame_source,
+                    aux,
+                    width,
+                    height,
                 )?;
+                let mut compute_pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("program-compute-pass"),
+                    timestamp_writes: None,
+                });
+                prepared.record(&mut compute_pass);
                 Ok(None)
             }
             PassOp::Copy => {
