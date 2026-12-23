@@ -249,6 +249,10 @@ struct QueueState {
 pub struct WindowsPublicationQueue {
     state: Mutex<QueueState>,
     planar: gpu::native_codec::NativeFrameRing<PendingPublication>,
+    /// Consumer-side FIFO buffer preserving non-matching planar entries during
+    /// `discard_texture` and serializing `drain`/`discard_texture`/`release_pending`
+    /// without ever acquiring a mutex on lock-free `enqueue_planar`.
+    planar_deferred: Mutex<VecDeque<PendingPublication>>,
     legacy_pending: AtomicBool,
     // Updated only when publishing a GPU runtime. Snapshotting this session
     // metadata never enters the renderer mutex or the legacy admission lock.
@@ -261,6 +265,7 @@ impl Default for WindowsPublicationQueue {
             state: Mutex::default(),
             legacy_pending: AtomicBool::new(false),
             retirement_queue: RwLock::new(None),
+            planar_deferred: Mutex::new(VecDeque::new()),
             planar: gpu::native_codec::NativeFrameRing::new(
                 std::num::NonZeroUsize::MIN.saturating_add(MAX_PENDING_PUBLICATIONS - 1),
             ),
@@ -446,17 +451,20 @@ impl WindowsPublicationQueue {
     /// Discard an unpublished texture when its compositor owner releases it.  Dropping
     /// its event signals the producer and closes every duplicated handle.
     pub fn discard_texture(&self, texture_id: &str) {
-        let mut retained = Vec::with_capacity(self.planar.capacity());
-        for _ in 0..self.planar.capacity() {
-            let Some(entry) = self.planar.try_pop() else {
-                break;
-            };
-            if entry.texture_id != texture_id {
-                retained.push(entry);
+        {
+            let mut deferred = self.planar_deferred.lock();
+            deferred.retain(|entry| entry.texture_id != texture_id);
+            // Move all currently buffered planar descriptors into the consumer-side
+            // FIFO so unrelated live entries can never be dropped by a concurrent
+            // `enqueue_planar` filling the ring, and FIFO generation order stays intact.
+            for _ in 0..self.planar.capacity() {
+                let Some(entry) = self.planar.try_pop() else {
+                    break;
+                };
+                if entry.texture_id != texture_id {
+                    deferred.push_back(entry);
+                }
             }
-        }
-        for entry in retained {
-            let _ = self.planar.try_push(entry);
         }
         let mut state = self.state.lock();
         state
@@ -474,7 +482,11 @@ impl WindowsPublicationQueue {
     /// Discard every accepted-but-imported publication. Dropping the leases
     /// signals each decoder producer so a closed session cannot keep a slot.
     pub fn release_pending(&self) {
-        while self.planar.try_pop().is_some() {}
+        {
+            let mut deferred = self.planar_deferred.lock();
+            deferred.clear();
+            while self.planar.try_pop().is_some() {}
+        }
         let mut state = self.state.lock();
         state.pending.clear();
         state.newest_generations.clear();
@@ -484,10 +496,19 @@ impl WindowsPublicationQueue {
     /// Each output ID is unique to its generation, so it is never overwritten while a
     /// compositor frame still owns it.
     pub fn drain(&self, runtime: &mut RenderRuntime) -> Result<(), String> {
-        for _ in 0..self.planar.capacity() {
-            let Some(publication) = self.planar.try_pop() else {
-                break;
-            };
+        let mut batch = {
+            let mut deferred = self.planar_deferred.lock();
+            let mut batch = Vec::with_capacity(deferred.len() + self.planar.capacity());
+            batch.extend(deferred.drain(..));
+            for _ in 0..self.planar.capacity() {
+                let Some(publication) = self.planar.try_pop() else {
+                    break;
+                };
+                batch.push(publication);
+            }
+            batch
+        };
+        for publication in batch.drain(..) {
             let generation = publication.planes.generation;
             if generation
                 <= runtime
@@ -1285,5 +1306,119 @@ mod tests {
             );
             let _ = CloseHandle(event);
         }
+    }
+
+    #[test]
+    fn discard_texture_preserves_unrelated_planar_entries_when_ring_refills() -> Result<(), String>
+    {
+        use gpu::{wgpu, GpuContext};
+        use rimecut_plugin_api::D3d12PlanarTextureLease;
+        use windows::core::Interface;
+        use windows::Win32::Graphics::Direct3D12::{ID3D12Fence, D3D12_FENCE_FLAG_NONE};
+
+        let context = pollster::block_on(GpuContext::new_native()).map_err(|e| e.to_string())?;
+        let texture = context.create_render_texture(64, 64, "discard-preserve-planar");
+        // SAFETY: this test owns the device, texture and fences.
+        unsafe {
+            let device = context
+                .device()
+                .as_hal::<wgpu::hal::dx12::Api>()
+                .ok_or("DX12 required")?
+                .raw_device()
+                .clone();
+            let resource = texture
+                .as_hal::<wgpu::hal::dx12::Api>()
+                .ok_or("DX12 texture required")?
+                .raw_resource()
+                .clone();
+            let create_fence = || -> Result<ID3D12Fence, String> {
+                device
+                    .CreateFence(0, D3D12_FENCE_FLAG_NONE)
+                    .map_err(|e| e.to_string())
+            };
+            let drop_sub = create_fence()?;
+            let drop_con = create_fence()?;
+            let keep_sub = create_fence()?;
+            let keep_con = create_fence()?;
+
+            let queue = WindowsPublicationQueue::default();
+            queue.bind_context(&context);
+
+            queue.enqueue_planar(
+                "keep-a".into(),
+                D3d12PlanarTextureLease {
+                    resource: resource.as_raw() as usize as u64,
+                    submitted_fence: keep_sub.as_raw() as usize as u64,
+                    consumer_fence: keep_con.as_raw() as usize as u64,
+                    fence_value: 1,
+                    generation: 1,
+                    array_layer: 0,
+                    reserved: 0,
+                },
+                64,
+                64,
+            )?;
+            queue.enqueue_planar(
+                "drop-me".into(),
+                D3d12PlanarTextureLease {
+                    resource: resource.as_raw() as usize as u64,
+                    submitted_fence: drop_sub.as_raw() as usize as u64,
+                    consumer_fence: drop_con.as_raw() as usize as u64,
+                    fence_value: 1,
+                    generation: 2,
+                    array_layer: 0,
+                    reserved: 0,
+                },
+                64,
+                64,
+            )?;
+            queue.discard_texture("drop-me");
+
+            // Fill the lock-free ring completely after discard: the previously
+            // retained "keep-a" entry must remain unretired in `planar_deferred`
+            // without being dropped or reordered ahead of newer entries.
+            for gen in 3..=(2 + MAX_PENDING_PUBLICATIONS as u64) {
+                queue.enqueue_planar(
+                    format!("burst-{gen}"),
+                    D3d12PlanarTextureLease {
+                        resource: resource.as_raw() as usize as u64,
+                        submitted_fence: keep_sub.as_raw() as usize as u64,
+                        consumer_fence: keep_con.as_raw() as usize as u64,
+                        fence_value: gen,
+                        generation: gen,
+                        array_layer: 0,
+                        reserved: 0,
+                    },
+                    64,
+                    64,
+                )?;
+            }
+
+            assert_eq!(
+                drop_sub.GetCompletedValue(),
+                1,
+                "discarded texture must retire immediately"
+            );
+            assert_eq!(
+                keep_sub.GetCompletedValue(),
+                0,
+                "unrelated live publication must not be dropped or prematurely retired"
+            );
+            assert_eq!(queue.planar_deferred.lock().len(), 1);
+            assert_eq!(queue.planar.len(), MAX_PENDING_PUBLICATIONS);
+
+            queue.release_pending();
+            context.queue().submit([]);
+            context
+                .device()
+                .poll(wgpu::PollType::Wait {
+                    submission_index: None,
+                    timeout: Some(std::time::Duration::from_secs(5)),
+                })
+                .map_err(|e| e.to_string())?;
+            assert!(queue.planar_deferred.lock().is_empty());
+            assert!(queue.planar.is_empty());
+        }
+        Ok(())
     }
 }

@@ -25,6 +25,15 @@ import type { NativePreviewClock } from "@/services/video-cache/service";
 import { getGpuMemoryBudget } from "@/services/video-cache/gpu-budget";
 import { PlaybackScheduler } from "@/services/video-cache/playback-scheduler";
 
+const WINDOWS_PREVIEW_TEXTURE_SLOTS = [
+	"frame",
+	"frame:0",
+	"frame:1",
+	"frame:2",
+	"frame:3",
+	"frame:4",
+] as const;
+
 type NativeDecodedFrame = Extract<
 	DecodedFrame,
 	{ readonly kind: "native-texture" }
@@ -1584,9 +1593,10 @@ export class NativeVideoCache {
 				if (this.lumaOwners.delete(nativeMediaId)) {
 					await this.setAnalysisLuma([nativeMediaId], false).catch(() => false);
 				}
-				// Retire publication dependencies before destroying the decoder.
+				// Retire publication dependencies and all five preview output slots
+				// before destroying the decoder.
 				const releases = await Promise.allSettled(
-					["frame", "frame:0", "frame:1"].map((slot) =>
+					WINDOWS_PREVIEW_TEXTURE_SLOTS.map((slot) =>
 						this.releaseNativeTexture(`video:${nativeMediaId}:${slot}`),
 					),
 				);
