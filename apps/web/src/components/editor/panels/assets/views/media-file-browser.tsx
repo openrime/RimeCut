@@ -34,7 +34,6 @@ import {
 	Folder,
 	FolderOpen,
 	FolderPlus,
-	Globe,
 	Grid2X2,
 	Image as ImageIcon,
 	Import,
@@ -45,6 +44,7 @@ import {
 	RefreshCw,
 	Scissors,
 	Search,
+	Server,
 	Trash2,
 	X,
 } from "lucide-react";
@@ -134,7 +134,7 @@ const browserIcons: Record<string, LucideIcon | undefined> = {
 	[ChonkyIconName.toggleOn]: Check,
 	[ChonkyIconName.toggleOff]: X,
 	[ChonkyIconName.loading]: LoaderCircle,
-	[ADD_NETWORK_SOURCE_ICON]: Globe,
+	[ADD_NETWORK_SOURCE_ICON]: Server,
 	[REFRESH_NETWORK_SOURCE_ICON]: RefreshCw,
 };
 
@@ -150,7 +150,23 @@ const disabledDefaultActions = [
 	ChonkyActions.ToggleShowFoldersFirst.id,
 ];
 
-function NetworkFilePreviewTile({ name }: { name: string }) {
+export function getNetworkFolderIcon({
+	isNetworkRoot,
+	networkLoading,
+	expanded = false,
+	hasChildren = false,
+}: {
+	isNetworkRoot?: boolean;
+	networkLoading?: boolean;
+	expanded?: boolean;
+	hasChildren?: boolean;
+}): LucideIcon {
+	if (networkLoading) return LoaderCircle;
+	if (isNetworkRoot) return Server;
+	return expanded && hasChildren ? FolderOpen : Folder;
+}
+
+export function NetworkFilePreviewTile({ name }: { name: string }) {
 	const mediaType = inferNetworkFileMediaType(name, (fileName) =>
 		mediaFormatRegistry.getMediaType(fileName),
 	);
@@ -160,7 +176,7 @@ function NetworkFilePreviewTile({ name }: { name: string }) {
 		<div className="rimecut-media-network-file-tile">
 			<MediaTypeIcon size={20} aria-hidden />
 			<span className="rimecut-media-network-badge" aria-hidden>
-				<Globe size={10} />
+				<Server size={10} />
 			</span>
 		</div>
 	);
@@ -177,10 +193,14 @@ export function MediaBrowserIcon({ icon, className, style }: ChonkyIconProps) {
 		const asset =
 			treeEntry.kind === "asset" ? previews.assets.get(icon) : undefined;
 		const isDirEntry = isFolderEntryKind(treeEntry.kind);
-		const FolderIcon = treeEntry.networkLoading
-			? LoaderCircle
-			: treeEntry.kind === "network-folder" && treeEntry.isNetworkRoot
-				? Globe
+		const FolderIcon =
+			treeEntry.kind === "network-folder"
+				? getNetworkFolderIcon({
+						isNetworkRoot: treeEntry.isNetworkRoot,
+						networkLoading: treeEntry.networkLoading,
+						expanded: isExpanded,
+						hasChildren: treeEntry.hasChildren,
+					})
 				: isExpanded && treeEntry.hasChildren
 					? FolderOpen
 					: Folder;
@@ -271,11 +291,10 @@ export function MediaBrowserIcon({ icon, className, style }: ChonkyIconProps) {
 		);
 	}
 	if (entry?.kind === "network-folder") {
-		const GridNetIcon = entry.networkLoading
-			? LoaderCircle
-			: entry.isNetworkRoot
-				? Globe
-				: Folder;
+		const GridNetIcon = getNetworkFolderIcon({
+			isNetworkRoot: entry.isNetworkRoot,
+			networkLoading: entry.networkLoading,
+		});
 		return (
 			<GridNetIcon
 				className={`${className ?? ""}${entry.networkLoading ? " animate-spin" : ""}`.trim()}
