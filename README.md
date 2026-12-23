@@ -30,13 +30,12 @@ git clone https://github.com/openrime/rimecut.git
 cd rimecut
 rustup target add wasm32-unknown-unknown
 cargo install wasm-pack
-bun run build:wasm
 node scripts/with-bun.mjs bun install --frozen-lockfile
 bun run build:plugins:runtime
 bun run dev:web
 ```
 
-Build real WASM before installing frontend dependencies: the workspace consumes the generated rust/wasm/pkg through a local file dependency. Never substitute placeholder bindings or regenerate the lock to bypass build ordering.
+First-time installation requires Rust (`wasm32-unknown-unknown`) and `wasm-pack`: `node scripts/with-bun.mjs bun install --frozen-lockfile` (or `bun run setup`) automatically runs `scripts/build-wasm.mjs` before `bun install` when `rust/wasm/pkg` is missing, and skips `build:wasm` when `rust/wasm/pkg` already exists. Run `bun run build:wasm` directly whenever you need to rebuild `rust/wasm/pkg` after Rust changes (or pass `--if-missing` to skip an existing package). Never substitute placeholder bindings or regenerate the lock to bypass build ordering.
 
 ```sh
 bun run typecheck

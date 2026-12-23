@@ -36,13 +36,12 @@ The Apple Silicon-only encoder probe uses macos-15 and asserts uname -m is arm64
 The manual-only Apple Silicon encoder diagnostic retains its recorded Windows/Apple VM observations without participating in PR or release checks. It uses the same actual-frame probe; unsupported results are diagnostic outcomes, and browser startup/transport failures fail the job.
 
 
-On a fresh checkout, `build:wasm` creates `rust/wasm/pkg` before frontend installation can resolve its `file:` dependencies. A failed install caused by missing generated WASM is repaired by building the real package and repeating installation; no placeholder bindings or lock regeneration are part of setup.
+On a fresh checkout, `rust/wasm/pkg` must exist before frontend installation can resolve its `file:` dependencies. Workspace `bun install` / `bun i` invocations routed through `with-bun.mjs` (and root `bun run setup`) check `hasBuiltWasmPackage` (`package.json` with a valid name, `<stem>.js`, and non-empty `<stem>_bg.wasm`): when `rust/wasm/pkg` is missing or incomplete, `with-bun.mjs` automatically invokes `build-wasm.mjs --skip-install-refresh` before launching pinned Bun (failing early with actionable Rust/`wasm-pack` setup guidance if prerequisites are missing); when `rust/wasm/pkg` already exists, `with-bun.mjs` skips `build:wasm` entirely without requiring Rust or `wasm-pack`. Non-workspace `--cwd` installs (such as `tests/ui_automation` or external consumer directories) bypass core WASM checks. No placeholder bindings or lock regeneration are part of setup.
 
 `ci-cargo-fetch.mjs` supplies macOS Rust/native and portable Rust jobs with locked dependency preparation: offline cache check, bounded original-source fetch, configured Git mirror fallback and a final offline verification. Git URL rewriting uses a temporary configuration removed after the transaction, without changing the dependency URL/revision, developer settings or TLS policy. Linux retains its existing cache/quarantine/fetch helper, and Windows consumers retain the same-pipeline Cargo source artifact.
 
 `build:plugins:runtime` prepares model/ORT assets, builds the API and tracking/inference contracts before plugins, then builds the YOLO provider after tracking WASM generation. The provider owns the emitted main entry, Worker bundle and relative WASM asset required by the shared Web/Tauri consumers. GitHub CI runs this same root command and publishes the declared contract and provider artifacts.
-`build-wasm.mjs` builds public bundler-target WASM by default, retaining unstable Web API flags; SIMD is explicit opt-in.
-It checks generated manifests, adjusts package names/startup calls as needed and refreshes local installs when dependency directories exist; failures exit nonzero.
+`build-wasm.mjs` builds public bundler-target WASM by default, retaining unstable Web API flags; SIMD is explicit opt-in (`--simd`). It supports `--if-missing` to skip rebuilding when a complete package already exists (without checking Rust/`wasm-pack` or running install refresh), verifies Rust (`rustc`/`cargo`) and `wasm-pack` availability before spawning `wasm-pack`, checks generated manifests, adjusts package names/startup calls as needed, cleans stale nested workspace copies, and refreshes local installs when `node_modules` exists unless `--skip-install-refresh` is passed; failures exit nonzero.
 `build-plugin-wasm.mjs` clears specified output and builds plugins with web target/SIMD using an independent `target/wasm-pack` graph.
 `stage-plugin-wasm.mjs` only copies specified binaries to plugin `dist` and removes old `dist/wasm`; it does not generate bindings.
 `build-tauri.mjs` forwards host-build arguments; Android removes bundles arguments, and WebDriver features are explicitly passed into the frontend environment.
@@ -85,7 +84,7 @@ windows-installer-file-readiness.test.mjs checks the Tauri hook configuration an
 The above was statically checked against complete source of same-named scripts and root command configuration. Brand scanning covers maintained text assets in the repository tree; generated, installed and private-checkout directories are excluded.
 Future artifact-chain entries: `bun run build:wasm`, `build:plugins:runtime`, `copy:models`, `copy:ort`.
 Evidence entries: `bun run test:contracts`, `test:cli`, `test:evidence`.
-Regression locations: `stage-plugins*.test.mjs`, `product-evidence.test.mjs`, `ci-artifacts.test.mjs`.
+Regression locations: `build-wasm.test.mjs`, `with-bun.test.mjs`, `stage-plugins*.test.mjs`, `product-evidence.test.mjs`, `ci-artifacts.test.mjs`.
 These are future execution entries, not passing records here; real media, GPU, external plugins and each platform still need independent evidence.
 
 ## Repository Migration and CI

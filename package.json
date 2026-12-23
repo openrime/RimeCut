@@ -9,6 +9,7 @@
 	"scripts": {
 		"build:tools": "turbo run build --filter=@rimecut/tools",
 		"build:wasm": "node scripts/build-wasm.mjs",
+		"setup": "node scripts/with-bun.mjs bun install --frozen-lockfile",
 		"build:plugins:runtime": "bun run copy:models && bun run copy:ort && bun run --cwd packages/api build && bun run --cwd packages/tracking-contract build && bun run --cwd packages/inference-contract build && bun run --cwd packages/plugin-gyro-stabilizer build && bun run --cwd packages/plugin-panorama build && bun run --cwd packages/plugin-tracking build && bun run --cwd packages/provider-tracking-yolov8n build",
 		"copy:ort": "node scripts/stage-ort-wasm.mjs",
 		"clean:plugins": "node scripts/clean-plugins.mjs",
