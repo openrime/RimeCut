@@ -1005,58 +1005,42 @@ impl ExportJobController {
                         return self.next_action();
                     }
                 };
-                let base_ticks = (i128::from(self.request.start_us)
-                    * i128::from(time::TICKS_PER_SECOND)
-                    + 500_000)
-                    / 1_000_000;
-                let ticks = match i64::try_from(base_ticks)
-                    .ok()
-                    .and_then(|base| base.checked_add(local_ticks))
+                // Interleave audio windows chronologically with video frames so
+                // streaming MP4 muxers (Media Foundation SinkWriter, AVAssetWriter,
+                // Mediabunny) never hit stream-skew backpressure or surface
+                // retention deadlocks waiting for audio at t=0.
+                if let Some(window) = self
+                    .audio_windows
+                    .get(self.audio_index)
+                    .copied()
+                    .filter(|window| window.start_micros <= pts_us)
                 {
-                    Some(ticks) => ticks,
-                    None => {
-                        self.fail(export_error("export timeline timestamp overflow"));
-                        return self.next_action();
+                    match self.build_audio_action(action_id, self.audio_index, window) {
+                        Ok(action) => action,
+                        Err(error) => {
+                            self.fail(error);
+                            return self.next_action();
+                        }
                     }
-                };
-                let duration_us = ticks_to_micros(plan.ticks_per_frame)
-                    .min(self.total_us().saturating_sub(pts_us))
-                    .max(1);
-                ExportJobAction::Frame {
-                    action_id,
-                    index,
-                    ticks,
-                    pts_us,
-                    duration_us,
+                } else {
+                    match self.build_frame_action(action_id, &plan, index, local_ticks, pts_us) {
+                        Ok(action) => action,
+                        Err(error) => {
+                            self.fail(error);
+                            return self.next_action();
+                        }
+                    }
                 }
             }
             ControllerPhase::Audio if self.audio_index < self.audio_windows.len() => {
                 let index = self.audio_index;
                 let window = self.audio_windows[index];
-                let Some(rate) = self.sample_rate else {
-                    self.fail(export_error("audio export plan has no sample rate"));
-                    return self.next_action();
-                };
-                let start_us = self.request.start_us.saturating_add(window.start_micros);
-                let end_us = self.request.start_us.saturating_add(window.end_micros);
-                let start_sample = match u64::try_from(
-                    (i128::from(start_us) * i128::from(rate) + 500_000) / 1_000_000,
-                ) {
-                    Ok(sample) => sample,
-                    Err(_) => {
-                        self.fail(export_error("audio export sample timestamp overflow"));
+                match self.build_audio_action(action_id, index, window) {
+                    Ok(action) => action,
+                    Err(error) => {
+                        self.fail(error);
                         return self.next_action();
                     }
-                };
-                ExportJobAction::AudioWindow {
-                    action_id,
-                    index,
-                    start_sample,
-                    sample_count: window.sample_count,
-                    sample_rate: rate,
-                    start_us,
-                    end_us,
-                    pts_us: window.start_micros,
                 }
             }
             ControllerPhase::Audio => {
@@ -1123,9 +1107,18 @@ impl ExportJobController {
                 ..
             } => {
                 self.audio_index += 1;
+                let frames_complete = self
+                    .plan
+                    .as_ref()
+                    .is_none_or(|plan| self.frame_index >= plan.frame_count);
+                let audio_progress_us = if frames_complete {
+                    pts_us.saturating_add(end_us.saturating_sub(start_us))
+                } else {
+                    pts_us
+                };
                 self.processed_us = self
                     .processed_us
-                    .max(pts_us.saturating_add(end_us.saturating_sub(start_us)))
+                    .max(audio_progress_us)
                     .min(self.total_us());
             }
             ExportJobAction::Finalize { .. } => {
@@ -1164,6 +1157,59 @@ impl ExportJobController {
             }
         }
         Ok(())
+    }
+
+    fn build_frame_action(
+        &self,
+        action_id: u64,
+        plan: &ExportPlan,
+        index: i64,
+        local_ticks: i64,
+        pts_us: i64,
+    ) -> Result<ExportJobAction, EngineError> {
+        let base_ticks = (i128::from(self.request.start_us) * i128::from(time::TICKS_PER_SECOND)
+            + 500_000)
+            / 1_000_000;
+        let ticks = i64::try_from(base_ticks)
+            .ok()
+            .and_then(|base| base.checked_add(local_ticks))
+            .ok_or_else(|| export_error("export timeline timestamp overflow"))?;
+        let duration_us = ticks_to_micros(plan.ticks_per_frame)
+            .min(self.total_us().saturating_sub(pts_us))
+            .max(1);
+        Ok(ExportJobAction::Frame {
+            action_id,
+            index,
+            ticks,
+            pts_us,
+            duration_us,
+        })
+    }
+
+    fn build_audio_action(
+        &self,
+        action_id: u64,
+        index: usize,
+        window: rimecut_timeline::ExportAudioWindow,
+    ) -> Result<ExportJobAction, EngineError> {
+        let rate = self
+            .sample_rate
+            .ok_or_else(|| export_error("audio export plan has no sample rate"))?;
+        let start_us = self.request.start_us.saturating_add(window.start_micros);
+        let end_us = self.request.start_us.saturating_add(window.end_micros);
+        let start_sample =
+            u64::try_from((i128::from(start_us) * i128::from(rate) + 500_000) / 1_000_000)
+                .map_err(|_| export_error("audio export sample timestamp overflow"))?;
+        Ok(ExportJobAction::AudioWindow {
+            action_id,
+            index,
+            start_sample,
+            sample_count: window.sample_count,
+            sample_rate: rate,
+            start_us,
+            end_us,
+            pts_us: window.start_micros,
+        })
     }
 
     fn failure_result(&self, drain_failed: bool) -> ExportResult {
