@@ -24,35 +24,146 @@
  *    wasm-pack / rustc / LLVM version bumps.
  *
  * Default builds omit SIMD so they load on the broadest browser baseline;
- * that path is what `bun run build:wasm` publishes to npm.
+ * that path is what `bun run build:wasm` publishes to npm. Pass `--if-missing`
+ * to skip rebuilding when a complete package already exists, and
+ * `--skip-install-refresh` when a `bun install` immediately follows.
  */
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { argv, env, exit, platform } from "node:process";
-import { ensurePinnedBun } from "./with-bun.mjs";
+import {
+	existsSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
+import { join, resolve } from "node:path";
+import { argv, cwd as processCwd, env, exit, platform } from "node:process";
+import { fileURLToPath } from "node:url";
 
-function readOption(name, fallback) {
-	const index = argv.indexOf(name);
+export const DEFAULT_FINAL_PKG_DIR = "rust/wasm/pkg";
+export const DEFAULT_CRATE_DIR = "rust/wasm";
+export const DEFAULT_OUT_DIR = "pkg";
+export const DEFAULT_OUT_NAME = "rimecut_wasm";
+
+function readOption(args, name, fallback) {
+	const index = args.indexOf(name);
 	if (index < 0) return fallback;
-	const value = argv[index + 1];
+	const value = args[index + 1];
 	if (!value || value.startsWith("--")) {
 		throw new Error(`${name} requires a value`);
 	}
 	return value;
 }
 
-const ENABLE_SIMD = argv.includes("--simd");
-const FINAL_PKG_DIR = readOption("--final-pkg-dir", "rust/wasm/pkg");
-const BUILD = {
-	crateDir: readOption("--crate-dir", "rust/wasm"),
-	outDir: readOption("--out-dir", "pkg"),
-	outName: readOption("--out-name", null),
-};
-const PACKAGE_NAME = readOption("--package-name", null);
-const WASM_ARTIFACT = join(FINAL_PKG_DIR, "rimecut_wasm_bg.wasm");
-const PACKAGE_MANIFEST = join(FINAL_PKG_DIR, "package.json");
+export function parseBuildWasmOptions(args = argv.slice(2)) {
+	return {
+		enableSimd: args.includes("--simd"),
+		ifMissing: args.includes("--if-missing"),
+		skipInstallRefresh: args.includes("--skip-install-refresh"),
+		finalPkgDir: readOption(args, "--final-pkg-dir", DEFAULT_FINAL_PKG_DIR),
+		crateDir: readOption(args, "--crate-dir", DEFAULT_CRATE_DIR),
+		outDir: readOption(args, "--out-dir", DEFAULT_OUT_DIR),
+		outName: readOption(args, "--out-name", null),
+		packageName: readOption(args, "--package-name", null),
+	};
+}
+
+export function wasmPackagePaths(
+	finalPkgDir = DEFAULT_FINAL_PKG_DIR,
+	outName = null,
+) {
+	const stem = outName ?? DEFAULT_OUT_NAME;
+	return {
+		manifestPath: join(finalPkgDir, "package.json"),
+		gluePath: join(finalPkgDir, `${stem}.js`),
+		wasmPath: join(finalPkgDir, `${stem}_bg.wasm`),
+	};
+}
+
+export function hasBuiltWasmPackage(
+	finalPkgDir = DEFAULT_FINAL_PKG_DIR,
+	{ outName = null, requireSimd = false } = {},
+) {
+	const { manifestPath, gluePath, wasmPath } = wasmPackagePaths(
+		finalPkgDir,
+		outName,
+	);
+	if (
+		!existsSync(manifestPath) ||
+		!existsSync(gluePath) ||
+		!existsSync(wasmPath)
+	) {
+		return false;
+	}
+	let manifest;
+	try {
+		manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+	} catch {
+		return false;
+	}
+	if (
+		!manifest ||
+		typeof manifest !== "object" ||
+		typeof manifest.name !== "string" ||
+		manifest.name.trim().length === 0
+	) {
+		return false;
+	}
+	try {
+		if (statSync(gluePath).size <= 0) return false;
+		if (statSync(wasmPath).size <= 0) return false;
+		if (requireSimd) {
+			const blob = readFileSync(wasmPath);
+			if (blob.indexOf(Buffer.from("simd128", "utf8")) < 0) {
+				return false;
+			}
+		}
+	} catch {
+		return false;
+	}
+	return true;
+}
+
+export function assertWasmToolchainAvailable({
+	spawnSyncImpl = spawnSync,
+	platformName = platform,
+	envVars = env,
+} = {}) {
+	const checkTool = (tool) => {
+		let result = spawnSyncImpl(tool, ["--version"], {
+			stdio: "ignore",
+			shell: false,
+			env: envVars,
+		});
+		if (platformName === "win32" && result.error?.code === "ENOENT") {
+			result = spawnSyncImpl(tool, ["--version"], {
+				stdio: "ignore",
+				shell: true,
+				env: envVars,
+			});
+		}
+		return !result.error && result.status === 0;
+	};
+	const missing = [];
+	if (!checkTool("rustc") || !checkTool("cargo")) {
+		missing.push("Rust toolchain (rustc/cargo)");
+	}
+	if (!checkTool("wasm-pack")) {
+		missing.push("wasm-pack");
+	}
+	if (missing.length > 0) {
+		throw new Error(
+			[
+				`Missing required WASM build prerequisite(s): ${missing.join(", ")}.`,
+				"First-time install builds rust/wasm/pkg and requires Rust (wasm32-unknown-unknown target) and wasm-pack:",
+				"  1. Install Rust: https://rustup.rs",
+				"  2. rustup target add wasm32-unknown-unknown",
+				"  3. cargo install wasm-pack",
+			].join("\n"),
+		);
+	}
+}
 
 /**
  * Rustflags the wasm crate needs regardless of build mode.
@@ -64,40 +175,44 @@ const BASE_RUSTFLAGS = ["--cfg=web_sys_unstable_apis"];
 /** Extra rustflags enabled by `--simd`. */
 const SIMD_RUSTFLAGS = ["-C", "target-feature=+simd128"];
 
-function buildRustflags() {
-	return ENABLE_SIMD ? [...BASE_RUSTFLAGS, ...SIMD_RUSTFLAGS] : BASE_RUSTFLAGS;
+export function buildRustflags(enableSimd = false) {
+	return enableSimd ? [...BASE_RUSTFLAGS, ...SIMD_RUSTFLAGS] : BASE_RUSTFLAGS;
 }
 
-function buildWasmPackArgs() {
-	const args = [
-		"build",
-		BUILD.crateDir,
-		"--target",
-		"bundler",
-		"--out-dir",
-		BUILD.outDir,
-	];
-	if (BUILD.outName) {
-		args.push("--out-name", BUILD.outName);
+export function buildWasmPackArgs({ crateDir, outDir, outName }) {
+	const args = ["build", crateDir, "--target", "bundler", "--out-dir", outDir];
+	if (outName) {
+		args.push("--out-name", outName);
 	}
 	return args;
 }
 
-function spawnWasmPack() {
-	return new Promise((resolve, reject) => {
+function spawnWasmPack(
+	options,
+	{
+		cwd = processCwd(),
+		envVars = env,
+		platformName = platform,
+		spawnImpl = spawn,
+	} = {},
+) {
+	return new Promise((resolvePromise, reject) => {
 		// Windows resolves `wasm-pack` to `wasm-pack.exe` when installed via
 		// `cargo install`; `.exe` is fine with `shell: false`. Keeping shell
-		// off avoids quote-mangling of the rustflags separator.
-		const useShell = platform === "win32";
-		const child = spawn("wasm-pack", buildWasmPackArgs(), {
+		// off on Unix avoids quote-mangling of the rustflags separator.
+		const useShell = platformName === "win32";
+		const child = spawnImpl("wasm-pack", buildWasmPackArgs(options), {
+			cwd,
 			stdio: "inherit",
 			shell: useShell,
 			env: {
-				...env,
+				...envVars,
 				// Prefer CARGO_ENCODED_RUSTFLAGS over RUSTFLAGS: 0x1f
 				// separator sidesteps any parser weirdness around
 				// spaces inside a flag value.
-				CARGO_ENCODED_RUSTFLAGS: buildRustflags().join("\x1f"),
+				CARGO_ENCODED_RUSTFLAGS: buildRustflags(options.enableSimd).join(
+					"\x1f",
+				),
 				// wasm-pack plugin/core builds are small; sccache's rustc
 				// spawn under long Windows command lines (web-sys feature
 				// lists) fails CREATE_PROCESS on the package runners.
@@ -107,19 +222,20 @@ function spawnWasmPack() {
 		});
 		child.on("error", reject);
 		child.on("exit", (code, signal) => {
-			if (code === 0) resolve();
+			if (code === 0) resolvePromise();
 			else reject(new Error(`wasm-pack exited: code=${code} signal=${signal}`));
 		});
 	});
 }
 
-function assertSimdEmbedded() {
-	if (!existsSync(WASM_ARTIFACT)) {
+function assertSimdEmbedded(finalPkgDir, outName = null, log = console.log) {
+	const { wasmPath } = wasmPackagePaths(finalPkgDir, outName);
+	if (!existsSync(wasmPath)) {
 		throw new Error(
-			`expected wasm artifact at ${WASM_ARTIFACT} after successful build`,
+			`expected wasm artifact at ${wasmPath} after successful build`,
 		);
 	}
-	const blob = readFileSync(WASM_ARTIFACT);
+	const blob = readFileSync(wasmPath);
 	// Rustc/LLVM emits enabled features as ASCII into the
 	// `target_features` custom section. "simd128" appears there iff
 	// the crate was compiled with `-C target-feature=+simd128`.
@@ -135,21 +251,19 @@ function assertSimdEmbedded() {
 			].join("\n"),
 		);
 	}
-	console.log(
-		`ok: ${WASM_ARTIFACT} embeds +simd128 (${blob.byteLength} bytes total)`,
-	);
+	log(`ok: ${wasmPath} embeds +simd128 (${blob.byteLength} bytes total)`);
 }
 
 /**
  * Vite resolves the generated directory as an npm package, so a successful
  * build must leave its manifest beside the generated modules.
  */
-function assertPackageManifestPresent() {
-	const manifest = PACKAGE_MANIFEST;
-	if (!existsSync(manifest)) {
+function assertPackageManifestPresent(finalPkgDir) {
+	const { manifestPath } = wasmPackagePaths(finalPkgDir);
+	if (!existsSync(manifestPath)) {
 		throw new Error(
 			[
-				`wasm-pack reported success but ${manifest} is missing.`,
+				`wasm-pack reported success but ${manifestPath} is missing.`,
 				"",
 				"The generated modules exist but the npm manifest does not.",
 				"Remove the stale `rust/wasm/pkg` directory and run `bun run build:wasm` again.",
@@ -158,12 +272,13 @@ function assertPackageManifestPresent() {
 	}
 }
 
-function normalizePackageName() {
-	if (!PACKAGE_NAME) return;
-	const manifest = JSON.parse(readFileSync(PACKAGE_MANIFEST, "utf8"));
-	if (manifest.name === PACKAGE_NAME) return;
-	manifest.name = PACKAGE_NAME;
-	writeFileSync(PACKAGE_MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`);
+function normalizePackageName(finalPkgDir, packageName) {
+	if (!packageName) return;
+	const { manifestPath } = wasmPackagePaths(finalPkgDir);
+	const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+	if (manifest.name === packageName) return;
+	manifest.name = packageName;
+	writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
 /**
@@ -173,53 +288,101 @@ function normalizePackageName() {
  * Make the call optional: bundlers still run it, plain runtimes skip it
  * and consumers fall back to explicit instantiation.
  */
-function makeStartCallOptional() {
-	const glue = join(FINAL_PKG_DIR, "rimecut_wasm.js");
-	if (!existsSync(glue)) return;
-	const source = readFileSync(glue, "utf8");
+function makeStartCallOptional(finalPkgDir, outName = null) {
+	const { gluePath } = wasmPackagePaths(finalPkgDir, outName);
+	if (!existsSync(gluePath)) return;
+	const source = readFileSync(gluePath, "utf8");
 	const patched = source.replace(
 		/^wasm\.__wbindgen_start\(\);$/m,
 		'if (typeof wasm.__wbindgen_start === "function") wasm.__wbindgen_start();',
 	);
-	if (patched !== source) writeFileSync(glue, patched);
+	if (patched !== source) writeFileSync(gluePath, patched);
 }
 
-async function refreshInstalledWasmPackage() {
-	if (!existsSync("node_modules")) return;
+function cleanStaleNestedWasmCopies(cwd = processCwd()) {
 	// Workspace copies can retain the previous blob after a local file-dependency update.
 	for (const pkg of ["packages/media-telemetry", "packages/plugin-panorama"]) {
-		const nested = join(pkg, "node_modules", "rimecut-wasm");
+		const nested = join(cwd, pkg, "node_modules", "rimecut-wasm");
 		if (existsSync(nested)) {
 			rmSync(nested, { recursive: true, force: true });
 		}
 	}
+}
+
+async function refreshInstalledWasmPackage({
+	cwd = processCwd(),
+	ensurePinnedBunImpl,
+	spawnSyncImpl = spawnSync,
+} = {}) {
+	const resolvePinnedBun =
+		ensurePinnedBunImpl ?? (await import("./with-bun.mjs")).ensurePinnedBun;
 	// Avoid --force: it races with running Vite/Tauri processes on Windows.
-	const result = spawnSync(
-		await ensurePinnedBun(),
+	const result = spawnSyncImpl(
+		await resolvePinnedBun(),
 		["install", "--frozen-lockfile"],
 		{
+			cwd,
 			stdio: "inherit",
-			shell: platform === "win32",
+			shell: false,
 		},
 	);
+	if (result.error) throw result.error;
 	if (result.status !== 0) {
 		throw new Error(`bun install exited with status ${result.status}`);
 	}
 }
 
-async function main() {
+export async function buildWasm(
+	options = parseBuildWasmOptions(),
+	{
+		cwd = processCwd(),
+		envVars = env,
+		platformName = platform,
+		log = console.log,
+		assertWasmToolchainAvailableImpl = assertWasmToolchainAvailable,
+		spawnWasmPackImpl = spawnWasmPack,
+		refreshInstalledWasmPackageImpl = refreshInstalledWasmPackage,
+	} = {},
+) {
+	const resolvedFinalPkgDir = resolve(cwd, options.finalPkgDir);
+	if (
+		options.ifMissing &&
+		hasBuiltWasmPackage(resolvedFinalPkgDir, {
+			outName: options.outName,
+			requireSimd: options.enableSimd,
+		})
+	) {
+		log(
+			`build-wasm: ${options.finalPkgDir} already exists; skipping wasm-pack build.`,
+		);
+		return { built: false, skipped: true };
+	}
+
+	assertWasmToolchainAvailableImpl({ platformName, envVars });
 	// Keep package.json available while wasm-pack replaces generated modules.
 	// Deleting it here made a running Vite server lose `rimecut-wasm` for the
 	// full duration of every Rust build.
-	await spawnWasmPack();
-	assertPackageManifestPresent();
-	normalizePackageName();
-	makeStartCallOptional();
-	await refreshInstalledWasmPackage();
-	if (ENABLE_SIMD) assertSimdEmbedded();
+	await spawnWasmPackImpl(options, { cwd, envVars, platformName });
+	assertPackageManifestPresent(resolvedFinalPkgDir);
+	normalizePackageName(resolvedFinalPkgDir, options.packageName);
+	makeStartCallOptional(resolvedFinalPkgDir, options.outName);
+	if (existsSync(join(cwd, "node_modules"))) {
+		cleanStaleNestedWasmCopies(cwd);
+		if (!options.skipInstallRefresh) {
+			await refreshInstalledWasmPackageImpl({ cwd });
+		}
+	}
+	if (options.enableSimd) {
+		assertSimdEmbedded(resolvedFinalPkgDir, options.outName, log);
+	}
+	return { built: true, skipped: false };
 }
 
-main().catch((err) => {
-	console.error(`build-wasm: ${err instanceof Error ? err.message : err}`);
-	exit(1);
-});
+const isMain = resolve(argv[1] ?? "") === fileURLToPath(import.meta.url);
+
+if (isMain) {
+	buildWasm(parseBuildWasmOptions()).catch((err) => {
+		console.error(`build-wasm: ${err instanceof Error ? err.message : err}`);
+		exit(1);
+	});
+}

@@ -46,10 +46,9 @@ The domain-neutral engine is maintained in the public openrime/rimeagent reposit
 Desktop updates check once at startup and manually from About, comparing distributor version, build time and supported platform. The status-bar chip opens the shared About UI. On Windows x86_64, Download update stages the ordinary NSIS installer and verifies its declared size and SHA-256; a separate Save, exit and install action flushes the current project before handing off to an acknowledged helper that waits for application exit, verifies the checksum again, then launches the installer in passive update mode and relaunches RimeCut. Failed downloads and handoffs remain retryable. macOS retains manual installation from the distributor-owned Releases page. Older metadata without installer checksums and distributors without a configured HTTPS download base retain manual installation. Build-owned configuration determines release and download URLs; renderer requests never supply URLs or local executable paths. Public GitHub and downstream channels remain independent; lower base versions and stale same-base builds are ignored. No updater plugin, signing key or in-place OTA archive is required.
 
 
-Use the pinned Bun through node scripts/with-bun.mjs. Fresh trees build real WASM before frontend installation:
+Use the pinned Bun through node scripts/with-bun.mjs. Workspace installs through `with-bun.mjs` (or `bun run setup`) automatically build real WASM (`rust/wasm/pkg`) before `bun install` when `pkg` is missing (requiring Rust/`wasm-pack` on first-time install) and skip `build:wasm` when `pkg` already exists; run `bun run build:wasm` explicitly to rebuild after Rust changes:
 
 ```sh
-bun run build:wasm
 node scripts/with-bun.mjs bun install --frozen-lockfile
 bun run build:plugins:runtime
 bun run typecheck
