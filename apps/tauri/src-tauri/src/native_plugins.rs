@@ -369,7 +369,6 @@ impl NativePluginRegistry {
             payload,
         )
         .await;
-        #[cfg(target_os = "windows")]
         {
             let call_succeeded = call_result
                 .as_ref()
@@ -378,7 +377,10 @@ impl NativePluginRegistry {
                 let state = self._host_context.handle.state::<RenderState>();
                 let mut gpu = state.gpu.lock();
                 if let Some(runtime) = gpu.as_mut() {
+                    #[cfg(target_os = "windows")]
                     runtime.export_targets.clear();
+                    runtime.compositor.trim_transient_pools();
+                    runtime.effects.trim_transient_buffers();
                 }
             }
         }
@@ -3041,7 +3043,6 @@ mod telemetry_capability_tests {
     }
 }
 
-#[cfg(any(target_os = "windows", test))]
 fn should_clear_export_targets(command: &str, call_succeeded: bool) -> bool {
     matches!(command, "export_finish" | "export_cancel")
         || (command == "export_feed_frame" && !call_succeeded)

@@ -242,6 +242,7 @@ pub fn run() {
                 commands::gpu_run_program_passes,
                 commands::gpu_set_analysis_luma,
                 commands::gpu_reset_program_resources,
+                commands::gpu_trim_transient_pools,
                 commands::gpu_release_session_resources,
                 commands::gpu_drain_native_publications,
                 commands::gpu_has_surface,

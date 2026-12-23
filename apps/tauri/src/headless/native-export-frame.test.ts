@@ -483,4 +483,88 @@ describe("Tauri export frame bridge", () => {
 			"export-frame:job-cuts:clip-b",
 		]);
 	});
+
+	test("releases GPU textures strictly before closing native decoders on retire, owner release, and dispose", async () => {
+		const order: string[] = [];
+		let decodeSeq = 0;
+
+		const cache = new NativeExportVideoCache(
+			"job-order",
+			(async (cmd: string, args?: Record<string, unknown>) => {
+				if (cmd === "gpu_release_texture") {
+					order.push(`release:${(args as { id: string }).id}`);
+				}
+				return null;
+			}) as never,
+			(async (_pluginId: string, cmd: string, payload?: unknown) => {
+				if (cmd === "media_open") {
+					return {
+						width: 3840,
+						height: 3840,
+						durationSecs: 10,
+						frameRate: 30,
+						videoTrackCount: 1,
+					};
+				}
+				if (cmd === "media_decode_frame") {
+					const req = payload as { mediaId: string; timeSecs: number };
+					return {
+						textureId: `video:${req.mediaId}:frame:${decodeSeq++}`,
+						timestampSecs: req.timeSecs,
+						durationSecs: 1 / 30,
+						sampleIndex: decodeSeq,
+					};
+				}
+				if (cmd === "media_close") {
+					order.push(`close:${(payload as { mediaId: string }).mediaId}`);
+					return null;
+				}
+				throw new Error(`unexpected native command ${cmd}`);
+			}) as never,
+		);
+
+		cache.beginFrame();
+		await cache.getExactFrameAt({
+			mediaId: "clip-a",
+			instanceKey: "owner-1",
+			source: { kind: "native-path", path: "D:/clips/a.mp4" },
+			time: 0,
+		});
+		await cache.getExactFrameAt({
+			mediaId: "clip-b",
+			instanceKey: "owner-2",
+			source: { kind: "native-path", path: "D:/clips/b.mp4" },
+			time: 0,
+		});
+
+		// Owner release must drop clip-a's GPU texture before closing its decoder.
+		await cache.releaseSourceOwner("owner-1");
+		expect(order).toEqual([
+			"release:video:export-frame:job-order:clip-a::owner-1:frame:0",
+			"close:export-frame:job-order:clip-a::owner-1",
+		]);
+
+		// Retire after cut must also release unused GPU textures before closing sessions.
+		order.length = 0;
+		cache.beginFrame();
+		await cache.getExactFrameAt({
+			mediaId: "clip-c",
+			instanceKey: "owner-3",
+			source: { kind: "native-path", path: "D:/clips/c.mp4" },
+			time: 0,
+		});
+		await cache.retireUnusedAfterFrame();
+		expect(order).toEqual([
+			"release:video:export-frame:job-order:clip-b::owner-2:frame:1",
+			"close:export-frame:job-order:clip-b::owner-2",
+		]);
+
+		// Dispose must release remaining GPU textures before closing remaining decoders.
+		order.length = 0;
+		await cache.dispose();
+		expect(order).toEqual([
+			"release:video:export-frame:job-order:clip-c::owner-3:frame:2",
+			"close:export-frame:job-order:clip-c::owner-3",
+		]);
+	});
 });

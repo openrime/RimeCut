@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use gpu::{GpuContext, wgpu};
 
@@ -10,8 +10,8 @@ const SHRINK_AFTER_FRAMES: u32 = 120;
 pub struct TexturePool {
     available: HashMap<TextureKey, Vec<wgpu::Texture>>,
     in_use: Vec<(TextureKey, wgpu::Texture)>,
-    frame_active: bool,
-    idle_frames: u32,
+    active_keys: HashSet<TextureKey>,
+    idle_frames: HashMap<TextureKey, u32>,
     intermediate: bool,
 }
 
@@ -28,16 +28,25 @@ impl TexturePool {
             self.available.entry(key).or_default().push(texture);
         }
 
-        if !std::mem::take(&mut self.frame_active) && !self.available.is_empty() {
-            self.idle_frames += 1;
-        } else {
-            self.idle_frames = 0;
+        let active_keys = std::mem::take(&mut self.active_keys);
+        let mut expired = Vec::new();
+        for &key in self.available.keys() {
+            if active_keys.contains(&key) {
+                self.idle_frames.remove(&key);
+            } else {
+                let idle = self.idle_frames.entry(key).or_insert(0);
+                *idle += 1;
+                if *idle >= SHRINK_AFTER_FRAMES {
+                    expired.push(key);
+                }
+            }
         }
-
-        if self.idle_frames >= SHRINK_AFTER_FRAMES {
-            self.available.clear();
-            self.idle_frames = 0;
+        for key in expired {
+            self.available.remove(&key);
+            self.idle_frames.remove(&key);
         }
+        self.idle_frames
+            .retain(|key, _| self.available.contains_key(key));
     }
 
     pub fn acquire(
@@ -48,7 +57,8 @@ impl TexturePool {
         label: &'static str,
     ) -> wgpu::Texture {
         let key = (width, height);
-        self.frame_active = true;
+        self.active_keys.insert(key);
+        self.idle_frames.remove(&key);
         let texture = self
             .available
             .get_mut(&key)
@@ -85,8 +95,8 @@ impl TexturePool {
     pub fn clear(&mut self) {
         self.available.clear();
         self.in_use.clear();
-        self.frame_active = false;
-        self.idle_frames = 0;
+        self.active_keys.clear();
+        self.idle_frames.clear();
     }
 
     /// Returns whether this pool still tracks `texture` (live or retained for
@@ -116,13 +126,23 @@ impl TexturePool {
             self.in_use.swap_remove(index);
             return true;
         }
-        for textures in self.available.values_mut() {
+        let mut empty_key = None;
+        let mut removed = false;
+        for (&key, textures) in &mut self.available {
             if let Some(index) = textures.iter().position(|candidate| candidate == texture) {
                 textures.swap_remove(index);
-                return true;
+                if textures.is_empty() {
+                    empty_key = Some(key);
+                }
+                removed = true;
+                break;
             }
         }
-        false
+        if let Some(key) = empty_key {
+            self.available.remove(&key);
+            self.idle_frames.remove(&key);
+        }
+        removed
     }
 
     #[cfg(test)]
@@ -214,5 +234,35 @@ mod tests {
             owned, next,
             "a taken texture belongs to its caller, not the transient pool"
         );
+    }
+
+    #[test]
+    fn stale_dimension_evicts_while_other_dimension_stays_active() {
+        let Ok(context) = pollster::block_on(GpuContext::new()) else {
+            return;
+        };
+        let mut pool = TexturePool::intermediate();
+        let export_tex = pool.acquire(&context, 64, 32, "export");
+        assert!(pool.release(&export_tex));
+        pool.recycle_frame();
+
+        let preview_tex = pool.acquire(&context, 16, 16, "preview");
+        assert!(pool.release(&preview_tex));
+        for _ in 0..SHRINK_AFTER_FRAMES {
+            pool.recycle_frame();
+            let reused = pool.acquire(&context, 16, 16, "preview");
+            assert_eq!(reused, preview_tex);
+            assert!(pool.release(&reused));
+        }
+
+        assert!(
+            !pool.owns(&export_tex),
+            "unused export dimensions must evict even while preview renders stay active"
+        );
+        assert!(
+            pool.owns(&preview_tex),
+            "actively reused preview dimensions must remain cached"
+        );
+        assert_eq!(pool.retained_count(), 1);
     }
 }

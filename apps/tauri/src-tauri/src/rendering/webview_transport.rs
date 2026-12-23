@@ -168,8 +168,8 @@ impl<'a> UnwrappedInputGuard<'a> {
         queue: &ID3D12CommandQueue,
     ) -> Result<(Self, ID3D12Resource), String> {
         // SAFETY: caller owns live COM references on the same D3D12 device.
-        let resource: ID3D12Resource = unsafe { interop.UnwrapUnderlyingResource(input, queue) }
-            .map_err(|e| e.to_string())?;
+        let resource: ID3D12Resource =
+            unsafe { interop.UnwrapUnderlyingResource(input, queue) }.map_err(|e| e.to_string())?;
         Ok((
             Self {
                 interop,
@@ -762,21 +762,9 @@ pub(super) fn present_frame(
             })?;
             let commands = runtime
                 .compositor
-                .encode_frame_into_texture(&runtime.context, frame, scene)
+                .encode_frame_into_present_texture(&runtime.context, frame, scene)
                 .map_err(|e| e.to_string())?;
-            let mut release = runtime
-                .context
-                .device()
-                .create_command_encoder(&gpu::wgpu::CommandEncoderDescriptor::default());
-            release.transition_resources(
-                std::iter::empty(),
-                std::iter::once(gpu::wgpu::TextureTransition {
-                    texture: scene,
-                    selector: None,
-                    state: gpu::wgpu::TextureUses::PRESENT,
-                }),
-            );
-            runtime.context.queue().submit([commands, release.finish()]);
+            runtime.context.queue().submit([commands]);
             hal.raw_queue()
                 .Signal(fence, sequence)
                 .map_err(|e| e.to_string())?;

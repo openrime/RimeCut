@@ -229,11 +229,14 @@ test("native submission hands off preparation before its browser delivery settle
 	gate.release(lease);
 });
 
-test("drains pending native publications before export ownership", async () => {
+test("drains pending native publications before export ownership and trims transient pools on endExport", async () => {
 	const harness = await createHarness();
 	await harness.compositor.beginExport({ width: 1, height: 1 });
 	expect(harness.state.commands).toContain("gpu_drain_native_publications");
+	expect(harness.state.commands).not.toContain("gpu_trim_transient_pools");
 	harness.compositor.endExport();
+	await Promise.resolve();
+	expect(harness.state.commands).toContain("gpu_trim_transient_pools");
 });
 
 test("queued native render retains the submitted source slot when another preparation changes the mapping", async () => {

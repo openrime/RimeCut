@@ -74,6 +74,22 @@ const TONEMAP_REINHARD_SHADER_SOURCE: &str = include_str!("shaders/tonemap_reinh
 const LUT_SHADER_SOURCE: &str = include_str!("shaders/lut.wgsl");
 const LUT_3D_SHADER_SOURCE: &str = include_str!("shaders/lut_3d.wgsl");
 
+pub struct PreparedComputeDispatch {
+    pipeline: wgpu::ComputePipeline,
+    bind_groups: Vec<wgpu::BindGroup>,
+    dispatch: [u32; 3],
+}
+
+impl PreparedComputeDispatch {
+    pub fn record<'a>(&'a self, compute_pass: &mut wgpu::ComputePass<'a>) {
+        compute_pass.set_pipeline(&self.pipeline);
+        for (index, bind_group) in self.bind_groups.iter().enumerate() {
+            compute_pass.set_bind_group(index as u32, bind_group, &[]);
+        }
+        compute_pass.dispatch_workgroups(self.dispatch[0], self.dispatch[1], self.dispatch[2]);
+    }
+}
+
 pub struct ApplyEffectsOptions<'a> {
     pub source: &'a wgpu::Texture,
     pub aux_textures: &'a [Option<&'a wgpu::Texture>],
@@ -1557,8 +1573,17 @@ impl EffectPipeline {
     /// targets) while keeping layouts, pipelines, buffers and registered shader
     /// programs. The device survives a codec/session switch and the next frame
     /// re-uploads what it needs.
+    /// Drop session-scoped LUT assets and transient ping-pong textures while
+    /// preserving pipelines, shader programs and reusable uniform/storage arenas.
     pub fn release_session_resources(&mut self) {
         self.lut3d_assets.clear();
+        self.ping_pong = None;
+    }
+
+    /// Drop transient ping-pong textures while preserving pipelines, shader
+    /// programs and LUT assets (for example when a high-resolution export
+    /// returns to lower-resolution preview rendering).
+    pub fn trim_transient_buffers(&mut self) {
         self.ping_pong = None;
     }
 
@@ -1630,17 +1655,17 @@ impl EffectPipeline {
         Ok(())
     }
 
-    /// Run a declared compute pass.
-    pub fn encode_program_compute_pass(
+    /// Prepare a declared compute pass for execution so callers can batch
+    /// consecutive compute dispatches into a single `wgpu::ComputePass`.
+    pub fn prepare_program_compute_pass(
         &mut self,
         context: &GpuContext,
-        encoder: &mut wgpu::CommandEncoder,
         pass: &EffectPass,
         values: &[ProgramBindingValue<'_>],
         width: u32,
         height: u32,
         time: f32,
-    ) -> Result<(), EffectsError> {
+    ) -> Result<PreparedComputeDispatch, EffectsError> {
         let dispatch = pass.dispatch.ok_or_else(|| {
             EffectsError::InvalidProgramPass(format!(
                 "compute pass '{}' has no dispatch size",
@@ -1666,21 +1691,41 @@ impl EffectPipeline {
                 shader: pass.shader.clone(),
             }
         })?;
-        let pipeline = shader.compute.as_ref().ok_or_else(|| {
-            EffectsError::InvalidProgramPass(format!(
-                "shader '{}' has no compute pipeline",
-                pass.shader
-            ))
-        })?;
+        let pipeline = shader
+            .compute
+            .as_ref()
+            .ok_or_else(|| {
+                EffectsError::InvalidProgramPass(format!(
+                    "shader '{}' has no compute pipeline",
+                    pass.shader
+                ))
+            })?
+            .clone();
+        Ok(PreparedComputeDispatch {
+            pipeline,
+            bind_groups,
+            dispatch,
+        })
+    }
+
+    /// Run a declared compute pass.
+    pub fn encode_program_compute_pass(
+        &mut self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        pass: &EffectPass,
+        values: &[ProgramBindingValue<'_>],
+        width: u32,
+        height: u32,
+        time: f32,
+    ) -> Result<(), EffectsError> {
+        let prepared =
+            self.prepare_program_compute_pass(context, pass, values, width, height, time)?;
         let mut compute_pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("program-compute-pass"),
             timestamp_writes: None,
         });
-        compute_pass.set_pipeline(pipeline);
-        for (index, bind_group) in bind_groups.iter().enumerate() {
-            compute_pass.set_bind_group(index as u32, bind_group, &[]);
-        }
-        compute_pass.dispatch_workgroups(dispatch[0], dispatch[1], dispatch[2]);
+        prepared.record(&mut compute_pass);
         Ok(())
     }
 

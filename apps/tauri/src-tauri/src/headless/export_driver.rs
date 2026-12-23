@@ -1761,15 +1761,15 @@ impl NativeResourceMaterializer {
                 }
             }
         }
+        if !texture_ids.is_empty() {
+            self.render_state
+                .release_textures(texture_ids.iter().map(String::as_str));
+        }
         for (_, native_id) in entries {
             let _ = self
                 .codec
                 .invoke("media_close", json!({ "mediaId": native_id }))
                 .await;
-        }
-        if !texture_ids.is_empty() {
-            self.render_state
-                .release_textures(texture_ids.iter().map(String::as_str));
         }
     }
 
