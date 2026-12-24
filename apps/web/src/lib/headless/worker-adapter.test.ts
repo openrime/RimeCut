@@ -2626,3 +2626,102 @@ test("worker attachSurface drains an in-flight thumbnail stream before initializ
 		await cleanup();
 	}
 });
+
+test("detaching the offscreen preview surface closes live Worker NativeProducers and re-enables subsequent native opens", async () => {
+	const { NativeProducer } = await import(
+		"@/services/video-cache/native-producer"
+	);
+	const responses: Array<{ id?: number; ok?: boolean; value?: unknown }> = [];
+	const nativeCommands: string[] = [];
+	const scope: HeadlessWorkerScope = {
+		onmessage: null,
+		postMessage(message) {
+			const record = message as {
+				kind?: string;
+				id?: number;
+				command?: string;
+				ok?: boolean;
+				value?: unknown;
+			};
+			if (record.kind === "native-invoke-request" && record.id !== undefined) {
+				const invokeId = record.id;
+				nativeCommands.push(String(record.command));
+				const value =
+					record.command === "media_open"
+						? {
+								width: 3840,
+								height: 3840,
+								durationSecs: 10,
+								frameRate: 30,
+								videoTrackCount: 2,
+							}
+						: undefined;
+				queueMicrotask(() => {
+					scope.onmessage?.({
+						data: {
+							kind: "native-invoke-response",
+							id: invokeId,
+							ok: true,
+							value,
+						},
+					} as MessageEvent);
+				});
+				return;
+			}
+			responses.push(record);
+		},
+	};
+	const cleanup = createHeadlessWorkerHandler(scope, createInMemoryEngine(), {
+		enableNativeCodecBridge: true,
+		createCompositor: async () => ({
+			initialize: async () => undefined,
+			provider: () => ({}) as never,
+			dispose: async () => undefined,
+			render: async () => true,
+		}),
+	});
+	const send = (id: number, method: string, payload: unknown) =>
+		scope.onmessage?.({ data: { id, method, payload } } as MessageEvent);
+	try {
+		await send(1, "openSession", { document });
+		const sessionId = (responses[0]?.value as { sessionId: string }).sessionId;
+		await send(2, "attachSurface", {
+			sessionId,
+			surface: {
+				surfaceId: "preview",
+				kind: "offscreen-canvas",
+				width: 64,
+				height: 64,
+				version: 1,
+			},
+			canvas: {} as OffscreenCanvas,
+		});
+		const leakedProducer = new NativeProducer({
+			mediaId: "8k-clip",
+			path: "/synthetic/8k30p.osv",
+		});
+		await leakedProducer.init(null);
+		expect(nativeCommands).toEqual(["media_open"]);
+
+		await send(3, "detachSurface", { sessionId, surfaceId: "preview" });
+		expect(nativeCommands).toEqual(["media_open", "media_close"]);
+
+		// Verify Worker NativeProducer gate was resumed after detach drain.
+		const followUpProducer = new NativeProducer({
+			mediaId: "8k-clip-export",
+			path: "/synthetic/8k30p.osv",
+		});
+		await followUpProducer.init(null);
+		followUpProducer.dispose();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(nativeCommands).toEqual([
+			"media_open",
+			"media_close",
+			"media_open",
+			"media_close",
+		]);
+		await send(4, "dispose", sessionId);
+	} finally {
+		await cleanup();
+	}
+});
