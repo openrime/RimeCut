@@ -567,4 +567,64 @@ describe("Tauri export frame bridge", () => {
 			"close:export-frame:job-order:clip-c::owner-3",
 		]);
 	});
+
+	test("NativeExportVideoCache avoids per-frame gpu_release_texture churn when export aliases reuse a stable slot", async () => {
+		const rawCalls: Array<{ cmd: string; args?: unknown }> = [];
+		const cache = new NativeExportVideoCache(
+			"job-stable",
+			async <T>(cmd: string, args?: InvokeArgs): Promise<T> => {
+				rawCalls.push({ cmd, args });
+				return undefined as T;
+			},
+			(async (_plugin: string, cmd: string, payload?: unknown) => {
+				if (cmd === "media_open") {
+					return {
+						width: 3840,
+						height: 3840,
+						durationSecs: 10,
+						frameRate: 25,
+						videoTrackCount: 2,
+					};
+				}
+				if (cmd === "media_decode_frame") {
+					const req = payload as { mediaId: string; timeSecs: number };
+					return {
+						textureId: `video:${req.mediaId}:frame`,
+						timestampSecs: req.timeSecs,
+						durationSecs: 1 / 25,
+						sampleIndex: Math.round(req.timeSecs * 25),
+					};
+				}
+				if (cmd === "media_close") return null;
+				throw new Error(`unexpected native command ${cmd}`);
+			}) as never,
+		);
+
+		for (let frame = 0; frame < 5; frame += 1) {
+			cache.beginFrame();
+			const decoded = await cache.getExactFrameAt({
+				mediaId: "osv-1",
+				source: { kind: "native-path", path: "D:/clips/pano.osv" },
+				time: frame / 25,
+			});
+			expect(decoded?.kind).toBe("native-texture");
+			await cache.retireUnusedAfterFrame();
+		}
+
+		// Zero per-frame texture releases during steady-state export of the same clip.
+		expect(
+			rawCalls.filter((call) => call.cmd === "gpu_release_texture"),
+		).toEqual([]);
+
+		// Disposal still releases both front and rear textures cleanly.
+		await cache.dispose();
+		const released = rawCalls
+			.filter((call) => call.cmd === "gpu_release_texture")
+			.map((call) => (call.args as { id: string }).id)
+			.sort();
+		expect(released).toEqual([
+			"video:export-frame:job-stable:osv-1:frame",
+			"video:export-frame:job-stable:osv-1:rear:frame",
+		]);
+	});
 });

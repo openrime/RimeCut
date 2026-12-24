@@ -161,6 +161,10 @@ pub struct RenderRuntime {
     /// Imported Windows export-ring targets, owned by this GPU device.
     #[cfg(target_os = "windows")]
     pub export_targets: Vec<(u64, gpu::wgpu::Texture)>,
+    /// D3D12 fence on the host queue signaling native export completion events
+    /// without blocking CPU frame submission.
+    #[cfg(target_os = "windows")]
+    pub export_fence: Option<gpu::native_codec::WindowsExportFence>,
     // Drop `GpuContext` (and its `wgpu::Instance` / D3D12 device handles) last
     // so every GPU pipeline, imported texture, and D3D11On12 wrapper releases
     // while the underlying device and instance libraries are still alive.
@@ -170,6 +174,14 @@ pub struct RenderRuntime {
 #[cfg(target_os = "android")]
 use gpu::native_codec as native_gpu;
 impl RenderRuntime {
+    #[cfg(target_os = "windows")]
+    pub fn wait_export_completion(&self) -> Result<(), String> {
+        if let Some(fence) = &self.export_fence {
+            fence.wait_idle(5_000)?;
+        }
+        Ok(())
+    }
+
     pub fn release_texture(&mut self, texture_id: &str) {
         #[cfg(target_os = "windows")]
         {
@@ -206,6 +218,8 @@ impl RenderRuntime {
             planar_imports: HashMap::new(),
             #[cfg(target_os = "windows")]
             export_targets: Vec::new(),
+            #[cfg(target_os = "windows")]
+            export_fence: None,
         }
     }
 
@@ -266,6 +280,14 @@ impl RenderRuntime {
                 None
             }
         };
+        #[cfg(target_os = "windows")]
+        let export_fence = match gpu::native_codec::WindowsExportFence::new(&context) {
+            Ok(fence) => Some(fence),
+            Err(error) => {
+                eprintln!("[gpu] native export fence unavailable: {error}");
+                None
+            }
+        };
         Ok(Self {
             context,
             compositor,
@@ -285,6 +307,8 @@ impl RenderRuntime {
             planar_imports: HashMap::new(),
             #[cfg(target_os = "windows")]
             export_targets: Vec::with_capacity(3),
+            #[cfg(target_os = "windows")]
+            export_fence,
         })
     }
 }

@@ -31,6 +31,7 @@ windows = { version = "0.62", features = [
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Dxgi",
     "Win32_Foundation",
+    "Win32_System_Threading",
 ] }
 
 [target.'cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))'.dependencies]

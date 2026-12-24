@@ -10,7 +10,7 @@ pub use frame_ring::NativeFrameRing;
 #[cfg(target_os = "windows")]
 mod windows;
 #[cfg(target_os = "windows")]
-pub use windows::WindowsOn12Device;
+pub use windows::{WindowsExportFence, WindowsOn12Device};
 
 pub use interop_probe::{
     AndroidAhbDescriptor, AndroidAhbFormat, AndroidAhbUsage, AndroidInteropError,

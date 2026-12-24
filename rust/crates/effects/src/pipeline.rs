@@ -194,7 +194,7 @@ struct ProgramShader {
     layout: wgpu::PipelineLayout,
     module: wgpu::ShaderModule,
     compute: Option<wgpu::ComputePipeline>,
-    render_by_format: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
+    render_by_format: HashMap<(wgpu::TextureFormat, bool), wgpu::RenderPipeline>,
 }
 
 /// A caller-resolved value for one declared texture-or-buffer binding.
@@ -1592,6 +1592,7 @@ impl EffectPipeline {
     }
 
     /// Run a declared fragment pass into an explicit target view.
+    #[allow(clippy::too_many_arguments)]
     pub fn encode_program_render_pass(
         &mut self,
         context: &GpuContext,
@@ -1603,6 +1604,64 @@ impl EffectPipeline {
         width: u32,
         height: u32,
         time: f32,
+    ) -> Result<(), EffectsError> {
+        self.encode_program_render_pass_with_mode(
+            context,
+            encoder,
+            pass,
+            values,
+            target_view,
+            target_format,
+            width,
+            height,
+            time,
+            false,
+        )
+    }
+
+    /// Run a declared fragment pass directly into an opaque SDR output target,
+    /// clearing to opaque black and writing RGB only so alpha stays `1.0`
+    /// (matching `layer.wgsl` `force_opaque` semantics without extra HDR passes).
+    #[allow(clippy::too_many_arguments)]
+    pub fn encode_program_render_pass_opaque(
+        &mut self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        pass: &EffectPass,
+        values: &[ProgramBindingValue<'_>],
+        target_view: &wgpu::TextureView,
+        target_format: wgpu::TextureFormat,
+        width: u32,
+        height: u32,
+        time: f32,
+    ) -> Result<(), EffectsError> {
+        self.encode_program_render_pass_with_mode(
+            context,
+            encoder,
+            pass,
+            values,
+            target_view,
+            target_format,
+            width,
+            height,
+            time,
+            true,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn encode_program_render_pass_with_mode(
+        &mut self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        pass: &EffectPass,
+        values: &[ProgramBindingValue<'_>],
+        target_view: &wgpu::TextureView,
+        target_format: wgpu::TextureFormat,
+        width: u32,
+        height: u32,
+        time: f32,
+        opaque_color_only: bool,
     ) -> Result<(), EffectsError> {
         let shader = self.program_shaders.get(&pass.shader).ok_or_else(|| {
             EffectsError::UnknownProgramShader {
@@ -1618,18 +1677,31 @@ impl EffectPipeline {
         let bindings = shader.bindings.clone();
         let bind_groups =
             self.prepare_program_bindings(context, pass, &bindings, values, width, height, time)?;
-        self.ensure_program_render_pipeline(context, &pass.shader, target_format)?;
+        self.ensure_program_render_pipeline(
+            context,
+            &pass.shader,
+            target_format,
+            opaque_color_only,
+        )?;
         let shader = self.program_shaders.get(&pass.shader).ok_or_else(|| {
             EffectsError::UnknownProgramShader {
                 shader: pass.shader.clone(),
             }
         })?;
-        let pipeline = shader.render_by_format.get(&target_format).ok_or_else(|| {
-            EffectsError::InvalidProgramPass(format!(
-                "shader '{}' has no pipeline for {target_format:?}",
-                pass.shader
-            ))
-        })?;
+        let pipeline = shader
+            .render_by_format
+            .get(&(target_format, opaque_color_only))
+            .ok_or_else(|| {
+                EffectsError::InvalidProgramPass(format!(
+                    "shader '{}' has no pipeline for {target_format:?}",
+                    pass.shader
+                ))
+            })?;
+        let clear = if opaque_color_only {
+            wgpu::Color::BLACK
+        } else {
+            wgpu::Color::TRANSPARENT
+        };
         let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("program-render-pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1637,7 +1709,7 @@ impl EffectPipeline {
                 resolve_target: None,
                 depth_slice: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    load: wgpu::LoadOp::Clear(clear),
                     store: wgpu::StoreOp::Store,
                 },
             })],
@@ -1734,19 +1806,29 @@ impl EffectPipeline {
         context: &GpuContext,
         shader_id: &str,
         format: wgpu::TextureFormat,
+        opaque_color_only: bool,
     ) -> Result<(), EffectsError> {
         let shader = self.program_shaders.get_mut(shader_id).ok_or_else(|| {
             EffectsError::UnknownProgramShader {
                 shader: shader_id.to_owned(),
             }
         })?;
-        if shader.render_by_format.contains_key(&format) {
+        let key = (format, opaque_color_only);
+        if shader.render_by_format.contains_key(&key) {
             return Ok(());
         }
         let device = context.device();
         let vertex_module = &self.vertex_module;
+        let write_mask = if opaque_color_only {
+            wgpu::ColorWrites::COLOR
+        } else {
+            wgpu::ColorWrites::ALL
+        };
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(&format!("program-{shader_id}-{format:?}-pipeline")),
+            label: Some(&format!(
+                "program-{shader_id}-{format:?}{}-pipeline",
+                if opaque_color_only { "-opaque" } else { "" }
+            )),
             layout: Some(&shader.layout),
             vertex: wgpu::VertexState {
                 module: vertex_module,
@@ -1768,7 +1850,7 @@ impl EffectPipeline {
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
                     blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
+                    write_mask,
                 })],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
             }),
@@ -1778,7 +1860,7 @@ impl EffectPipeline {
             multiview_mask: None,
             cache: None,
         });
-        shader.render_by_format.insert(format, pipeline);
+        shader.render_by_format.insert(key, pipeline);
         Ok(())
     }
 

@@ -308,11 +308,16 @@ impl NativePluginRegistry {
             )
         };
         #[cfg(target_os = "windows")]
-        if command == "export_begin" {
+        if command == "export_begin" || command == "export_cancel" {
             let state = self._host_context.handle.state::<RenderState>();
             let mut gpu = state.gpu.lock();
             if let Some(runtime) = gpu.as_mut() {
-                runtime.export_targets.clear();
+                if let Err(error) = runtime.wait_export_completion() {
+                    eprintln!("[gpu] wait for pending export GPU work before {command}: {error}");
+                }
+                if command == "export_begin" {
+                    runtime.export_targets.clear();
+                }
             }
         }
         #[cfg(target_os = "android")]
@@ -347,7 +352,6 @@ impl NativePluginRegistry {
         // The entry runs on a blocking thread, so it must own its inputs. The
         // command name is only needed for post-call bookkeeping, captured here
         // before the owned copy moves into the blocking call.
-        #[cfg(target_os = "windows")]
         let invoked_command = command.to_owned();
         #[cfg(target_os = "android")]
         let android_command = command.to_owned();
@@ -378,7 +382,14 @@ impl NativePluginRegistry {
                 let mut gpu = state.gpu.lock();
                 if let Some(runtime) = gpu.as_mut() {
                     #[cfg(target_os = "windows")]
-                    runtime.export_targets.clear();
+                    {
+                        if let Err(error) = runtime.wait_export_completion() {
+                            eprintln!(
+                                "[gpu] wait for pending export GPU work after {invoked_command}: {error}"
+                            );
+                        }
+                        runtime.export_targets.clear();
+                    }
                     runtime.compositor.trim_transient_pools();
                     runtime.effects.trim_transient_buffers();
                 }
@@ -2312,20 +2323,23 @@ unsafe extern "C" fn host_render_frame_to_gpu(
                     Some((_, texture)) => texture.clone(),
                     None => {
                         // SAFETY: primary is an NT shared handle owned by the
-                        // plugin session and remains open until export ends.
+                        // plugin session (`D3D11_BIND_RENDER_TARGET`) and
+                        // remains open until export ends.
                         let texture = unsafe {
-                            runtime.context.import_d3d12_shared_texture_with_format(
-                                handle as *mut std::ffi::c_void,
-                                _width,
-                                _height,
-                                gpu::wgpu::TextureFormat::Bgra8Unorm,
-                            )
+                            runtime
+                                .context
+                                .import_d3d12_shared_render_target_with_format(
+                                    handle as *mut std::ffi::c_void,
+                                    _width,
+                                    _height,
+                                    gpu::wgpu::TextureFormat::Bgra8Unorm,
+                                )
                         }?;
                         runtime
                             .export_targets
                             .retain(|(cached_handle, _)| *cached_handle != handle);
-                        // The native export ring has three targets; keep the
-                        // host cache bounded even for a different caller.
+                        // The native export ring has at most three targets; keep
+                        // the host cache bounded even for a different caller.
                         if runtime.export_targets.len() == 3 {
                             runtime.export_targets.clear();
                         }
@@ -2334,50 +2348,73 @@ unsafe extern "C" fn host_render_frame_to_gpu(
                     }
                 };
                 let t_import = t0.elapsed();
-                let source = runtime
+                // Non-blocking poll recycles completed command allocators from
+                // prior async frames without stalling the CPU.
+                let _ = runtime.context.device().poll(gpu::wgpu::PollType::Poll);
+                // Render directly into the shared D3D11 target and return it to
+                // `COMMON`/`PRESENT` state in the same command encoder before
+                // D3D11 `VideoProcessorBlt` reads it on the sibling queue.
+                let render_commands = runtime
                     .compositor
-                    .render_frame_to_texture(&runtime.context, &frame)
+                    .encode_frame_into_present_texture(&runtime.context, &frame, &target)
                     .map_err(|error| error.to_string())?;
-                let t_render = t0.elapsed();
-                let submission = texture_bridge::blit_to_texture_submit(
-                    &runtime.context,
-                    &source,
-                    &target,
-                    _width,
-                    _height,
-                )?;
-                // Completion belongs to this callback. No detached waiter may
-                // outlive the plugin target or signal a recycled event handle.
-                runtime
-                    .context
-                    .device()
-                    .poll(gpu::wgpu::PollType::Wait {
-                        submission_index: Some(submission),
-                        timeout: Some(std::time::Duration::from_secs(5)),
-                    })
-                    .map_err(|error| format!("wait for export blit: {error}"))?;
-                if target_resource.secondary != 0 {
-                    // SAFETY: the synchronous callback borrows the plugin-owned
-                    // event until return; successful poll completed the GPU copy.
-                    let signaled = unsafe {
-                        windows_sys::Win32::System::Threading::SetEvent(
-                            target_resource.secondary as usize as *mut std::ffi::c_void,
-                        )
-                    };
-                    if signaled == 0 {
-                        return Err(format!(
-                            "signal export completion: {}",
-                            std::io::Error::last_os_error()
-                        ));
+                let t_encode = t0.elapsed();
+                let submission = runtime.context.queue().submit([render_commands]);
+                let sync_export = native_sync_export_enabled();
+                let signaled_async = if !sync_export && target_resource.secondary != 0 {
+                    if let Some(fence) = runtime.export_fence.as_mut() {
+                        // SAFETY: `target_resource.secondary` is owned by the
+                        // active `WindowsExportSession`, and host boundaries
+                        // (`export_cancel`, `export_finish`, failed feeds) plus
+                        // session teardown wait on the fence before closing it.
+                        unsafe {
+                            fence.signal_and_notify(
+                                target_resource.secondary as usize as *mut std::ffi::c_void,
+                            )
+                        }
+                        .map_err(|error| format!("signal async export completion: {error}"))?;
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                };
+                if !signaled_async {
+                    // Fallback synchronous barrier (used when `RIMECUT_NATIVE_SYNC_EXPORT`
+                    // is set, when no completion event handle was provided, or
+                    // when the D3D12 export fence is unavailable).
+                    runtime
+                        .context
+                        .device()
+                        .poll(gpu::wgpu::PollType::Wait {
+                            submission_index: Some(submission),
+                            timeout: Some(std::time::Duration::from_secs(5)),
+                        })
+                        .map_err(|error| format!("wait for export render: {error}"))?;
+                    if target_resource.secondary != 0 {
+                        // SAFETY: synchronous callback borrows the plugin-owned
+                        // event until return; successful poll completed the render.
+                        let signaled = unsafe {
+                            windows_sys::Win32::System::Threading::SetEvent(
+                                target_resource.secondary as usize as *mut std::ffi::c_void,
+                            )
+                        };
+                        if signaled == 0 {
+                            return Err(format!(
+                                "signal export completion: {}",
+                                std::io::Error::last_os_error()
+                            ));
+                        }
                     }
                 }
                 if timing {
                     eprintln!(
-                        "[win-timing] drain={:.1}ms import={:.1}ms render={:.1}ms blit={:.1}ms",
+                        "[win-timing] drain={:.1}ms import={:.1}ms encode={:.1}ms submit={:.1}ms async={signaled_async}",
                         t_drain.as_secs_f64() * 1000.0,
                         (t_import - t_drain).as_secs_f64() * 1000.0,
-                        (t_render - t_import).as_secs_f64() * 1000.0,
-                        (t0.elapsed() - t_render).as_secs_f64() * 1000.0,
+                        (t_encode - t_import).as_secs_f64() * 1000.0,
+                        (t0.elapsed() - t_encode).as_secs_f64() * 1000.0,
                     );
                 }
                 Ok(())
@@ -3041,6 +3078,13 @@ mod telemetry_capability_tests {
         remove_possibly_readonly_file(&path);
         assert!(!path.exists());
     }
+}
+
+#[cfg(target_os = "windows")]
+fn native_sync_export_enabled() -> bool {
+    static ENABLED: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var_os("RIMECUT_NATIVE_SYNC_EXPORT").is_some());
+    *ENABLED
 }
 
 fn should_clear_export_targets(command: &str, call_succeeded: bool) -> bool {

@@ -229,14 +229,52 @@ test("native submission hands off preparation before its browser delivery settle
 	gate.release(lease);
 });
 
-test("drains pending native publications before export ownership and trims transient pools on endExport", async () => {
+test("drains pending native publications, suspends preview video cache, and trims transient pools across export ownership", async () => {
 	const harness = await createHarness();
+	const originalReleaseAll = videoCache.releaseAll.bind(videoCache);
+	const originalResume = videoCache.resumeSessions.bind(videoCache);
+	const originalIsSuspended = videoCache.isSuspended.bind(videoCache);
+	let suspended = false;
+	const releaseCalls: Array<{ suspend?: boolean } | undefined> = [];
+	let resumeCalls = 0;
+	videoCache.isSuspended = () => suspended;
+	videoCache.releaseAll = async (options) => {
+		releaseCalls.push(options);
+		if (options?.suspend) suspended = true;
+	};
+	videoCache.resumeSessions = () => {
+		resumeCalls += 1;
+		suspended = false;
+	};
+	cleanups.push(() => {
+		videoCache.releaseAll = originalReleaseAll;
+		videoCache.resumeSessions = originalResume;
+		videoCache.isSuspended = originalIsSuspended;
+	});
+
 	await harness.compositor.beginExport({ width: 1, height: 1 });
 	expect(harness.state.commands).toContain("gpu_drain_native_publications");
-	expect(harness.state.commands).not.toContain("gpu_trim_transient_pools");
+	expect(
+		harness.state.commands.filter((cmd) => cmd === "gpu_trim_transient_pools"),
+	).toHaveLength(1);
+	expect(releaseCalls).toEqual([{ suspend: true }]);
+	expect(suspended).toBe(true);
+
 	harness.compositor.endExport();
 	await Promise.resolve();
-	expect(harness.state.commands).toContain("gpu_trim_transient_pools");
+	expect(
+		harness.state.commands.filter((cmd) => cmd === "gpu_trim_transient_pools"),
+	).toHaveLength(2);
+	expect(resumeCalls).toBe(1);
+	expect(suspended).toBe(false);
+
+	// Already-suspended preview cache (e.g. codec switch) stays suspended across export.
+	suspended = true;
+	await harness.compositor.beginExport({ width: 1, height: 1 });
+	expect(releaseCalls).toHaveLength(1);
+	harness.compositor.endExport();
+	expect(resumeCalls).toBe(1);
+	expect(suspended).toBe(true);
 });
 
 test("queued native render retains the submitted source slot when another preparation changes the mapping", async () => {

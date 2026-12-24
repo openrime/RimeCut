@@ -1,14 +1,17 @@
-use crate::{wgpu, GpuContext};
-use windows::core::Interface;
+use crate::{GpuContext, wgpu};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
 use windows::Win32::Graphics::Direct3D11::{
-    ID3D11Device, ID3D11Multithread, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-    D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+    D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_VIDEO_SUPPORT, ID3D11Device,
+    ID3D11Multithread,
 };
 use windows::Win32::Graphics::Direct3D11on12::D3D11On12CreateDevice;
 use windows::Win32::Graphics::Direct3D12::{
-    ID3D12CommandQueue, ID3D12Device, D3D12_COMMAND_LIST_TYPE_DIRECT, D3D12_COMMAND_QUEUE_DESC,
+    D3D12_COMMAND_LIST_TYPE_DIRECT, D3D12_COMMAND_QUEUE_DESC, D3D12_FENCE_FLAG_NONE,
+    ID3D12CommandQueue, ID3D12Device, ID3D12Fence,
 };
+use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+use windows::core::Interface;
 
 /// Video API wrapper on the host's existing device and a command queue.
 /// This owns COM references, not a second independent GPU device.
@@ -85,17 +88,120 @@ impl WindowsOn12Device {
     }
 }
 
+/// Host D3D12 fence on the wgpu graphics queue used to signal native export
+/// completion events directly from the GPU without blocking CPU submission.
+pub struct WindowsExportFence {
+    queue: ID3D12CommandQueue,
+    fence: ID3D12Fence,
+    last_signaled: u64,
+}
+
+// SAFETY: `ID3D12CommandQueue` and `ID3D12Fence` are free-threaded COM interfaces;
+// `WindowsExportFence` mutating methods require `&mut self` under the host GPU lock.
+unsafe impl Send for WindowsExportFence {}
+
+impl WindowsExportFence {
+    pub fn new(context: &GpuContext) -> Result<Self, String> {
+        // SAFETY: reading the live DX12 HAL device/queue to create a fence on the same device.
+        unsafe {
+            let hal = context
+                .device()
+                .as_hal::<wgpu::hal::dx12::Api>()
+                .ok_or("Windows export fence requires the D3D12 host")?;
+            let queue = hal.raw_queue().clone();
+            let fence: ID3D12Fence = hal
+                .raw_device()
+                .CreateFence(0, D3D12_FENCE_FLAG_NONE)
+                .map_err(|error| format!("CreateFence(export): {error}"))?;
+            Ok(Self {
+                queue,
+                fence,
+                last_signaled: 0,
+            })
+        }
+    }
+
+    /// Queue a GPU signal ordered after all previously submitted wgpu commands
+    /// on this queue and request the D3D12 runtime to set `event` when reached.
+    ///
+    /// # Safety
+    ///
+    /// `event` must be a valid, live Windows event handle that remains open
+    /// until the fence reaches the returned value (callers must call
+    /// [`Self::wait_idle`] before closing the handle on teardown/cancel).
+    pub unsafe fn signal_and_notify(
+        &mut self,
+        event: *mut std::ffi::c_void,
+    ) -> Result<u64, String> {
+        if event.is_null() {
+            return Err("export completion event handle is null".into());
+        }
+        let value = self
+            .last_signaled
+            .checked_add(1)
+            .ok_or("export completion fence overflowed")?;
+        // SAFETY: `self.queue` and `self.fence` belong to the same live D3D12 device;
+        // caller guarantees `event` stays open until the fence reaches `value`.
+        unsafe {
+            self.queue
+                .Signal(&self.fence, value)
+                .map_err(|error| format!("queue export fence signal: {error}"))?;
+            self.fence
+                .SetEventOnCompletion(value, HANDLE(event))
+                .map_err(|error| format!("bind export completion event: {error}"))?;
+        }
+        self.last_signaled = value;
+        Ok(value)
+    }
+
+    /// Block until every previously signaled export frame has completed on the
+    /// GPU so callers can safely close shared target handles and events.
+    pub fn wait_idle(&self, timeout_ms: u32) -> Result<(), String> {
+        if self.last_signaled == 0 {
+            return Ok(());
+        }
+        // SAFETY: `self.fence` is a live D3D12 fence owned by this wrapper.
+        let completed = unsafe { self.fence.GetCompletedValue() };
+        if completed == u64::MAX {
+            return Err("D3D12 export fence device removed".into());
+        }
+        if completed >= self.last_signaled {
+            return Ok(());
+        }
+        // SAFETY: unnamed local event owned and closed before returning.
+        let event = unsafe { CreateEventW(None, false, false, None) }
+            .map_err(|error| format!("CreateEventW(export wait): {error}"))?;
+        let wait_result = unsafe {
+            self.fence
+                .SetEventOnCompletion(self.last_signaled, event)
+                .map_err(|error| format!("SetEventOnCompletion(export wait): {error}"))
+                .and_then(|()| {
+                    let status = WaitForSingleObject(event, timeout_ms);
+                    if status == WAIT_OBJECT_0 {
+                        Ok(())
+                    } else {
+                        Err(format!(
+                            "wait for export GPU completion timed out (status {})",
+                            status.0
+                        ))
+                    }
+                })
+        };
+        // SAFETY: `event` was created above and `WaitForSingleObject` / error returned.
+        let _ = unsafe { CloseHandle(event) };
+        wait_result
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use windows::Win32::Graphics::Direct3D11::{
-        ID3D11Texture2D, D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_QUERY_DESC,
-        D3D11_QUERY_EVENT, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
+        D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_QUERY_DESC, D3D11_QUERY_EVENT,
+        D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, ID3D11Texture2D,
     };
     use windows::Win32::Graphics::Direct3D11on12::ID3D11On12Device2;
-    use windows::Win32::Graphics::Direct3D12::{
-        ID3D12Fence, ID3D12Resource, D3D12_FENCE_FLAG_NONE,
-    };
+    use windows::Win32::Graphics::Direct3D12::ID3D12Resource;
     use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
 
     #[test]
@@ -202,5 +308,28 @@ mod tests {
             }
         }
         Ok(())
+    }
+
+    #[test]
+    fn windows_export_fence_signals_event_and_drains_idle() {
+        let Ok(context) = pollster::block_on(GpuContext::new_native()) else {
+            return;
+        };
+        if context.backend() != wgpu::Backend::Dx12 {
+            return;
+        }
+        let mut fence = WindowsExportFence::new(&context).expect("create export fence");
+        // SAFETY: unnamed event stays open until after `wait_idle` completes.
+        let event = unsafe { CreateEventW(None, true, false, None) }.expect("create event");
+        context.queue().submit([]);
+        // SAFETY: `event` remains live until after `WaitForSingleObject` and `wait_idle`.
+        let value = unsafe { fence.signal_and_notify(event.0) }.expect("signal fence");
+        assert_eq!(value, 1);
+        // SAFETY: waiting on the live event owned by this test.
+        let status = unsafe { WaitForSingleObject(event, 5_000) };
+        assert_eq!(status, WAIT_OBJECT_0);
+        fence.wait_idle(5_000).expect("wait_idle after signal");
+        // SAFETY: fence reached `value`, so closing `event` is safe.
+        unsafe { CloseHandle(event) }.expect("close event");
     }
 }

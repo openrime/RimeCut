@@ -202,6 +202,7 @@ export class NativeCompositor {
 	private independentRenderId = 0;
 	private exportActive = false;
 	private exportPending = false;
+	private previewSuspendedForExport = false;
 	private lastSubmittedFrame: FrameDescriptor | null = null;
 	/**
 	 * In-flight GPU work this side submitted. A session release awaits these
@@ -1373,7 +1374,21 @@ export class NativeCompositor {
 			}
 			this.exportActive = true;
 			await this.directQueue.invalidateAndWait();
+			// Release idle preview decoder sessions and textures before export
+			// opens its own full-resolution decoders and target rings so 4 GB
+			// GPUs do not keep duplicate 8K DPB pools resident concurrently.
+			if (!videoCache.isSuspended()) {
+				this.previewSuspendedForExport = true;
+				await videoCache.releaseAll({ suspend: true });
+			}
+			if (this.gpuReady) {
+				await this.invokeCommand("gpu_trim_transient_pools");
+			}
 		} catch (error) {
+			if (this.previewSuspendedForExport) {
+				this.previewSuspendedForExport = false;
+				videoCache.resumeSessions();
+			}
 			this.exportActive = false;
 			throw error;
 		} finally {
@@ -1393,6 +1408,10 @@ export class NativeCompositor {
 			void this.invokeCommand("gpu_trim_transient_pools").catch(
 				() => undefined,
 			);
+		}
+		if (this.previewSuspendedForExport) {
+			this.previewSuspendedForExport = false;
+			videoCache.resumeSessions();
 		}
 	}
 
