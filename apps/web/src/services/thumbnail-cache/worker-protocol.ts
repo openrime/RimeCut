@@ -3,6 +3,51 @@ import type { MediaAsset } from "@/lib/media/types";
 
 export const MAX_STRIP_ATLAS_DIMENSION_PX = 4096;
 
+const DECODE_BACKEND_CAPABILITIES = new Set([
+	"runtime.media.codec/v1",
+	"runtime.gpu.device/v1",
+]);
+
+/** Switching decode/GPU providers keeps decoded 2D atlas pixels valid on Main. */
+export function preservesThumbnailAtlasForCapability(
+	capability: string,
+): boolean {
+	return DECODE_BACKEND_CAPABILITIES.has(capability);
+}
+
+/** Preserve cached atlases only when a provider command touches decode/GPU locks alone. */
+export function preservesThumbnailAtlasForProviderCommand(
+	command: Readonly<{
+		readonly kind: string;
+		readonly payload?: Readonly<Record<string, unknown>>;
+	}>,
+): boolean {
+	if (
+		command.kind === "project.set-provider" ||
+		command.kind === "project.clear-provider"
+	) {
+		return (
+			typeof command.payload?.capability === "string" &&
+			preservesThumbnailAtlasForCapability(command.payload.capability)
+		);
+	}
+	if (command.kind === "project.set-providers") {
+		const providers = command.payload?.providers;
+		if (
+			typeof providers !== "object" ||
+			providers === null ||
+			Array.isArray(providers)
+		)
+			return false;
+		const capabilities = Object.keys(providers);
+		return (
+			capabilities.length > 0 &&
+			capabilities.every(preservesThumbnailAtlasForCapability)
+		);
+	}
+	return false;
+}
+
 /** One horizontal atlas is bounded independently of source aspect or clip duration. */
 export function boundThumbnailPlan(
 	plan: AssetThumbnailPlan,

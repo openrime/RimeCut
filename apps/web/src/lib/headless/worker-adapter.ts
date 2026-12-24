@@ -137,6 +137,10 @@ import {
 import type { WorkerGyroProviderModule } from "./worker-gyro-provider";
 import { WorkerThumbnailController } from "./worker-thumbnail-controller";
 import { createWorkerThumbnailStream } from "./worker-thumbnail-sampler";
+import {
+	preservesThumbnailAtlasForCapability,
+	preservesThumbnailAtlasForProviderCommand,
+} from "@/services/thumbnail-cache/worker-protocol";
 import type {
 	ThumbnailWorkerEvent,
 	ThumbnailWorkerRequest,
@@ -2118,6 +2122,7 @@ export interface WorkerSurfaceSession
 	extends HeadlessSession,
 		ScopeWorkerSource {
 	readonly surfaceKind: "offscreen-canvas" | "native-texture";
+	waitForThumbnailReady?(): Promise<void>;
 	waitForThumbnailIdle(
 		signal: AbortSignal,
 		mediaId: string,
@@ -2521,6 +2526,23 @@ class WorkerSession implements HeadlessSession {
 		});
 	}
 
+	waitForThumbnailReady(): Promise<void> {
+		this.assertLive();
+		const surface = this.surfaceOperationTail;
+		const provider = this.providerOperationTail;
+		const barrier = provider ? Promise.all([surface, provider]) : surface;
+		return barrier.then(() => {
+			this.assertLive();
+			if (
+				surface !== this.surfaceOperationTail ||
+				(this.providerOperationTail !== null &&
+					provider !== this.providerOperationTail)
+			)
+				return this.waitForThumbnailReady();
+			return undefined;
+		});
+	}
+
 	startThumbnailStream(request: ThumbnailWorkerRequest): Promise<string> {
 		this.assertLive();
 		const asset = request.asset;
@@ -2546,16 +2568,26 @@ class WorkerSession implements HeadlessSession {
 		// A queued detach drains the old compositor's thumbnail jobs in the Worker,
 		// and a provider switch swaps codec/GPU leases and refreshes the descriptor.
 		// Send new jobs only after both queues settle.
-		const barrier = this.providerOperationTail
-			? Promise.all([this.surfaceOperationTail, this.providerOperationTail])
-			: this.surfaceOperationTail;
-		return barrier.then(() => {
+		const run = (): Promise<string> => {
 			this.assertLive();
-			return this.call<string>("thumbnailStart", {
-				sessionId: this.descriptorValue.sessionId,
-				request: portable,
+			const surface = this.surfaceOperationTail;
+			const provider = this.providerOperationTail;
+			const barrier = provider ? Promise.all([surface, provider]) : surface;
+			return barrier.then(() => {
+				this.assertLive();
+				if (
+					surface !== this.surfaceOperationTail ||
+					(this.providerOperationTail !== null &&
+						provider !== this.providerOperationTail)
+				)
+					return run();
+				return this.call<string>("thumbnailStart", {
+					sessionId: this.descriptorValue.sessionId,
+					request: portable,
+				});
 			});
-		});
+		};
+		return run();
 	}
 
 	nextThumbnailStream(jobId: string): Promise<ThumbnailWorkerEvent> {
@@ -2794,7 +2826,9 @@ class WorkerSession implements HeadlessSession {
 	): Promise<ProjectCommandResult> {
 		this.assertLive();
 		const finishProviderOperation = this.beginProviderOperation();
-		this.invalidateThumbnails();
+		this.invalidateThumbnails(
+			preservesThumbnailAtlasForCapability(request.capability),
+		);
 		try {
 			const result = await this.call<ProjectCommandResult>("selectProvider", {
 				sessionId: this.descriptorValue.sessionId,
@@ -2817,7 +2851,10 @@ class WorkerSession implements HeadlessSession {
 		const finishProviderOperation = isProviderCommand
 			? this.beginProviderOperation()
 			: null;
-		if (isProviderCommand) this.invalidateThumbnails();
+		if (isProviderCommand)
+			this.invalidateThumbnails(
+				preservesThumbnailAtlasForProviderCommand(command),
+			);
 		try {
 			const result = await this.call<ProjectCommandResult>("apply", {
 				sessionId: this.descriptorValue.sessionId,
