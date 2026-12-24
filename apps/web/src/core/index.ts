@@ -18,6 +18,7 @@ import type { MediaSource } from "@rimecut/api";
 import type { HeadlessSession } from "@rimecut/api/headless";
 import { createHeadlessProjectAdapter } from "./managers/headless-project-adapter";
 import { codecPreferenceProviderLocks } from "@/lib/project/provider-migration";
+import { detachPreviewSurface } from "@/services/renderer/preview-surface-lifecycle";
 import { featureRegistry } from "@/lib/plugins/registry";
 import { getCurrentPlatform } from "@/lib/plugins/platform";
 import { bindThumbnailWorkerSession } from "@/services/thumbnail-cache/worker-client";
@@ -266,6 +267,18 @@ export class EditorCore {
 		featureRegistry.setProviderLockSink(
 			adapter
 				? async ({ preference }) => {
+						// Main-thread preview owns `"native"` decode. Detach any attached
+						// Worker `"preview"` surface before flipping the Worker session's
+						// codec provider so `project-patched` cannot spawn a duplicate
+						// Worker `NativeProducer` and readback ring during the switch.
+						if (
+							preference === "native" &&
+							session &&
+							typeof session.detachSurface === "function"
+						) {
+							this.renderer.previewSurface.release(session);
+							await detachPreviewSurface(session);
+						}
 						const locks = codecPreferenceProviderLocks(
 							preference,
 							getCurrentPlatform(),

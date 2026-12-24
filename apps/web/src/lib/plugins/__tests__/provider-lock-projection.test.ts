@@ -1,4 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
+import {
+	CODEC_BACKEND_API_VERSION,
+	CodecBackendFailure,
+	type CodecBackendExtension,
+	type CodecCapabilities,
+} from "@rimecut/api/plugin";
+import { compositorHost } from "@/services/renderer/compositor/compositor-host";
 import { featureRegistry } from "../registry";
 import { featureRegistry as registry } from "../registry";
 import {
@@ -142,7 +149,247 @@ test("host-driven fallback projects only the current committed provider", async 
 		expect(router.getSnapshot().decode.epoch).toBe(before);
 		await registry.confirmSessionCodecProvider(providerId, () => true);
 		expect(router.getSnapshot().decode.selected).toBe("web");
+		const settledEpoch = router.getSnapshot().decode.epoch;
+		await registry.confirmSessionCodecProvider(providerId, () => true);
+		expect(router.getSnapshot().decode.epoch).toBe(settledEpoch);
 	} finally {
 		await registry.unregister(providerId);
+	}
+});
+
+test("decode switching with providerLockSink drains outgoing backend before projecting locks and activates incoming backend", async () => {
+	const router = registry.getCodecBackendRouter();
+	const events: string[] = [];
+	const deactivateGate = Promise.withResolvers<void>();
+	const makeCapabilities = (): CodecCapabilities => ({
+		protocolVersion: 4,
+		platform: "windows",
+		decode: {
+			available: true,
+			codecs: ["h264", "hevc"],
+			sourceKinds: ["file", "native-path"],
+			gpuInterop: "d3d11",
+			dualTrack: true,
+		},
+		encode: {
+			available: true,
+			codecs: ["h264", "hevc"],
+			containers: ["mp4"],
+			audioMux: true,
+			gpuInput: true,
+		},
+	});
+	const nativeCompositor = {
+		initialize: async () => true,
+		isReady: () => true,
+		resize: () => {},
+		getCanvas: () => null,
+		upsertTexture: () => {},
+		releaseTexture: () => {},
+		invalidateFrameCache: () => {},
+		renderFrame: () => {},
+		readPixels: async () => null,
+		dispose: () => {},
+		releaseSessionResources: async () => {
+			events.push("compositor:releaseSessionResources");
+		},
+	};
+	const nativeBackend: CodecBackendExtension = {
+		id: "native",
+		apiVersion: CODEC_BACKEND_API_VERSION,
+		services: {
+			media: {} as never,
+			texture: {} as never,
+			compositor: nativeCompositor as never,
+		},
+		capabilities: makeCapabilities,
+		async activate() {
+			events.push("native:activate");
+		},
+		async deactivate() {
+			events.push("native:deactivate:begin");
+			await deactivateGate.promise;
+			events.push("native:deactivate:end");
+		},
+	};
+	const webBackend: CodecBackendExtension = {
+		id: "web",
+		apiVersion: CODEC_BACKEND_API_VERSION,
+		capabilities: makeCapabilities,
+		async activate() {
+			events.push("web:activate");
+		},
+		async deactivate() {
+			events.push("web:deactivate");
+		},
+	};
+	await registry.register(
+		{
+			id: "org.test.switch-native",
+			name: "Switch native",
+			getHandlers: () => [],
+			getProviders: () => [
+				{
+					providerId: "org.test.switch-native",
+					capability: "runtime.media.codec/v1",
+					source: "manifest",
+					implementation: nativeBackend,
+				},
+			],
+		},
+		{
+			id: "org.test.switch-native",
+			type: "pipeline",
+			apiVersion: "^0.5.0",
+			provides: [{ capability: "runtime.media.codec/v1" }],
+		},
+		"test",
+	);
+	await registry.register(
+		{
+			id: "org.test.switch-web",
+			name: "Switch web",
+			getHandlers: () => [],
+			getProviders: () => [
+				{
+					providerId: "org.test.switch-web",
+					capability: "runtime.media.codec/v1",
+					source: "manifest",
+					implementation: webBackend,
+				},
+			],
+		},
+		{
+			id: "org.test.switch-web",
+			type: "pipeline",
+			apiVersion: "^0.5.0",
+			provides: [{ capability: "runtime.media.codec/v1" }],
+		},
+		"test",
+	);
+	registry.setProviderLockSink(async ({ preference }) => {
+		events.push(`sink:${preference}`);
+	});
+	try {
+		expect(await registry.selectCodecBackend("decode", "native")).toBe(true);
+		expect(router.getSnapshot().decode.selected).toBe("native");
+		expect(events).toEqual(["sink:native", "native:activate"]);
+		events.length = 0;
+
+		const switchPromise = registry.selectCodecBackend("decode", "web");
+		for (let tick = 0; tick < 6; tick++) await Promise.resolve();
+		expect(router.getSnapshot().decode.selected).toBeNull();
+		expect(events).toEqual(["native:deactivate:begin"]);
+
+		deactivateGate.resolve();
+		expect(await switchPromise).toBe(true);
+		expect(router.getSnapshot().decode.selected).toBe("web");
+		expect(events).toEqual([
+			"native:deactivate:begin",
+			"native:deactivate:end",
+			"compositor:releaseSessionResources",
+			"sink:web",
+			"web:activate",
+		]);
+	} finally {
+		compositorHost.reset();
+		await registry.unregister("org.test.switch-native");
+		await registry.unregister("org.test.switch-web");
+	}
+});
+
+test("refused outgoing deactivate with providerLockSink aborts before projecting Session locks", async () => {
+	const router = registry.getCodecBackendRouter();
+	const sinkCalls: Array<string | null> = [];
+	const makeCapabilities = (): CodecCapabilities => ({
+		protocolVersion: 4,
+		platform: "windows",
+		decode: {
+			available: true,
+			codecs: ["h264"],
+			sourceKinds: ["file"],
+			gpuInterop: "d3d11",
+			dualTrack: false,
+		},
+		encode: {
+			available: true,
+			codecs: ["h264"],
+			containers: ["mp4"],
+			audioMux: false,
+			gpuInput: false,
+		},
+	});
+	await registry.register(
+		{
+			id: "org.test.busy-native",
+			name: "Busy native",
+			getHandlers: () => [],
+			getProviders: () => [
+				{
+					providerId: "org.test.busy-native",
+					capability: "runtime.media.codec/v1",
+					source: "manifest",
+					implementation: {
+						id: "native" as const,
+						apiVersion: CODEC_BACKEND_API_VERSION,
+						capabilities: makeCapabilities,
+						deactivate() {
+							throw new CodecBackendFailure({
+								code: "runtime-initialization-failed",
+								recoverable: false,
+								platformDetail: "export owns GPU session",
+							});
+						},
+					},
+				},
+			],
+		},
+		{
+			id: "org.test.busy-native",
+			type: "pipeline",
+			apiVersion: "^0.5.0",
+			provides: [{ capability: "runtime.media.codec/v1" }],
+		},
+		"test",
+	);
+	await registry.register(
+		{
+			id: "org.test.target-web",
+			name: "Target web",
+			getHandlers: () => [],
+			getProviders: () => [
+				{
+					providerId: "org.test.target-web",
+					capability: "runtime.media.codec/v1",
+					source: "manifest",
+					implementation: {
+						id: "web" as const,
+						apiVersion: CODEC_BACKEND_API_VERSION,
+						capabilities: makeCapabilities,
+					},
+				},
+			],
+		},
+		{
+			id: "org.test.target-web",
+			type: "pipeline",
+			apiVersion: "^0.5.0",
+			provides: [{ capability: "runtime.media.codec/v1" }],
+		},
+		"test",
+	);
+	try {
+		expect(await registry.selectCodecBackend("decode", "native")).toBe(true);
+		registry.setProviderLockSink(async ({ preference }) => {
+			sinkCalls.push(preference);
+		});
+		expect(await registry.selectCodecBackend("decode", "web")).toBe(false);
+		expect(sinkCalls).toEqual([]);
+		expect(router.getSnapshot().decode.terminalError?.platformDetail).toContain(
+			"export owns GPU session",
+		);
+	} finally {
+		await registry.unregister("org.test.busy-native");
+		await registry.unregister("org.test.target-web");
 	}
 });

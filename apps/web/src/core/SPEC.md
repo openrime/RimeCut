@@ -24,7 +24,7 @@ Timeline, scene, and media notifications trigger recomputation; the cache servic
 `ensureRegistries()` reuses an in-progress Promise; on failure it clears this layer's Promise, permitting another attempt at the initialization chain. Its optional empty-project hint comes only from a read-only storage preflight that rejects unknown project fields, nonempty tracks/bookmarks/provider state, or persisted media; uncertain and legacy project shapes retain eager plugin activation. Safe optional content activation may finish after editor readiness without changing provider selection.
 The chain registers default effects/masks/transitions before concurrently loading plugins and builtin/user templates; downstream loader retries are not guaranteed.
 `bindHeadlessSession()` creates the same adapter for project, scenes, and media, passing null on unbind.
-Codec selection projects into codec/GPU Provider locks; currently two commands are queued separately, not an atomic dual-lock transaction.
+Codec selection projects into paired codec/GPU Provider locks via `project.set-providers`; before projecting `"native"` decode, the sink releases and detaches any attached Worker `"preview"` surface so `project-patched` events cannot trigger Worker `NativeProducer` opens while main-thread preview takes ownership.
 Provider subscriptions read authored snapshots rather than overwriting persisted user intent with actual runtime-descriptor fallback.
 
 ## Commands, Projections, and History
