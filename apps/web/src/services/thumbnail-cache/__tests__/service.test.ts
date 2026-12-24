@@ -374,13 +374,88 @@ describe("visible thumbnail demand", () => {
 		jobs[1].send(frame(2));
 		jobs[1].send({ type: "complete" });
 		await advance();
+		flushFrame();
+		const completedSnapshot = cache.peek({ mediaId: asset.id });
+		let notifications = 0;
+		const unsubscribe = cache.subscribeMediaId({
+			mediaId: asset.id,
+			listener: () => {
+				notifications++;
+			},
+		});
 		cache.invalidateWorker(true);
+		flushFrame();
+		expect(cache.peek({ mediaId: asset.id })).toBe(completedSnapshot);
 		expect(cache.peek({ mediaId: asset.id })).toMatchObject({
 			atlas,
 			complete: true,
 		});
+		expect(notifications).toBe(0);
 		expect(jobs).toHaveLength(2);
+		// Off-screen completed strips also stay cached across preserveAtlas transitions.
 		release();
+		cache.invalidateWorker(true);
+		flushFrame();
+		expect(cache.peek({ mediaId: asset.id })).toBe(completedSnapshot);
+		expect(canvases[0].width).toBeGreaterThan(0);
+		expect(notifications).toBe(0);
+		const releaseAgain = cache.retain({ asset });
+		expect(jobs).toHaveLength(2);
+		releaseAgain();
+		unsubscribe();
+	});
+
+	test("preserveAtlas invalidation retries a previously failed build without dropping drawn cells", async () => {
+		const warning = spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			const { cache, jobs } = createCache();
+			const asset = makeAsset("failed-then-switched");
+			let notifications = 0;
+			const unsubscribe = cache.subscribeMediaId({
+				mediaId: asset.id,
+				listener: () => {
+					notifications++;
+				},
+			});
+			const release = cache.retain({ asset });
+			jobs[0].send({ type: "plan", plan });
+			jobs[0].send(frame(0));
+			jobs[0].send(new Error("native decoder failed"));
+			await advance();
+			flushFrame();
+			const atlas = cache.peek({ mediaId: asset.id })?.atlas;
+			expect(cache.peek({ mediaId: asset.id })).toMatchObject({
+				atlas,
+				complete: true,
+				sampledMask: [true, false, false],
+			});
+			notifications = 0;
+
+			cache.invalidateWorker(true);
+			flushFrame();
+			expect(notifications).toBe(1);
+			expect(cache.peek({ mediaId: asset.id })).toMatchObject({
+				atlas,
+				complete: false,
+				sampledMask: [true, false, false],
+			});
+			expect(jobs).toHaveLength(2);
+			expect(jobs[1].resume).toEqual({ plan, missing: [1, 2] });
+			jobs[1].send({ type: "plan", plan });
+			jobs[1].send(frame(1));
+			jobs[1].send(frame(2));
+			jobs[1].send({ type: "complete" });
+			await advance();
+			expect(cache.peek({ mediaId: asset.id })).toMatchObject({
+				atlas,
+				complete: true,
+				sampledMask: [true, true, true],
+			});
+			release();
+			unsubscribe();
+		} finally {
+			warning.mockRestore();
+		}
 	});
 
 	test("Worker invalidation restarts retained demand; a partial failure does not retry on notification", async () => {

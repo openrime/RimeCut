@@ -284,8 +284,9 @@ export class ThumbnailStripCache {
 		for (const build of this.builds.values()) this.remove(build);
 	}
 
-	/** A surface change retires work, while the source pixels still belong to the viewer. */
+	/** A surface or decode-backend change retires work while retaining decoded pixels. */
 	invalidateWorker(preserveAtlas = false): void {
+		const generation = getThumbnailWorkerGeneration();
 		for (const build of this.builds.values()) {
 			if (!preserveAtlas && build.refs === 0) {
 				this.remove(build);
@@ -293,10 +294,13 @@ export class ThumbnailStripCache {
 			}
 			build.run?.controller.abort();
 			if (!preserveAtlas) this.releaseAtlas(build);
-			build.generation = getThumbnailWorkerGeneration();
-			if (!preserveAtlas || build.failed) build.complete = false;
+			const wasFailed = build.failed;
+			const wasComplete = build.complete;
+			build.generation = generation;
+			if (!preserveAtlas || wasFailed) build.complete = false;
 			build.failed = false;
-			this.changed(build);
+			if (!preserveAtlas || wasFailed || build.complete !== wasComplete)
+				this.changed(build);
 		}
 		this.pump();
 	}

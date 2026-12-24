@@ -2316,7 +2316,9 @@ test("worker queues new thumbnail work until an in-flight provider switch and de
 	})) as WorkerSurfaceSession;
 
 	const startedThumbnails: Array<Promise<string>> = [];
-	const unsubscribe = session.subscribeThumbnailLifecycle(() => {
+	const preserveFlags: boolean[] = [];
+	const unsubscribe = session.subscribeThumbnailLifecycle((preserveAtlas) => {
+		preserveFlags.push(preserveAtlas);
 		if (startedThumbnails.length > 0) return;
 		startedThumbnails.push(
 			session.startThumbnailStream({
@@ -2344,12 +2346,17 @@ test("worker queues new thumbnail work until an in-flight provider switch and de
 						providerId: "org.rimecut.web-codec",
 						capabilityVersion: "v1",
 					},
+					"runtime.gpu.device/v1": {
+						providerId: "org.rimecut.web-gpu",
+						capabilityVersion: "v1",
+					},
 				},
 			},
 		});
 
 		await Promise.resolve();
 		await Promise.resolve();
+		expect(preserveFlags).toEqual([true]);
 		expect(startedThumbnails).toHaveLength(1);
 		expect(posted.map((entry) => entry.method)).toEqual([
 			"listCapabilities",
@@ -2400,6 +2407,10 @@ test("worker queues new thumbnail work until an in-flight provider switch and de
 						providerId: "org.rimecut.web-codec",
 						capabilityVersion: "v1",
 					},
+					"runtime.gpu.device/v1": {
+						providerId: "org.rimecut.web-gpu",
+						capabilityVersion: "v1",
+					},
 				},
 			},
 		});
@@ -2417,6 +2428,61 @@ test("worker queues new thumbnail work until an in-flight provider switch and de
 			value: "thumbnail-after-switch",
 		});
 		expect(await startedThumbnails[0]).toBe("thumbnail-after-switch");
+
+		const gyroSwitch = session.selectProvider({
+			capability: "compute.gyro.fusion/v1",
+			selection: {
+				providerId: "org.rimecut.gyro-default",
+				capabilityVersion: "v1",
+			},
+		});
+		const selectRequest = posted.at(-1);
+		if (!selectRequest || selectRequest.method !== "selectProvider")
+			throw new Error("Expected selectProvider request");
+		dispatchToClient({
+			kind: "response",
+			id: selectRequest.id,
+			ok: true,
+			value: {
+				status: "applied",
+				commandId: "switch-gyro",
+				nextRevision: { counter: 2, hash: "2".repeat(64) },
+				patch: { ops: [] },
+				document,
+			},
+		});
+		await Promise.resolve();
+		await Promise.resolve();
+		const describeAfterGyro = posted.at(-1);
+		if (!describeAfterGyro || describeAfterGyro.method !== "describe")
+			throw new Error("Expected describe request after selectProvider");
+		dispatchToClient({
+			kind: "response",
+			id: describeAfterGyro.id,
+			ok: true,
+			value: {
+				sessionId: "session",
+				state: "ready",
+				projectId: "worker",
+				revision: { counter: 2, hash: "2".repeat(64) },
+				providers: {
+					"runtime.media.codec/v1": {
+						providerId: "org.rimecut.web-codec",
+						capabilityVersion: "v1",
+					},
+					"runtime.gpu.device/v1": {
+						providerId: "org.rimecut.web-gpu",
+						capabilityVersion: "v1",
+					},
+					"compute.gyro.fusion/v1": {
+						providerId: "org.rimecut.gyro-default",
+						capabilityVersion: "v1",
+					},
+				},
+			},
+		});
+		await gyroSwitch;
+		expect(preserveFlags).toEqual([true, false]);
 	} finally {
 		unsubscribe();
 	}
