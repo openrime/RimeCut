@@ -268,6 +268,10 @@ export class NativeVideoCache {
 	 * activation; a release with `suspend: true` blocks opens until then so a
 	 * late decode cannot repopulate a released session.
 	 */
+	isSuspended(): boolean {
+		return this.sessionsSuspended;
+	}
+
 	resumeSessions(): void {
 		this.sessionsSuspended = false;
 	}

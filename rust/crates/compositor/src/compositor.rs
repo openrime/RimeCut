@@ -143,6 +143,7 @@ pub struct Compositor {
     mask_union_pipeline: OnceLock<wgpu::RenderPipeline>,
     alpha_blend_pipeline: wgpu::RenderPipeline,
     blit_pipeline: wgpu::RenderPipeline,
+    opaque_sdr_blit_pipeline: OnceLock<wgpu::RenderPipeline>,
     globe_pipeline: OnceLock<wgpu::RenderPipeline>,
     globe_sdr_pipeline: OnceLock<wgpu::RenderPipeline>,
     globe_uniform_layout: wgpu::BindGroupLayout,
@@ -636,6 +637,7 @@ impl Compositor {
             globe_pipeline: OnceLock::new(),
             globe_sdr_pipeline: OnceLock::new(),
             blit_pipeline,
+            opaque_sdr_blit_pipeline: OnceLock::new(),
             globe_uniform_layout,
             globe_uniforms: DrawUniforms::default(),
             globe_erp_cache: HashMap::new(),
@@ -1646,6 +1648,181 @@ impl Compositor {
         (inspector.dimensions() == (frame.width, frame.height)).then_some(globe)
     }
 
+    fn direct_sdr_opaque_video_layer<'a>(
+        &self,
+        frame: &'a FrameDescriptor,
+        output_size: (u32, u32),
+    ) -> Option<&'a LayerDescriptor> {
+        if frame.items.len() != 1 || output_size != (frame.width, frame.height) {
+            return None;
+        }
+        let FrameItemDescriptor::Layer(layer) = &frame.items[0] else {
+            return None;
+        };
+        if !layer.texture_id.starts_with("video:")
+            || layer.motion.is_some()
+            || layer.globe.is_some()
+            || !layer.effect_pass_groups.is_empty()
+            || !layer.masks.is_empty()
+            || (layer.opacity - 1.0).abs() > 1e-6
+            || layer.blend_mode != crate::BlendMode::Normal
+            || layer.transform.rotation_degrees.abs() > 1e-6
+            || layer.transform.flip_x
+            || layer.transform.flip_y
+            || (layer.transform.width - frame.width as f32).abs() > 1e-3
+            || (layer.transform.height - frame.height as f32).abs() > 1e-3
+            || (layer.transform.center_x - frame.width as f32 * 0.5).abs() > 1e-3
+            || (layer.transform.center_y - frame.height as f32 * 0.5).abs() > 1e-3
+        {
+            return None;
+        }
+        if let Some(last) = layer.pre_transform_passes.last() {
+            let eligible_final = last.op == PassOp::Render
+                && !last.capture_only
+                && last.capture_id.is_none()
+                && last.target.is_none()
+                && last.readback.is_none()
+                && (last.is_program_pass() || self.effects.has_shader_program(&last.shader));
+            if !eligible_final {
+                return None;
+            }
+        }
+        Some(layer)
+    }
+
+    fn get_or_init_opaque_sdr_blit_pipeline<'a>(
+        slot: &'a OnceLock<wgpu::RenderPipeline>,
+        context: &GpuContext,
+        fullscreen_shader: &wgpu::ShaderModule,
+    ) -> &'a wgpu::RenderPipeline {
+        slot.get_or_init(|| {
+            let device = context.device();
+            let blit_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("compositor-opaque-sdr-blit-shader"),
+                source: wgpu::ShaderSource::Wgsl(BLIT_SHADER_SOURCE.into()),
+            });
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("compositor-opaque-sdr-blit-layout"),
+                bind_group_layouts: &[Some(context.texture_sampler_bind_group_layout())],
+                immediate_size: 0,
+            });
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("compositor-opaque-sdr-blit-pipeline"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: fullscreen_shader,
+                    entry_point: Some("vertex_main"),
+                    buffers: &[wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<[f32; 2]>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &[wgpu::VertexAttribute {
+                            format: wgpu::VertexFormat::Float32x2,
+                            offset: 0,
+                            shader_location: 0,
+                        }],
+                    }],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &blit_shader,
+                    entry_point: Some("fragment_main"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: context.texture_format(),
+                        blend: None,
+                        // Preserve alpha=1.0 cleared into the target, matching
+                        // `layer.wgsl` `force_opaque = 1.0` for `video:` layers.
+                        write_mask: wgpu::ColorWrites::COLOR,
+                    })],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        })
+    }
+
+    fn encode_direct_sdr_opaque_video_layer(
+        &mut self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &FrameDescriptor,
+        layer: &LayerDescriptor,
+        target: Option<&wgpu::Texture>,
+    ) -> Result<wgpu::Texture, CompositorError> {
+        let source = self
+            .textures
+            .get(&layer.texture_id)
+            .ok_or_else(|| CompositorError::MissingTexture {
+                texture_id: layer.texture_id.clone(),
+            })?
+            .texture()
+            .clone();
+        let output = match target {
+            Some(target) => target.clone(),
+            None => self.output_pool.acquire(
+                context,
+                frame.width,
+                frame.height,
+                "compositor-sdr-output",
+            ),
+        };
+        if let Some((last, prefix)) = layer.pre_transform_passes.split_last() {
+            let prefix_out = self.execute_pre_transform_passes(
+                context,
+                encoder,
+                frame,
+                &source,
+                prefix,
+                frame.width,
+                frame.height,
+                None,
+                None,
+            )?;
+            let input = prefix_out.clone().unwrap_or_else(|| source.clone());
+            let namespace = last.namespace().to_owned();
+            for decl in &last.resources {
+                self.ensure_program_resource(context, encoder, &namespace, decl)?;
+            }
+            let aux = self.resolve_pass_aux(&namespace, last);
+            self.encode_program_render_into_target(
+                context,
+                encoder,
+                frame,
+                last,
+                &namespace,
+                &input,
+                &source,
+                aux.as_ref(),
+                &output,
+                output.format(),
+                frame.width,
+                frame.height,
+                true,
+            )?;
+            if let Some(prev) = prefix_out {
+                self.texture_pool.release(&prev);
+            }
+        } else {
+            let pipeline = Self::get_or_init_opaque_sdr_blit_pipeline(
+                &self.opaque_sdr_blit_pipeline,
+                context,
+                &self.fullscreen_shader,
+            );
+            self.blit_with_pipeline(
+                context,
+                encoder,
+                &source,
+                &output,
+                pipeline,
+                wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+            );
+        }
+        Ok(output)
+    }
+
     fn encode_frame_body(
         &mut self,
         context: &GpuContext,
@@ -1680,6 +1857,29 @@ impl Compositor {
                 frame.width,
                 frame.height,
                 true,
+            )?;
+            if transition_target_to_present {
+                encoder.transition_resources(
+                    std::iter::empty(),
+                    std::iter::once(wgpu::TextureTransition {
+                        texture: &output,
+                        selector: None,
+                        state: wgpu::TextureUses::PRESENT,
+                    }),
+                );
+            }
+            return Ok((output, encoder.finish()));
+        }
+        let output_size = target.map_or((frame.width, frame.height), |texture| {
+            (texture.width(), texture.height())
+        });
+        if let Some(layer) = self.direct_sdr_opaque_video_layer(frame, output_size) {
+            let output = self.encode_direct_sdr_opaque_video_layer(
+                context,
+                &mut encoder,
+                frame,
+                layer,
+                target,
             )?;
             if transition_target_to_present {
                 encoder.transition_resources(
@@ -2754,6 +2954,123 @@ impl Compositor {
             .map_err(Into::into)
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn encode_program_render_into_target(
+        &mut self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &FrameDescriptor,
+        pass: &EffectPass,
+        namespace: &str,
+        input: &wgpu::Texture,
+        frame_source: &wgpu::Texture,
+        aux: Option<&wgpu::Texture>,
+        target: &wgpu::Texture,
+        target_format: wgpu::TextureFormat,
+        target_width: u32,
+        target_height: u32,
+        opaque_color_only: bool,
+    ) -> Result<(), CompositorError> {
+        let mut textures: Vec<wgpu::Texture> = Vec::new();
+        for binding in &pass.textures {
+            textures.push(self.resolve_texture_ref(
+                namespace,
+                &binding.texture,
+                frame_source,
+                aux,
+            )?);
+        }
+        let mut inline_buffers: Vec<(wgpu::Buffer, u64, u64)> = Vec::new();
+        let mut named_buffers: Vec<wgpu::Buffer> = Vec::new();
+        for binding in &pass.storage {
+            match &binding.buffer {
+                StorageValue::Inline { data } => {
+                    inline_buffers.push(self.effects.upload_program_storage(context, data));
+                }
+                StorageValue::Named { id } | StorageValue::Tap { id } => {
+                    let key = resource_key(namespace, id);
+                    let buffer = self.program.touch_buffer(&key).cloned().ok_or_else(|| {
+                        CompositorError::ProgramResource(format!(
+                            "storage binding '{key}' does not exist; declare it in resources[]"
+                        ))
+                    })?;
+                    named_buffers.push(buffer);
+                }
+            }
+        }
+        let mut values: Vec<ProgramBindingValue<'_>> = Vec::new();
+        for (binding, texture) in pass.textures.iter().zip(textures.iter()) {
+            values.push(ProgramBindingValue::texture(
+                binding.group,
+                binding.binding,
+                texture,
+            ));
+        }
+        let fallback_aux = self.fallback_aux.clone();
+        if pass.textures.is_empty() {
+            // Legacy Direct layout: source at group0 and the
+            // secondary lens at group2. A `withAux` registration
+            // always declares group2, so bind a fallback there when
+            // the layer has no rear texture.
+            values.push(ProgramBindingValue::texture(0, 0, input));
+            values.push(ProgramBindingValue::texture(
+                2,
+                0,
+                aux.unwrap_or(&fallback_aux),
+            ));
+        }
+        let mut inline_index = 0usize;
+        let mut named_index = 0usize;
+        for binding in &pass.storage {
+            let value = match &binding.buffer {
+                StorageValue::Inline { .. } => {
+                    let (buffer, offset, size) = &inline_buffers[inline_index];
+                    inline_index += 1;
+                    ProgramBindingValue::buffer_window(
+                        binding.group,
+                        binding.binding,
+                        buffer,
+                        *offset,
+                        *size,
+                    )
+                }
+                StorageValue::Named { .. } | StorageValue::Tap { .. } => {
+                    let buffer = &named_buffers[named_index];
+                    named_index += 1;
+                    ProgramBindingValue::buffer(binding.group, binding.binding, buffer)
+                }
+            };
+            values.push(value);
+        }
+        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        if opaque_color_only {
+            self.effects.encode_program_render_pass_opaque(
+                context,
+                encoder,
+                pass,
+                &values,
+                &view,
+                target_format,
+                target_width,
+                target_height,
+                frame.time,
+            )?;
+        } else {
+            self.effects.encode_program_render_pass(
+                context,
+                encoder,
+                pass,
+                &values,
+                &view,
+                target_format,
+                target_width,
+                target_height,
+                frame.time,
+            )?;
+        }
+        Ok(())
+    }
+
     fn execute_program_op(
         &mut self,
         context: &GpuContext,
@@ -2772,91 +3089,20 @@ impl Compositor {
                 if pass.is_program_pass() || self.effects.has_shader_program(&pass.shader) {
                     let (target, target_width, target_height, target_format) =
                         self.resolve_render_target(context, &namespace, pass, width, height)?;
-                    let mut textures: Vec<wgpu::Texture> = Vec::new();
-                    for binding in &pass.textures {
-                        textures.push(self.resolve_texture_ref(
-                            &namespace,
-                            &binding.texture,
-                            frame_source,
-                            aux,
-                        )?);
-                    }
-                    let mut inline_buffers: Vec<(wgpu::Buffer, u64, u64)> = Vec::new();
-                    let mut named_buffers: Vec<wgpu::Buffer> = Vec::new();
-                    for binding in &pass.storage {
-                        match &binding.buffer {
-                            StorageValue::Inline { data } => {
-                                inline_buffers
-                                    .push(self.effects.upload_program_storage(context, data));
-                            }
-                            StorageValue::Named { id } | StorageValue::Tap { id } => {
-                                let key = resource_key(&namespace, id);
-                                let buffer = self.program.touch_buffer(&key).cloned().ok_or_else(
-                                    || {
-                                        CompositorError::ProgramResource(format!(
-                                            "storage binding '{key}' does not exist; declare it in resources[]"
-                                        ))
-                                    },
-                                )?;
-                                named_buffers.push(buffer);
-                            }
-                        }
-                    }
-                    let mut values: Vec<ProgramBindingValue<'_>> = Vec::new();
-                    for (binding, texture) in pass.textures.iter().zip(textures.iter()) {
-                        values.push(ProgramBindingValue::texture(
-                            binding.group,
-                            binding.binding,
-                            texture,
-                        ));
-                    }
-                    let fallback_aux = self.fallback_aux.clone();
-                    if pass.textures.is_empty() {
-                        // Legacy Direct layout: source at group0 and the
-                        // secondary lens at group2. A `withAux` registration
-                        // always declares group2, so bind a fallback there when
-                        // the layer has no rear texture.
-                        values.push(ProgramBindingValue::texture(0, 0, input));
-                        values.push(ProgramBindingValue::texture(
-                            2,
-                            0,
-                            aux.unwrap_or(&fallback_aux),
-                        ));
-                    }
-                    let mut inline_index = 0usize;
-                    let mut named_index = 0usize;
-                    for binding in &pass.storage {
-                        let value = match &binding.buffer {
-                            StorageValue::Inline { .. } => {
-                                let (buffer, offset, size) = &inline_buffers[inline_index];
-                                inline_index += 1;
-                                ProgramBindingValue::buffer_window(
-                                    binding.group,
-                                    binding.binding,
-                                    buffer,
-                                    *offset,
-                                    *size,
-                                )
-                            }
-                            StorageValue::Named { .. } | StorageValue::Tap { .. } => {
-                                let buffer = &named_buffers[named_index];
-                                named_index += 1;
-                                ProgramBindingValue::buffer(binding.group, binding.binding, buffer)
-                            }
-                        };
-                        values.push(value);
-                    }
-                    let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-                    self.effects.encode_program_render_pass(
+                    self.encode_program_render_into_target(
                         context,
                         encoder,
+                        frame,
                         pass,
-                        &values,
-                        &view,
+                        &namespace,
+                        input,
+                        frame_source,
+                        aux,
+                        &target,
                         target_format,
                         target_width,
                         target_height,
-                        frame.time,
+                        false,
                     )?;
                     Ok(Some((target, target_width, target_height)))
                 } else {
@@ -4136,5 +4382,100 @@ fn map_transition_pass(descriptor: &TransitionDescriptor) -> TransitionPass {
         shader: descriptor.shader.clone(),
         progress: descriptor.progress,
         uniforms: descriptor.uniforms.clone(),
+    }
+}
+
+#[cfg(test)]
+mod direct_sdr_fast_path_tests {
+    use super::*;
+
+    #[test]
+    fn single_opaque_video_layer_allocates_zero_hdr_or_output_pool_textures_and_transient_release_keeps_sources()
+     {
+        let Ok(context) = pollster::block_on(GpuContext::new()) else {
+            return;
+        };
+        let mut compositor = Compositor::new(&context);
+        let source = context.create_render_texture(16, 16, "video-source");
+        compositor.upsert_texture("video:export-frame:job:clip:frame".into(), source, 16, 16);
+
+        let frame: FrameDescriptor = serde_json::from_value(serde_json::json!({
+            "width": 16,
+            "height": 16,
+            "clear": { "color": [0.0, 0.0, 0.0, 1.0] },
+            "time": 0.0,
+            "items": [{
+                "type": "layer",
+                "textureId": "video:export-frame:job:clip:frame",
+                "transform": {
+                    "centerX": 8.0,
+                    "centerY": 8.0,
+                    "width": 16.0,
+                    "height": 16.0,
+                    "rotationDegrees": 0.0,
+                    "flipX": false,
+                    "flipY": false
+                },
+                "opacity": 1.0,
+                "blendMode": "normal"
+            }]
+        }))
+        .expect("frame");
+
+        let target = context.create_render_texture(16, 16, "caller-export-target");
+        let cmds = compositor
+            .encode_frame_into_texture(&context, &frame, &target)
+            .expect("direct encode");
+        context.queue().submit([cmds]);
+        assert_eq!(
+            compositor.texture_pool.retained_count(),
+            0,
+            "single opaque video layer must not allocate RGBA16F intermediates"
+        );
+        assert_eq!(
+            compositor.output_pool.retained_count(),
+            0,
+            "direct encode into caller target must not allocate pooled SDR output"
+        );
+
+        // Non-fast-path frame populates pools; `trim_transient_pools` drops them
+        // without removing registered source textures.
+        let general_frame: FrameDescriptor = serde_json::from_value(serde_json::json!({
+            "width": 16,
+            "height": 16,
+            "clear": { "color": [0.0, 0.0, 0.0, 1.0] },
+            "time": 0.0,
+            "items": [{
+                "type": "layer",
+                "textureId": "video:export-frame:job:clip:frame",
+                "transform": {
+                    "centerX": 8.0,
+                    "centerY": 8.0,
+                    "width": 16.0,
+                    "height": 16.0,
+                    "rotationDegrees": 0.0,
+                    "flipX": false,
+                    "flipY": false
+                },
+                "opacity": 0.5,
+                "blendMode": "normal"
+            }]
+        }))
+        .expect("general frame");
+        let _ = compositor
+            .render_frame_to_texture(&context, &general_frame)
+            .expect("general render");
+        assert!(compositor.texture_pool.retained_count() > 0);
+        assert!(compositor.output_pool.retained_count() > 0);
+
+        compositor.trim_transient_pools();
+        assert_eq!(compositor.texture_pool.retained_count(), 0);
+        assert_eq!(compositor.output_pool.retained_count(), 0);
+        assert!(
+            compositor
+                .reuse_texture("video:export-frame:job:clip:frame", 16, 16)
+                .is_some(),
+            "trim_transient_pools must preserve registered source textures"
+        );
     }
 }

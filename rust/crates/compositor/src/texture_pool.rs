@@ -146,7 +146,7 @@ impl TexturePool {
     }
 
     #[cfg(test)]
-    fn retained_count(&self) -> usize {
+    pub(crate) fn retained_count(&self) -> usize {
         self.in_use.len() + self.available.values().map(Vec::len).sum::<usize>()
     }
 }

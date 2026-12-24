@@ -7,7 +7,7 @@ use std::cell::RefCell;
 #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
 use wasm_bindgen::JsCast;
 
-use crate::{GpuError, FULLSCREEN_SHADER_SOURCE};
+use crate::{FULLSCREEN_SHADER_SOURCE, GpuError};
 
 // Deferred close for VideoFrame clones passed to copy_external_image_to_texture.
 // wgpu drops the clone without calling .close(), which leaks the decoder's frame
@@ -242,8 +242,8 @@ impl GpuContext {
     }
 
     #[cfg(not(all(feature = "wasm", target_arch = "wasm32")))]
-    async fn acquire_device(
-    ) -> Result<(wgpu::Instance, wgpu::Adapter, wgpu::Device, wgpu::Queue), GpuError> {
+    async fn acquire_device()
+    -> Result<(wgpu::Instance, wgpu::Adapter, wgpu::Device, wgpu::Queue), GpuError> {
         let instance = wgpu::util::new_instance_with_webgpu_detection(
             wgpu::InstanceDescriptor::new_without_display_handle(),
         )
@@ -290,8 +290,8 @@ impl GpuContext {
     }
 
     #[cfg(not(all(feature = "wasm", target_arch = "wasm32")))]
-    async fn try_gl_fallback(
-    ) -> Result<(wgpu::Instance, wgpu::Adapter, wgpu::Device, wgpu::Queue), GpuError> {
+    async fn try_gl_fallback()
+    -> Result<(wgpu::Instance, wgpu::Adapter, wgpu::Device, wgpu::Queue), GpuError> {
         Err(GpuError::AdapterUnavailable)
     }
 
@@ -865,12 +865,12 @@ impl GpuContext {
         &self,
         resource: windows::Win32::Graphics::Direct3D12::ID3D12Resource,
     ) -> Result<wgpu::Texture, String> {
-        use windows::core::Interface;
         use windows::Win32::Graphics::Direct3D12::{
-            ID3D12Device, D3D12_RESOURCE_DIMENSION_TEXTURE2D,
-            D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE,
+            D3D12_RESOURCE_DIMENSION_TEXTURE2D, D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE,
+            ID3D12Device,
         };
         use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_NV12, DXGI_FORMAT_P010};
+        use windows::core::Interface;
 
         // SAFETY: wgpu owns the live device; the returned HAL guard prevents
         // concurrent device destruction while inspecting its native identity.
@@ -962,12 +962,71 @@ impl GpuContext {
         height: u32,
         format: wgpu::TextureFormat,
     ) -> Result<wgpu::Texture, String> {
+        // SAFETY: caller upholds the NT handle validity and lifetime invariants.
+        unsafe {
+            self.import_d3d12_shared_texture_with_usage(
+                shared_handle,
+                width,
+                height,
+                format,
+                wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_DST
+                    | wgpu::TextureUsages::COPY_SRC,
+            )
+        }
+    }
+
+    /// Import an NT-shared D3D11 render target (`D3D11_BIND_RENDER_TARGET`) on
+    /// the same physical adapter LUID with `RENDER_ATTACHMENT` usage so the
+    /// compositor can draw directly into it without an intermediate SDR copy.
+    ///
+    /// # Safety
+    ///
+    /// `shared_handle` must be a live Windows NT shared handle created with
+    /// `D3D11_BIND_RENDER_TARGET` on the same physical adapter LUID and remain
+    /// open for the duration of this call; external GPU synchronization across
+    /// D3D12 and D3D11 is owned by the caller.
+    #[cfg(target_os = "windows")]
+    pub unsafe fn import_d3d12_shared_render_target_with_format(
+        &self,
+        shared_handle: *mut std::ffi::c_void,
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+    ) -> Result<wgpu::Texture, String> {
+        // SAFETY: caller guarantees `shared_handle` is a live NT shared handle
+        // created with `D3D11_BIND_RENDER_TARGET` on the same adapter LUID.
+        unsafe {
+            self.import_d3d12_shared_texture_with_usage(
+                shared_handle,
+                width,
+                height,
+                format,
+                wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_DST
+                    | wgpu::TextureUsages::COPY_SRC,
+            )
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    unsafe fn import_d3d12_shared_texture_with_usage(
+        &self,
+        shared_handle: *mut std::ffi::c_void,
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+        usage: wgpu::TextureUsages,
+    ) -> Result<wgpu::Texture, String> {
         use windows::Win32::Foundation::HANDLE;
         use windows::Win32::Graphics::Direct3D12::ID3D12Resource;
 
+        // SAFETY: reading the live HAL DX12 device guard to open a same-adapter handle.
         let guard = unsafe { self.device.as_hal::<wgpu::hal::dx12::Api>() };
         let hal_device = guard.as_ref().ok_or("wgpu is not using D3D12 backend")?;
         let mut resource: Option<ID3D12Resource> = None;
+        // SAFETY: `shared_handle` is a live NT handle valid for this call.
         unsafe {
             hal_device
                 .raw_device()
@@ -980,6 +1039,7 @@ impl GpuContext {
             height,
             depth_or_array_layers: 1,
         };
+        // SAFETY: `resource` is an owned D3D12 resource opened on this device with matching extent/format.
         let hal_texture = unsafe {
             wgpu::hal::dx12::Device::texture_from_raw(
                 resource,
@@ -997,11 +1057,10 @@ impl GpuContext {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_DST
-                | wgpu::TextureUsages::COPY_SRC,
+            usage,
             view_formats: &[],
         };
+        // SAFETY: `hal_texture` matches `descriptor` and belongs to `self.device`.
         Ok(unsafe {
             self.device
                 .create_texture_from_hal::<wgpu::hal::dx12::Api>(hal_texture, &descriptor)

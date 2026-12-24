@@ -377,3 +377,194 @@ fn main() {
         "final readback must observe pass2 result 21+5 after the mid-chain batch split"
     );
 }
+
+fn readback_target(context: &GpuContext, target: &wgpu::Texture, w: u32, h: u32) -> Vec<u8> {
+    let stride = ((w * 4) + 255) & !255;
+    let readback = context.device().create_buffer(&wgpu::BufferDescriptor {
+        label: Some("direct-parity-readback"),
+        size: u64::from(stride) * u64::from(h),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut copy = context.device().create_command_encoder(&Default::default());
+    copy.copy_texture_to_buffer(
+        target.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &readback,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(stride),
+                rows_per_image: Some(h),
+            },
+        },
+        wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+    );
+    context.queue().submit([copy.finish()]);
+    let slice = readback.slice(..);
+    let (sender, receiver) = std::sync::mpsc::channel();
+    slice.map_async(wgpu::MapMode::Read, move |result| {
+        let _ = sender.send(result);
+    });
+    context
+        .device()
+        .poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: Some(std::time::Duration::from_secs(5)),
+        })
+        .expect("GPU completion");
+    receiver
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("map callback")
+        .expect("map");
+    let mapped = slice.get_mapped_range();
+    let mut pixels = Vec::with_capacity((w * h * 4) as usize);
+    for row in 0..h {
+        let start = (row * stride) as usize;
+        pixels.extend_from_slice(&mapped[start..start + (w * 4) as usize]);
+    }
+    pixels
+}
+
+#[test]
+fn single_opaque_video_layer_program_pass_matches_general_path_including_opaque_alpha() {
+    let context = pollster::block_on(GpuContext::new()).expect("test GPU adapter");
+    let mut compositor = Compositor::new(&context);
+
+    // Upload a 4x4 video texture with alpha=0 to verify `force_opaque` parity.
+    let src = context.create_render_texture(4, 4, "video-src");
+    let src_bytes = [64u8, 128, 192, 0].repeat(4 * 4);
+    context.queue().write_texture(
+        src.as_image_copy(),
+        &src_bytes,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(16),
+            rows_per_image: Some(4),
+        },
+        wgpu::Extent3d {
+            width: 4,
+            height: 4,
+            depth_or_array_layers: 1,
+        },
+    );
+    compositor.upsert_texture("video:clip:frame".into(), src, 4, 4);
+
+    // Register a declarative fragment shader mimicking panorama-direct:
+    // left half returns RGB with alpha=1, right half returns vec4f(0.0) (out-of-FOV).
+    let wgsl = r#"
+struct VertexOutput {
+    @builtin(position) position: vec4f,
+    @location(0) tex_coord: vec2f,
+}
+struct EffectUniforms {
+    resolution: vec2f,
+    time: f32,
+    _pad: f32,
+    params: array<vec4f, 4>,
+}
+@group(0) @binding(0) var input_tex: texture_2d<f32>;
+@group(0) @binding(1) var input_sam: sampler;
+@group(1) @binding(0) var<uniform> u: EffectUniforms;
+
+@fragment
+fn fragment_main(in: VertexOutput) -> @location(0) vec4f {
+    if (in.tex_coord.x > 0.5) {
+        return vec4f(0.0, 0.0, 0.0, 0.0);
+    }
+    let c = textureSampleLevel(input_tex, input_sam, in.tex_coord, 0.0);
+    return vec4f(c.rgb, 1.0);
+}
+"#;
+    let sig: effects::ShaderSignature = serde_json::from_value(serde_json::json!({
+        "id": "test-pano-direct",
+        "wgslSource": wgsl,
+        "stage": "fragment",
+        "bindings": [
+            { "group": 0, "binding": 0, "kind": "texture" },
+            { "group": 0, "binding": 1, "kind": "sampler" },
+            { "group": 1, "binding": 0, "kind": "uniform" }
+        ]
+    }))
+    .expect("shader signature");
+    compositor
+        .register_plugin_shader_program(&context, &sig)
+        .expect("register program");
+
+    let fast_frame: FrameDescriptor = serde_json::from_value(serde_json::json!({
+        "width": 4,
+        "height": 4,
+        "clear": { "color": [0.2, 0.4, 0.6, 1.0] },
+        "time": 0.0,
+        "items": [{
+            "type": "layer",
+            "textureId": "video:clip:frame",
+            "transform": {
+                "centerX": 2.0,
+                "centerY": 2.0,
+                "width": 4.0,
+                "height": 4.0,
+                "rotationDegrees": 0.0,
+                "flipX": false,
+                "flipY": false
+            },
+            "opacity": 1.0,
+            "blendMode": "normal",
+            "preTransformPasses": [{
+                "shader": "test-pano-direct",
+                "textures": [{ "group": 0, "binding": 0, "texture": { "kind": "frame-source" } }]
+            }]
+        }]
+    }))
+    .expect("fast frame");
+
+    // Same frame rendered via the general HDR path (triggered by an extra zero-opacity layer).
+    let ref_frame: FrameDescriptor = serde_json::from_value(serde_json::json!({
+        "width": 4,
+        "height": 4,
+        "clear": { "color": [0.2, 0.4, 0.6, 1.0] },
+        "time": 0.0,
+        "items": [
+            fast_frame.items[0].clone(),
+            {
+                "type": "layer",
+                "textureId": "video:clip:frame",
+                "transform": {
+                    "centerX": 2.0,
+                    "centerY": 2.0,
+                    "width": 4.0,
+                    "height": 4.0,
+                    "rotationDegrees": 0.0,
+                    "flipX": false,
+                    "flipY": false
+                },
+                "opacity": 0.0,
+                "blendMode": "normal"
+            }
+        ]
+    }))
+    .expect("reference frame");
+
+    let fast_target = context.create_render_texture(4, 4, "fast-target");
+    let ref_target = context.create_render_texture(4, 4, "ref-target");
+    let fast_cmds = compositor
+        .encode_frame_into_present_texture(&context, &fast_frame, &fast_target)
+        .expect("fast direct present encode");
+    context.queue().submit([fast_cmds]);
+    let ref_cmds = compositor
+        .encode_frame_into_texture(&context, &ref_frame, &ref_target)
+        .expect("ref encode");
+    context.queue().submit([ref_cmds]);
+
+    let fast_pixels = readback_target(&context, &fast_target, 4, 4);
+    let ref_pixels = readback_target(&context, &ref_target, 4, 4);
+    assert_eq!(fast_pixels, ref_pixels);
+    // Out-of-FOV right-half pixels must have alpha=255 (opaque black), matching force_opaque.
+    for row in 0..4 {
+        let right_pixel = &fast_pixels[(row * 4 + 3) * 4..(row * 4 + 4) * 4];
+        assert_eq!(right_pixel, [0, 0, 0, 255]);
+    }
+}

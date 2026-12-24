@@ -854,6 +854,7 @@ mod tests {
             analysis_luma_owners: Default::default(),
             planar_imports: Default::default(),
             export_targets: Vec::new(),
+            export_fence: None,
         };
         publications.drain(&mut runtime)?;
         // Next stereo capture must be admitted before rendering the current
