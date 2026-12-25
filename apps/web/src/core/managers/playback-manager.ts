@@ -596,6 +596,13 @@ export class PlaybackManager {
 				});
 				return;
 			}
+			const session = this.editor.getHeadlessSession();
+			if (
+				session &&
+				this.editor.renderer?.previewSurface.isAttaching(session)
+			) {
+				return;
+			}
 			await videoCache.warmUp({
 				mediaId: asset.id,
 				source: asset.source,
@@ -719,6 +726,15 @@ export class PlaybackManager {
 		// main-thread cache there builds a pipeline nothing consumes. Route by
 		// the same worker-surface session that owns preview rendering.
 		const workerSession = this.getWorkerDecodeClockSession();
+		const session = workerSession ? null : this.editor.getHeadlessSession();
+		if (
+			!workerSession &&
+			session &&
+			this.editor.renderer?.previewSurface.isAttaching(session)
+		) {
+			this.prewarmedElementIds.delete(next.id);
+			return;
+		}
 		try {
 			const warmed = workerSession
 				? await workerSession.warmUp({
