@@ -41,7 +41,7 @@ struct TextureStreamVtable {
     add_origin: unsafe extern "system" fn(*mut c_void, *const u16, i32) -> HRESULT,
     remove_origin: usize,
     add_start: unsafe extern "system" fn(*mut c_void, *mut c_void, *mut i64) -> HRESULT,
-    remove_start: unsafe extern "system" fn(*mut c_void, i64) -> HRESULT,
+    remove_start: usize,
     add_stopped: usize,
     remove_stopped: usize,
     create_texture: unsafe extern "system" fn(*mut c_void, u32, u32, *mut *mut c_void) -> HRESULT,
@@ -71,9 +71,7 @@ struct PreviewStream {
     processor: Option<StreamProcessor>,
     input_target: Option<(u32, u32, ID3D11Texture2D, gpu::wgpu::Texture)>,
     render_fence: Option<ID3D12Fence>,
-    last_fence_value: u64,
     textures: Vec<IUnknown>,
-    start_token: Option<i64>,
     _start_handler: IUnknown,
     _stream: IUnknown,
     _device: ID3D11Device,
@@ -84,7 +82,6 @@ struct PreviewStream {
     alive: Arc<AtomicBool>,
     pending_count: Arc<AtomicU32>,
     closing: bool,
-    stopped: bool,
 }
 
 struct PendingPresentation {
@@ -105,63 +102,16 @@ struct StreamProcessor {
     input: Option<(ID3D11Texture2D, ID3D11VideoProcessorInputView)>,
 }
 
-impl PreviewStream {
-    fn stop_browser_delivery(&mut self) {
-        let raw = Interface::as_raw(&self._stream);
-        if let Some(token) = self.start_token.take() {
-            // SAFETY: `self._stream` is live on its owning WebView UI thread and
-            // `token` was returned by `add_start` on this exact stream instance.
-            unsafe {
-                let vtable = &**(raw as *const *const TextureStreamVtable);
-                let _ = (vtable.remove_start)(raw, token);
-            }
-        }
-        if !self.stopped {
-            self.stopped = true;
-            // SAFETY: `self._stream` is live on its owning WebView UI thread;
-            // `stopped` ensures `TextureStream::Stop` executes at most once.
-            unsafe {
-                let vtable = &**(raw as *const *const TextureStreamVtable);
-                let _ = (vtable.stop)(raw);
-            }
-        }
-    }
-
-    fn wait_for_render_fence(&self) {
-        if self.last_fence_value == 0 {
-            return;
-        }
-        let Some(fence) = self.render_fence.as_ref() else {
-            return;
-        };
-        use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
-        use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
-        // SAFETY: `fence` is a live `ID3D12Fence` owned by this stream. Waiting
-        // before field destruction guarantees the host DX12 queue has finished
-        // rendering into `input_target` before `wgpu::Texture` and D3D11-on-12 drop.
-        unsafe {
-            let completed = fence.GetCompletedValue();
-            if completed == u64::MAX || completed >= self.last_fence_value {
-                return;
-            }
-            if let Ok(event) = CreateEventW(None, false, false, None) {
-                if fence
-                    .SetEventOnCompletion(self.last_fence_value, event)
-                    .is_ok()
-                {
-                    let _ = WaitForSingleObject(event, 2000) == WAIT_OBJECT_0;
-                }
-                let _ = CloseHandle(event);
-            }
-        }
-    }
-}
-
 impl Drop for PreviewStream {
     fn drop(&mut self) {
         self.alive.store(false, Ordering::Release);
-        self.stop_browser_delivery();
-        self.wait_for_render_fence();
+        let raw = Interface::as_raw(&self._stream);
+        // SAFETY: this owner retains the stream on its WebView UI thread.
+        // Stop retires browser delivery before releasing registered textures.
+        unsafe {
+            let vtable = &**(raw as *const *const TextureStreamVtable);
+            let _ = (vtable.stop)(raw);
+        }
     }
 }
 
@@ -496,7 +446,6 @@ pub(super) fn initialize(
     PREVIEW_STREAM.with(|probe| {
         *probe.borrow_mut() = Some(PreviewStream {
             textures: Vec::new(),
-            start_token: Some(event_token),
             _start_handler: handler,
             _stream: stream,
             _device: device,
@@ -508,13 +457,11 @@ pub(super) fn initialize(
             _presentation_device: presentation_device,
             input_target: None,
             render_fence: None,
-            last_fence_value: 0,
             pending: std::collections::VecDeque::with_capacity(3),
             completion_queries: Vec::with_capacity(3),
             alive: alive.clone(),
             pending_count: pending_count.clone(),
             closing: false,
-            stopped: false,
         })
     });
     start_completion_pump(window, alive, pending_count);
@@ -621,8 +568,13 @@ fn poll_stream(stream: &mut PreviewStream) -> Result<(), String> {
 
 fn retire_stream(mut stream: PreviewStream) {
     stream.closing = true;
-    // Stop browser delivery immediately, retaining active GPU writes until queries complete.
-    stream.stop_browser_delivery();
+    // SAFETY: called only on the owning WebView thread. Stop browser delivery
+    // immediately, but retain active GPU writes until queries complete.
+    unsafe {
+        let raw = Interface::as_raw(&stream._stream);
+        let vtable = &**(raw as *const *const TextureStreamVtable);
+        let _ = (vtable.stop)(raw);
+    }
     if stream.pending.is_empty() {
         drop(stream);
     } else {
@@ -691,24 +643,16 @@ pub(super) fn present_frame(
             let raw_stream = Interface::as_raw(&stream._stream);
             let vtable = &**(raw_stream as *const *const TextureStreamVtable);
             let mut raw_texture = std::ptr::null_mut();
-            let available_status = (vtable.available_texture)(raw_stream, &mut raw_texture);
-            let reused = available_status.0 == 0 && !raw_texture.is_null();
+            let reused = (vtable.available_texture)(raw_stream, &mut raw_texture).is_ok();
             if !reused {
-                raw_texture = std::ptr::null_mut();
                 if stream.textures.len() >= 3 { return Ok(serde_json::json!({"ready": false, "backpressure": true})); }
-                let create_status = (vtable.create_texture)(raw_stream, width, height, &mut raw_texture);
-                if create_status.0 != 0 {
-                    return Err(HRESULT(create_status.0).message());
-                }
+                (vtable.create_texture)(raw_stream, width, height, &mut raw_texture).ok().map_err(|e| e.to_string())?;
             }
             if raw_texture.is_null() { return Err("preview ring returned no texture".into()); }
             let texture = IUnknown::from_raw(raw_texture);
             let texture_vtable = &**(raw_texture as *const *const TextureVtable);
             let mut raw_resource = std::ptr::null_mut();
-            let resource_status = (texture_vtable.get_resource)(raw_texture, &mut raw_resource);
-            if resource_status.0 != 0 {
-                return Err(HRESULT(resource_status.0).message());
-            }
+            (texture_vtable.get_resource)(raw_texture, &mut raw_resource).ok().map_err(|e| e.to_string())?;
             if raw_resource.is_null() { return Err("preview slot returned no resource".into()); }
             let output: ID3D11Texture2D = windows::core::IUnknown::from_raw(raw_resource).cast().map_err(|e| e.to_string())?;
             // GetAvailableTexture can still expose an allocated slot until
@@ -824,7 +768,6 @@ pub(super) fn present_frame(
             hal.raw_queue()
                 .Signal(fence, sequence)
                 .map_err(|e| e.to_string())?;
-            stream.last_fence_value = sequence;
             unwrap_guard.return_with_fence(fence, sequence)?;
             let converted = stream
                 .processor
@@ -1275,201 +1218,6 @@ mod tests {
                 std::thread::yield_now();
             }
         }
-        Ok(())
-    }
-
-    #[test]
-    fn preview_stream_teardown_unregisters_start_stops_once_and_waits_for_render_fence(
-    ) -> Result<(), String> {
-        #[repr(C)]
-        struct FakeTextureStream {
-            vtable: &'static TextureStreamVtable,
-            refs: AtomicU32,
-            remove_start_calls: Arc<AtomicU32>,
-            removed_token: Arc<AtomicU64>,
-            stop_calls: Arc<AtomicU32>,
-        }
-        unsafe extern "system" fn fake_qi(
-            this: *mut c_void,
-            iid: *const GUID,
-            out: *mut *mut c_void,
-        ) -> HRESULT {
-            // SAFETY: test COM stub with valid GUID and out pointer.
-            unsafe {
-                if !iid.is_null() && !out.is_null() && *iid == IUnknown::IID {
-                    fake_add_ref(this);
-                    *out = this;
-                    HRESULT(0)
-                } else {
-                    HRESULT(0x80004002_u32 as i32)
-                }
-            }
-        }
-        unsafe extern "system" fn fake_add_ref(this: *mut c_void) -> u32 {
-            // SAFETY: `this` points to a live boxed `FakeTextureStream`.
-            unsafe { &*this.cast::<FakeTextureStream>() }
-                .refs
-                .fetch_add(1, Ordering::Relaxed)
-                + 1
-        }
-        unsafe extern "system" fn fake_release(this: *mut c_void) -> u32 {
-            // SAFETY: each COM release balances a prior reference to `FakeTextureStream`.
-            let left = unsafe { &*this.cast::<FakeTextureStream>() }
-                .refs
-                .fetch_sub(1, Ordering::AcqRel)
-                - 1;
-            if left == 0 {
-                // SAFETY: final reference owns the boxed `FakeTextureStream`.
-                drop(unsafe { Box::from_raw(this.cast::<FakeTextureStream>()) });
-            }
-            left
-        }
-        unsafe extern "system" fn fake_unused_origin(
-            _: *mut c_void,
-            _: *const u16,
-            _: i32,
-        ) -> HRESULT {
-            HRESULT(0)
-        }
-        unsafe extern "system" fn fake_unused_add_start(
-            _: *mut c_void,
-            _: *mut c_void,
-            _: *mut i64,
-        ) -> HRESULT {
-            HRESULT(0)
-        }
-        unsafe extern "system" fn fake_remove_start(this: *mut c_void, token: i64) -> HRESULT {
-            // SAFETY: `this` points to a live `FakeTextureStream`.
-            let stream = unsafe { &*this.cast::<FakeTextureStream>() };
-            stream.remove_start_calls.fetch_add(1, Ordering::AcqRel);
-            stream.removed_token.store(token as u64, Ordering::Release);
-            HRESULT(0)
-        }
-        unsafe extern "system" fn fake_unused_create(
-            _: *mut c_void,
-            _: u32,
-            _: u32,
-            _: *mut *mut c_void,
-        ) -> HRESULT {
-            HRESULT(0)
-        }
-        unsafe extern "system" fn fake_unused_avail(
-            _: *mut c_void,
-            _: *mut *mut c_void,
-        ) -> HRESULT {
-            HRESULT(1) // S_FALSE
-        }
-        unsafe extern "system" fn fake_unused_present(_: *mut c_void, _: *mut c_void) -> HRESULT {
-            HRESULT(0)
-        }
-        unsafe extern "system" fn fake_stop(this: *mut c_void) -> HRESULT {
-            // SAFETY: `this` points to a live `FakeTextureStream`.
-            unsafe { &*this.cast::<FakeTextureStream>() }
-                .stop_calls
-                .fetch_add(1, Ordering::AcqRel);
-            HRESULT(0)
-        }
-        static FAKE_STREAM_VTABLE: TextureStreamVtable = TextureStreamVtable {
-            base: IUnknown_Vtbl {
-                QueryInterface: fake_qi,
-                AddRef: fake_add_ref,
-                Release: fake_release,
-            },
-            get_id: 0,
-            add_origin: fake_unused_origin,
-            remove_origin: 0,
-            add_start: fake_unused_add_start,
-            remove_start: fake_remove_start,
-            add_stopped: 0,
-            remove_stopped: 0,
-            create_texture: fake_unused_create,
-            available_texture: fake_unused_avail,
-            close_texture: 0,
-            present_texture: fake_unused_present,
-            stop: fake_stop,
-        };
-
-        let context =
-            pollster::block_on(gpu::GpuContext::new_native()).map_err(|e| e.to_string())?;
-        let on12 = gpu::native_codec::WindowsOn12Device::new_with_dedicated_queue(&context)?;
-        let device = on12.device().clone();
-        // SAFETY: `context` owns a live DX12 device; fence is created on that device and
-        // signaled by a scoped helper thread to verify `PreviewStream::drop` waits on it.
-        let fence: ID3D12Fence = unsafe {
-            let hal = context
-                .device()
-                .as_hal::<gpu::wgpu::hal::dx12::Api>()
-                .ok_or("DX12 host required")?;
-            hal.raw_device()
-                .CreateFence(0, D3D12_FENCE_FLAG_NONE)
-                .map_err(|e| e.to_string())?
-        };
-        let remove_start_calls = Arc::new(AtomicU32::new(0));
-        let removed_token = Arc::new(AtomicU64::new(0));
-        let stop_calls = Arc::new(AtomicU32::new(0));
-        let raw_fake = Box::into_raw(Box::new(FakeTextureStream {
-            vtable: &FAKE_STREAM_VTABLE,
-            refs: AtomicU32::new(1),
-            remove_start_calls: remove_start_calls.clone(),
-            removed_token: removed_token.clone(),
-            stop_calls: stop_calls.clone(),
-        }));
-        // SAFETY: `raw_fake` has initial refcount 1 and valid `IUnknown` vtable prefix.
-        let stream_unknown = unsafe { IUnknown::from_raw(raw_fake.cast()) };
-        let started = Arc::new(AtomicBool::new(false));
-        let raw_handler = Box::into_raw(Box::new(StartHandler {
-            vtable: &START_VTABLE,
-            references: AtomicU32::new(1),
-            started: started.clone(),
-        }));
-        // SAFETY: `raw_handler` has initial refcount 1 and valid `IUnknown` vtable prefix.
-        let handler_unknown = unsafe { IUnknown::from_raw(raw_handler.cast()) };
-
-        let stream = PreviewStream {
-            pending: std::collections::VecDeque::new(),
-            completion_queries: Vec::new(),
-            processor: None,
-            input_target: None,
-            render_fence: Some(fence.clone()),
-            last_fence_value: 7,
-            textures: Vec::new(),
-            start_token: Some(42),
-            _start_handler: handler_unknown,
-            _stream: stream_unknown,
-            _device: device,
-            _presentation_device: on12,
-            stream_id: "test-stream".into(),
-            epoch: 1,
-            started,
-            alive: Arc::new(AtomicBool::new(true)),
-            pending_count: Arc::new(AtomicU32::new(0)),
-            closing: false,
-            stopped: false,
-        };
-
-        let signal_fence = fence.clone();
-        let signaler = std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(30));
-            // SAFETY: CPU-signaling test-owned `ID3D12Fence` unblocks `wait_for_render_fence`.
-            let _ = unsafe { signal_fence.Signal(7) };
-        });
-
-        retire_stream(stream);
-        // SAFETY: inspect completed value after `retire_stream` -> `Drop` returns.
-        let completed = unsafe { fence.GetCompletedValue() };
-        signaler.join().map_err(|_| "fence signaler panicked")?;
-
-        assert_eq!(remove_start_calls.load(Ordering::Acquire), 1);
-        assert_eq!(removed_token.load(Ordering::Acquire), 42);
-        assert_eq!(
-            stop_calls.load(Ordering::Acquire),
-            1,
-            "retire_stream + Drop must invoke TextureStream::Stop exactly once"
-        );
-        assert!(
-            completed >= 7,
-            "PreviewStream::drop must wait for render_fence before dropping GPU targets"
-        );
         Ok(())
     }
 }

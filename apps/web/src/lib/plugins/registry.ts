@@ -385,15 +385,8 @@ class FeatureRegistry {
 			const backend = provider.implementation as CodecBackendExtension;
 			const capabilities = await backend.capabilities();
 			if (isCurrent()) {
-				const currentDecode = this.codecBackends.getSnapshot().decode;
-				if (
-					currentDecode.selected !== backend.id ||
-					currentDecode.configured !== backend.id ||
-					currentDecode.terminalError !== null
-				) {
-					this.codecBackends.confirmDecodeSelection(backend.id, capabilities);
-					this.rebuildProviders();
-				}
+				this.codecBackends.confirmDecodeSelection(backend.id, capabilities);
+				this.rebuildProviders();
 			}
 			return;
 		}
@@ -408,102 +401,18 @@ class FeatureRegistry {
 	): Promise<boolean> {
 		if (operation === "decode" && this.providerLockSink) {
 			const router = this.codecBackends;
-			const current = router.getSnapshot().decode;
-			const previousSelected = current.selected;
-			const isSwitch =
-				previousSelected !== null && previousSelected !== preference;
-			const previous = isSwitch ? router.get(previousSelected) : undefined;
-			let transitionEpoch: number | undefined;
 			try {
-				const candidate = router.get(preference);
-				if (!candidate) {
-					throw new CodecBackendFailure({
-						code: "plugin-not-loaded",
-						recoverable: false,
-						platformDetail: `Codec backend "${preference}" is not registered`,
-					});
-				}
-				const capabilities = await candidate.capabilities();
-				if (!capabilities.decode.available) {
-					throw new CodecBackendFailure({
-						code: "native-media-unavailable",
-						recoverable: false,
-						platformDetail: `${preference} decode is unavailable`,
-					});
-				}
-				if (isSwitch) {
-					transitionEpoch = router.beginDecodeTransition(preference);
-					try {
-						await previous?.deactivate?.({
-							operation: "decode",
-							epoch: transitionEpoch,
-						});
-					} catch (error) {
-						if (router.isDecodeEpochCurrent(transitionEpoch)) {
-							router.reportDecodeSelectionFailure(preference, error);
-							this.rebuildProviders();
-						}
-						return false;
-					}
-					if (!router.isDecodeEpochCurrent(transitionEpoch)) {
-						return false;
-					}
-					this.rebuildProviders();
-				}
+				const capabilities = await router.get(preference)?.capabilities();
+				if (!capabilities?.decode.available)
+					throw new Error("decode backend is unavailable");
 				await this.providerLockSink({ preference });
-				if (
-					transitionEpoch !== undefined &&
-					!router.isDecodeEpochCurrent(transitionEpoch)
-				) {
-					return false;
-				}
-				const shouldActivate =
-					previousSelected !== preference || current.terminalError !== null;
-				if (shouldActivate) {
-					const activationEpoch =
-						transitionEpoch ?? router.getSnapshot().decode.epoch;
-					await candidate.activate?.({
-						operation: "decode",
-						epoch: activationEpoch,
-					});
-					if (
-						transitionEpoch !== undefined &&
-						!router.isDecodeEpochCurrent(transitionEpoch)
-					) {
-						await candidate.deactivate?.({
-							operation: "decode",
-							epoch: transitionEpoch,
-						});
-						return false;
-					}
-				}
 				const activeCapabilities =
-					(await candidate.capabilities()) ?? capabilities;
-				if (
-					transitionEpoch !== undefined &&
-					!router.isDecodeEpochCurrent(transitionEpoch)
-				) {
-					await candidate.deactivate?.({
-						operation: "decode",
-						epoch: transitionEpoch,
-					});
-					return false;
-				}
-				router.confirmDecodeSelection(
-					preference,
-					activeCapabilities,
-					transitionEpoch,
-				);
+					(await router.get(preference)?.capabilities()) ?? capabilities;
+				router.confirmDecodeSelection(preference, activeCapabilities);
 				this.rebuildProviders();
 				return true;
 			} catch (error) {
-				if (
-					transitionEpoch === undefined ||
-					router.isDecodeEpochCurrent(transitionEpoch)
-				) {
-					router.reportDecodeSelectionFailure(preference, error);
-					this.rebuildProviders();
-				}
+				router.reportDecodeSelectionFailure(preference, error);
 				return false;
 			}
 		}

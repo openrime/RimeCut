@@ -443,37 +443,11 @@ export class CodecBackendRouter {
 		}
 	}
 
-	/**
-	 * Enter the transitional `selected: null` state before an external decode
-	 * switch drains the outgoing backend and projects provider locks.
-	 */
-	beginDecodeTransition(preference: CodecBackendPreference): number {
-		const transitionEpoch = ++this.epoch;
-		this.states = {
-			...this.states,
-			decode: {
-				configured: preference,
-				selected: null,
-				epoch: transitionEpoch,
-				terminalError: null,
-				capabilities: null,
-			},
-		};
-		this.notify();
-		return transitionEpoch;
-	}
-
-	isDecodeEpochCurrent(epoch: number): boolean {
-		return this.isCurrent("decode", epoch);
-	}
-
 	/** Read model update after the authoritative Session transaction commits. */
 	confirmDecodeSelection(
 		preference: CodecBackendPreference,
 		capabilities: CodecCapabilities,
-		epoch?: number,
 	): void {
-		if (epoch !== undefined && !this.isCurrent("decode", epoch)) return;
 		this.states = {
 			...this.states,
 			decode: {
@@ -481,7 +455,7 @@ export class CodecBackendRouter {
 				selected: preference,
 				capabilities,
 				terminalError: null,
-				epoch: epoch ?? ++this.epoch,
+				epoch: ++this.epoch,
 			},
 		};
 		this.notify();
