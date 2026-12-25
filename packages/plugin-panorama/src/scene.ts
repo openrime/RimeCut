@@ -1,4 +1,4 @@
-import { sphereCameraMetrics } from "rimecut-wasm";
+import { clampSphereCamera, sphereCameraMetrics } from "rimecut-wasm";
 import type { DualLensCalibration } from "@rimecut/media-telemetry";
 import {
 	type PanoramaMode,
@@ -16,12 +16,56 @@ export interface PanoramaDescriptor {
 	roll: number;
 }
 
+export function clampPanoramaProjection<
+	T extends {
+		mode: PanoramaMode;
+		fov: number;
+		distortion: number;
+		avmDistance?: number;
+	},
+>(desc: T): T {
+	if (desc.mode === "little-planet") {
+		const [fov, distortion] = clampSphereCamera(desc.fov, desc.distortion);
+		return fov === desc.fov && distortion === desc.distortion
+			? desc
+			: { ...desc, fov, distortion };
+	}
+	if (desc.mode === "avm") {
+		if (!Number.isFinite(desc.fov)) {
+			throw new Error(
+				"Invalid panorama.fov: expected a finite number within 1–180.",
+			);
+		}
+		const fov = Math.min(180, Math.max(1, desc.fov));
+		const rawDistance = desc.avmDistance;
+		if (rawDistance !== undefined && !Number.isFinite(rawDistance)) {
+			throw new Error(
+				"Invalid panorama.avmDistance: expected a finite number within 1–8.",
+			);
+		}
+		const avmDistance =
+			rawDistance === undefined
+				? undefined
+				: Math.min(8, Math.max(1, rawDistance));
+		return fov === desc.fov && avmDistance === desc.avmDistance
+			? desc
+			: {
+					...desc,
+					fov,
+					...(avmDistance === undefined ? {} : { avmDistance }),
+				};
+	}
+	return desc;
+}
+
 export function readPanoramaFromParams({
 	params,
 	isPanoramic,
+	allowOutOfDomainSphere = false,
 }: {
 	params: Record<string, unknown>;
 	isPanoramic: boolean;
+	allowOutOfDomainSphere?: boolean;
 }): PanoramaDescriptor | undefined {
 	if (!isPanoramic) return undefined;
 	const mode =
@@ -73,26 +117,31 @@ export function readPanoramaFromParams({
 			);
 		}
 	}
-	if (mode === "little-planet")
-		sphereCameraMetrics(
-			Number(params["panorama.fov"] ?? defaults.fov),
-			Number(params["panorama.distortion"] ?? defaults.distortion),
-			1,
-		);
+	let resolvedFov =
+		typeof params["panorama.fov"] === "number"
+			? params["panorama.fov"]
+			: defaults.fov;
+	let resolvedDistortion =
+		typeof params["panorama.distortion"] === "number"
+			? params["panorama.distortion"]
+			: defaults.distortion;
+	if (mode === "little-planet") {
+		if (allowOutOfDomainSphere) {
+			[resolvedFov, resolvedDistortion] = clampSphereCamera(
+				resolvedFov,
+				resolvedDistortion,
+			);
+		}
+		sphereCameraMetrics(resolvedFov, resolvedDistortion, 1);
+	}
 	return {
 		mode,
-		fov:
-			typeof params["panorama.fov"] === "number"
-				? params["panorama.fov"]
-				: defaults.fov,
+		fov: resolvedFov,
 		avmDistance:
 			typeof params["panorama.avmDistance"] === "number"
 				? params["panorama.avmDistance"]
 				: defaults.avmDistance,
-		distortion:
-			typeof params["panorama.distortion"] === "number"
-				? params["panorama.distortion"]
-				: defaults.distortion,
+		distortion: resolvedDistortion,
 		pan:
 			typeof params["panorama.pan"] === "number"
 				? params["panorama.pan"]

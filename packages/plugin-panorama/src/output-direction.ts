@@ -2,7 +2,11 @@ import type { StabilizerService } from "@rimecut/api";
 import { getEffectivePanoramaCalibration } from "@rimecut/panorama-contract";
 import { outputCameraCoverage, outputViewDirection } from "rimecut-wasm";
 import { resolvePanoramaViewAdapter } from "./view-adapter";
-import { getStabilizationTargetBasis, readPanoramaFromParams } from "./scene";
+import {
+	clampPanoramaProjection,
+	getStabilizationTargetBasis,
+	readPanoramaFromParams,
+} from "./scene";
 import { resolvePanoramicMetadata } from "./detection";
 
 export interface PanoramaOutputDirection {
@@ -30,7 +34,12 @@ export function getPanoramaOutputDirection({
 	referenceSourceTimeUs?: number;
 }): PanoramaOutputDirection | null {
 	const adapter = resolvePanoramaViewAdapter(mediaAsset);
-	const desc = readPanoramaFromParams({ params, isPanoramic: true });
+	const rawDesc = readPanoramaFromParams({
+		params,
+		isPanoramic: true,
+		allowOutOfDomainSphere: true,
+	});
+	const desc = rawDesc ? clampPanoramaProjection(rawDesc) : undefined;
 	if (!adapter || !desc || typeof mediaAsset.id !== "string") return null;
 	const gyro = mediaAsset.gyro as { frameReadoutTime?: number } | undefined;
 	const sourceDevice = resolvePanoramicMetadata(mediaAsset)?.sourceDevice;

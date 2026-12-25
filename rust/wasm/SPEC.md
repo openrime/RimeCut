@@ -25,7 +25,7 @@ Entry camelCase JS names are consumer contracts; builds generate bindings, and p
 
 ## Output-Camera Bindings
 
-`src/compositor.rs` exports Public compositor geometry as `outputCameraDirection`, `outputCameraPoint`, `outputCameraCoverage`, `sphereCameraMetrics` and `zoomSphereCamera`. Spherical input is H/e and actual output aspect; V is only internally derived. See output-camera contract (historical design archived separately) for metrics layout, operational intervals and reversible paths.
+`src/compositor.rs` exports Public compositor geometry as `outputCameraDirection`, `outputCameraPoint`, `outputCameraCoverage`, `sphereCameraMetrics`, `clampSphereCamera` and `zoomSphereCamera`. Spherical input is H/e and actual output aspect; V is only internally derived. See output-camera contract (historical design archived separately) for metrics layout, operational intervals and reversible paths.
 
 The old `outputCameraImageScale` and `retuneMovementFov` are removed; hosts, Workers, Providers and test adapters must switch together to the same rebuilt bindings, without hand-editing generated files. Autozoom explicitly accepts/returns an interaction anchor; rendering consumes only authored H/e.
 

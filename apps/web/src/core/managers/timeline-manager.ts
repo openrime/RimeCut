@@ -1,5 +1,5 @@
 import { applyElementUpdate } from "@/lib/timeline/update-pipeline";
-import { zoomSphereCamera } from "rimecut-wasm";
+import { clampSphereCamera, zoomSphereCamera } from "rimecut-wasm";
 import { RETIME_SPEED_PATH } from "@/lib/animation/retime-channel";
 import type { EditorCore } from "@/core";
 import type {
@@ -61,6 +61,7 @@ import {
 	buildMaskParamUpdates,
 } from "@/lib/animation/mask-param-channel";
 import {
+	getElementKeyframes,
 	getKeyframeAtTime,
 	getKeyframeById,
 	hasKeyframesForPath,
@@ -300,6 +301,7 @@ export class TimelineManager {
 		const projectId = project.metadata.id;
 		const aspect =
 			project.settings.canvasSize.width / project.settings.canvasSize.height;
+		const [clampedFov, clampedDistortion] = clampSphereCamera(fov, distortion);
 		const cached = this.panoramaZoomAnchors.get(elementId);
 		const anchor =
 			cached?.projectId === projectId &&
@@ -308,8 +310,8 @@ export class TimelineManager {
 				? cached.anchor
 				: undefined;
 		const next = zoomSphereCamera(
-			fov,
-			distortion,
+			clampedFov,
+			clampedDistortion,
 			aspect,
 			delta,
 			anchor?.[0],
@@ -3089,6 +3091,131 @@ export class TimelineManager {
 		});
 	}
 
+	private expandCoupledPanoramaLensIntents(
+		scene: TScene,
+		intents: readonly AnimationIntent[],
+	): AnimationIntent[] {
+		const lensPairs = new Map<
+			string,
+			{
+				fov?: Extract<
+					AnimationIntent,
+					{ kind: "animation"; action: "property-value" }
+				>;
+				distortion?: Extract<
+					AnimationIntent,
+					{ kind: "animation"; action: "property-value" }
+				>;
+			}
+		>();
+		for (const intent of intents) {
+			if (intent.kind !== "animation" || intent.action !== "property-value")
+				continue;
+			if (
+				intent.propertyPath !== "panorama.fov" &&
+				intent.propertyPath !== "panorama.distortion"
+			)
+				continue;
+			const key = `${intent.trackId}\u0000${intent.elementId}`;
+			const entry = lensPairs.get(key) ?? {};
+			if (intent.propertyPath === "panorama.fov") entry.fov = intent;
+			else entry.distortion = intent;
+			lensPairs.set(key, entry);
+		}
+
+		const replacements = new Map<AnimationIntent, AnimationIntent[]>();
+		for (const pair of lensPairs.values()) {
+			if (!pair.fov || !pair.distortion) continue;
+			const { trackId, elementId } = pair.fov;
+			const track = findTrackInSceneTracks({ tracks: scene.tracks, trackId });
+			const element = track?.elements.find(({ id }) => id === elementId);
+			if (
+				!element ||
+				!("params" in element) ||
+				!element.params ||
+				typeof element.params !== "object"
+			)
+				continue;
+			const mode = element.params["panorama.mode"] ?? "little-planet";
+			if (mode !== "little-planet") continue;
+
+			const hasFovKeys = hasKeyframesForPath({
+				animations: element.animations,
+				propertyPath: "panorama.fov",
+			});
+			const hasDistortionKeys = hasKeyframesForPath({
+				animations: element.animations,
+				propertyPath: "panorama.distortion",
+			});
+			if (hasFovKeys === hasDistortionKeys) continue;
+
+			const keyedPath = hasFovKeys ? "panorama.fov" : "panorama.distortion";
+			const unkeyedPath = hasFovKeys ? "panorama.distortion" : "panorama.fov";
+			const unkeyedIntent = hasFovKeys ? pair.distortion : pair.fov;
+			if (
+				"movements" in element &&
+				element.movements?.some(
+					(range) =>
+						Object.hasOwn(range.channels, keyedPath) ||
+						Object.hasOwn(range.channels, unkeyedPath),
+				)
+			)
+				continue;
+
+			const localTime = Math.round(
+				unkeyedIntent.capturedTime - element.startTime,
+			);
+			if (
+				!Number.isSafeInteger(localTime) ||
+				localTime < 0 ||
+				localTime > element.duration
+			)
+				continue;
+
+			const anchorKeys = getElementKeyframes({
+				animations: element.animations,
+				element,
+			}).filter((kf) => kf.propertyPath === keyedPath);
+			const defaultBase =
+				unkeyedPath === "panorama.fov" ? 142.39687295379153 : 0.6;
+			const rawBase = element.params[unkeyedPath];
+			const baseValue =
+				typeof rawBase === "number" && Number.isFinite(rawBase)
+					? rawBase
+					: defaultBase;
+
+			const expanded: AnimationIntent[] = anchorKeys
+				.filter((kf) => kf.time !== localTime)
+				.map((kf) => ({
+					kind: "animation" as const,
+					action: "upsert" as const,
+					trackId,
+					elementId,
+					propertyPath: unkeyedPath,
+					time: kf.time,
+					value: baseValue,
+					keyframeId: generateUUID(),
+					...(kf.interpolation ? { interpolation: kf.interpolation } : {}),
+					precision: "continuous" as const,
+				}));
+			expanded.push({
+				kind: "animation" as const,
+				action: "upsert" as const,
+				trackId,
+				elementId,
+				propertyPath: unkeyedPath,
+				time: localTime,
+				value: unkeyedIntent.value,
+				keyframeId: unkeyedIntent.keyframeId ?? generateUUID(),
+				precision: "continuous" as const,
+			});
+			replacements.set(unkeyedIntent, expanded);
+		}
+
+		if (replacements.size === 0) return [...intents];
+		return intents.flatMap((intent) => replacements.get(intent) ?? [intent]);
+	}
+
 	async editAnimationIntents({
 		edits,
 		pushHistory = true,
@@ -3127,7 +3254,8 @@ export class TimelineManager {
 			return structuredClone(intent);
 		});
 		await this.runEffectMutation(undefined, async (scene, adapter) => {
-			const operations = requested.map((intent) =>
+			const expanded = this.expandCoupledPanoramaLensIntents(scene, requested);
+			const operations = expanded.map((intent) =>
 				this.buildAnimationIntentOperation(scene, intent),
 			);
 			const command: TimelineEditCommand = {

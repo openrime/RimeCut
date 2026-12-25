@@ -188,6 +188,13 @@ pub fn sphere_camera_metrics(fov: f64, distortion: f64, aspect: f64) -> Result<V
         .map_err(JsValue::from_str)
 }
 
+#[wasm_bindgen(js_name = clampSphereCamera)]
+pub fn clamp_sphere_camera(fov: f64, distortion: f64) -> Result<Vec<f64>, JsValue> {
+    ::compositor::output_camera::clamp_sphere_horizontal(fov, distortion)
+        .map(|v| v.to_vec())
+        .map_err(JsValue::from_str)
+}
+
 /// Empty result means this calibration must retain its original seam.
 #[wasm_bindgen(js_name = panoramaOpticalSeamNormal)]
 pub fn panorama_optical_seam_normal(packed: &[f64]) -> Vec<f64> {

@@ -895,4 +895,114 @@ describe("panorama pose commit through Session", () => {
 			await f.dispose();
 		}
 	});
+
+	test("coupled spherical zoom pairs distortion keyframes when only FOV is keyframed and preserves >720° rotation", async () => {
+		const { readPanoramaFromParams } = await import(
+			"@rimecut/plugin-panorama/runtime"
+		);
+		const { sphereCameraMetrics } = await import("rimecut-wasm");
+		const { resolveMovementParam } = await import("@/lib/movement/evaluator");
+		const f = await openFixture();
+		try {
+			// Author an initial FOV keyframe at t=0 (142.4°, base distortion 0.6) without keyframing distortion.
+			await f.editor.timeline.upsertKeyframes({
+				keyframes: [
+					{
+						trackId: target.trackId,
+						elementId: target.elementId,
+						propertyPath: "panorama.fov",
+						time: time(0),
+						value: 142.39687295379153,
+					},
+				],
+			});
+			// Zoom out to Little Planet at PLAYHEAD_TICKS (coupled fov + distortion batch, as sent by wheel/zoom buttons).
+			await f.editor.timeline.editAnimationIntents({
+				edits: [
+					{
+						kind: "animation",
+						action: "property-value",
+						trackId: target.trackId,
+						elementId: target.elementId,
+						propertyPath: "panorama.fov",
+						capturedTime: PLAYHEAD_TICKS,
+						value: 311.26221411633003,
+						precision: "continuous",
+					},
+					{
+						kind: "animation",
+						action: "property-value",
+						trackId: target.trackId,
+						elementId: target.elementId,
+						propertyPath: "panorama.distortion",
+						capturedTime: PLAYHEAD_TICKS,
+						value: 1,
+						precision: "continuous",
+					},
+				],
+			});
+			// Add >720° pan keyframes across the clip.
+			await f.editor.timeline.upsertKeyframes({
+				keyframes: [
+					{
+						trackId: target.trackId,
+						elementId: target.elementId,
+						propertyPath: "panorama.pan",
+						time: time(0),
+						value: 0,
+					},
+					{
+						trackId: target.trackId,
+						elementId: target.elementId,
+						propertyPath: "panorama.pan",
+						time: time(PLAYHEAD_TICKS),
+						value: 960,
+					},
+				],
+			});
+
+			const applied = f.active().tracks.main.elements[0];
+			// Static params remain a valid spherical pair on disk for project reopen.
+			expect(() =>
+				readPanoramaFromParams({
+					params: applied.params,
+					isPanoramic: true,
+				}),
+			).not.toThrow();
+
+			// Every interpolated sample across the zoom + >720° pan remains inside the reachable sphere domain.
+			const animations = applied.animations as
+				| Record<string, unknown>
+				| undefined;
+			for (let step = 0; step <= 10; step++) {
+				const tick = Math.round((PLAYHEAD_TICKS * step) / 10);
+				const fov = resolveMovementParam({
+					animations,
+					propertyPath: "panorama.fov",
+					localTime: tick,
+					fallbackValue: Number(
+						applied.params["panorama.fov"] ?? 142.39687295379153,
+					),
+				});
+				const distortion = resolveMovementParam({
+					animations,
+					propertyPath: "panorama.distortion",
+					localTime: tick,
+					fallbackValue: Number(applied.params["panorama.distortion"] ?? 0.6),
+				});
+				const pan = resolveMovementParam({
+					animations,
+					propertyPath: "panorama.pan",
+					localTime: tick,
+					fallbackValue: 0,
+				});
+				expect(() =>
+					sphereCameraMetrics(fov, distortion, 16 / 9),
+				).not.toThrow();
+				if (step === 10) expect(pan).toBeCloseTo(960, 8);
+			}
+		} finally {
+			await f.dispose();
+		}
+	});
 });

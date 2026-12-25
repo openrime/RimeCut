@@ -329,6 +329,7 @@ function useCameraControls(enabled: boolean) {
 			const cameraDefaults = readPanoramaFromParams({
 				params,
 				isPanoramic: true,
+				allowOutOfDomainSphere: true,
 			});
 			for (const axis of axes) {
 				const initial = from[axis];

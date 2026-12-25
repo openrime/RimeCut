@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { sphereCameraMetrics } from "rimecut-wasm";
+import { clampSphereCamera, sphereCameraMetrics } from "rimecut-wasm";
 import type { MovementRange } from "@rimecut/api";
 import type { VideoElement } from "@/lib/timeline";
 import {
@@ -110,11 +110,10 @@ function MovementSettingsForm({
 				propertyPath: "panorama.distortion",
 				localTime: at,
 			}) ?? Number(element.params?.["panorama.distortion"] ?? 0.6);
-		const metrics = sphereCameraMetrics(
-			current ?? Number(element.params?.["panorama.fov"] ?? 142.39687295379153),
-			e,
-			aspect,
-		);
+		const rawFov =
+			current ?? Number(element.params?.["panorama.fov"] ?? 142.39687295379153);
+		const [clampedFov, clampedE] = clampSphereCamera(rawFov, e);
+		const metrics = sphereCameraMetrics(clampedFov, clampedE, aspect);
 		return [metrics[1], metrics[2]];
 	};
 	const startLimits = endpointLimits(range.startTime, initialFov);

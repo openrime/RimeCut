@@ -83,6 +83,8 @@ const wasmStub = () => ({
 	sphereCameraMetrics: (
 		...args: Parameters<typeof CoreWasm.sphereCameraMetrics>
 	) => getMovementWasm().sphereCameraMetrics(...args),
+	clampSphereCamera: (...args: Parameters<typeof CoreWasm.clampSphereCamera>) =>
+		getMovementWasm().clampSphereCamera(...args),
 	zoomSphereCamera: (...args: Parameters<typeof CoreWasm.zoomSphereCamera>) =>
 		getMovementWasm().zoomSphereCamera(...args),
 	bundledTextFontBytes: () => getMovementWasm().bundledTextFontBytes(),

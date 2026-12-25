@@ -37,7 +37,10 @@ import {
 	resolveMovementParam,
 	resolveMovementDiscreteParam,
 } from "@/lib/movement/evaluator";
-import { readPanoramaFromParams } from "@rimecut/plugin-panorama/runtime";
+import {
+	clampPanoramaProjection,
+	readPanoramaFromParams,
+} from "@rimecut/plugin-panorama/runtime";
 import type { TrackerUpdate, TrackerSeed } from "@rimecut/tracking-contract";
 import {
 	resolveNormalTrackingFrameSize,
@@ -510,6 +513,7 @@ export function TrackingHandles() {
 		const defaults = readPanoramaFromParams({
 			params: { ...params, "panorama.mode": mode },
 			isPanoramic: true,
+			allowOutOfDomainSphere: true,
 		});
 		if (!defaults) return null;
 		const animations = activeElement.animations as
@@ -533,14 +537,23 @@ export function TrackingHandles() {
 				? resolved
 				: paramValue;
 		};
-		return {
-			mode,
+		const clamped = clampPanoramaProjection({
+			mode:
+				mode === "little-planet" || mode === "erp" || mode === "avm"
+					? mode
+					: defaults.mode,
 			fov: readNumber("fov", defaults.fov),
 			distortion: readNumber("distortion", defaults.distortion),
+			avmDistance: readNumber("avmDistance", defaults.avmDistance),
+		});
+		return {
+			mode,
+			fov: clamped.fov,
+			distortion: clamped.distortion,
 			pan: readNumber("pan", defaults.pan),
 			tilt: readNumber("tilt", defaults.tilt),
 			roll: readNumber("roll", defaults.roll),
-			avmDistance: readNumber("avmDistance", defaults.avmDistance),
+			avmDistance: clamped.avmDistance ?? defaults.avmDistance,
 			aspect: canvasSize.width / canvasSize.height,
 			sourceModel: panoramaSourceModel ?? "equirectangular",
 		};

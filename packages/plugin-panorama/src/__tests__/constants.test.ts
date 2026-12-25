@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { outputCameraCoverage, sphereCameraMetrics } from "rimecut-wasm";
 import { PANORAMA_PRESETS } from "../constants";
-import { readPanoramaFromParams } from "../scene";
+import { clampPanoramaProjection, readPanoramaFromParams } from "../scene";
 
 test("authored horizontal FOV remains fixed across aspect and distortion", () => {
 	for (const aspect of [9 / 16, 1, 16 / 9])
@@ -53,5 +53,49 @@ test("four lens defaults reproduce measured DJI V/e at the calibration aspect", 
 		expect(camera.distortion).toBe(e);
 		expect(sphereCameraMetrics(camera.fov, e, 16 / 9)[0]).toBeCloseTo(v, 8);
 		expect(Math.abs(camera.fov - h)).toBeLessThan(0.051);
+	}
+});
+
+test("runtime projection clamping recovers single-channel FOV keyframes and >720° rotation without relaxing invalid types", () => {
+	const recovered = readPanoramaFromParams({
+		params: {
+			"panorama.mode": "little-planet",
+			"panorama.fov": 311.26221411633003,
+			"panorama.distortion": 0,
+			"panorama.pan": 1080,
+			"panorama.tilt": -725,
+			"panorama.roll": 720,
+		},
+		isPanoramic: true,
+		allowOutOfDomainSphere: true,
+	});
+	expect(recovered?.fov).toBeCloseTo(311.26221411633003, 8);
+	expect(recovered?.distortion).toBeGreaterThan(0.9);
+	expect(recovered?.pan).toBe(1080);
+
+	const clamped = clampPanoramaProjection({
+		mode: "little-planet",
+		fov: 375,
+		distortion: 0,
+	});
+	expect(clamped.fov).toBe(359);
+	expect(clamped.distortion).toBe(1);
+	expect(() =>
+		sphereCameraMetrics(clamped.fov, clamped.distortion, 16 / 9),
+	).not.toThrow();
+
+	// Invalid types, NaN, and out-of-bounds static parameters remain rejected.
+	for (const bad of [
+		{ "panorama.fov": NaN, "panorama.distortion": 0.5 },
+		{ "panorama.fov": 360, "panorama.distortion": 1 },
+		{ "panorama.fov": 120, "panorama.distortion": -0.1 },
+	]) {
+		expect(() =>
+			readPanoramaFromParams({
+				params: bad,
+				isPanoramic: true,
+				allowOutOfDomainSphere: true,
+			}),
+		).toThrow();
 	}
 });

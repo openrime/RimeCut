@@ -1,5 +1,6 @@
 use compositor::output_camera::{
-    UnifiedSphereCamera, sphere_camera_metrics, sphere_from_horizontal, zoom_sphere_horizontal,
+    UnifiedSphereCamera, clamp_sphere_horizontal, sphere_camera_metrics, sphere_from_horizontal,
+    zoom_sphere_horizontal,
 };
 
 fn h(angle: f64, e: f64) -> f64 {
@@ -180,6 +181,49 @@ fn reveal_retreat_h_e_curves_are_valid_for_all_frames_and_output_aspects() {
                 1.0 - 0.4 * t,
             );
             assert!(sphere_from_horizontal(fov, e, aspect).is_ok());
+        }
+    }
+}
+
+#[test]
+fn clamp_sphere_horizontal_preserves_valid_cameras_and_recovers_out_of_domain_keyframes() {
+    // Reject non-finite values.
+    assert!(clamp_sphere_horizontal(f64::NAN, 0.5).is_err());
+    assert!(clamp_sphere_horizontal(120.0, f64::INFINITY).is_err());
+
+    // Valid cameras are returned bit-for-bit unchanged.
+    for (fov, e) in [
+        (1.0, 0.0),
+        (142.39687295379153, 0.6),
+        (158.92128505387845, 0.5),
+        (131.45258319794377, 0.2),
+        (311.26221411633003, 1.0),
+        (359.0, 1.0),
+    ] {
+        let clamped = clamp_sphere_horizontal(fov, e).unwrap();
+        assert_eq!(clamped[0].to_bits(), fov.to_bits());
+        assert_eq!(clamped[1].to_bits(), e.to_bits());
+    }
+
+    // Out-of-domain animated pairs (e.g. little-planet HFOV with zero/low static
+    // distortion, linear interpolation across cos(H/2)+e <= 0, or bezier overshoot)
+    // preserve the clamped HFOV and project cleanly across output aspects.
+    for aspect in [9.0 / 16.0, 3.0 / 4.0, 1.0, 16.0 / 9.0, 2.0] {
+        for (fov, e) in [
+            (311.26221411633003, 0.0),
+            (311.26221411633003, 0.6),
+            (326.2, 0.9),
+            (359.0, 0.0),
+            (380.0, 0.2),
+            (-15.0, -0.3),
+            (0.2, 1.2),
+            (250.0, 0.1),
+        ] {
+            let [clamped_fov, clamped_e] = clamp_sphere_horizontal(fov, e).unwrap();
+            assert!((clamped_fov - fov.clamp(1.0, 359.0)).abs() < 1e-12);
+            let lens = sphere_from_horizontal(clamped_fov, clamped_e, aspect).unwrap();
+            assert!((lens.coverage().unwrap()[0] - clamped_fov).abs() < 1e-7);
+            assert!(sphere_camera_metrics(clamped_fov, clamped_e, aspect).is_ok());
         }
     }
 }

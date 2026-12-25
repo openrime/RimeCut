@@ -24,6 +24,7 @@ export {
 	type PanoramicProjection,
 } from "./detection";
 export {
+	clampPanoramaProjection,
 	getStabilizationTargetBasis,
 	readPanoramaFromParams,
 	type PanoramaDescriptor,

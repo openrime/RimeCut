@@ -29,6 +29,7 @@ import { panoramaMovementPresets } from "./movement-presets";
 import { PanoramicBadge } from "./panorama-badge";
 import {
 	type PanoramaDescriptor,
+	clampPanoramaProjection,
 	getStabilizationTargetBasis,
 	readPanoramaFromParams,
 } from "./scene";
@@ -520,6 +521,7 @@ const panoramaFeature: RimeCutFeatureModule = {
 					const staticDesc = readPanoramaFromParams({
 						params: ctx.params,
 						isPanoramic: true,
+						allowOutOfDomainSphere: true,
 					});
 					if (
 						host &&
@@ -670,6 +672,39 @@ const panoramaFeature: RimeCutFeatureModule = {
 							mode === "little-planet" || mode === "erp" || mode === "avm"
 								? mode
 								: staticDesc.mode;
+						const evaluatedProjection = clampPanoramaProjection({
+							mode: projectionMode,
+							fov: resolveParam(
+								"panorama.fov",
+								ctx.elementLocalTime,
+								staticDesc.fov,
+							),
+							avmDistance: resolveParam(
+								"panorama.avmDistance",
+								ctx.elementLocalTime,
+								staticDesc.avmDistance,
+							),
+							distortion: resolveParam(
+								"panorama.distortion",
+								ctx.elementLocalTime,
+								staticDesc.distortion,
+							),
+							pan: resolveParam(
+								"panorama.pan",
+								ctx.elementLocalTime,
+								staticDesc.pan,
+							),
+							tilt: resolveParam(
+								"panorama.tilt",
+								ctx.elementLocalTime,
+								staticDesc.tilt,
+							),
+							roll: resolveParam(
+								"panorama.roll",
+								ctx.elementLocalTime,
+								staticDesc.roll,
+							),
+						});
 						frame = {
 							instanceKey: ctx.instanceKey,
 							previewSessionId: ctx.previewSessionId,
@@ -688,37 +723,7 @@ const panoramaFeature: RimeCutFeatureModule = {
 							auxTextureHeight,
 							rearPtsUs,
 							projection: {
-								mode: projectionMode,
-								fov: resolveParam(
-									"panorama.fov",
-									ctx.elementLocalTime,
-									staticDesc.fov,
-								),
-								avmDistance: resolveParam(
-									"panorama.avmDistance",
-									ctx.elementLocalTime,
-									staticDesc.avmDistance,
-								),
-								distortion: resolveParam(
-									"panorama.distortion",
-									ctx.elementLocalTime,
-									staticDesc.distortion,
-								),
-								pan: resolveParam(
-									"panorama.pan",
-									ctx.elementLocalTime,
-									staticDesc.pan,
-								),
-								tilt: resolveParam(
-									"panorama.tilt",
-									ctx.elementLocalTime,
-									staticDesc.tilt,
-								),
-								roll: resolveParam(
-									"panorama.roll",
-									ctx.elementLocalTime,
-									staticDesc.roll,
-								),
+								...evaluatedProjection,
 								stabilizationQuaternion: stabCorrection,
 								rollingShutterCorrections: rsCorrections,
 								rollingShutterAxis: directionCode >= 2 ? 1 : 0,
@@ -914,6 +919,7 @@ const panoramaFeature: RimeCutFeatureModule = {
 					const staticDesc = readPanoramaFromParams({
 						params: ctx.params,
 						isPanoramic: true,
+						allowOutOfDomainSphere: true,
 					});
 					if (!staticDesc) return {};
 					const assetId = ctx.mediaAsset.id as string | undefined;
@@ -979,7 +985,7 @@ const panoramaFeature: RimeCutFeatureModule = {
 								`Unsupported panorama projection: ${String(mode)}`,
 							);
 						}
-						const desc: PanoramaDescriptor = {
+						const desc: PanoramaDescriptor = clampPanoramaProjection({
 							mode,
 							fov: ctx.resolveParam(
 								"panorama.fov",
@@ -1011,7 +1017,7 @@ const panoramaFeature: RimeCutFeatureModule = {
 								elementLocalTime,
 								staticDesc.roll,
 							),
-						};
+						});
 						// A 60fps project can present one 30fps source frame twice. Gyro/RS
 						// calibration belongs to the decoded sample, not the output tick.
 						const timestampUs = Math.round(sourcePtsUs);
