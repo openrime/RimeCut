@@ -4,6 +4,16 @@ export type ProjectCodecMedia = {
 	readonly metadata?: Readonly<Record<string, unknown>>;
 };
 
+export type ProresDecodeOverrideReason =
+	| "prores-requires-web"
+	| "prores-requires-native";
+
+export interface ProjectDecodeSelectionResolution {
+	readonly hasProres: boolean;
+	readonly preference: CodecBackendPreference;
+	readonly overrideReason: ProresDecodeOverrideReason | null;
+}
+
 /** A project uses one complete codec/GPU pair for every timeline clip. */
 export function projectDecodePreference({
 	platform,
@@ -34,4 +44,39 @@ export function projectDecodePreferenceForMedia({
 		media: media.map((item) => ({ metadata: { videoCodec: item.videoCodec } })),
 		configured,
 	});
+}
+
+export function resolveProjectDecodeSelection({
+	platform,
+	media,
+	requested,
+}: {
+	platform: RimeCutPlatform;
+	media: readonly { readonly videoCodec?: string }[];
+	requested: CodecBackendPreference;
+}): ProjectDecodeSelectionResolution {
+	const hasProres = media.some((item) => item.videoCodec === "prores");
+	if (!hasProres) {
+		return {
+			hasProres: false,
+			preference: requested,
+			overrideReason: null,
+		};
+	}
+	const preference = projectDecodePreferenceForMedia({
+		platform,
+		media,
+		configured: requested,
+	});
+	const overrideReason =
+		preference === requested
+			? null
+			: preference === "web"
+				? "prores-requires-web"
+				: "prores-requires-native";
+	return {
+		hasProres: true,
+		preference,
+		overrideReason,
+	};
 }

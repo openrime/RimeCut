@@ -356,7 +356,11 @@
 				"no": "no",
 				"retry": "Retry",
 				"fallback_count": "Automatic fallback count: {count}",
-				"save_diagnostics": "Save sanitized diagnostics"
+				"save_diagnostics": "Save sanitized diagnostics",
+				"prores_web_locked_title": "Kan decodering niet naar Native schakelen",
+				"prores_web_locked_description": "Projectmedia bevat ProRes-video die op dit platform niet door native decodering wordt ondersteund. WebCodecs blijft actief.",
+				"prores_native_locked_title": "Kan decodering niet naar WebCodecs schakelen",
+				"prores_native_locked_description": "Projectmedia bevat ProRes-video, die op Apple-platforms de uniforme native decodeerpijplijn gebruikt."
 			},
 			"providers": {
 				"none": "No capability providers are registered.",

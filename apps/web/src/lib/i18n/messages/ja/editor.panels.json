@@ -356,7 +356,11 @@
 				"no": "no",
 				"retry": "Retry",
 				"fallback_count": "Automatic fallback count: {count}",
-				"save_diagnostics": "Save sanitized diagnostics"
+				"save_diagnostics": "Save sanitized diagnostics",
+				"prores_web_locked_title": "ネイティブデコードに切り替えられません",
+				"prores_web_locked_description": "プロジェクト素材に ProRes 動画が含まれており、このプラットフォームのネイティブデコードは ProRes に対応していないため、WebCodecs を維持します。",
+				"prores_native_locked_title": "WebCodecs デコードに切り替えられません",
+				"prores_native_locked_description": "プロジェクト素材に ProRes 動画が含まれているため、Apple プラットフォームではネイティブデコードパイプラインを維持します。"
 			},
 			"providers": {
 				"none": "No capability providers are registered.",

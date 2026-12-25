@@ -356,7 +356,11 @@
 				"no": "no",
 				"retry": "Retry",
 				"fallback_count": "Automatic fallback count: {count}",
-				"save_diagnostics": "Save sanitized diagnostics"
+				"save_diagnostics": "Save sanitized diagnostics",
+				"prores_web_locked_title": "Impossibile passare la decodifica a Nativo",
+				"prores_web_locked_description": "Le risorse del progetto contengono video ProRes non supportati dalla decodifica nativa su questa piattaforma. WebCodecs rimane attivo.",
+				"prores_native_locked_title": "Impossibile passare la decodifica a WebCodecs",
+				"prores_native_locked_description": "Le risorse del progetto contengono video ProRes, che utilizzano la pipeline di decodifica nativa unificata sulle piattaforme Apple."
 			},
 			"providers": {
 				"none": "No capability providers are registered.",
