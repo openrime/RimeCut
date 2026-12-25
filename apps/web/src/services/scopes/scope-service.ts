@@ -6,6 +6,16 @@ import type {
 	ScopeWorkerSource,
 } from "./types";
 
+function isSessionDisposedError(error: unknown): boolean {
+	if (error instanceof Error && error.message === "session-disposed") {
+		return true;
+	}
+	if (typeof error === "object" && error !== null && "code" in error) {
+		return (error as { code?: unknown }).code === "session-disposed";
+	}
+	return false;
+}
+
 /** Main owns UI configuration and bitmap presentation, never pixel analysis. */
 export class ScopeService {
 	private source: ScopeWorkerSource | null = null;
@@ -33,17 +43,36 @@ export class ScopeService {
 
 	setWorkerSource(source: ScopeWorkerSource | null): void {
 		if (source === this.source) return;
-		this.configure(false);
+		const previousSource = this.source;
+		const previousGeneration = this.generation;
 		this.clearPending();
-		this.subscription?.unsubscribe();
-		this.source = source;
+		try {
+			this.subscription?.unsubscribe();
+		} catch (error) {
+			if (!isSessionDisposedError(error)) {
+				console.warn("[scopes] Worker unsubscribe failed", error);
+			}
+		}
+		this.subscription = null;
+		this.source = null;
 		this.resourceEpoch = -1;
 		this.generation++;
 		this.lastSequence = 0;
-		this.subscription =
-			source?.subscribeScopeFrames((frame) => this.accept(frame, source)) ??
-			null;
-		this.configure(this.attached);
+		this.configureSource(previousSource, false, previousGeneration);
+		if (!source) return;
+		try {
+			this.subscription = source.subscribeScopeFrames((frame) =>
+				this.accept(frame, source),
+			);
+			this.source = source;
+			this.configure(this.attached);
+		} catch (error) {
+			this.subscription = null;
+			this.source = null;
+			if (!isSessionDisposedError(error)) {
+				console.warn("[scopes] Worker subscription unavailable", error);
+			}
+		}
 	}
 
 	/** Seek invalidates a delivered bitmap before the next render can complete. */
@@ -99,19 +128,36 @@ export class ScopeService {
 	}
 
 	private configure(enabled: boolean): void {
+		this.configureSource(this.source, enabled, this.generation);
+	}
+
+	private configureSource(
+		source: ScopeWorkerSource | null,
+		enabled: boolean,
+		generation: number,
+	): void {
+		if (!source) return;
 		let kindsMask = 0;
 		for (let index = 0; index < SCOPE_KINDS.length; index++) {
 			if (this.listeners.has(SCOPE_KINDS[index])) kindsMask |= 1 << index;
 		}
-		void this.source
-			?.configureScopes("preview", {
-				enabled,
-				generation: this.generation,
-				kindsMask,
-			})
-			.catch((error: unknown) =>
-				console.warn("[scopes] Worker configuration unavailable", error),
-			);
+		try {
+			void Promise.resolve(
+				source.configureScopes("preview", {
+					enabled,
+					generation,
+					kindsMask,
+				}),
+			).catch((error: unknown) => {
+				if (!isSessionDisposedError(error)) {
+					console.warn("[scopes] Worker configuration unavailable", error);
+				}
+			});
+		} catch (error) {
+			if (!isSessionDisposedError(error)) {
+				console.warn("[scopes] Worker configuration unavailable", error);
+			}
+		}
 	}
 
 	private accept(frame: ScopeFrame, owner: ScopeWorkerSource): void {
@@ -174,12 +220,18 @@ export class ScopeService {
 		try {
 			frame.bitmap.close();
 		} finally {
-			owner.acknowledgeScopeFrame(
-				frame.surfaceId,
-				frame.generation,
-				frame.sequence,
-				frame.resourceEpoch,
-			);
+			try {
+				owner.acknowledgeScopeFrame(
+					frame.surfaceId,
+					frame.generation,
+					frame.sequence,
+					frame.resourceEpoch,
+				);
+			} catch (error) {
+				if (!isSessionDisposedError(error)) {
+					console.warn("[scopes] Frame acknowledgement failed", error);
+				}
+			}
 		}
 	}
 }

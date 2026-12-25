@@ -142,3 +142,115 @@ test("surface replacement resets sequence admission and rejects older resource e
 	expect(h.closed()).toBe(3);
 	h.service.detach();
 });
+
+test("synchronous session-disposed during teardown neither throws nor poisons subsequent project sessions", () => {
+	let firstDisposed = false;
+	let firstListener: ((frame: ScopeFrame) => void) | undefined;
+	const firstSource: ScopeWorkerSource = {
+		configureScopes() {
+			if (firstDisposed) throw new Error("session-disposed");
+			return Promise.resolve();
+		},
+		subscribeScopeFrames(callback) {
+			if (firstDisposed) throw new Error("session-disposed");
+			firstListener = callback;
+			return {
+				unsubscribe() {
+					firstListener = undefined;
+				},
+			};
+		},
+		acknowledgeScopeFrame() {
+			if (firstDisposed) throw new Error("session-disposed");
+		},
+	};
+
+	let tick: FrameRequestCallback | undefined;
+	const service = new ScopeService(
+		(callback) => {
+			tick = callback;
+			return 1;
+		},
+		() => {
+			tick = undefined;
+		},
+	);
+
+	service.setWorkerSource(firstSource);
+	service.attach();
+	let delivered = 0;
+	service.subscribe("vectorscope", () => {
+		delivered++;
+	});
+	let closed = 0;
+	firstListener?.({
+		surfaceId: "preview",
+		generation: 2,
+		resourceEpoch: 1,
+		sequence: 1,
+		sourceRevision: 1,
+		timeMicroseconds: 0,
+		sourceKind: "output",
+		bitmap: {
+			width: 960,
+			height: 320,
+			close() {
+				closed++;
+			},
+		},
+	});
+
+	// Parent EditorProvider disposes the session synchronously before PreviewCanvas unmounts.
+	firstDisposed = true;
+	expect(() => service.setWorkerSource(null)).not.toThrow();
+	expect(closed).toBe(1);
+
+	// Binding an already-disposed source also degrades cleanly without poisoning state.
+	expect(() => service.setWorkerSource(firstSource)).not.toThrow();
+
+	// Reopening the project binds a new live WorkerSession and resumes scope delivery.
+	let secondListener: ((frame: ScopeFrame) => void) | undefined;
+	const secondConfigurations: Array<{ enabled: boolean; generation: number }> =
+		[];
+	const secondSource: ScopeWorkerSource = {
+		configureScopes(_surface, config) {
+			secondConfigurations.push({
+				enabled: config.enabled,
+				generation: config.generation,
+			});
+			return Promise.resolve();
+		},
+		subscribeScopeFrames(callback) {
+			secondListener = callback;
+			return {
+				unsubscribe() {
+					secondListener = undefined;
+				},
+			};
+		},
+		acknowledgeScopeFrame() {},
+	};
+
+	expect(() => service.setWorkerSource(secondSource)).not.toThrow();
+	expect(secondConfigurations.at(-1)?.enabled).toBe(true);
+	const activeGen = secondConfigurations.at(-1)?.generation ?? 0;
+	secondListener?.({
+		surfaceId: "preview",
+		generation: activeGen,
+		resourceEpoch: 1,
+		sequence: 1,
+		sourceRevision: 1,
+		timeMicroseconds: 0,
+		sourceKind: "output",
+		bitmap: {
+			width: 960,
+			height: 320,
+			close() {
+				closed++;
+			},
+		},
+	});
+	tick?.(0);
+	expect(delivered).toBe(1);
+	service.detach();
+});

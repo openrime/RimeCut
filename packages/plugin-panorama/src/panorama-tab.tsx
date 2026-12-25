@@ -15,7 +15,7 @@ import {
 	snapToStep,
 	useIsPlaying,
 } from "@rimecut/api";
-import { sphereCameraMetrics } from "rimecut-wasm";
+import { clampSphereCamera, sphereCameraMetrics } from "rimecut-wasm";
 import type { MovementRange, PluginPropertyTab } from "@rimecut/api";
 import { getOnlinePanoramaCalibration } from "@rimecut/panorama-contract";
 import type { PanoramaMode, PanoramaPreset } from "./constants";
@@ -888,9 +888,15 @@ function PanoramaTabContent({
 		editor.project.getOutputAspect,
 		editor.project.getOutputAspect,
 	);
+	const [metricFov, metricDistortion] =
+		mode === "little-planet" &&
+		Number.isFinite(fov) &&
+		Number.isFinite(distortion)
+			? clampSphereCamera(fov, distortion)
+			: [fov, distortion];
 	const metrics =
 		mode === "little-planet"
-			? sphereCameraMetrics(fov, distortion, aspect)
+			? sphereCameraMetrics(metricFov, metricDistortion, aspect)
 			: undefined;
 
 	// Panorama tab is fully read-only during playback. Every control here
@@ -911,8 +917,8 @@ function PanoramaTabContent({
 		if (isLocked || zoomOwnedByMovement || mode !== "little-planet") return;
 		const next = editor.timeline.zoomPanoramaCamera({
 			elementId: element.id,
-			fov,
-			distortion,
+			fov: metricFov,
+			distortion: metricDistortion,
 			delta,
 			capturedTime: editor.playback.getCurrentTime(),
 		});

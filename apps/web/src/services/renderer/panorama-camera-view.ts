@@ -1,4 +1,7 @@
-import { readPanoramaFromParams } from "@rimecut/plugin-panorama/runtime";
+import {
+	clampPanoramaProjection,
+	readPanoramaFromParams,
+} from "@rimecut/plugin-panorama/runtime";
 import type { VideoElement } from "@/lib/timeline";
 import type { PanoramaPreviewOverride } from "@/core/managers/timeline-manager";
 import {
@@ -15,6 +18,7 @@ export function resolvePanoramaCameraView(
 	const defaults = readPanoramaFromParams({
 		params: element.params,
 		isPanoramic: true,
+		allowOutOfDomainSphere: true,
 	});
 	const resolve = (
 		axis: keyof PanoramaPreviewOverride | "avmDistance",
@@ -36,13 +40,19 @@ export function resolvePanoramaCameraView(
 	});
 	if (mode !== "erp" && mode !== "little-planet" && mode !== "avm")
 		throw new Error("Unsupported panorama output camera");
+	const clampedLens = clampPanoramaProjection({
+		mode,
+		fov: mode === "erp" ? 360 : resolve("fov", 60),
+		distortion: resolve("distortion", 0),
+		avmDistance: resolve("avmDistance", 4),
+	});
 	return {
 		camera: {
 			erp: mode === "erp",
 			avm: mode === "avm",
-			fov: mode === "erp" ? 360 : resolve("fov", 60),
-			distortion: resolve("distortion", 0),
-			avmDistance: resolve("avmDistance", 4),
+			fov: clampedLens.fov,
+			distortion: clampedLens.distortion,
+			avmDistance: clampedLens.avmDistance ?? 4,
 			aspect,
 		},
 		pose: {

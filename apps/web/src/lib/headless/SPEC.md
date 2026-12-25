@@ -34,7 +34,7 @@ This layer consumes the engine exposed by relay; the same contract does not mean
 
 ## Session, Media, and Frame Resources
 
-Worker panorama preparation reports GPU program support from the compositor. Providers can use GPU-backed source and rear textures even when a decoded stereo VideoFrame pair is unavailable for raw luma reads.
+Worker panorama preparation reports GPU program support from the compositor. Providers can use GPU-backed source and rear textures even when a decoded stereo VideoFrame pair is unavailable for raw luma reads. `worker-panorama-runtime.ts` reads base clip parameters with `allowOutOfDomainSphere: true` and clamps per-frame evaluated projection parameters through `clampPanoramaProjection` (`clampSphereCamera`) while forwarding signed multi-turn `panorama.pan`/`tilt`/`roll` angles (including rotations beyond ±720°) verbatim so single-channel FOV keyframes and curve-overshot lens transitions render without failing `packDirectParams` or provider preparation.
 
 [runtime-session-acquisition.ts](runtime-session-acquisition.ts) acquires lease, session, then media, publishing only after completion.
 On cancellation/failure it disposes the unpublished session first and releases the lease in finally; publication transfers ownership to the caller.

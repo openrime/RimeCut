@@ -182,7 +182,11 @@ export function bakeTrackingToKeyframes(args: {
 				const element = args.panoramaElement;
 				const desc =
 					element &&
-					readPanoramaFromParams({ params: element.params, isPanoramic: true });
+					readPanoramaFromParams({
+						params: element.params,
+						isPanoramic: true,
+						allowOutOfDomainSphere: true,
+					});
 				const mode =
 					desc &&
 					resolveMovementDiscreteParam({

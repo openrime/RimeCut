@@ -2408,14 +2408,26 @@ impl Compositor {
                 ],
             });
 
+        let mut effective_distortion = globe.distortion;
         let camera_fov = if globe.avm {
-            globe.fov
+            if !globe.fov.is_finite() {
+                return Err(CompositorError::ProgramResource(
+                    "AVM camera requires finite HFOV".to_owned(),
+                ));
+            }
+            globe.fov.clamp(1.0, 180.0)
         } else if globe.inspector.as_ref().is_some_and(|i| i.full_coverage) {
             60.0 // The footprint is disabled for full ERP coverage.
         } else {
-            crate::output_camera::sphere_from_horizontal(
+            let [clamped_fov, clamped_distortion] = crate::output_camera::clamp_sphere_horizontal(
                 globe.fov as f64,
                 globe.distortion as f64,
+            )
+            .map_err(|error| CompositorError::ProgramResource(error.to_owned()))?;
+            effective_distortion = clamped_distortion as f32;
+            crate::output_camera::sphere_from_horizontal(
+                clamped_fov,
+                clamped_distortion,
                 globe.aspect as f64,
             )
             .map_err(|error| CompositorError::ProgramResource(error.to_owned()))?
@@ -2427,7 +2439,7 @@ impl Compositor {
             view_rotation_col0: [vr[0], vr[1], vr[2], 0.0],
             view_rotation_col1: [vr[3], vr[4], vr[5], 0.0],
             view_rotation_col2: [vr[6], vr[7], vr[8], 0.0],
-            camera_params: [camera_fov, globe.distortion, globe.aspect, globe.zoom],
+            camera_params: [camera_fov, effective_distortion, globe.aspect, globe.zoom],
             resolution: [
                 width as f32,
                 height as f32,

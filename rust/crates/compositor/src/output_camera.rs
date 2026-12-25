@@ -133,6 +133,29 @@ pub fn sphere_from_horizontal(
     .validate()
 }
 
+/// Coerce finite evaluated `(fov, distortion)` values into the reachable
+/// spherical projection domain while preserving already-valid pairs verbatim
+/// and prioritizing the authored horizontal field of view.
+pub fn clamp_sphere_horizontal(fov: f64, distortion: f64) -> Result<[f64; 2], &'static str> {
+    if !fov.is_finite() || !distortion.is_finite() {
+        return Err("sphere camera requires finite HFOV and distortion");
+    }
+    if (1.0..=359.0).contains(&fov)
+        && (0.0..=1.0).contains(&distortion)
+        && sphere_from_horizontal(fov, distortion, 1.0).is_ok()
+    {
+        return Ok([fov, distortion]);
+    }
+    let clamped_fov = fov.clamp(1.0, 359.0);
+    let theta = clamped_fov.to_radians() * 0.5;
+    let extent_min = (SPHERE_MIN_PLANE_ANGLE.to_radians() * 0.5).tan();
+    let extent_max = (SPHERE_MAX_PLANE_ANGLE.to_radians() * 0.5).tan();
+    let min_e = (theta.sin() / extent_max - theta.cos()).clamp(0.0, 1.0);
+    let max_e = (theta.sin() / extent_min - theta.cos()).clamp(min_e, 1.0);
+    let clamped_distortion = distortion.clamp(min_e, max_e);
+    Ok([clamped_fov, clamped_distortion])
+}
+
 /// Internal V, editable H interval, editable e interval, horizontal plane extent,
 /// and fixed H slider interval. An empty e interval has minimum > maximum.
 /// Saved cameras outside the authoring interval remain renderable.

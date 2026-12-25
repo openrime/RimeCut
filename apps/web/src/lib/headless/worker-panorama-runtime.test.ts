@@ -365,3 +365,59 @@ test.each([
 		},
 	]);
 });
+
+test("worker panorama contribution renders single-channel FOV keyframes and >720° rotation without throwing", async () => {
+	const { initializePanoramaCameraGeometry } = await import(
+		"@rimecut/provider-panorama-direct"
+	);
+	await initializePanoramaCameraGeometry();
+	const contribution = createWorkerPanoramaContribution(
+		{
+			mediaAsset: {
+				id: "asset-360",
+				panoramic: { projection: "equirectangular", needsStitching: false },
+			},
+			// Simulate a saved project where single-channel FOV keyframing left static
+			// params with Little Planet HFOV and zero distortion plus multi-turn pan.
+			params: {
+				"panorama.mode": "little-planet",
+				"panorama.fov": 311.26221411633003,
+				"panorama.distortion": 0,
+				"panorama.pan": 1080,
+			},
+			outputWidth: 1920,
+			outputHeight: 1080,
+			resolveParam: (key: string, time: number, fallback: number) => {
+				if (key === "panorama.fov")
+					return time === 0 ? 311.26221411633003 : 370;
+				if (key === "panorama.distortion") return 0;
+				if (key === "panorama.pan") return time === 0 ? 725 : 1080;
+				return fallback;
+			},
+			resolveDiscreteParam: (
+				_key: string,
+				_time: number,
+				fallback: string | boolean | number,
+			) => fallback,
+		} as never,
+		{ getRearFrame: () => null },
+	);
+	expect(contribution.preTransformPassResolver).toBeDefined();
+	for (const elementLocalTime of [0, 120_000]) {
+		const passes = contribution.preTransformPassResolver?.({
+			localTime: elementLocalTime,
+			elementLocalTime,
+			instanceKey: "clip",
+			sourceInstanceKey: "clip",
+			sourceTextureId: "video",
+			sourcePtsUs: 0,
+			sourceWidth: 3840,
+			sourceHeight: 1920,
+		});
+		expect(passes).toHaveLength(1);
+		// Pan angle in radians at uniform slot [2] preserves >720° rotation verbatim.
+		const expectedPanRad =
+			((elementLocalTime === 0 ? 725 : 1080) * Math.PI) / 180;
+		expect(passes?.[0]?.packedParams?.[2]).toBeCloseTo(expectedPanRad, 8);
+	}
+});

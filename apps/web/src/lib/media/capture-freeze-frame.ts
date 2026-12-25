@@ -74,6 +74,7 @@ export async function captureFreezeFrame({
 	const mode = readPanoramaFromParams({
 		params: entry.params,
 		isPanoramic: panoramic,
+		allowOutOfDomainSphere: true,
 	})?.mode;
 	if (!panoramic || mode === "erp") {
 		const cache = getRendererVideoCache();

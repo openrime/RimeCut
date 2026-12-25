@@ -151,7 +151,11 @@ export async function resolveMotionGauge({
 				panoramic.sourceDevice,
 				getEffectivePanoramaCalibration(mediaAsset),
 			);
-			const camera = readPanoramaFromParams({ params, isPanoramic: true });
+			const camera = readPanoramaFromParams({
+				params,
+				isPanoramic: true,
+				allowOutOfDomainSphere: true,
+			});
 			const v = outputViewDirection({
 				pose: {
 					pan: camera?.pan ?? 0,

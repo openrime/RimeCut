@@ -143,6 +143,7 @@ function resolveSource(
 	const staticDesc = readPanoramaFromParams({
 		params,
 		isPanoramic: true,
+		allowOutOfDomainSphere: true,
 	});
 	if (!staticDesc) return undefined;
 

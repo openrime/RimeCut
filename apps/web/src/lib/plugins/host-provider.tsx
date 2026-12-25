@@ -175,6 +175,7 @@ export function PluginHostProvider({ children }: { children: ReactNode }) {
 					const desc = readPanoramaFromParams({
 						params: element.params,
 						isPanoramic: true,
+						allowOutOfDomainSphere: true,
 					});
 					if (!desc) return null;
 					const presented = editor.renderer.getPresentedSourceFrame(element.id);

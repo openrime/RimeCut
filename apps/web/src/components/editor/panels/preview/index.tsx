@@ -273,16 +273,24 @@ function PreviewCanvas({
 		[editor],
 	);
 	useEffect(() => {
-		const subscription = surfaceSession?.subscribe((event) => {
-			if (
-				event.type === "error" &&
-				isFatalCompositorError(event.error.message)
-			) {
-				reportPreviewFailure("WASM compositor stopped:", event.error.message);
-			}
-		});
-		return () => subscription?.unsubscribe();
-	}, [surfaceSession, reportPreviewFailure]);
+		const liveSession = editor.getHeadlessSession();
+		if (!surfaceSession || surfaceSession !== liveSession) return;
+		try {
+			const subscription = surfaceSession.subscribe((event) => {
+				if (
+					event.type === "error" &&
+					isFatalCompositorError(event.error.message)
+				) {
+					reportPreviewFailure("WASM compositor stopped:", event.error.message);
+				}
+			});
+			return () => subscription.unsubscribe();
+		} catch (error) {
+			if (error instanceof Error && error.message === "session-disposed")
+				return;
+			throw error;
+		}
+	}, [editor, surfaceSession, reportPreviewFailure]);
 	const activeProject = useEditor((e) => e.project.getActive());
 	const isDegraded = useEditor((e) => e.renderer.isDegraded);
 	const activeScene = useEditor((e) => e.scenes.getActiveScene());
@@ -434,7 +442,9 @@ function PreviewCanvas({
 		const wrapper = canvasWrapperRef.current;
 		const activeRenderer = rendererRef.current;
 		if (!wrapper || !renderer || activeRenderer !== renderer) return;
-		const session = surfaceSession;
+		const liveSession = editor.getHeadlessSession();
+		const session =
+			surfaceSession && surfaceSession === liveSession ? surfaceSession : null;
 		const workerSession =
 			session &&
 			isWorkerSurfaceSession(session) &&
@@ -460,9 +470,11 @@ function PreviewCanvas({
 		recordPresentedFrames([]);
 		renderer.setPreviewSessionId(attachmentId);
 		let surfaceEffectActive = true;
-		const sphereSubscription =
-			!isDegraded && workerSession
-				? workerSession.subscribePanoramaSphereFrames?.((frame) => {
+		let sphereSubscription: { unsubscribe(): void } | undefined;
+		if (!isDegraded && workerSession) {
+			try {
+				sphereSubscription = workerSession.subscribePanoramaSphereFrames?.(
+					(frame) => {
 						if (
 							surfaceEffectActive &&
 							editor.getHeadlessSession() === workerSession
@@ -474,8 +486,14 @@ function PreviewCanvas({
 						} else {
 							closePanoramaSphereBitmap(frame.result?.bitmap);
 						}
-					})
-				: undefined;
+					},
+				);
+			} catch (error) {
+				if (!(error instanceof Error && error.message === "session-disposed")) {
+					throw error;
+				}
+			}
+		}
 		let outputCanvas: HTMLCanvasElement;
 		if (isDegraded) {
 			outputCanvas =

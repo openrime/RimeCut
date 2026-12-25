@@ -28,6 +28,7 @@ import {
 } from "@rimecut/provider-panorama-direct";
 import {
 	buildPanoramaSphereSource,
+	clampPanoramaProjection,
 	getStabilizationTargetBasis,
 	readPanoramaFromParams,
 	resolvePanoramicMetadata,
@@ -169,6 +170,7 @@ export function buildWorkerPanoramaFrame({
 	const descriptor = readPanoramaFromParams({
 		params: ctx.params,
 		isPanoramic: true,
+		allowOutOfDomainSphere: true,
 	});
 	if (!descriptor) return null;
 	const lookup = resolveWorkerMode(ctx, providers);
@@ -309,6 +311,39 @@ export function buildWorkerPanoramaFrame({
 				frameCenterCorrections,
 			}
 		: undefined;
+	const evaluatedProjection = clampPanoramaProjection({
+		mode: rawMode,
+		fov: ctx.resolveParam(
+			"panorama.fov",
+			input.elementLocalTime,
+			descriptor.fov,
+		),
+		avmDistance: ctx.resolveParam(
+			"panorama.avmDistance",
+			input.elementLocalTime,
+			descriptor.avmDistance,
+		),
+		distortion: ctx.resolveParam(
+			"panorama.distortion",
+			input.elementLocalTime,
+			descriptor.distortion,
+		),
+		pan: ctx.resolveParam(
+			"panorama.pan",
+			input.elementLocalTime,
+			descriptor.pan,
+		),
+		tilt: ctx.resolveParam(
+			"panorama.tilt",
+			input.elementLocalTime,
+			descriptor.tilt,
+		),
+		roll: ctx.resolveParam(
+			"panorama.roll",
+			input.elementLocalTime,
+			descriptor.roll,
+		),
+	});
 	return {
 		mode: lookup.mode,
 		entry: lookup.entry,
@@ -326,37 +361,7 @@ export function buildWorkerPanoramaFrame({
 			auxTextureHeight: rear?.height,
 			rearPtsUs: rear ? Math.round(rear.timestamp * 1_000_000) : undefined,
 			projection: {
-				mode: rawMode,
-				fov: ctx.resolveParam(
-					"panorama.fov",
-					input.elementLocalTime,
-					descriptor.fov,
-				),
-				avmDistance: ctx.resolveParam(
-					"panorama.avmDistance",
-					input.elementLocalTime,
-					descriptor.avmDistance,
-				),
-				distortion: ctx.resolveParam(
-					"panorama.distortion",
-					input.elementLocalTime,
-					descriptor.distortion,
-				),
-				pan: ctx.resolveParam(
-					"panorama.pan",
-					input.elementLocalTime,
-					descriptor.pan,
-				),
-				tilt: ctx.resolveParam(
-					"panorama.tilt",
-					input.elementLocalTime,
-					descriptor.tilt,
-				),
-				roll: ctx.resolveParam(
-					"panorama.roll",
-					input.elementLocalTime,
-					descriptor.roll,
-				),
+				...evaluatedProjection,
 				stabilizationQuaternion,
 				rollingShutterCorrections,
 				rollingShutterAxis: rollingShutter?.axis,
@@ -418,6 +423,7 @@ export function createWorkerPanoramaContribution(
 		!readPanoramaFromParams({
 			params: ctx.params,
 			isPanoramic: true,
+			allowOutOfDomainSphere: true,
 		})
 	) {
 		return {};
