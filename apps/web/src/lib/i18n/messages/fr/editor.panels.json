@@ -356,7 +356,11 @@
 				"no": "no",
 				"retry": "Retry",
 				"fallback_count": "Automatic fallback count: {count}",
-				"save_diagnostics": "Save sanitized diagnostics"
+				"save_diagnostics": "Save sanitized diagnostics",
+				"prores_web_locked_title": "Impossible de basculer le décodage sur Natif",
+				"prores_web_locked_description": "Les médias du projet contiennent une vidéo ProRes non prise en charge par le décodage natif sur cette plateforme. WebCodecs reste actif.",
+				"prores_native_locked_title": "Impossible de basculer le décodage sur WebCodecs",
+				"prores_native_locked_description": "Les médias du projet contiennent une vidéo ProRes, qui utilise le pipeline de décodage natif unifié sur les plateformes Apple."
 			},
 			"providers": {
 				"none": "No capability providers are registered.",

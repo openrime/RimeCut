@@ -394,7 +394,11 @@
 				"no": "否",
 				"retry": "重试",
 				"fallback_count": "自动回退次数：{count}",
-				"save_diagnostics": "保存已清理的诊断信息"
+				"save_diagnostics": "保存已清理的诊断信息",
+				"prores_web_locked_title": "无法切换至原生解码",
+				"prores_web_locked_description": "当前项目素材包含 ProRes 视频，本平台原生解码不支持 ProRes，已保持使用 WebCodecs 解码。",
+				"prores_native_locked_title": "无法切换至 WebCodecs 解码",
+				"prores_native_locked_description": "当前项目素材包含 ProRes 视频，Apple 平台需保持统一使用原生解码管线。"
 			},
 			"providers": {
 				"none": "尚未注册能力服务商。",

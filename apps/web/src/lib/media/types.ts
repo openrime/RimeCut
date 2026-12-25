@@ -13,6 +13,7 @@ export interface MediaAsset extends Omit<MediaAssetData, "source"> {
 	 * works correctly.
 	 */
 	type: MediaType;
+	videoCodec?: string;
 	fps?: number;
 	hasAudio?: boolean;
 }

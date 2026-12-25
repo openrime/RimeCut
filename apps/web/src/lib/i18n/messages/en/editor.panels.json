@@ -394,7 +394,11 @@
 				"no": "no",
 				"retry": "Retry",
 				"fallback_count": "Automatic fallback count: {count}",
-				"save_diagnostics": "Save sanitized diagnostics"
+				"save_diagnostics": "Save sanitized diagnostics",
+				"prores_web_locked_title": "Cannot switch decode to Native",
+				"prores_web_locked_description": "Project assets contain ProRes video, which Native decoding does not support on this platform. Keeping WebCodecs active.",
+				"prores_native_locked_title": "Cannot switch decode to WebCodecs",
+				"prores_native_locked_description": "Project assets contain ProRes video, which uses the unified Native decode pipeline on Apple platforms."
 			},
 			"providers": {
 				"none": "No capability providers are registered.",

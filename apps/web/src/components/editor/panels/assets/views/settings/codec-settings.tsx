@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import type {
 	CodecBackendOperation,
 	CodecBackendPreference,
 	CodecRouterSnapshot,
+	RimeCutPlatform,
 } from "@rimecut/api";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,15 +20,100 @@ import {
 	canPersistCodecDiagnostics,
 	persistCodecDiagnostics,
 } from "@/lib/codecs/diagnostics";
+import {
+	resolveProjectDecodeSelection,
+	type ProresDecodeOverrideReason,
+} from "@/lib/codecs/project-codec-policy";
 import { featureRegistry } from "@/lib/plugins/registry";
 import { usePreferencesStore } from "@/stores/preferences-store";
 import { useEditor } from "@/hooks/use-editor";
 import { getCurrentPlatform } from "@/lib/plugins/platform";
-import { projectDecodePreferenceForMedia } from "@/lib/codecs/project-codec-policy";
 
 import { useT } from "@/lib/i18n";
 
 const OPERATIONS: readonly CodecBackendOperation[] = ["decode", "encode"];
+export const PRORES_DECODE_OVERRIDE_TOAST_ID = "codec-decode-prores-override";
+
+export function showProresDecodeOverrideToast({
+	reason,
+	t,
+}: {
+	reason: ProresDecodeOverrideReason;
+	t: (key: string) => string;
+}): void {
+	const titleKey =
+		reason === "prores-requires-web"
+			? "assets.settings.codecs.prores_web_locked_title"
+			: "assets.settings.codecs.prores_native_locked_title";
+	const descriptionKey =
+		reason === "prores-requires-web"
+			? "assets.settings.codecs.prores_web_locked_description"
+			: "assets.settings.codecs.prores_native_locked_description";
+	toast.warning(t(titleKey), {
+		id: PRORES_DECODE_OVERRIDE_TOAST_ID,
+		description: t(descriptionKey),
+	});
+}
+
+export async function applyCodecBackendSelection({
+	operation,
+	requestedPreference,
+	platform,
+	mediaAssets,
+	routerSnapshot,
+	setCodecBackend,
+	selectCodecBackend,
+	setSwitching,
+	notifyOverride,
+}: {
+	operation: CodecBackendOperation;
+	requestedPreference: CodecBackendPreference;
+	platform: RimeCutPlatform;
+	mediaAssets: readonly { readonly videoCodec?: string }[];
+	routerSnapshot: CodecRouterSnapshot;
+	setCodecBackend: (
+		operation: CodecBackendOperation,
+		preference: CodecBackendPreference,
+	) => void;
+	selectCodecBackend: (
+		operation: CodecBackendOperation,
+		preference: CodecBackendPreference,
+	) => Promise<boolean>;
+	setSwitching: (operation: CodecBackendOperation | null) => void;
+	notifyOverride: (reason: ProresDecodeOverrideReason) => void;
+}): Promise<void> {
+	const decodeResolution =
+		operation === "decode"
+			? resolveProjectDecodeSelection({
+					platform,
+					media: mediaAssets,
+					requested: requestedPreference,
+				})
+			: null;
+	const preference = decodeResolution
+		? decodeResolution.preference
+		: requestedPreference;
+	if (decodeResolution?.overrideReason) {
+		notifyOverride(decodeResolution.overrideReason);
+		const current = routerSnapshot[operation];
+		if (
+			current.selected === preference &&
+			current.configured === preference &&
+			current.terminalError === null
+		) {
+			return;
+		}
+	}
+	if (!decodeResolution?.hasProres) {
+		setCodecBackend(operation, preference);
+	}
+	setSwitching(operation);
+	try {
+		await selectCodecBackend(operation, preference);
+	} finally {
+		setSwitching(null);
+	}
+}
 
 export function CodecSettings() {
 	const t = useT("editor.panels");
@@ -52,23 +139,22 @@ export function CodecSettings() {
 		operation: CodecBackendOperation,
 		requestedPreference: CodecBackendPreference,
 	) => {
-		const hasProres =
-			operation === "decode" &&
-			mediaAssets.some((asset) => asset.videoCodec === "prores");
-		const preference = hasProres
-			? projectDecodePreferenceForMedia({
-					platform: getCurrentPlatform(),
-					media: mediaAssets.map((asset) => ({ videoCodec: asset.videoCodec })),
-					configured: requestedPreference,
-				})
-			: requestedPreference;
-		if (!hasProres) setCodecBackend(operation, preference);
-		setSwitching(operation);
-		try {
-			await featureRegistry.selectCodecBackend(operation, preference);
-		} finally {
-			setSwitching(null);
-		}
+		await applyCodecBackendSelection({
+			operation,
+			requestedPreference,
+			platform: getCurrentPlatform(),
+			mediaAssets,
+			routerSnapshot: router.getSnapshot(),
+			setCodecBackend,
+			selectCodecBackend: (nextOperation, preference) =>
+				featureRegistry.selectCodecBackend(nextOperation, preference),
+			setSwitching,
+			notifyOverride: (reason) =>
+				showProresDecodeOverrideToast({
+					reason,
+					t,
+				}),
+		});
 	};
 
 	const saveDiagnostics = async () => {

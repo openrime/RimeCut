@@ -356,7 +356,11 @@
 				"no": "no",
 				"retry": "Retry",
 				"fallback_count": "Automatic fallback count: {count}",
-				"save_diagnostics": "Save sanitized diagnostics"
+				"save_diagnostics": "Save sanitized diagnostics",
+				"prores_web_locked_title": "無法切換至原生解碼",
+				"prores_web_locked_description": "目前專案素材包含 ProRes 影片，此平台原生解碼不支援 ProRes，已保持使用 WebCodecs 解碼。",
+				"prores_native_locked_title": "無法切換至 WebCodecs 解碼",
+				"prores_native_locked_description": "目前專案素材包含 ProRes 影片，Apple 平台需保持統一使用原生解碼管線。"
 			},
 			"providers": {
 				"none": "No capability providers are registered.",
