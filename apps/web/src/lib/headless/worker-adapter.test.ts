@@ -2626,3 +2626,175 @@ test("worker attachSurface drains an in-flight thumbnail stream before initializ
 		await cleanup();
 	}
 });
+
+test("stale offscreen preview render and warmUp after switching to native skip Worker decode while web detach preserves videoCache", async () => {
+	const nativeCommands: string[] = [];
+	const responses: Array<{ id?: number; ok?: boolean; value?: unknown }> = [];
+	const scope: HeadlessWorkerScope = {
+		onmessage: null,
+		postMessage(message) {
+			const record = message as {
+				kind?: string;
+				id?: number;
+				command?: string;
+				ok?: boolean;
+				value?: unknown;
+			};
+			if (record.kind === "native-invoke-request" && record.id !== undefined) {
+				nativeCommands.push(String(record.command));
+				const invokeId = record.id;
+				queueMicrotask(() => {
+					scope.onmessage?.({
+						data: {
+							kind: "native-invoke-response",
+							id: invokeId,
+							ok: true,
+							value:
+								record.command === "media_open"
+									? {
+											width: 3840,
+											height: 3840,
+											durationSecs: 10,
+											frameRate: 30,
+											videoTrackCount: 2,
+										}
+									: undefined,
+						},
+					} as MessageEvent);
+				});
+				return;
+			}
+			responses.push(record);
+		},
+	};
+	let activeProviderId = "org.rimecut.web-codec";
+	const engine = createInMemoryEngine();
+	const baseOpen = engine.openSession.bind(engine);
+	const switchableEngine: HeadlessEngine = {
+		...engine,
+		async openSession(options) {
+			const session = await baseOpen(options);
+			return new Proxy(session, {
+				get(target, prop) {
+					if (prop === "describe") {
+						return () => ({
+							...target.describe(),
+							providers: {
+								"runtime.media.codec/v1": {
+									providerId: activeProviderId,
+									capabilityVersion: "v1",
+								},
+							},
+						});
+					}
+					const value = Reflect.get(target, prop, target);
+					return typeof value === "function" ? value.bind(target) : value;
+				},
+			});
+		},
+	};
+	let compositorRenderCalls = 0;
+	const clearAllSpy = spyOn(videoCache, "clearAll");
+	const cleanup = createHeadlessWorkerHandler(scope, switchableEngine, {
+		enableNativeCodecBridge: true,
+		createCompositor: async () => ({
+			initialize: async () => undefined,
+			provider: () => ({}) as never,
+			dispose: async () => undefined,
+			render: async () => {
+				compositorRenderCalls += 1;
+				return true;
+			},
+		}),
+	});
+	const send = (id: number, method: string, payload: unknown) =>
+		scope.onmessage?.({ data: { id, method, payload } } as MessageEvent);
+	try {
+		await send(1, "openSession", { document: cleanupDocument });
+		const sessionId = (responses[0]?.value as { sessionId: string }).sessionId;
+		await send(2, "openMedia", {
+			sessionId,
+			source: {
+				mediaId: "media-cleanup",
+				kind: "native-path",
+				locator: "D:/media/8k30p.OSV",
+				telemetry: {
+					name: "8k30p.OSV",
+					type: "video",
+				},
+			},
+		});
+		await send(3, "attachSurface", {
+			sessionId,
+			surface: {
+				surfaceId: "preview",
+				kind: "offscreen-canvas",
+				width: 640,
+				height: 360,
+				version: 1,
+			},
+			canvas: {} as OffscreenCanvas,
+		});
+
+		// Detaching while still on web decode must NEVER clear WebCodecs pipelines.
+		clearAllSpy.mockClear();
+		await send(4, "detachSurface", { sessionId, surfaceId: "preview" });
+		expect(clearAllSpy).toHaveBeenCalledTimes(0);
+
+		// Re-attach web offscreen preview, then simulate Session switching its
+		// active codec lease to native before the main thread detaches "preview".
+		await send(5, "attachSurface", {
+			sessionId,
+			surface: {
+				surfaceId: "preview",
+				kind: "offscreen-canvas",
+				width: 640,
+				height: 360,
+				version: 1,
+			},
+			canvas: {} as OffscreenCanvas,
+		});
+		expect(responses.find((entry) => entry.id === 5)?.ok).toBe(true);
+		activeProviderId = "org.rimecut.native-windows";
+
+		await send(6, "warmUp", {
+			sessionId,
+			mediaId: "media-cleanup",
+			time: 0,
+		});
+		const warmUpResp = responses.find((entry) => entry.id === 6);
+		expect(warmUpResp?.ok).toBe(true);
+		expect(warmUpResp?.value).toBe(false);
+
+		await send(7, "render", {
+			sessionId,
+			surfaceId: "preview",
+			sceneId: cleanupScene.id,
+			timeMicroseconds: 0,
+			width: 640,
+			height: 360,
+			sources: [
+				{
+					mediaId: "media-cleanup",
+					kind: "native-path",
+					locator: "D:/media/8k30p.OSV",
+				},
+			],
+		});
+		const renderResp = responses.find((entry) => entry.id === 7);
+		expect(renderResp?.ok).toBe(true);
+		expect((renderResp?.value as { frames: unknown[] }).frames).toEqual([]);
+		expect(compositorRenderCalls).toBe(0);
+		expect(nativeCommands).toEqual([]);
+
+		// Detaching "preview" after switching to native cleans up Worker decode caches.
+		clearAllSpy.mockClear();
+		await send(8, "detachSurface", { sessionId, surfaceId: "preview" });
+		expect(clearAllSpy).toHaveBeenCalledTimes(1);
+
+		await send(9, "dispose", sessionId);
+	} finally {
+		clearAllSpy.mockRestore();
+		await cleanup();
+	}
+});

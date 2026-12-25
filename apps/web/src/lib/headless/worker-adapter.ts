@@ -78,7 +78,11 @@ import type {
 	FrameDescriptor,
 	TextureUploadDescriptor,
 } from "@/services/renderer/compositor/types";
-import { setNativeVideoInvokeExecutor } from "../../services/video-cache/native-producer";
+import {
+	releaseNativeProducers,
+	resumeNativeProducers,
+	setNativeVideoInvokeExecutor,
+} from "../../services/video-cache/native-producer";
 import { setWorkerNativeBinaryInvoke } from "./worker-native-binary";
 import { videoCache } from "../../services/video-cache/service";
 import {
@@ -958,9 +962,8 @@ export function createHeadlessWorkerHandler(
 					// Host file staging does not hold any of the surface's GPU resources.
 					await thumbnails.cancelStreams(payload.sessionId);
 					thumbnails.setSurface(payload.sessionId, payload.surfaceId, false);
-					await requireSession(sessions, payload.sessionId).detachSurface(
-						payload.surfaceId,
-					);
+					const detachedSession = requireSession(sessions, payload.sessionId);
+					await detachedSession.detachSurface(payload.surfaceId);
 					await runSurfaceLifecycle(async () => {
 						const key = `${payload.sessionId}:${payload.surfaceId}`;
 						const compositor = compositors.get(key);
@@ -975,6 +978,28 @@ export function createHeadlessWorkerHandler(
 							// resources is gone; a runtime that keeps its cached atlas
 							// would emit references the next store cannot resolve.
 							await options.panoramaProviderModule?.resetRuntimes();
+							// Drain any orphaned Worker NativeProducer after leaving Web
+							// preview for native decode, without touching WebCodecs caches
+							// when the session remains on web decode.
+							if (
+								payload.surfaceId === "preview" &&
+								offscreenSurfaces.size === 0 &&
+								activeExportJobId === null &&
+								[...trackingControllers.values()].every(
+									(controller) => !controller.activeConfiguration,
+								) &&
+								decodeBackendForCodecProvider(
+									detachedSession.describe().providers["runtime.media.codec/v1"]
+										?.providerId,
+								) === "native"
+							) {
+								try {
+									await releaseNativeProducers();
+								} finally {
+									videoCache.clearAll();
+									resumeNativeProducers();
+								}
+							}
 						}
 					});
 					value = undefined;
@@ -1455,7 +1480,16 @@ export function createHeadlessWorkerHandler(
 						time: number;
 						instanceKey?: string;
 					};
-					requireSession(sessions, payload.sessionId);
+					const session = requireSession(sessions, payload.sessionId);
+					if (
+						decodeBackendForCodecProvider(
+							session.describe().providers["runtime.media.codec/v1"]
+								?.providerId,
+						) === "native"
+					) {
+						value = false;
+						break;
+					}
 					const asset = workerMediaSource.get(payload.mediaId);
 					if (!asset)
 						throw new Error(`warmUp: unknown media ${payload.mediaId}`);
@@ -1551,6 +1585,32 @@ export function createHeadlessWorkerHandler(
 						videoCache.setPlaybackActive(payload.playbackActive === true);
 						if (activeExportJobId) {
 							value = await session.render(payload);
+							break;
+						}
+						// Offscreen "preview" belongs exclusively to web decode
+						// (`shouldUseWorkerPreviewForScene`). During a web -> native
+						// switch, the Worker Session commits the native codec lease and
+						// emits `project-patched` before the main thread unmounts its
+						// offscreen preview surface; skip that stale render so the Worker
+						// never opens an orphaned NativeProducer or RGBA readback ring.
+						if (
+							payload.surfaceId === "preview" &&
+							offscreenSurfaces.has(
+								`${payload.sessionId}:${payload.surfaceId}`,
+							) &&
+							decodeBackendForCodecProvider(
+								session.describe().providers["runtime.media.codec/v1"]
+									?.providerId,
+							) === "native"
+						) {
+							const descriptor = session.describe();
+							value = {
+								sessionId: payload.sessionId,
+								surfaceId: payload.surfaceId,
+								revision: descriptor.revision,
+								frames: [],
+								providers: descriptor.providers,
+							} satisfies SessionRenderResult;
 							break;
 						}
 						const document = await session.snapshot();

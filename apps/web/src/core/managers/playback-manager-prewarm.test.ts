@@ -213,3 +213,115 @@ test("prewarms an overlapping split clip from the same media asset", async () =>
 	]);
 	manager.pause();
 });
+
+test("skips main-thread videoCache prewarm while Worker preview surface is attaching and retries through Worker once ready", async () => {
+	const workerWarmUps: Array<{
+		mediaId: string;
+		time: number;
+		instanceKey?: string;
+	}> = [];
+	videoCache.warmUp = async (request) => {
+		warmUps.push({
+			mediaId: request.mediaId,
+			time: request.time,
+			instanceKey: request.instanceKey,
+		});
+		return true;
+	};
+	globalThis.requestAnimationFrame = (() => 1) as typeof requestAnimationFrame;
+	globalThis.cancelAnimationFrame = (() =>
+		undefined) as typeof cancelAnimationFrame;
+	let attaching = true;
+	let ready = false;
+	const workerSession = {
+		surfaceKind: "offscreen-canvas" as const,
+		attachOffscreenSurface: async () => undefined,
+		setDecodeClockMediaId: () => undefined,
+		getDecodeHeldSourceSeconds: () => null,
+		getDecodeClockFeedEos: () => false,
+		warmUp: async (request: {
+			mediaId: string;
+			time: number;
+			instanceKey?: string;
+		}) => {
+			workerWarmUps.push(request);
+			return true;
+		},
+	};
+	const scene = {
+		tracks: {
+			main: {
+				id: "main",
+				elements: [
+					{
+						id: "clip-1",
+						mediaId: "pano-1",
+						type: "video",
+						startTime: 0,
+						duration: 120_000,
+						trimStart: 0,
+					},
+					{
+						id: "clip-2",
+						mediaId: "pano-2",
+						type: "video",
+						startTime: 120_000,
+						duration: 120_000,
+						trimStart: 60_000,
+					},
+				],
+				transitions: [],
+			},
+			overlay: [],
+		},
+	};
+	const editor = {
+		timeline: {
+			getTotalDuration: () => 240_000,
+			subscribe: () => () => undefined,
+		},
+		scenes: {
+			getActiveScene: () => scene,
+			getActiveSceneOrNull: () => scene,
+			subscribe: () => () => undefined,
+		},
+		project: {
+			getActive: () => ({
+				settings: { fps: { numerator: 30, denominator: 1 } },
+			}),
+		},
+		media: {
+			getAssets: () => [
+				{ id: "pano-1", source: { kind: "file" } },
+				{ id: "pano-2", source: { kind: "file" } },
+			],
+		},
+		renderer: {
+			previewSurface: {
+				isAttaching: (candidate: unknown) =>
+					candidate === workerSession && attaching,
+				isReady: (candidate: unknown) => candidate === workerSession && ready,
+			},
+		},
+		getHeadlessSession: () => workerSession,
+	} as unknown as EditorCore;
+	const manager = new PlaybackManager(editor);
+
+	manager.play();
+	await awaitPrewarmSettled();
+	expect(warmUps).toEqual([]);
+	expect(workerWarmUps).toEqual([]);
+	manager.pause();
+
+	attaching = false;
+	ready = true;
+	manager.seek({ time: ZERO_MEDIA_TIME });
+	manager.play();
+	await awaitPrewarmSettled();
+	expect(warmUps).toEqual([]);
+	expect(workerWarmUps).toEqual([
+		{ mediaId: "pano-1", time: 0, instanceKey: "main/clip-1" },
+		{ mediaId: "pano-2", time: 0.5, instanceKey: "main/clip-2" },
+	]);
+	manager.pause();
+});
