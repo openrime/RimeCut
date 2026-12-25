@@ -78,11 +78,7 @@ import type {
 	FrameDescriptor,
 	TextureUploadDescriptor,
 } from "@/services/renderer/compositor/types";
-import {
-	releaseNativeProducers,
-	resumeNativeProducers,
-	setNativeVideoInvokeExecutor,
-} from "../../services/video-cache/native-producer";
+import { setNativeVideoInvokeExecutor } from "../../services/video-cache/native-producer";
 import { setWorkerNativeBinaryInvoke } from "./worker-native-binary";
 import { videoCache } from "../../services/video-cache/service";
 import {
@@ -958,7 +954,6 @@ export function createHeadlessWorkerHandler(
 							.previewCaptures;
 						captures?.cancel();
 						await captures?.consume();
-						await renderQueues.get(payload.sessionId);
 					}
 					// Host file staging does not hold any of the surface's GPU resources.
 					await thumbnails.cancelStreams(payload.sessionId);
@@ -980,15 +975,6 @@ export function createHeadlessWorkerHandler(
 							// resources is gone; a runtime that keeps its cached atlas
 							// would emit references the next store cannot resolve.
 							await options.panoramaProviderModule?.resetRuntimes();
-						}
-						if (
-							offscreenSurfaces.size === 0 &&
-							activeExportJobId === null &&
-							trackingControllers.size === 0
-						) {
-							videoCache.clearAll();
-							await releaseNativeProducers();
-							resumeNativeProducers();
 						}
 					});
 					value = undefined;
@@ -1140,28 +1126,17 @@ export function createHeadlessWorkerHandler(
 					await captures?.consume();
 					await thumbnails.cancelMedia(payload.sessionId);
 
-					const previousDecodeBackend = decodeBackendForCodecProvider(
-						requireSession(sessions, payload.sessionId).describe().providers[
-							"runtime.media.codec/v1"
-						]?.providerId,
-					);
 					value = await requireSession(
 						sessions,
 						payload.sessionId,
 					).selectProvider(payload.request);
-					const nextDecodeBackend = decodeBackendForCodecProvider(
-						requireSession(sessions, payload.sessionId).describe().providers[
-							"runtime.media.codec/v1"
-						]?.providerId,
+					setVideoCacheDecodeBackend(
+						decodeBackendForCodecProvider(
+							requireSession(sessions, payload.sessionId).describe().providers[
+								"runtime.media.codec/v1"
+							]?.providerId,
+						),
 					);
-					setVideoCacheDecodeBackend(nextDecodeBackend);
-					if (
-						previousDecodeBackend === "native" &&
-						nextDecodeBackend !== "native"
-					) {
-						await releaseNativeProducers();
-						resumeNativeProducers();
-					}
 					break;
 				}
 				case "configureTracking": {
@@ -1282,27 +1257,16 @@ export function createHeadlessWorkerHandler(
 					) {
 						await thumbnails.cancelMedia(payload.sessionId);
 					}
-					const previousDecodeBackend = decodeBackendForCodecProvider(
-						requireSession(sessions, payload.sessionId).describe().providers[
-							"runtime.media.codec/v1"
-						]?.providerId,
-					);
 					value = await requireSession(sessions, payload.sessionId).apply(
 						payload.command,
 					);
-					const nextDecodeBackend = decodeBackendForCodecProvider(
-						requireSession(sessions, payload.sessionId).describe().providers[
-							"runtime.media.codec/v1"
-						]?.providerId,
+					setVideoCacheDecodeBackend(
+						decodeBackendForCodecProvider(
+							requireSession(sessions, payload.sessionId).describe().providers[
+								"runtime.media.codec/v1"
+							]?.providerId,
+						),
 					);
-					setVideoCacheDecodeBackend(nextDecodeBackend);
-					if (
-						previousDecodeBackend === "native" &&
-						nextDecodeBackend !== "native"
-					) {
-						await releaseNativeProducers();
-						resumeNativeProducers();
-					}
 					break;
 				}
 				case "executeEdit": {
