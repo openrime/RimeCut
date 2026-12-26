@@ -25,12 +25,14 @@ import type {
 	ProjectDocument,
 } from "@rimecut/api/headless";
 import type { MediaAsset } from "@/lib/media/types";
+import type { TScene } from "@/lib/timeline/types";
 import { runWorkerExport } from "@/lib/headless/worker-exporter";
 import { WorkerMediaSource } from "@/lib/headless/worker-media-source";
 // The product export chain reaches the WASM compositor, whose GPU runtime
 // is page-global state initialized once per context (worker-compositor
 // does this inside the worker; this page context is the equivalent owner).
 import { initializeGpuRenderer } from "@/services/renderer/gpu-renderer";
+import { collectSceneVideoInstances } from "@/services/renderer/scene-video-instances";
 import { videoCache } from "@/services/video-cache/service";
 import { OPFSAdapter } from "@/services/storage/opfs-adapter";
 
@@ -179,6 +181,12 @@ async function main(): Promise<void> {
 	// worker-adapter.ts:221; this page context is the equivalent owner).
 	const mediaSource = new WorkerMediaSource();
 	for (const asset of mediaAssets) mediaSource.set(asset);
+	const exportScene = spec.document.scenes.find(
+		(scene) => scene.sceneId === spec.request.sceneId,
+	)?.payload as unknown as TScene | undefined;
+	if (exportScene?.tracks?.main) {
+		mediaSource.syncTimelineInstances(collectSceneVideoInstances(exportScene));
+	}
 	videoCache.attach(mediaSource);
 	let result: ExportResult | null = null;
 	let failure: Error | null = null;
@@ -202,6 +210,7 @@ async function main(): Promise<void> {
 		failure = error instanceof Error ? error : new Error(String(error));
 	} finally {
 		window.clearInterval(cancelPoll);
+		videoCache.clearAll();
 	}
 
 	if (failure) {

@@ -413,9 +413,17 @@ describe("VideoCache two-pass overlap replay", () => {
 		expect(cache.getStats().pipelines["paused::clip"].pending0).toBe(0);
 
 		const exactSampling = spyOn(cache, "getExactFrameAt");
+		const scheduleSeekCalls = spyOn(
+			cache as unknown as { scheduleSeek: (key: string, time: number) => void },
+			"scheduleSeek",
+		);
 		cache.setPlaybackActive(true);
 		await cache.getFrameAt(request);
 		await flushMicrotasks();
+		// Re-anchoring started eagerly on setPlaybackActive(true), never via an
+		// implicit scheduleSeek inside the playing getFrameAtSync hot loop.
+		expect(scheduleSeekCalls).not.toHaveBeenCalled();
+		scheduleSeekCalls.mockRestore();
 		// The decode clock must advance before it can request the next frame.
 		expect(cache.getHeldFrameSourceSeconds("paused", "clip")).toBeGreaterThan(
 			2,
@@ -566,5 +574,76 @@ describe("VideoCache two-pass overlap replay", () => {
 			closeGate.resolve();
 			nativeRelease.mockRestore();
 		}
+	});
+
+	test("cold getExactFrameAt reuses the initial decoder and overlapping export occurrences isolate from preview without ping-pong resets", async () => {
+		const { WorkerMediaSource } = await import(
+			"@/lib/headless/worker-media-source"
+		);
+		const cache = new VideoCache();
+		liveCaches.push(cache);
+		const file = new File([], "hero8.mp4", { type: "video/mp4" });
+		const source: MediaSource = { kind: "file", file };
+		const workerSource = new WorkerMediaSource();
+		workerSource.set({
+			id: "hero8",
+			name: "hero8.mp4",
+			type: "video",
+			source,
+		} as never);
+		workerSource.syncTimelineInstances([
+			{ mediaId: "hero8", instanceKey: "main/preview-clip" },
+		]);
+		cache.attach(workerSource);
+
+		// Cold exact read configures exactly 1 decoder (no redundant post-init fullResetSeek).
+		FakeVideoDecoder.configureCalls = 0;
+		const previewFrame = await cache.getExactFrameAt({
+			mediaId: "hero8",
+			source,
+			time: 1,
+			instanceKey: "main/preview-clip",
+		});
+		expect(previewFrame?.timestamp).toBeCloseTo(1, 5);
+		expect(FakeVideoDecoder.configureCalls).toBe(1);
+
+		// Export another scene containing two overlapping clips of the same mediaId.
+		const exportOwner = "__scene:export-job-1:";
+		const releaseExportScope = workerSource.retainTimelineInstances(
+			"export:job-1",
+			[
+				{ mediaId: "hero8", instanceKey: "sub/clip-a" },
+				{ mediaId: "hero8", instanceKey: "sub/clip-b" },
+			],
+		);
+
+		const configuresBeforeExport = FakeVideoDecoder.configureCalls;
+		for (let f = 0; f < 10; f++) {
+			const frameA = await cache.getExactFrameAt({
+				mediaId: "hero8",
+				source,
+				time: f / FPS,
+				instanceKey: sourceInstanceKey(exportOwner, "sub/clip-a"),
+			});
+			const frameB = await cache.getExactFrameAt({
+				mediaId: "hero8",
+				source,
+				time: 3 + f / FPS,
+				instanceKey: sourceInstanceKey(exportOwner, "sub/clip-b"),
+			});
+			expect(frameA?.timestamp).toBeCloseTo(f / FPS, 5);
+			expect(frameB?.timestamp).toBeCloseTo(3 + f / FPS, 5);
+		}
+		// One decoder for sub/clip-a + one for sub/clip-b, zero ping-pong resets.
+		expect(FakeVideoDecoder.configureCalls - configuresBeforeExport).toBe(2);
+
+		cache.releaseSourceOwner(exportOwner);
+		releaseExportScope();
+
+		// Export pipelines are completely disposed while active preview survives untouched.
+		expect(Object.keys(cache.getStats().pipelines)).toEqual([
+			"hero8::main/preview-clip",
+		]);
+		expect(cache.getCurrentFrame("hero8", "main/preview-clip")).not.toBeNull();
 	});
 });

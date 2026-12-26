@@ -2027,6 +2027,7 @@ export function createHeadlessWorkerHandler(
 							update,
 						}),
 					);
+					let releaseExportInstances: (() => void) | null = null;
 					try {
 						await Promise.allSettled([...inFlightRenders]);
 						await captureDrain;
@@ -2034,12 +2035,16 @@ export function createHeadlessWorkerHandler(
 						const exportScene = exportDocument.scenes.find(
 							(scene) => scene.sceneId === payload.request.sceneId,
 						)?.payload as unknown as TScene | undefined;
-						if (exportScene?.tracks?.main)
-							workerMediaSource.syncTimelineInstances(
-								collectSceneVideoInstances(exportScene),
-							);
+						if (exportScene?.tracks?.main) {
+							releaseExportInstances =
+								workerMediaSource.retainTimelineInstances(
+									`export:${payload.request.jobId}`,
+									collectSceneVideoInstances(exportScene),
+								);
+						}
 						value = await job.result();
 					} finally {
+						releaseExportInstances?.();
 						subscription.unsubscribe();
 						jobs.delete(payload.request.jobId);
 						jobSessions.delete(payload.request.jobId);

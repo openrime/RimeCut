@@ -424,11 +424,25 @@ export class VideoCache {
 		if (this.playbackActive === active) return;
 		this.playbackActive = active;
 		if (active) this.takePausedPreviewDecode();
-		for (const pipeline of this.pipelines.values()) {
+		for (const [key, pipeline] of this.pipelines) {
 			syncProducerPlaybackState({
 				producer: pipeline.producer,
 				playbackActive: active,
 			});
+			if (
+				active &&
+				this.timelineKeys.has(key) &&
+				!this.seekInFlight.has(key) &&
+				"resumeReleasedPlayback" in pipeline.producer
+			) {
+				const resuming = pipeline.producer.resumeReleasedPlayback();
+				if (resuming !== null) {
+					const generation = this.sessionGenerations.get(key) ?? 0;
+					void resuming.finally(() => {
+						if (this.isCurrentSession(key, generation)) this.notify();
+					});
+				}
+			}
 		}
 		if (!active) this.releasePausedBuffers();
 	}
