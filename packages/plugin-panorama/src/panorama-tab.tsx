@@ -31,7 +31,10 @@ import {
 	getAvailableStitchModes,
 	resolveSelectableStitchMode,
 } from "./stitch-mode-availability";
-import { getStitchProviderForMode } from "./stitch-providers";
+import {
+	getStitchModeLabel,
+	getStitchProviderForMode,
+} from "./stitch-providers";
 
 type PanoramaElement = {
 	id: string;
@@ -565,7 +568,7 @@ function PanoramaSliderField({
 				<KeyframeToggle
 					isActive={isKeyframedAtTime}
 					isDisabled={!isWithinRange || isLocked}
-					title={`Toggle ${label.toLowerCase()} keyframe`}
+					title={t("plugin.panorama.toggle_keyframe", { label })}
 					onToggle={toggleKeyframe}
 				/>
 			}
@@ -669,7 +672,7 @@ function PanoramaAngleField({
 	step: number;
 	suffix?: string;
 }) {
-	const { editor, ui } = usePluginHost();
+	const { editor, ui, t } = usePluginHost();
 	const { SectionField, NumberField, AngleWheel, KeyframeToggle } = ui;
 
 	const mode = getMode(element);
@@ -795,7 +798,7 @@ function PanoramaAngleField({
 				<KeyframeToggle
 					isActive={isKeyframedAtTime}
 					isDisabled={!isWithinRange || isLocked}
-					title={`Toggle ${label.toLowerCase()} keyframe`}
+					title={t("plugin.panorama.toggle_keyframe", { label })}
 					onToggle={toggleKeyframe}
 				/>
 			}
@@ -1059,8 +1062,7 @@ function PanoramaTabContent({
 					aria-live="polite"
 					className="mx-3 mt-3 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
 				>
-					Playback active — panorama controls are read-only. Values follow the
-					animation channels; pause to edit.
+					{t("plugin.panorama.playback_locked_notice")}
 				</div>
 			)}
 			<Section collapsible sectionKey={`${element.id}:panorama-stitch`}>
@@ -1079,7 +1081,7 @@ function PanoramaTabContent({
 						<SelectContent>
 							{stitchModes.map((mode) => (
 								<SelectItem key={mode} value={mode}>
-									{t(`plugin.panorama.stitch_mode.${mode}`)}
+									{t(getStitchModeLabel(mode))}
 								</SelectItem>
 							))}
 						</SelectContent>
@@ -1358,8 +1360,8 @@ export function buildPanoramaTab({
 				strokeWidth={2}
 				strokeLinecap="round"
 				strokeLinejoin="round"
+				aria-hidden="true"
 			>
-				<title>Panorama</title>
 				<path d="M2 6c2 0 4.5 1.5 10 1.5S20 6 22 6v12c-2 0-4.5-1.5-10-1.5S4 18 2 18V6Z" />
 				<path d="M12 7.5v9" />
 				<path d="M7 7.2v9.6" />

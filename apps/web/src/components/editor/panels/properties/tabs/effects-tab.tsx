@@ -6,6 +6,7 @@ import type { Effect } from "@/lib/effects/types";
 import type { EffectElement, VisualElement } from "@/lib/timeline";
 import { effectsRegistry } from "@/lib/effects";
 import { useEditor } from "@/hooks/use-editor";
+import { useT } from "@/lib/i18n";
 import { useElementPreview } from "@/hooks/use-element-preview";
 import {
 	Section,
@@ -34,6 +35,7 @@ export function StandaloneEffectTab({
 	element: EffectElement;
 	trackId: string;
 }) {
+	const t = useT("editor.panels");
 	const editor = useEditor();
 	const pendingPreviewRef = useRef(false);
 	const { renderElement, previewUpdates, commit } = useElementPreview({
@@ -76,7 +78,7 @@ export function StandaloneEffectTab({
 	return (
 		<div className="flex flex-col h-full">
 			<div className="border-b px-3.5 h-11 shrink-0 flex items-center">
-				<SectionTitle>Effect</SectionTitle>
+				<SectionTitle>{t("properties.effects.standalone_title")}</SectionTitle>
 			</div>
 			<EffectSection
 				effect={effect}
@@ -93,16 +95,21 @@ export function ClipEffectsTab({
 	trackId,
 	filter,
 	emptyText,
-	title = "Effects",
+	emptyTextKey,
+	title,
+	titleKey,
 	onAddClick,
 }: {
 	element: VisualElement;
 	trackId: string;
 	filter?: (effect: Effect) => boolean;
 	emptyText?: string;
+	emptyTextKey?: string;
 	title?: string;
+	titleKey?: string;
 	onAddClick?: () => void;
 }) {
+	const t = useT("editor.panels");
 	const [dragIndex, setDragIndex] = useState<number | null>(null);
 	const [dropIndex, setDropIndex] = useState<number | null>(null);
 	const pendingPreviewRef = useRef(false);
@@ -193,7 +200,9 @@ export function ClipEffectsTab({
 	return (
 		<div className="flex flex-col h-full">
 			<div className="border-b px-3.5 h-11 shrink-0 flex items-center justify-between">
-				<SectionTitle>{title}</SectionTitle>
+				<SectionTitle>
+					{title ?? t(titleKey ?? "properties.tab.effects")}
+				</SectionTitle>
 				{onAddClick &&
 					effects.filter((e) => (filter ? filter(e) : true)).length > 0 && (
 						<Button
@@ -207,7 +216,11 @@ export function ClipEffectsTab({
 					)}
 			</div>
 			{effects.filter((e) => (filter ? filter(e) : true)).length === 0 ? (
-				<EmptyView text={emptyText} onAddClick={onAddClick} />
+				<EmptyView
+					text={emptyText}
+					textKey={emptyTextKey}
+					onAddClick={onAddClick}
+				/>
 			) : (
 				<ul className="flex flex-col">
 					{effects.map((effect, index) => {
@@ -278,11 +291,14 @@ export function ClipEffectsTab({
 
 function EmptyView({
 	text,
+	textKey,
 	onAddClick,
 }: {
 	text?: string;
+	textKey?: string;
 	onAddClick?: () => void;
 }) {
+	const t = useT("editor.panels");
 	const setActiveTab = useAssetsPanelStore((s) => s.setActiveTab);
 
 	return (
@@ -293,9 +309,11 @@ function EmptyView({
 				strokeWidth={1}
 			/>
 			<div className="flex flex-col gap-2">
-				<h3 className="font-medium text-foreground">{text || "No effects"}</h3>
+				<h3 className="font-medium text-foreground">
+					{text || t(textKey ?? "properties.effects.no_effects")}
+				</h3>
 				<p className="text-muted-foreground text-sm text-balance max-w-44">
-					Add effects to this layer from the Assets panel.
+					{t("properties.effects.empty_hint")}
 				</p>
 			</div>
 			<Button
@@ -303,7 +321,7 @@ function EmptyView({
 				size="sm"
 				onClick={onAddClick || (() => setActiveTab("effects"))}
 			>
-				Open panel
+				{t("properties.effects.open_panel")}
 			</Button>
 		</div>
 	);
@@ -324,6 +342,7 @@ function EffectSection({
 	onToggle?: () => void;
 	onRemove?: () => void;
 }) {
+	const t = useT("editor.panels");
 	const definition = effectsRegistry.get(effect.type);
 
 	return (
@@ -339,7 +358,9 @@ function EffectSection({
 							<Button
 								variant={effect.enabled ? "secondary" : "ghost"}
 								size="icon"
-								aria-label={`Toggle ${definition.name}`}
+								aria-label={t("properties.effects.toggle_effect", {
+									name: definition.name,
+								})}
 								onClick={onToggle}
 							>
 								<HugeiconsIcon
@@ -349,7 +370,9 @@ function EffectSection({
 							<Button
 								variant="ghost"
 								size="icon"
-								aria-label={`Remove ${definition.name}`}
+								aria-label={t("properties.effects.remove_effect", {
+									name: definition.name,
+								})}
 								onClick={onRemove}
 							>
 								<HugeiconsIcon icon={Delete02Icon} />

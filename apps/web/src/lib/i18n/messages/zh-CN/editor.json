@@ -53,7 +53,8 @@
 			"default": "下载文件夹（浏览器默认）",
 			"browse": "选择位置…",
 			"clear": "重置"
-		}
+		},
+		"dialog_description": "配置并监控视频导出。"
 	},
 	"scenes": {
 		"export_scene": "导出场景：{name}",
@@ -85,5 +86,33 @@
 		"toast_scene_empty": "场景为空，无内容可添加",
 		"toast_added_to_main": "「{name}」已添加到主轨道",
 		"toast_add_failed": "添加到主轨道失败"
+	},
+	"banner": {
+		"degraded_renderer": "为获得最佳体验，请在 Chrome 中打开 RimeCut。",
+		"dismiss": "关闭"
+	},
+	"loading": {
+		"editor": "正在加载编辑器…",
+		"project": "正在加载项目…",
+		"exiting": "正在退出项目…",
+		"untitled_project": "未命名项目",
+		"create_failed": "创建项目失败",
+		"load_failed": "加载项目失败",
+		"load_failed_detail": "加载项目失败：{detail}",
+		"prores_codec_unavailable": "无法启用 ProRes 媒体所需的编解码器/GPU 组合"
+	},
+	"status_bar": {
+		"fps": {
+			"raf": "rAF",
+			"preview": "预览",
+			"decoder": "解码",
+			"composition": "合成",
+			"onnx": "ONNX",
+			"unit": "fps"
+		},
+		"download": {
+			"active": "正在下载：{label}",
+			"more": "（另有 {count} 项）"
+		}
 	}
 }

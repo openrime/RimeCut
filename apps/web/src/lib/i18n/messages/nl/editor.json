@@ -10,6 +10,14 @@
 	},
 	"export": {
 		"button": "Exporteren",
+		"scene_title": "Scène exporteren: {name}",
+		"scene_title_active": "Scène wordt geëxporteerd: {name}",
+		"errors": {
+			"main-scene-empty": "De hoofdscène is leeg. Voeg inhoud toe aan de hoofdscène of exporteer een afzonderlijke scène vanuit het paneel Scènes.",
+			"scene-empty": "Deze scène is leeg. Voeg eerst inhoud toe voordat je exporteert.",
+			"main-scene-not-found": "De hoofdscène ontbreekt. Maak eerst een hoofdscène aan voordat je het project exporteert.",
+			"scene-not-found": "Deze scène bestaat niet meer. Sluit dit venster en kies een andere scène."
+		},
 		"popover_title_idle": "Project exporteren",
 		"popover_title_active": "Bezig met exporteren",
 		"cancel": "Annuleren",
@@ -45,9 +53,11 @@
 			"default": "Downloadmap (browserstandaard)",
 			"browse": "Locatie kiezen…",
 			"clear": "Herstellen"
-		}
+		},
+		"dialog_description": "Configureer en volg de video-export."
 	},
 	"scenes": {
+		"export_scene": "Scène exporteren: {name}",
 		"sheet_title": "Scènes",
 		"sheet_title_select_mode": "Scènes selecteren ({count})",
 		"sheet_description": "Sleep om de scènes te herordenen",
@@ -76,5 +86,33 @@
 		"toast_scene_empty": "Scène is leeg, niets om toe te voegen",
 		"toast_added_to_main": "„{name}” toegevoegd aan hoofdspoor",
 		"toast_add_failed": "Toevoegen aan hoofdspoor mislukt"
+	},
+	"banner": {
+		"degraded_renderer": "Open RimeCut in Chrome voor de beste ervaring.",
+		"dismiss": "Sluiten"
+	},
+	"loading": {
+		"editor": "Editor laden…",
+		"project": "Project laden…",
+		"exiting": "Project sluiten…",
+		"untitled_project": "Naamloos project",
+		"create_failed": "Project kon niet worden aangemaakt",
+		"load_failed": "Project kon niet worden geladen",
+		"load_failed_detail": "Project kon niet worden geladen: {detail}",
+		"prores_codec_unavailable": "Kan de vereiste codec/GPU-combinatie voor ProRes-media niet activeren"
+	},
+	"status_bar": {
+		"fps": {
+			"raf": "rAF",
+			"preview": "Voorbeeld",
+			"decoder": "Decoder",
+			"composition": "Compositie",
+			"onnx": "ONNX",
+			"unit": "fps"
+		},
+		"download": {
+			"active": "Downloaden: {label}",
+			"more": "(+{count} meer)"
+		}
 	}
 }

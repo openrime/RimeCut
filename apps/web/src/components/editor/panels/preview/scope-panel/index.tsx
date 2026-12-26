@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 
+import { useT } from "@/lib/i18n";
 import { scopeService } from "@/services/scopes/scope-service";
 
 import { ScopeCanvas } from "./scope-canvas";
@@ -17,6 +18,7 @@ import { ScopeCanvas } from "./scope-canvas";
  * presents the transferred bitmap, and hidden scopes produce no new samples.
  */
 export function ScopePanel() {
+	const t = useT("editor.panels");
 	useEffect(() => {
 		scopeService.attach();
 		return () => scopeService.detach();
@@ -29,14 +31,14 @@ export function ScopePanel() {
 					kind="rgb-parade"
 					className="absolute inset-0 h-full w-full"
 				/>
-				<ScopeLabel>RGB Parade</ScopeLabel>
+				<ScopeLabel>{t("preview.scopes.rgb_parade")}</ScopeLabel>
 			</div>
 			<div className="relative flex-1 min-w-0 bg-black">
 				<ScopeCanvas
 					kind="rgb-overlay"
 					className="absolute inset-0 h-full w-full"
 				/>
-				<ScopeLabel>RGB Overlay</ScopeLabel>
+				<ScopeLabel>{t("preview.scopes.rgb_overlay")}</ScopeLabel>
 			</div>
 			{/* Vectorscope: 1:1 square, drives the panel's height.
 			    `h-48` (192px) → 192×192 vectorscope. The waveform siblings
@@ -51,7 +53,7 @@ export function ScopePanel() {
 					kind="vectorscope"
 					className="absolute inset-0 h-full w-full"
 				/>
-				<ScopeLabel>Vectorscope</ScopeLabel>
+				<ScopeLabel>{t("preview.scopes.vectorscope")}</ScopeLabel>
 			</div>
 		</div>
 	);

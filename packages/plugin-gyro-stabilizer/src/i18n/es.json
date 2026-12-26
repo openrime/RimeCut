@@ -4,6 +4,14 @@
 	"field.fixed_view": "Optimizar con campo de visión fijo",
 	"field.retained_view": "Ancho y alto conservados",
 	"field.optimize_view": "Optimizar estabilización",
+	"auto_fov.cancel": "Cancelar análisis",
+	"auto_fov.label": "FOV automático",
+	"auto_fov.scanning": "Comprobando fotogramas de origen…",
+	"auto_fov.missing_timing": "Las marcas de tiempo de los fotogramas de origen no están disponibles.",
+	"auto_fov.no_fit": "Ningún FOV cubre todos los fotogramas.",
+	"auto_fov.no_smoothing": "Ningún FOV probado ofrece cobertura completa y suavizado activo a la vez.",
+	"auto_fov.applied": "FOV verificado en todos los fotogramas de origen.",
+	"auto_fov.failed": "No se pudo calcular el FOV.",
 	"tab.label": "Estabilizador",
 	"section.fusion": "Fusión de sensores",
 	"section.smoothing": "Suavizado",
@@ -13,6 +21,10 @@
 	"section.lens": "Lente y obturador",
 	"section.debug": "Depuración",
 	"field.enable": "Activar",
+	"field.mode": "Modo",
+	"mode.offline": "Sin conexión",
+	"mode.online": "En línea",
+	"mode.semi_online": "Semienlínea",
 	"field.method": "Método",
 	"field.per_axis": "Por eje",
 	"field.pitch": "Cabeceo",
@@ -78,10 +90,18 @@
 	"sync.cost_summary": "coste={cost} · mejora={improvement}% · margen={margin}%",
 	"sync.cost_aria": "Coste de sincronización por corrección candidata",
 	"params.sync_offset": "Corrección de sincronía",
+	"params.sync_drift": "Deriva del reloj de movimiento (ppm)",
 	"params.dump_debug": "Exportar CSV de depuración",
 
 	"fusion.gyro": "Solo giroscopio",
 
 	"smoothing.fixed": "Fijo",
-	"smoothing.frame_iir": "Suavizado IIR"
+	"smoothing.frame_iir": "Suavizado IIR",
+
+	"section.stabilization": "Estabilización",
+	"section.fusion_alt": "Fusión",
+	"section.smoothing_alt": "Suavizado",
+	"section.lens_alt": "Lente",
+	"section.advanced": "Avanzado",
+	"field.in_camera_hint": "Estabilización en cámara detectada ({name}); no se puede superponer la estabilización por software."
 }

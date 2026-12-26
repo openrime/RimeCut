@@ -45,7 +45,7 @@ export function DeleteProjectDialog({
 							: t("delete.title_many", { count })}
 					</DialogTitle>
 					<DialogDescription className="sr-only">
-						Review the projects selected for deletion.
+						{t("delete.description")}
 					</DialogDescription>
 				</DialogHeader>
 				<DialogBody>

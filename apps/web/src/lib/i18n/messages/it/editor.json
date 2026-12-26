@@ -10,6 +10,14 @@
 	},
 	"export": {
 		"button": "Esporta",
+		"scene_title": "Esporta scena: {name}",
+		"scene_title_active": "Esportazione scena: {name}",
+		"errors": {
+			"main-scene-empty": "La scena principale è vuota. Aggiungi contenuti alla scena principale oppure esporta una singola scena dal pannello Scene.",
+			"scene-empty": "Questa scena è vuota. Aggiungi contenuti prima di esportare.",
+			"main-scene-not-found": "Manca la scena principale. Crea una scena principale prima di esportare il progetto.",
+			"scene-not-found": "Questa scena non esiste più. Chiudi questa finestra e scegli un’altra scena."
+		},
 		"popover_title_idle": "Esporta progetto",
 		"popover_title_active": "Esportazione in corso",
 		"cancel": "Annulla",
@@ -45,9 +53,11 @@
 			"default": "Cartella download (predefinita del browser)",
 			"browse": "Scegli percorso…",
 			"clear": "Ripristina"
-		}
+		},
+		"dialog_description": "Configura e monitora l’esportazione del video."
 	},
 	"scenes": {
+		"export_scene": "Esporta scena: {name}",
 		"sheet_title": "Scene",
 		"sheet_title_select_mode": "Seleziona scene ({count})",
 		"sheet_description": "Trascina per riordinare le scene",
@@ -76,5 +86,33 @@
 		"toast_scene_empty": "La scena è vuota, nulla da aggiungere",
 		"toast_added_to_main": "«{name}» aggiunta alla traccia principale",
 		"toast_add_failed": "Impossibile aggiungere alla traccia principale"
+	},
+	"banner": {
+		"degraded_renderer": "Per un’esperienza ottimale, apri RimeCut in Chrome.",
+		"dismiss": "Chiudi"
+	},
+	"loading": {
+		"editor": "Caricamento editor…",
+		"project": "Caricamento progetto…",
+		"exiting": "Uscita dal progetto…",
+		"untitled_project": "Progetto senza titolo",
+		"create_failed": "Impossibile creare il progetto",
+		"load_failed": "Impossibile caricare il progetto",
+		"load_failed_detail": "Impossibile caricare il progetto: {detail}",
+		"prores_codec_unavailable": "Impossibile attivare la coppia codec/GPU richiesta per i file ProRes"
+	},
+	"status_bar": {
+		"fps": {
+			"raf": "rAF",
+			"preview": "Anteprima",
+			"decoder": "Decoder",
+			"composition": "Composizione",
+			"onnx": "ONNX",
+			"unit": "fps"
+		},
+		"download": {
+			"active": "Download in corso: {label}",
+			"more": "(altri +{count})"
+		}
 	}
 }

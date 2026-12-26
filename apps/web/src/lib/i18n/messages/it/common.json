@@ -1,4 +1,23 @@
 {
+	"updater": {
+		"about": "Informazioni su RimeCut",
+		"unsupported": "Gli aggiornamenti online non sono disponibili in questa build.",
+		"idle": "Pronto per il controllo",
+		"checking": "Controllo aggiornamenti in corso…",
+		"current": "La versione è aggiornata.",
+		"available": "Aggiornamento disponibile",
+		"error": "Aggiornamento non riuscito",
+		"check": "Controlla aggiornamenti",
+		"downloading": "Download aggiornamento in corso…",
+		"ready": "Aggiornamento pronto per l’installazione",
+		"installing": "Preparazione all’uscita e all’installazione…",
+		"download_install": "Scarica aggiornamento",
+		"install": "Salva, esci e installa",
+		"install_hint": "RimeCut salverà il progetto corrente, si chiuderà e avvierà il programma di installazione. Completa eventuali esportazioni prima di continuare.",
+		"download": "Apri pagina dei download",
+		"update_failed": "L’aggiornamento non è riuscito. Controlla la connessione o contatta l’amministratore dei rilasci, quindi riprova.",
+		"manual_install": "Scarica il programma di installazione dalla pagina dei rilasci, salva il progetto ed eseguilo manualmente per aggiornare RimeCut."
+	},
 	"_meta": {
 		"namespace": "common",
 		"description": "Azioni, etichette ed errori condivisi in tutta l’applicazione."
@@ -10,20 +29,91 @@
 		"retry": "Riprova",
 		"close": "Chiudi",
 		"delete": "Elimina",
-		"rename": "Rinomina"
+		"rename": "Rinomina",
+		"play": "Riproduci",
+		"pause": "Pausa",
+		"undo": "Annulla",
+		"redo": "Ripeti"
 	},
 	"language": {
 		"label": "Lingua",
 		"switch_hint": "Scegli la lingua per menu, pannelli e finestre di dialogo."
 	},
+	"project_file": {
+		"relink": "Ricollega media…",
+		"offline": "I file multimediali mancanti non impediscono l’apertura del progetto. Seleziona esplicitamente ogni file sostitutivo; durata delle clip, effetti e ID multimediali restano invariati.",
+		"choose": "Scegli file sostitutivo…",
+		"choose_files": "Scegli più file…",
+		"batch_hint": "Scegli i file, quindi seleziona un file sostitutivo per ciascun elemento mancante qui sotto. Nessun abbinamento avviene in automatico. Scegliere di nuovo i file azzera queste selezioni.",
+		"files_selected": "{count, plural, one {# file scelto} other {# file scelti}}",
+		"not_selected": "Nessun file sostitutivo selezionato",
+		"apply_selected": "Ricollega selezionati ({count})",
+		"relinking": "Ricollegamento in corso…",
+		"no_missing": "Tutti i file multimediali del progetto sono collegati.",
+		"batch_success": "{count, plural, one {Ricollegato # elemento selezionato.} other {Ricollegati # elementi selezionati.}}",
+		"batch_failed": "Ricollegati: {succeeded}; non ricollegati: {failed}. Controlla gli errori e riprova le selezioni non riuscite.",
+		"project_changed": "Il progetto attivo è cambiato. Riapri la finestra di ricollegamento.",
+		"import": "Importa progetto .rimp…",
+		"export": "Esporta progetto .rimp…",
+		"export_button": "Esporta progetto",
+		"description": "Salva timeline, metadati multimediali e selezioni dei provider. I file multimediali sorgente non sono inclusi.",
+		"locators": "Includi percorsi multimediali locali (uso locale / CLI)",
+		"privacy": "Disattivato per impostazione predefinita per la condivisione. I percorsi possono rivelare cartelle private o nomi utente. I riferimenti del browser non possono essere letti direttamente dalla CLI.",
+		"save": "Scegli percorso ed esporta"
+	},
 	"editor_header": {
 		"exit_project": "Esci dal progetto",
 		"shortcuts": "Scorciatoie",
 		"capability": "Capacità",
-		"acknowledgement": "Ringraziamenti"
+		"acknowledgement": "Ringraziamenti",
+		"menu": "Menu"
 	},
 	"errors": {
 		"runtime_error_title": "Errore di runtime",
 		"no_stack": "(nessuno stack)"
+	},
+	"theme": {
+		"dark": "Scuro",
+		"light": "Chiaro"
+	},
+	"ui": {
+		"font_picker": {
+			"tabs": {
+				"all": "Tutti i caratteri",
+				"my_fonts": "I miei caratteri",
+				"favorites": "Preferiti"
+			},
+			"select_placeholder": "Seleziona un carattere",
+			"search_all": "Cerca tra tutti i caratteri…",
+			"search_my_fonts": "Cerca tra i miei caratteri…",
+			"search_favorites": "Cerca tra i preferiti…",
+			"loading": "Caricamento caratteri…",
+			"load_failed": "Impossibile caricare le anteprime dei caratteri.",
+			"empty": "Nessun carattere trovato."
+		},
+		"color_picker": {
+			"open": "Apri selettore colore",
+			"select_mode": "Seleziona una modalità",
+			"mode_custom": "Personalizzato",
+			"mode_saved": "Salvati",
+			"eyedropper": "Preleva colore dallo schermo",
+			"saturation_brightness": "Saturazione e luminosità",
+			"hue": "Tonalità",
+			"opacity": "Opacità",
+			"format": "Formato colore",
+			"value": "Valore colore"
+		},
+		"angle_wheel": {
+			"subtract_turn": "Sottrai un giro (−{degrees}°)",
+			"angle": "Angolo",
+			"add_turn": "Aggiungi un giro (+{degrees}°)"
+		},
+		"number_field": {
+			"scrub": "Trascina per regolare il valore",
+			"reset": "Ripristina valore predefinito"
+		},
+		"timecode": {
+			"click_to_edit": "Fai clic per modificare il tempo"
+		}
 	}
 }

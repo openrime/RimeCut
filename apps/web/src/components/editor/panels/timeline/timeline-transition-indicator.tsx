@@ -7,6 +7,7 @@ import { getTimelinePixelsPerSecond } from "@/lib/timeline/pixel-utils";
 import { TIMELINE_LAYERS } from "./layers";
 import { TICKS_PER_SECOND } from "@/lib/wasm";
 import { useEditor } from "@/hooks/use-editor";
+import { useT } from "@/lib/i18n";
 import { toast } from "sonner";
 
 const MIN_TRANSITION_DURATION = Math.round(TICKS_PER_SECOND * 0.1);
@@ -26,6 +27,7 @@ export function TimelineTransitionIndicator({
 	isSelected,
 	onSelect,
 }: TimelineTransitionIndicatorProps) {
+	const t = useT("editor.panels");
 	const editor = useEditor();
 	const [resizing, setResizing] = useState(false);
 	const [previewDuration, setPreviewDuration] = useState(transition.duration);
@@ -174,7 +176,7 @@ export function TimelineTransitionIndicator({
 		>
 			<button
 				type="button"
-				aria-label={`Transition ${transition.type}`}
+				aria-label={t("timeline.transition_aria", { type: transition.type })}
 				aria-pressed={isSelected}
 				data-testid="timeline-transition-indicator"
 				data-transition-id={transition.id}
@@ -201,7 +203,7 @@ export function TimelineTransitionIndicator({
 			{isSelected && (
 				<button
 					type="button"
-					aria-label="Resize transition duration"
+					aria-label={t("timeline.resize_transition_duration")}
 					data-testid="timeline-transition-resize-handle"
 					className="absolute top-0 bottom-0 -left-1 w-2 cursor-w-resize z-10"
 					onMouseDown={handleResizeStart}

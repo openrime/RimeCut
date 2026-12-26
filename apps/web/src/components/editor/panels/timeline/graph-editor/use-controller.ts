@@ -5,6 +5,7 @@ import { getClipTimeAtSourceTime } from "@/lib/retime";
 import { roundMediaTime, type MediaTime } from "@/lib/wasm";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEditor } from "@/hooks/use-editor";
+import { useT } from "@/lib/i18n";
 import { registerCanceller } from "@/lib/cancel-interaction";
 import type { NormalizedCubicBezier } from "@/lib/animation/types";
 import { useKeyframeSelection } from "@/hooks/timeline/element/use-keyframe-selection";
@@ -21,6 +22,7 @@ import {
 } from "./session";
 
 export function useGraphEditorController() {
+	const t = useT("editor.panels");
 	const editor = useEditor();
 	const renderTracks = useEditor(
 		(currentEditor) =>
@@ -121,7 +123,7 @@ export function useGraphEditorController() {
 				cubicBezier,
 				componentOptions,
 				activeComponentKey: activeKey,
-				message: "Movement segment cubic easing",
+				message: t("assets.movement.curve_title"),
 			};
 		}
 
@@ -129,8 +131,15 @@ export function useGraphEditorController() {
 			tracks: renderTracks,
 			selectedKeyframes,
 			preferredComponentKey: activeComponentKey,
+			t,
 		});
-	}, [activeComponentKey, movementSelection, renderTracks, selectedKeyframes]);
+	}, [
+		activeComponentKey,
+		movementSelection,
+		renderTracks,
+		selectedKeyframes,
+		t,
+	]);
 
 	const stateKey =
 		state.status === "ready"
@@ -311,7 +320,7 @@ export function useGraphEditorController() {
 					toast.error(
 						error instanceof Error
 							? error.message
-							: "Failed to update movement easing curve",
+							: t("assets.movement.error_easing"),
 					),
 				);
 				hasPreviewRef.current = false;
@@ -352,7 +361,7 @@ export function useGraphEditorController() {
 			hasPreviewRef.current = false;
 			speedPreviewAnchorRef.current = null;
 		},
-		[editor, state, movementSelection],
+		[editor, state, movementSelection, t],
 	);
 
 	return {

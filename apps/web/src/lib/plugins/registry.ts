@@ -678,13 +678,6 @@ setYoloWorkerTrackerProviderFactory({
 		});
 		return {
 			...provider,
-			menuOptions: [
-				{
-					algorithmId: "yolov8n-track",
-					label: "plugin.tracking.model.yolo",
-					targetKind: "region" as const,
-				},
-			],
 			dispose() {
 				// Method-level teardown is routine (target lost, retry, effect
 				// cleanup) and the provider is a registry singleton: disposing the

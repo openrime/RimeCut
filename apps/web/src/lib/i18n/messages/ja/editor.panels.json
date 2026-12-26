@@ -3,6 +3,11 @@
 		"namespace": "editor.panels",
 		"description": "エディターパネル：アセットタブバー＋共通パネル外装＋プロパティパネルのタブ＋assets/sounds/genai/text 各タブ本体。"
 	},
+	"audioMeter": {
+		"title": "オーディオ",
+		"label": "マスターオーディオレベル",
+		"description": "左右チャンネルのリアルタイムピークレベル（-60〜0 dBFS）。ダッシュ表示はメーターが利用できないことを示します。"
+	},
 	"mediaInspector": {
 		"sphere": "パノラマ球体",
 		"label": "メディアインスペクター",
@@ -27,6 +32,7 @@
 			"effects": "エフェクト",
 			"lut": "LUT",
 			"transitions": "トランジション",
+			"movement": "カメラワーク",
 			"captions": "字幕",
 			"settings": "設定"
 		},
@@ -53,6 +59,9 @@
 		},
 		"context_menu": {
 			"export_clips": "クリップを書き出し",
+			"export_saved": "画像を保存しました",
+			"export_failed": "クリップの書き出しに失敗しました",
+			"export_unsupported": "指定フォルダーへの保存には、対応ブラウザーまたはデスクトップアプリが必要です",
 			"delete_one": "削除",
 			"delete_many": "{count} 件を削除"
 		},
@@ -65,8 +74,8 @@
 			"freesound_label": "Freesound",
 			"toast_no_active_project": "アクティブなプロジェクトがありません",
 			"drag": {
-				"processing": "Processing your files ({progress}%)",
-				"hint": "Drag and drop videos, photos, and audio files here"
+				"processing": "ファイルを処理中（{progress}%）",
+				"hint": "動画、画像、オーディオファイルをここにドラッグ＆ドロップ"
 			}
 		},
 		"sounds": {
@@ -83,7 +92,8 @@
 				"empty_search": "サウンドが見つかりませんでした",
 				"loading": "サウンドを読み込み中...",
 				"searching": "検索中...",
-				"loading_more": "サウンドを追加で読み込み中..."
+				"loading_more": "サウンドを追加で読み込み中...",
+				"filter_tooltip": "ライセンスで絞り込む"
 			},
 			"api_key": {
 				"required_title": "Freesound APIキーが必要です",
@@ -117,8 +127,13 @@
 				"downloading_tooltip": "ダウンロード中…",
 				"add_tooltip": "タイムラインに追加",
 				"save_tooltip": "サウンドを保存",
-				"unsave_tooltip": "保存から削除"
-			}
+				"unsave_tooltip": "保存から削除",
+				"play_tooltip": "プレビューを再生",
+				"pause_tooltip": "プレビューを一時停止",
+				"play_aria": "{name} を再生",
+				"pause_aria": "{name} を一時停止"
+			},
+			"load_failed": "サウンドの読み込みに失敗しました"
 		},
 		"genai": {
 			"header_title": "GenAI · Seedance 2.0",
@@ -174,16 +189,16 @@
 				"ark_model_placeholder": "動画モデル",
 				"ark_get_prefix": "キーの取得先： ",
 				"openai_label": "OpenAI（gpt-image-1 · オプション）",
-				"openai_key_placeholder": "OpenAI API token",
-				"openai_base_placeholder": "OpenAI base URL",
-				"openai_model_placeholder": "Image model",
+				"openai_key_placeholder": "OpenAI API トークン",
+				"openai_base_placeholder": "OpenAI ベース URL",
+				"openai_model_placeholder": "画像モデル",
 				"openai_get_prefix": "キーの取得先： ",
 				"close": "閉じる",
 				"minimax_label": "MiniMax H3",
-				"minimax_key_placeholder": "MiniMax API token",
+				"minimax_key_placeholder": "MiniMax API トークン",
 				"minimax_base_placeholder": "https://api.minimax.io",
 				"minimax_model_placeholder": "MiniMax-H3",
-				"openai_image_label": "OpenAI image generation"
+				"openai_image_label": "OpenAI 画像生成"
 			},
 			"toast": {
 				"enhance_failed": "強化に失敗しました",
@@ -198,190 +213,287 @@
 				"reinsert_failed": "再挿入に失敗しました",
 				"video_added": "「{name}」を {seconds} 秒の位置でタイムラインに追加しました。",
 				"seedance_failed": "Seedance生成に失敗しました"
+			},
+			"duration_seconds": "{seconds}秒",
+			"status": {
+				"queued": "待機中",
+				"running": "生成中",
+				"succeeded": "完了",
+				"failed": "失敗",
+				"cancelled": "キャンセル済み"
 			}
 		},
 		"text": {
 			"header_title": "テキスト",
 			"default_label": "デフォルトテキスト"
 		},
+		"movement": {
+			"settings": "カメラワーク設定",
+			"duration_label": "長さ（秒）",
+			"fov_label": "開始時の水平視野角 HFOV（°）",
+			"end_fov_label": "終了時の水平視野角 HFOV（°）",
+			"transition_curve": "次のカメラワークへのトランジション",
+			"fov_inherit": "現在の画角を継承（入力して設定）",
+			"fov_hint": "トリミング後のカメラワークを含め、表示上の開始位置と終了位置を個別に編集できます。カメラワーク間のレンズと向きは前の区間のトランジションカーブで滑らかに補間されます。",
+			"apply_settings": "適用",
+			"invalid_duration": "正の秒数を入力してください。",
+			"invalid_fov": "この投影法で有効な FOV を入力してください。",
+			"title": "カメラワーク",
+			"search_placeholder": "カメラワークを検索…",
+			"empty_title": "利用可能なカメラワークプリセットがありません",
+			"empty_desc": "カメラワークプリセットを使用するには、パノラマプラグインをインストールまたは有効化してください。",
+			"category_all": "すべて",
+			"duration_seconds": "{seconds}秒",
+			"applied": "カメラワークプリセットを適用しました",
+			"no_eligible_clip": "対象のパノラマ動画クリップを選択するか、その上に再生ヘッドを移動してください。",
+			"drop_target_ineligible": "カメラワークプリセットを対象のパノラマ動画クリップにドロップしてください。",
+			"curve_title": "カメラワーク区間の三次イージングカーブ",
+			"curve_edit_tooltip": "イージングカーブを編集",
+			"delete_range_tooltip": "カメラワーク区間を削除",
+			"error_apply": "カメラワークプリセットの適用に失敗しました",
+			"error_update": "カメラワーク区間の更新に失敗しました",
+			"error_remove": "カメラワーク区間の削除に失敗しました",
+			"error_easing": "カメラワークのイージングカーブ更新に失敗しました",
+			"badge_fov": "FOV",
+			"badge_pan": "パン",
+			"badge_tilt": "チルト"
+		},
 		"stickers": {
-			"search_placeholder": "Search stickers...",
-			"categories_label": "Sticker categories",
+			"search_placeholder": "ステッカーを検索…",
+			"categories_label": "ステッカーのカテゴリー",
 			"categories": {
-				"all": "All",
-				"flags": "Flags",
-				"shapes": "Shapes",
-				"gauges": "Gauges"
+				"all": "すべて",
+				"flags": "国旗・旗",
+				"shapes": "図形",
+				"gauges": "メーター"
 			},
-			"empty_title": "No stickers found",
-			"empty_search": "No stickers found for \"{query}\"",
-			"empty_available": "No stickers available yet.",
-			"empty_category": "No stickers available in {category} yet.",
-			"results_count": "{count} results"
+			"empty_title": "ステッカーが見つかりません",
+			"empty_search": "「{query}」に一致するステッカーが見つかりません",
+			"empty_available": "利用可能なステッカーはまだありません。",
+			"empty_category": "{category}にはまだ利用可能なステッカーがありません。",
+			"results_count": "{count} 件",
+			"section_recent": "最近使用した項目",
+			"clear_recent": "クリア",
+			"see_all": "すべて表示",
+			"add_failed": "ステッカーのタイムラインへの追加に失敗しました"
 		},
 		"effects": {
-			"title": "Effects",
-			"search_placeholder": "Search...",
-			"category_all": "All",
+			"title": "エフェクト",
+			"search_placeholder": "検索…",
+			"category_all": "すべて",
 			"categories": {
-				"color": "Color",
-				"filter": "Filter",
-				"stylize": "Stylize",
-				"distort": "Distort",
-				"halftone": "Halftone",
-				"glitch": "Glitch",
-				"film": "Film",
-				"generate": "Generate"
+				"grading": "カラーグレーディング",
+				"color": "カラー",
+				"filter": "フィルター",
+				"stylize": "スタイライズ",
+				"distort": "ディストーション",
+				"halftone": "ハーフトーン",
+				"glitch": "グリッチ",
+				"film": "フィルム",
+				"generate": "描画・生成"
 			},
-			"empty": "No effects found"
+			"empty": "エフェクトが見つかりません"
 		},
 		"luts": {
 			"title": "LUT",
-			"search_placeholder": "Search...",
-			"import": "Import",
-			"category_all": "All",
+			"search_placeholder": "検索…",
+			"import": "インポート",
+			"category_all": "すべて",
 			"categories": {
 				"apple": "Apple",
-				"uncategorized": "Uncategorized",
-				"custom": "Custom"
+				"uncategorized": "未分類",
+				"custom": "カスタム"
 			},
-			"empty": "No LUTs found",
-			"add_title": "Add {name} LUT",
-			"delete_custom": "Delete custom LUT"
+			"empty": "LUT が見つかりません",
+			"add_title": "{name} LUT を追加",
+			"delete_custom": "カスタム LUT を削除",
+			"import_failed": "LUT のインポートに失敗しました",
+			"remove_failed": "LUT の削除に失敗しました"
 		},
 		"transitions": {
-			"title": "Transitions",
-			"search_placeholder": "Search...",
-			"category_all": "All",
+			"title": "トランジション",
+			"search_placeholder": "検索…",
+			"category_all": "すべて",
 			"categories": {
-				"fade": "Fade",
-				"wipe": "Wipe",
-				"slide": "Slide",
-				"zoom": "Zoom",
-				"distort": "Distort",
-				"blur": "Blur",
-				"stylize": "Stylize",
+				"fade": "フェード",
+				"wipe": "ワイプ",
+				"slide": "スライド",
+				"zoom": "ズーム",
+				"distort": "ディストーション",
+				"blur": "ブラー",
+				"stylize": "スタイライズ",
 				"3d": "3D",
-				"gl-transitions": "GL Transitions"
+				"gl-transitions": "GL トランジション"
 			},
-			"empty": "No transitions found",
-			"no_target": "No adjacent clips found. Place the playhead near a clip cut or select a clip to add a transition.",
-			"add_title": "Add {name} transition"
+			"empty": "トランジションが見つかりません",
+			"no_target": "隣接するクリップが見つかりません。編集点の近くに再生ヘッドを置くか、クリップを選択してトランジションを追加してください。",
+			"add_title": "トランジション「{name}」を追加"
 		},
 		"captions": {
-			"title": "Captions",
-			"import": "Import",
-			"language": "Language",
-			"language_placeholder": "Select a language",
-			"auto_detect": "Auto detect",
-			"generate": "Generate transcript",
-			"loading_model": "Loading model {progress}%",
-			"transcribing": "Transcribing...",
-			"extracting_audio": "Extracting audio...",
-			"preparing_audio": "Preparing audio...",
-			"generating_captions": "Generating captions...",
-			"reading_file": "Reading subtitle file...",
-			"importing": "Importing subtitles...",
-			"no_captions": "No captions were generated",
-			"no_valid_cues": "No valid subtitle cues were found in the subtitle file",
-			"unexpected_error": "An unexpected error occurred",
-			"import_warning": "Imported {count} subtitle cue(s) and skipped {skipped} malformed cue(s)."
+			"title": "字幕",
+			"import": "インポート",
+			"language": "言語",
+			"language_placeholder": "言語を選択",
+			"auto_detect": "自動検出",
+			"generate": "文字起こしを生成",
+			"loading_model": "モデルを読み込み中 {progress}%",
+			"transcribing": "文字起こし中…",
+			"extracting_audio": "音声を抽出中…",
+			"preparing_audio": "音声を準備中…",
+			"generating_captions": "字幕を生成中…",
+			"reading_file": "字幕ファイルを読み込み中…",
+			"importing": "字幕をインポート中…",
+			"no_captions": "字幕が生成されませんでした",
+			"no_valid_cues": "字幕ファイルに有効な字幕キューが見つかりませんでした",
+			"unexpected_error": "予期しないエラーが発生しました",
+			"import_warning": "{count} 件の字幕をインポートし、形式が不正な {skipped} 件をスキップしました。",
+			"no_audio_detected": "音声が検出されませんでした。先に音声付きのクリップをタイムラインに追加してください。"
 		},
 		"templates": {
-			"title": "Templates",
-			"search_placeholder": "Search...",
-			"import_title": "Import .rimt",
-			"source_all": "All",
-			"source_builtin": "Built-in",
-			"source_user": "My Templates",
-			"category_all": "All",
+			"title": "テンプレート",
+			"search_placeholder": "検索…",
+			"import_title": ".rimt をインポート",
+			"source_all": "すべて",
+			"source_builtin": "内蔵",
+			"source_user": "マイテンプレート",
+			"category_all": "すべて",
 			"categories": {
-				"intro": "Intro",
-				"outro": "Outro",
-				"lower-third": "Lower Third",
-				"title-card": "Title Card",
-				"text-animation": "Text Animation",
-				"logo-reveal": "Logo Reveal",
-				"photo-slideshow": "Slideshow",
-				"social-story": "Social Story",
-				"social-post": "Social Post",
-				"background": "Background",
-				"overlay": "Overlay"
+				"intro": "イントロ",
+				"outro": "アウトロ",
+				"lower-third": "ローワーサード（テロップ）",
+				"title-card": "タイトルカード",
+				"text-animation": "テキストアニメーション",
+				"logo-reveal": "ロゴアニメーション",
+				"photo-slideshow": "スライドショー",
+				"social-story": "SNS ストーリー",
+				"social-post": "SNS 投稿",
+				"background": "背景",
+				"overlay": "オーバーレイ",
+				"end-card": "エンドカード",
+				"bumper": "バンパー"
 			},
-			"empty_user": "No user templates yet. Save a scene as a template or import one.",
-			"empty": "No templates found",
-			"media_missing": "Template media not found: {media}. Re-link these clips manually."
+			"empty_user": "ユーザーテンプレートはまだありません。シーンをテンプレートとして保存するか、インポートしてください。",
+			"empty": "テンプレートが見つかりません",
+			"media_missing": "テンプレートのメディアが見つかりません：{media}。該当クリップを手動で再リンクしてください。",
+			"badge_my": "マイ",
+			"badge_user": "ユーザー",
+			"more_actions": "テンプレート操作",
+			"back": "テンプレート一覧に戻る",
+			"export": "エクスポート",
+			"delete": "削除",
+			"insert_as_scene": "シーンとして挿入",
+			"insert_as_clip": "クリップとして挿入",
+			"parameters": "パラメーター",
+			"font_name_placeholder": "フォント名",
+			"image_url_placeholder": "画像 URL",
+			"video_url_placeholder": "動画 URL"
 		},
 		"settings": {
 			"tabs": {
-				"project_info": "Project info",
-				"background": "Background",
-				"codecs": "Codecs",
-				"providers": "Providers"
+				"project_info": "プロジェクト情報",
+				"background": "背景",
+				"codecs": "コーデック",
+				"providers": "プロバイダー"
 			},
-			"name": "Name",
-			"frame_rate": "Frame rate",
-			"frame_rate_placeholder": "Select a frame rate",
-			"aspect_ratio": "Aspect ratio",
-			"custom": "Custom",
-			"canvas_width": "Canvas width",
-			"canvas_height": "Canvas height",
+			"name": "名前",
+			"frame_rate": "フレームレート",
+			"frame_rate_placeholder": "フレームレートを選択",
+			"aspect_ratio": "アスペクト比",
+			"custom": "カスタム",
+			"canvas_width": "キャンバス幅",
+			"canvas_height": "キャンバス高さ",
 			"background": {
-				"blur": "Blur",
+				"blur": "ぼかし",
 				"sections": {
-					"colors": "Colors",
-					"pattern-craft": "Pattern craft",
+					"colors": "カラー",
+					"pattern-craft": "パターンクラフト",
 					"syntax-ui": "Syntax UI"
 				},
-				"blur_select": "Select {label} blur",
-				"select": "Select background {background}",
-				"custom_color": "Pick a custom background color"
+				"blur_select": "ぼかし（{label}）を選択",
+				"select": "背景 {background} を選択",
+				"custom_color": "カスタム背景色を選択",
+				"blur_light": "弱",
+				"blur_medium": "中",
+				"blur_heavy": "強"
 			},
 			"codecs": {
-				"description": "Backend selection is explicit. If the requested backend is unavailable, the operation stops and reports the terminal error below; it never starts the other backend automatically.",
-				"saved": "Saved to {path}",
-				"active": "Active: {value}",
-				"native": "Native",
+				"description": "バックエンドは明示的に選択されます。指定したバックエンドが利用できない場合、処理は停止して下にエラーを表示し、別のバックエンドへ自動的に切り替えることはありません。",
+				"saved": "{path} に保存しました",
+				"active": "有効：{value}",
+				"native": "ネイティブ",
 				"web": "WebCodecs",
-				"path": "Path",
-				"unspecified": "Unspecified",
-				"codecs": "Codecs",
-				"none_reported": "None reported",
-				"gpu_interop": "GPU interop",
-				"sources": "Sources",
-				"dual_track": "Dual track",
-				"audio_mux": "Audio mux",
-				"gpu_input": "GPU input",
-				"yes": "yes",
-				"no": "no",
-				"retry": "Retry",
-				"fallback_count": "Automatic fallback count: {count}",
-				"save_diagnostics": "Save sanitized diagnostics",
+				"path": "パス",
+				"unspecified": "未指定",
+				"codecs": "コーデック",
+				"none_reported": "報告なし",
+				"gpu_interop": "GPU 相互運用",
+				"sources": "ソース",
+				"dual_track": "デュアルトラック",
+				"audio_mux": "オーディオ多重化",
+				"gpu_input": "GPU 入力",
+				"yes": "あり",
+				"no": "なし",
+				"retry": "再試行",
+				"fallback_count": "自動フォールバック回数：{count}",
+				"save_diagnostics": "匿名化済み診断情報を保存",
+				"operation_decode": "デコード",
+				"operation_encode": "エンコード",
+				"selected_none": "なし",
 				"prores_web_locked_title": "ネイティブデコードに切り替えられません",
 				"prores_web_locked_description": "プロジェクト素材に ProRes 動画が含まれており、このプラットフォームのネイティブデコードは ProRes に対応していないため、WebCodecs を維持します。",
 				"prores_native_locked_title": "WebCodecs デコードに切り替えられません",
 				"prores_native_locked_description": "プロジェクト素材に ProRes 動画が含まれているため、Apple プラットフォームではネイティブデコードパイプラインを維持します。"
 			},
 			"providers": {
-				"none": "No capability providers are registered.",
-				"description": "Project locks override profile choices. Auto uses the first official provider registered for the capability.",
-				"reset_profile": "Reset profile",
-				"active": "Active: {value}",
-				"unavailable": "unavailable",
-				"profile": "Profile",
-				"auto": "Auto",
-				"project": "Project",
-				"use_profile": "Use profile"
+				"none": "機能プロバイダーが登録されていません。",
+				"description": "プロジェクトのロック設定はプロファイル選択より優先されます。自動モードでは、その機能に最初に登録された公式プロバイダーが使用されます。",
+				"reset_profile": "プロファイルをリセット",
+				"active": "有効：{value}",
+				"unavailable": "利用不可",
+				"profile": "プロファイル",
+				"auto": "自動",
+				"project": "プロジェクト",
+				"use_profile": "プロファイルを使用"
 			}
 		},
+		"browser": {
+			"delete": "選択項目を削除",
+			"back": "戻る",
+			"forward": "進む",
+			"up": "上のフォルダーへ",
+			"search": "アセットを検索",
+			"clear_search": "検索をクリア",
+			"empty": "このフォルダーにアセットはありません",
+			"loading": "アセットを読み込み中…",
+			"failed": "アセットを更新できませんでした",
+			"open": "開く",
+			"cut": "切り取り",
+			"paste": "ここに移動",
+			"select_all": "すべて選択",
+			"clear_selection": "選択を解除",
+			"options": "オプション",
+			"actions": "操作",
+			"folders_first": "フォルダーを先頭に表示",
+			"sort_name": "名前で並べ替え",
+			"sort_size": "サイズで並べ替え",
+			"name": "名前",
+			"type": "種類",
+			"size": "サイズ",
+			"date": "更新日時",
+			"items": "{count} 項目",
+			"items_one": "{count} 項目",
+			"selected": "{count} 件を選択中",
+			"hidden": "{count} 件を非表示",
+			"cancel": "キャンセル"
+		},
 		"folders": {
-			"new": "???????",
-			"delete": "???????",
-			"move": "???",
-			"root": "????",
-			"create_prompt": "?????",
-			"rename": "?????",
-			"rename_prompt": "????????",
+			"new": "新しいフォルダー",
+			"delete": "フォルダーを削除",
+			"move": "移動先",
+			"root": "メディア",
+			"create_prompt": "フォルダー名",
+			"rename": "名前を変更",
+			"rename_prompt": "新しいフォルダー名",
 			"expand": "{name}を展開",
 			"collapse": "{name}を折りたたむ"
 		},
@@ -412,6 +524,17 @@
 			"error_host_required": "サーバーのホストまたは URL を入力してください",
 			"error_invalid_port": "ポートは 1〜65535 の範囲で指定してください",
 			"error_streaming_unsupported": "ストリーミング配信やプレイリストには対応していません"
+		},
+		"common": {
+			"add_or_drag_tooltip": "タイムラインに追加、またはドラッグして配置",
+			"add_to_timeline": "タイムラインに追加"
+		},
+		"upload": {
+			"uploading": "{count} 件のメディアアセットをアップロード中…",
+			"uploaded_named": "{label} をアップロードしました",
+			"uploaded_count": "{count} 件のメディアアセットをアップロードしました",
+			"uploaded_none": "アップロードされたメディアアセットはありません",
+			"failed": "{count, plural, one {メディアアセットのアップロードに失敗しました} other {メディアアセットのアップロードに失敗しました}}"
 		}
 	},
 	"properties": {
@@ -421,6 +544,15 @@
 			"group_item": "マスク {index} - {name}",
 			"single_mask_hint": "現在、使用できるマスクは1つだけです。複数のマスクが必要な場合は、クリップを複製し、それぞれに異なるマスクを適用してください。",
 			"toggle_inversion": "「{name}」マスクの反転を切り替え",
+			"pixelmask_capture": "プレビューをキャプチャ中…",
+			"pixelmask_select": "現在のプレビューで被写体を選択",
+			"pixelmask_hint": "このフレームから生成され、クリップ全体で再利用されます。動きのトラッキングは行われません。",
+			"pixelmask_box": "矩形選択",
+			"pixelmask_point": "ポイント",
+			"pixelmask_generate": "生成",
+			"pixelmask_generating": "切り抜きを生成中…",
+			"pixelmask_cancel": "キャンセル",
+			"pixelmask_reselect": "再選択",
 			"remove": "「{name}」マスクを削除",
 			"types": {
 				"split": "分割",
@@ -431,7 +563,15 @@
 				"diamond": "ひし形",
 				"star": "星形",
 				"text": "テキスト",
-				"freeform": "自由形状"
+				"freeform": "自由形状",
+				"pixelmask": "AI 切り抜き"
+			},
+			"errors": {
+				"capture_failed": "プレビューのキャプチャに失敗しました",
+				"preview_changed": "プレビューが変更されました。もう一度被写体を選択してください。",
+				"read_frame_failed": "プレビューフレームを読み取れませんでした",
+				"element_removed": "選択した要素は削除されました",
+				"generation_failed": "切り抜きの生成に失敗しました"
 			}
 		},
 		"speed": {
@@ -450,8 +590,92 @@
 			"media": "メディア",
 			"graphic": "グラフィック",
 			"template": "テンプレート",
+			"data": "データ",
 			"motion": "モーション姿勢"
-		}
+		},
+		"header": {
+			"title": "プロパティ"
+		},
+		"multi_selected": "{count} 個の要素を選択中",
+		"empty": {
+			"title": "何も選択されていません",
+			"description": "タイムライン上の要素をクリックしてプロパティを編集します"
+		},
+		"template": {
+			"scene_title": "テンプレートシーン",
+			"scene_description": "テンプレートのパラメーターとメディアをカスタマイズ",
+			"parameters": "テンプレートパラメーター",
+			"editable_text": "編集可能なテキスト",
+			"clip_description": "このテンプレートクリップ内のテキストとメディアをカスタマイズ",
+			"text": "テキスト",
+			"media": "メディア",
+			"replaced": "（置換済み）",
+			"replace_media": "メディアを置換",
+			"select_asset": "アセットを選択…",
+			"no_assets": "利用可能なアセットがありません。先にメディアを追加してください。",
+			"start_offset": "開始オフセット",
+			"duration_too_short": "メディアの長さ（{actual}）が必要な長さ（{required}）より短いため、より長いクリップを選択してください。"
+		},
+		"transition": {
+			"title": "トランジション",
+			"type": "種類",
+			"type_aria": "トランジションの種類",
+			"duration": "長さ",
+			"duration_aria": "トランジションの長さ（秒）",
+			"seconds_unit": "秒",
+			"parameters": "パラメーター",
+			"remove": "トランジションを削除",
+			"remove_aria": "トランジションを削除"
+		},
+		"effects": {
+			"standalone_title": "エフェクト",
+			"no_luts": "LUT 未適用",
+			"no_effects": "エフェクトなし",
+			"empty_hint": "アセットパネルからこのレイヤーにエフェクトを追加できます。",
+			"open_panel": "パネルを開く",
+			"toggle_effect": "{name} を切り替え",
+			"remove_effect": "{name} を削除"
+		},
+		"graphic": {
+			"stroke": "線（ストローク）",
+			"add_stroke": "線を追加",
+			"remove_stroke": "線を削除"
+		},
+		"text_animation": {
+			"presets": "プリセット",
+			"none": "なし",
+			"entrance": "イン（開始）",
+			"exit": "アウト（終了）",
+			"type": "種類",
+			"unit": "単位",
+			"duration": "長さ",
+			"stagger": "時間差（スタッガー）",
+			"unit_character": "文字",
+			"unit_word": "単語",
+			"unit_line": "行"
+		},
+		"media": {
+			"replaced_toast": "メディアを置換しました",
+			"replace_failed_toast": "メディアの置換に失敗しました",
+			"replacing": "置換中…",
+			"replace": "置換",
+			"type": {
+				"video": "動画",
+				"image": "画像",
+				"audio": "オーディオ"
+			},
+			"replace_media": "メディアを置換",
+			"select_asset": "アセットを選択…",
+			"no_assets": "利用可能なアセットがありません。先にメディアを追加してください。",
+			"start_offset": "開始オフセット",
+			"duration_too_short": "メディアの長さ（{actual}）が必要な長さ（{required}）より短いため、より長いクリップを選択してください。"
+		},
+		"gauge": {
+			"unit_metric": "メートル法",
+			"unit_imperial": "ヤード・ポンド法"
+		},
+		"param_file_custom": "カスタムファイル",
+		"param_file_browse": "参照"
 	},
 	"gauge": {
 		"slot": {
@@ -538,7 +762,11 @@
 		"extract_audio": "音声を抽出",
 		"recover_audio": "音声を復元",
 		"duplicate_element": "クリップを複製",
-		"freeze_frame_coming_soon": "フリーズフレーム（近日公開）",
+		"freeze_frame": "フリーズフレーム",
+		"freeze_frame_select_video": "フリーズさせる有効な動画クリップを1つ選択してください",
+		"freeze_frame_outside": "選択した動画クリップ内に再生ヘッドを移動してください",
+		"freeze_frame_busy": "フリーズフレームを作成中…",
+		"freeze_frame_failed": "フリーズフレームの作成に失敗しました",
 		"delete_element": "クリップを削除",
 		"add_bookmark": "ブックマークを追加",
 		"remove_bookmark": "ブックマークを削除",
@@ -570,6 +798,98 @@
 			"selected-keyframe-has-no-next-segment": "次の区間があるキーフレームを選択してください。",
 			"selected-segment-is-hold": "ホールド区間は値が固定されるため、イージングは適用されません。",
 			"selected-segment-is-flat": "両方のキーフレームが同じ時刻にある区間は編集できません。"
+		},
+		"aria_label": "タイムライン",
+		"context_menu": {
+			"paste_elements": "要素を貼り付け",
+			"browse_templates": "テンプレートを参照",
+			"delete_track": "トラックを削除"
+		},
+		"element_menu": {
+			"split": "分割",
+			"copy": "コピー",
+			"duplicate": "複製",
+			"mute": "ミュート",
+			"unmute": "ミュート解除",
+			"show": "表示",
+			"hide": "非表示",
+			"expand_keyframes": "キーフレームを展開",
+			"collapse_keyframes": "キーフレームを折りたたむ",
+			"reveal_media": "アセット内で表示",
+			"replace_media": "メディアを置換",
+			"delete_many": "{count} 個の要素を削除",
+			"delete_text": "テキストを削除",
+			"delete_clip": "クリップを削除"
+		},
+		"element": {
+			"resize_left": "左端のトリミングハンドル",
+			"resize_right": "右端のトリミングハンドル",
+			"scene_badge": "シーン"
+		},
+		"property_labels": {
+			"transform_position_x": "位置 X",
+			"transform_position_y": "位置 Y",
+			"transform_scale_x": "スケール X",
+			"transform_scale_y": "スケール Y",
+			"transform_rotate": "回転",
+			"opacity": "不透明度",
+			"volume": "音量",
+			"color": "カラー",
+			"retime_speed": "速度",
+			"background_color": "背景色",
+			"background_padding_x": "背景余白 X",
+			"background_padding_y": "背景余白 Y",
+			"background_offset_x": "背景オフセット X",
+			"background_offset_y": "背景オフセット Y",
+			"background_corner_radius": "角丸半径",
+			"mask_point": "マスク制御点 {pointId} {component}",
+			"mask_param": "マスク {param}",
+			"mask_centerX": "マスク位置 X",
+			"mask_centerY": "マスク位置 Y",
+			"mask_width": "マスク幅",
+			"mask_height": "マスク高さ",
+			"mask_rotation": "マスク回転",
+			"mask_scale": "マスクスケール",
+			"mask_feather": "マスクぼかし",
+			"mask_strokeWidth": "マスク線幅",
+			"mask_fontSize": "マスクフォントサイズ",
+			"mask_letterSpacing": "マスク字間",
+			"mask_lineHeight": "マスク行の高さ"
+		},
+		"no_scene": "シーンなし",
+		"zoom_slider": "タイムラインズーム",
+		"select_track": "{name} トラックを選択",
+		"ruler_aria": "タイムラインルーラー",
+		"playhead_aria": "タイムライン再生ヘッド",
+		"drag_playhead": "再生ヘッドをドラッグ",
+		"transition_aria": "トランジション {type}",
+		"resize_transition_duration": "トランジションの長さを変更",
+		"adjust_clip_volume": "ドラッグしてクリップ音量を調整",
+		"movement": {
+			"range_aria": "カメラワーク区間：{label}、長さ {duration} 秒",
+			"select_range_aria": "カメラワーク区間を選択：{label}",
+			"actions_aria": "カメラワーク操作"
+		},
+		"bookmarks": {
+			"ruler_aria": "タイムラインルーラー",
+			"bookmark_at": "{time}秒のブックマーク",
+			"note": "メモ",
+			"note_placeholder": "メモを追加…",
+			"color": "カラー",
+			"duration": "長さ",
+			"delete": "削除",
+			"delete_aria": "ブックマークを削除"
+		},
+		"graph_editor": {
+			"presets": "プリセット",
+			"saved": "保存済み",
+			"save": "保存",
+			"component_value": "値",
+			"component_curve": "カーブ",
+			"edit_graph": "グラフを編集",
+			"edit_graph_many": "{count} 個のプロパティのグラフを編集",
+			"preset_preview_title": "カーブプリセットのプレビュー",
+			"bezier_editor_title": "ベジェ曲線エディター"
 		}
 	},
 	"agent": {
@@ -590,7 +910,9 @@
 		},
 		"header": {
 			"clear": "チャットをクリア",
-			"settings": "AI 設定"
+			"settings": "AI 設定",
+			"collapse": "チャットパネルを折りたたむ",
+			"expand": "チャットパネルを展開"
 		},
 		"settings": {
 			"default_configuration": "デフォルト設定",
@@ -606,7 +928,10 @@
 			"provider_placeholder": "https://api.openai.com/v1",
 			"model_placeholder": "gpt-4.1",
 			"show_api_key": "API キーを表示",
-			"hide_api_key": "API キーを隠す"
+			"hide_api_key": "API キーを隠す",
+			"provider_local": "ローカル",
+			"provider_custom": "カスタム",
+			"role_override_toggle": "「{role}」のカスタム設定を有効化"
 		},
 		"roles": {
 			"general": {
@@ -651,6 +976,46 @@
 			"hint": "前回の実行は中断されました。再開して完了させてください。",
 			"resume": "実行を再開",
 			"discard": "破棄して新規開始"
+		}
+	},
+	"preview": {
+		"toolbar": {
+			"scope_monitor": "スコープモニター",
+			"fullscreen": "全画面表示",
+			"fit": "画面に合わせる",
+			"zoom": "プレビューズーム",
+			"play_pause": "再生／一時停止",
+			"play": "再生",
+			"pause": "一時停止"
+		},
+		"context_menu": {
+			"fit_to_screen": "画面サイズに合わせる",
+			"fullscreen": "全画面表示",
+			"save_snapshot": "スナップショットを保存",
+			"copy_snapshot": "スナップショットをコピー",
+			"show_bookmark_notes": "ブックマークのメモを表示",
+			"show_stitch_telemetry": "スティッチテレメトリを表示",
+			"debug_line_comparison": "デバッグ · ライン比較",
+			"copy_snapshot_failed": "スナップショットのコピーに失敗しました",
+			"save_snapshot_failed": "スナップショットの保存に失敗しました",
+			"try_again": "もう一度お試しください"
+		},
+		"scopes": {
+			"rgb_parade": "RGB パレード",
+			"rgb_overlay": "RGB オーバーレイ",
+			"vectorscope": "ベクトルスコープ",
+			"canvas_aria": "{kind}スコープ"
+		},
+		"guides": {
+			"title": "ガイド"
+		},
+		"edit_text": "テキストを編集",
+		"ema_telemetry": {
+			"center": "EMA 中心",
+			"edge": "エッジ",
+			"activity": "アクティビティ",
+			"off": "EMA オフ",
+			"unknown": "不明"
 		}
 	}
 }

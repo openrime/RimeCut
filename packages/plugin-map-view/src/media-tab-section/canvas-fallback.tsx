@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { PropertyTabContext } from "@rimecut/api/react";
 import { projectTrackToCanvas, type ProjectedTrack } from "../track-projection";
+import { useMapViewT } from "../use-map-view-t";
 import { useCurrentPosition } from "./use-current-position";
 
 /**
@@ -27,6 +28,7 @@ export default function CanvasFallback({
 	ctx,
 	reason,
 }: CanvasFallbackProps) {
+	const t = useMapViewT();
 	const containerRef = useRef<HTMLDivElement | null>(null);
 	const canvasRef = useRef<HTMLCanvasElement | null>(null);
 	const [size, setSize] = useState<{ w: number; h: number } | null>(null);
@@ -112,7 +114,7 @@ export default function CanvasFallback({
 		>
 			<canvas ref={canvasRef} className="block h-full w-full" />
 			<div className="text-muted-foreground absolute left-1.5 top-1.5 rounded-sm bg-black/40 px-1.5 py-0.5 text-[10px] text-white">
-				{reason ?? "Offline: track shape only"}
+				{reason ?? t("plugin.map-view.fallback.offline_track_only")}
 			</div>
 		</div>
 	);

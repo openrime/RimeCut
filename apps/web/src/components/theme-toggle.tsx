@@ -5,6 +5,7 @@ import { useTheme } from "next-themes";
 import { cn } from "@/utils/ui";
 import { Moon02Icon, Sun03Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import { useT } from "@/lib/i18n";
 
 interface ThemeToggleProps {
 	className?: string;
@@ -18,6 +19,7 @@ export function ThemeToggle({
 	onToggle,
 }: ThemeToggleProps) {
 	const { resolvedTheme, setTheme } = useTheme();
+	const t = useT("common");
 
 	return (
 		<Button
@@ -40,8 +42,8 @@ export function ThemeToggle({
 				aria-hidden="true"
 				className={cn("!size-[1.1rem] dark:hidden", iconClassName)}
 			/>
-			<span className="sr-only dark:hidden">Dark</span>
-			<span className="sr-only hidden dark:inline">Light</span>
+			<span className="sr-only dark:hidden">{t("theme.dark")}</span>
+			<span className="sr-only hidden dark:inline">{t("theme.light")}</span>
 		</Button>
 	);
 }

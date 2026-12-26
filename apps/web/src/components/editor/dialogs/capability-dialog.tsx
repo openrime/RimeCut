@@ -6,6 +6,7 @@ import {
 	Dialog,
 	DialogBody,
 	DialogContent,
+	DialogDescription,
 	DialogFooter,
 	DialogHeader,
 	DialogTitle,
@@ -22,6 +23,7 @@ import {
 import { cn } from "@/utils/ui";
 import { featureRegistry, type LoadedPluginInfo } from "@/lib/plugins/registry";
 import { formatCodecMode } from "@/lib/codecs/preferences";
+import { useT } from "@/lib/i18n";
 
 interface PluginDirectoryGroup {
 	readonly directory: string;
@@ -70,15 +72,20 @@ function LoadedPluginsSection({
 	groups: readonly PluginDirectoryGroup[];
 	codecSnapshot: CodecRouterSnapshot;
 }) {
+	const t = useT("editor.dialogs");
 	const count = groups.reduce(
 		(total, group) => total + group.plugins.length,
 		0,
 	);
 	return (
 		<div className="flex flex-col gap-2">
-			<SectionHeader>Loaded Plugins ({count})</SectionHeader>
+			<SectionHeader>
+				{t("capability.sections.loaded_plugins", { count })}
+			</SectionHeader>
 			{groups.length === 0 ? (
-				<p className="text-muted-foreground text-sm">No plugins loaded.</p>
+				<p className="text-muted-foreground text-sm">
+					{t("capability.no_plugins")}
+				</p>
 			) : (
 				groups.map((group) => (
 					<div key={group.directory} className="rounded-md border bg-muted/20">
@@ -100,7 +107,7 @@ function LoadedPluginsSection({
 									<div className="flex shrink-0 items-center gap-2">
 										{plugin.id === "native-codec" && (
 											<Badge variant="secondary" className="font-normal">
-												{codecModeLabel(codecSnapshot)}
+												{codecModeLabel(codecSnapshot, t)}
 											</Badge>
 										)}
 										<span className="text-xs text-muted-foreground">
@@ -117,14 +124,57 @@ function LoadedPluginsSection({
 	);
 }
 
-export function codecModeLabel(snapshot: CodecRouterSnapshot): string {
+function translateCodecMode(
+	mode: "web" | "native" | "auto",
+	t?: (key: string, values?: Record<string, unknown>) => string,
+): string {
+	const fallback = formatCodecMode(mode);
+	if (!t) return fallback;
+	const key = `capability.codec_mode.${mode}`;
+	const resolved = t(key);
+	return resolved === key || resolved === `editor.dialogs.${key}`
+		? fallback
+		: resolved;
+}
+
+export function codecModeLabel(
+	snapshot: CodecRouterSnapshot,
+	t?: (key: string, values?: Record<string, unknown>) => string,
+): string {
 	const decodeMode = snapshot.decode.selected ?? snapshot.decode.configured;
 	const encodeMode = snapshot.encode.selected ?? snapshot.encode.configured;
-	if (decodeMode === encodeMode) return formatCodecMode(decodeMode);
-	return `Decode: ${formatCodecMode(decodeMode)} · Encode: ${formatCodecMode(encodeMode)}`;
+	if (decodeMode === encodeMode) return translateCodecMode(decodeMode, t);
+	const decodeModeText = translateCodecMode(decodeMode, t);
+	const encodeModeText = translateCodecMode(encodeMode, t);
+	if (!t) {
+		return `Decode: ${decodeModeText} · Encode: ${encodeModeText}`;
+	}
+	const decodeLabelRaw = t("capability.decode");
+	const decodeLabel =
+		decodeLabelRaw === "capability.decode" ||
+		decodeLabelRaw === "editor.dialogs.capability.decode"
+			? "Decode"
+			: decodeLabelRaw;
+	const encodeLabelRaw = t("capability.encode");
+	const encodeLabel =
+		encodeLabelRaw === "capability.encode" ||
+		encodeLabelRaw === "editor.dialogs.capability.encode"
+			? "Encode"
+			: encodeLabelRaw;
+	const splitRaw = t("capability.codec_mode_split", {
+		decodeLabel,
+		decode: decodeModeText,
+		encodeLabel,
+		encode: encodeModeText,
+	});
+	return splitRaw === "capability.codec_mode_split" ||
+		splitRaw === "editor.dialogs.capability.codec_mode_split"
+		? `${decodeLabel}: ${decodeModeText} · ${encodeLabel}: ${encodeModeText}`
+		: splitRaw;
 }
 
 function StatusBadge({ ok }: { ok: boolean }) {
+	const t = useT("editor.dialogs");
 	return (
 		<span
 			className={cn(
@@ -132,42 +182,56 @@ function StatusBadge({ ok }: { ok: boolean }) {
 				ok ? "text-green-500" : "text-red-500",
 			)}
 		>
-			{ok ? "Supported" : "Not supported"}
+			{ok
+				? t("capability.status.supported")
+				: t("capability.status.not_supported")}
 		</span>
 	);
 }
 
 function HwDecodeBadge({ status }: { status: "yes" | "no" | "unknown" }) {
+	const t = useT("editor.dialogs");
 	if (status === "yes") {
 		return (
 			<span className="text-sm font-medium text-green-500">
-				Likely supported (GPU vendor)
+				{t("capability.status.likely_supported_gpu")}
 			</span>
 		);
 	}
 	if (status === "no") {
 		return (
 			<span className="text-sm font-medium text-red-500">
-				Not available (GPU vendor)
+				{t("capability.status.not_available_gpu")}
 			</span>
 		);
 	}
-	return <span className="text-sm font-medium text-yellow-500">Unknown</span>;
+	return (
+		<span className="text-sm font-medium text-yellow-500">
+			{t("capability.status.unknown")}
+		</span>
+	);
 }
 
 function HwEncodeBadge({ status }: { status: HwEncodeStatus }) {
+	const t = useT("editor.dialogs");
 	if (status === "hw") {
 		return (
-			<span className="text-sm font-medium text-green-500">HW Accelerated</span>
+			<span className="text-sm font-medium text-green-500">
+				{t("capability.status.hw_accelerated")}
+			</span>
 		);
 	}
 	if (status === "sw") {
 		return (
-			<span className="text-sm font-medium text-yellow-500">Software Only</span>
+			<span className="text-sm font-medium text-yellow-500">
+				{t("capability.status.software_only")}
+			</span>
 		);
 	}
 	return (
-		<span className="text-sm font-medium text-red-500">Not supported</span>
+		<span className="text-sm font-medium text-red-500">
+			{t("capability.status.not_supported")}
+		</span>
 	);
 }
 
@@ -394,6 +458,7 @@ export function CapabilityDialog({
 	isOpen: boolean;
 	onOpenChange: (open: boolean) => void;
 }) {
+	const t = useT("editor.dialogs");
 	const [cap, setCap] = useState<CapabilityResult | null>(null);
 	const [loading, setLoading] = useState(false);
 	const codecRouter = featureRegistry.getCodecBackendRouter();
@@ -427,10 +492,12 @@ export function CapabilityDialog({
 			<DialogContent
 				className="flex max-h-[80vh] max-w-lg flex-col p-0"
 				onOpenAutoFocus={(e) => e.preventDefault()}
-				aria-describedby={undefined}
 			>
 				<DialogHeader>
-					<DialogTitle>Capability</DialogTitle>
+					<DialogTitle>{t("capability.title")}</DialogTitle>
+					<DialogDescription className="sr-only">
+						{t("capability.description")}
+					</DialogDescription>
 				</DialogHeader>
 
 				<DialogBody className="scrollbar-thin grow overflow-y-auto">
@@ -444,7 +511,7 @@ export function CapabilityDialog({
 						<div className="flex flex-col gap-4">
 							{/* WebGPU */}
 							<div className="flex flex-col gap-1">
-								<SectionHeader>WebGPU</SectionHeader>
+								<SectionHeader>{t("capability.sections.webgpu")}</SectionHeader>
 								<CapRow
 									label="Available"
 									value={<StatusBadge ok={cap.webgpu.available} />}
@@ -468,7 +535,7 @@ export function CapabilityDialog({
 
 							{/* WASM */}
 							<div className="flex flex-col gap-1">
-								<SectionHeader>WebAssembly</SectionHeader>
+								<SectionHeader>{t("capability.sections.wasm")}</SectionHeader>
 								<CapRow
 									label="Available"
 									value={<StatusBadge ok={cap.wasm.available} />}
@@ -485,7 +552,9 @@ export function CapabilityDialog({
 
 							{/* WebCodecs Decode */}
 							<div className="flex flex-col gap-1">
-								<SectionHeader>WebCodecs (Preview Decode)</SectionHeader>
+								<SectionHeader>
+									{t("capability.sections.webcodecs_decode")}
+								</SectionHeader>
 								{!cap.webcodecs.available ? (
 									<CapRow
 										label="Available"
@@ -528,7 +597,9 @@ export function CapabilityDialog({
 							{/* WebCodecs Encode */}
 							{cap.webcodecs.available && (
 								<div className="flex flex-col gap-1">
-									<SectionHeader>WebCodecs (Export Encode)</SectionHeader>
+									<SectionHeader>
+										{t("capability.sections.webcodecs_encode")}
+									</SectionHeader>
 									<CapRow
 										label="H.264 Encode"
 										value={<HwEncodeBadge status={cap.webcodecs.h264Encode} />}
@@ -550,7 +621,7 @@ export function CapabilityDialog({
 
 							{/* Canvas */}
 							<div className="flex flex-col gap-1">
-								<SectionHeader>Canvas</SectionHeader>
+								<SectionHeader>{t("capability.sections.canvas")}</SectionHeader>
 								<CapRow
 									label="OffscreenCanvas"
 									value={<StatusBadge ok={cap.canvas.offscreenCanvas} />}
@@ -565,7 +636,9 @@ export function CapabilityDialog({
 							{/* Windows HEVC Setup Guide — always shown on Windows */}
 							{cap.isWindows && (
 								<div className="flex flex-col gap-1">
-									<SectionHeader>Windows HEVC Setup</SectionHeader>
+									<SectionHeader>
+										{t("capability.sections.windows_hevc_setup")}
+									</SectionHeader>
 									<HevcWindowsSetupBlock
 										hevcSupported={cap.webcodecs.h265Decode}
 									/>
@@ -576,7 +649,7 @@ export function CapabilityDialog({
 							{cap.isWindows && (
 								<div className="flex flex-col gap-1">
 									<SectionHeader>
-										Windows WebView2 8K Encode Setup
+										{t("capability.sections.windows_webview2_8k_setup")}
 									</SectionHeader>
 									<WebView28KEncodeBlock />
 								</div>
@@ -585,7 +658,9 @@ export function CapabilityDialog({
 							{/* Warnings */}
 							{warnings.length > 0 && (
 								<div className="flex flex-col gap-2">
-									<SectionHeader>Warnings</SectionHeader>
+									<SectionHeader>
+										{t("capability.sections.warnings")}
+									</SectionHeader>
 									{warnings.map((w) => (
 										<WarningBlock key={w} message={w} />
 									))}
@@ -597,7 +672,7 @@ export function CapabilityDialog({
 
 				<DialogFooter>
 					<Button variant="outline" onClick={() => onOpenChange(false)}>
-						Close
+						{t("capability.close")}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

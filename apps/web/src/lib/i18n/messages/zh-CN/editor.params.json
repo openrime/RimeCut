@@ -64,7 +64,15 @@
 		"letter_spacing": "字距",
 		"line_height": "行高",
 		"content": "内容",
-		"font": "字体"
+		"font": "字体",
+		"control_point": "控制点",
+		"point_number": "控制点 {index}",
+		"point_x": "控制点 X",
+		"point_y": "控制点 Y",
+		"point_inX": "入控制柄 X",
+		"point_inY": "入控制柄 Y",
+		"point_outX": "出控制柄 X",
+		"point_outY": "出控制柄 Y"
 	},
 	"blend_mode_option": {
 		"normal": "正常",

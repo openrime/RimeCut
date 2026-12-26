@@ -32,6 +32,7 @@ const OVERRIDABLE_ROLES = (Object.keys(EXPERT_ROLES) as ExpertRole[]).filter(
 const PROVIDER_OPTIONS: {
 	value: LLMProvider;
 	label: string;
+	labelKey?: string;
 	defaultUrl: string;
 	defaultModel: string;
 }[] = [
@@ -56,10 +57,17 @@ const PROVIDER_OPTIONS: {
 	{
 		value: "local",
 		label: "Local",
+		labelKey: "agent.settings.provider_local",
 		defaultUrl: "http://localhost:11434/v1",
 		defaultModel: "llama3",
 	},
-	{ value: "custom", label: "Custom", defaultUrl: "", defaultModel: "" },
+	{
+		value: "custom",
+		label: "Custom",
+		labelKey: "agent.settings.provider_custom",
+		defaultUrl: "",
+		defaultModel: "",
+	},
 ];
 
 function LLMConfigFields({
@@ -111,7 +119,7 @@ function LLMConfigFields({
 					<SelectContent>
 						{PROVIDER_OPTIONS.map((opt) => (
 							<SelectItem key={opt.value} value={opt.value} className="text-xs">
-								{opt.label}
+								{opt.labelKey ? t(opt.labelKey) : opt.label}
 							</SelectItem>
 						))}
 					</SelectContent>
@@ -211,6 +219,9 @@ function RoleOverrideItem({ role }: { role: ExpertRole }) {
 				<Switch
 					checked={enabled}
 					onCheckedChange={(checked) => toggleRoleOverride(role, checked)}
+					aria-label={t("agent.settings.role_override_toggle", {
+						role: t(`agent.roles.${role}.name`),
+					})}
 					className="shrink-0"
 				/>
 			</div>

@@ -113,6 +113,7 @@ function ParamInput({
 	onEmpty?: () => void;
 }) {
 	const t = useT("editor.params");
+	const panelT = useT("editor.panels");
 	if (param.type === "text") {
 		return (
 			<TextParamField
@@ -196,17 +197,17 @@ function ParamInput({
 	}
 
 	if (param.type === "file") {
-		const displayName = String(value)
-			.replace(/^blob:.*/, "Custom file")
-			.replace(/.*\//, "")
-			.replace(/\.png$/i, "");
+		const rawValue = String(value);
+		const displayName = rawValue.startsWith("blob:")
+			? panelT("properties.param_file_custom")
+			: rawValue.replace(/.*\//, "").replace(/\.png$/i, "");
 		return (
 			<div className="flex items-center gap-1.5">
 				<span className="truncate text-xs text-muted-foreground flex-1">
 					{displayName}
 				</span>
 				<label className="cursor-pointer rounded bg-muted px-2 py-1 text-xs hover:bg-muted/80">
-					Browse
+					{panelT("properties.param_file_browse")}
 					<input
 						type="file"
 						accept={param.accept ?? "image/png"}

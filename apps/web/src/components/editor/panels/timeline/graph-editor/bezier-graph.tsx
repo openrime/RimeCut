@@ -4,6 +4,7 @@ import { useRef, useState, type PointerEvent } from "react";
 import { useShiftKey } from "@/hooks/use-shift-key";
 import { getBezierPoint } from "@/lib/animation/bezier";
 import type { NormalizedCubicBezier } from "@/lib/animation/types";
+import { useT } from "@/lib/i18n";
 import { cn } from "@/utils/ui";
 
 const GRAPH_WIDTH = 140;
@@ -100,6 +101,7 @@ export function BezierGraph({
 	onChangeEnd?: (value: NormalizedCubicBezier) => void;
 	onCancel?: () => void;
 }) {
+	const t = useT("editor.panels");
 	const svgRef = useRef<SVGSVGElement>(null);
 	const [activeHandle, setActiveHandle] = useState<BezierHandle | null>(null);
 	const isShiftPressedRef = useShiftKey();
@@ -180,7 +182,7 @@ export function BezierGraph({
 			onPointerUp={onPointerUp}
 			onPointerCancel={onPointerCancel}
 		>
-			<title>Bezier curve editor</title>
+			<title>{t("timeline.graph_editor.bezier_editor_title")}</title>
 			<line
 				x1={p0.x}
 				y1={p0.y}

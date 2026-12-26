@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/context-menu";
 import { usePreviewViewport } from "@/components/editor/panels/preview/preview-viewport";
 import { useEditor } from "@/hooks/use-editor";
+import { useT } from "@/lib/i18n";
 import { usePreviewStore } from "@/stores/preview-store";
 import { toast } from "sonner";
 
@@ -34,6 +35,7 @@ export function PreviewContextMenu({
 	onToggleFullscreen: () => void;
 	containerRef: React.RefObject<HTMLElement | null>;
 }) {
+	const t = useT("editor.panels");
 	const editor = useEditor();
 	const viewport = usePreviewViewport();
 	const { overlays, setOverlayVisibility } = usePreviewStore();
@@ -47,8 +49,8 @@ export function PreviewContextMenu({
 		const result = await editor.renderer.copySnapshot();
 
 		if (!result.success) {
-			toast.error("Failed to copy snapshot", {
-				description: result.error ?? "Please try again",
+			toast.error(t("preview.context_menu.copy_snapshot_failed"), {
+				description: result.error ?? t("preview.context_menu.try_again"),
 			});
 			return;
 		}
@@ -58,8 +60,8 @@ export function PreviewContextMenu({
 		const result = await editor.renderer.saveSnapshot();
 
 		if (!result.success) {
-			toast.error("Failed to save snapshot", {
-				description: result.error ?? "Please try again",
+			toast.error(t("preview.context_menu.save_snapshot_failed"), {
+				description: result.error ?? t("preview.context_menu.try_again"),
 			});
 			return;
 		}
@@ -68,17 +70,17 @@ export function PreviewContextMenu({
 	return (
 		<ContextMenuContent className="w-56" container={containerRef.current}>
 			<ContextMenuItem onClick={viewport.fitToScreen} inset>
-				Fit to screen
+				{t("preview.context_menu.fit_to_screen")}
 			</ContextMenuItem>
 			<ContextMenuSeparator />
 			<ContextMenuItem onClick={onToggleFullscreen} inset>
-				Full screen
+				{t("preview.context_menu.fullscreen")}
 			</ContextMenuItem>
 			<ContextMenuItem onClick={handleSaveSnapshot} inset>
-				Save snapshot
+				{t("preview.context_menu.save_snapshot")}
 			</ContextMenuItem>
 			<ContextMenuItem onClick={handleCopySnapshot} inset>
-				Copy snapshot
+				{t("preview.context_menu.copy_snapshot")}
 			</ContextMenuItem>
 			<ContextMenuSeparator />
 			<ContextMenuCheckboxItem
@@ -87,7 +89,7 @@ export function PreviewContextMenu({
 					setOverlayVisibility({ overlay: "bookmarks", isVisible: !!checked })
 				}
 			>
-				Show bookmark notes
+				{t("preview.context_menu.show_bookmark_notes")}
 			</ContextMenuCheckboxItem>
 			<ContextMenuCheckboxItem
 				checked={overlays.temporalEmaTelemetry}
@@ -98,7 +100,7 @@ export function PreviewContextMenu({
 					})
 				}
 			>
-				Show stitch telemetry
+				{t("preview.context_menu.show_stitch_telemetry")}
 			</ContextMenuCheckboxItem>
 			{lineComparisonEnabled !== undefined && (
 				<ContextMenuCheckboxItem
@@ -107,7 +109,7 @@ export function PreviewContextMenu({
 						lineComparisonDebug()?.setEnabled(checked === true)
 					}
 				>
-					Debug · Line comparison
+					{t("preview.context_menu.debug_line_comparison")}
 				</ContextMenuCheckboxItem>
 			)}
 		</ContextMenuContent>

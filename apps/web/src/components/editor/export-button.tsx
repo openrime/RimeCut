@@ -425,7 +425,7 @@ function ExportDialog({
 						: idleTitle}
 			</DialogTitle>
 			<DialogDescription className="sr-only">
-				Configure and monitor the video export.
+				{t("export.dialog_description")}
 			</DialogDescription>
 			{exportResult && !exportResult.success ? (
 				<ExportError
@@ -675,7 +675,9 @@ function ExportDialog({
 							<div className="space-y-4 p-3">
 								<div className="flex flex-col gap-2">
 									<div className="flex items-center justify-between text-sm">
-										<span>{Math.round(progress * 100)}%</span>
+										<span>
+											{t("export.progress_current", { percent: progress })}
+										</span>
 										<span>{t("export.progress_max")}</span>
 									</div>
 									<Progress value={progress * 100} className="h-2" />

@@ -58,8 +58,12 @@ export function SoundsView() {
 			<Tabs defaultValue="sound-effects" className="flex h-full flex-col">
 				<div className="px-3 pt-4 pb-0">
 					<TabsList>
-						<TabsTrigger value="sound-effects">{t("assets.sounds.tabs.effects")}</TabsTrigger>
-						<TabsTrigger value="saved">{t("assets.sounds.tabs.saved")}</TabsTrigger>
+						<TabsTrigger value="sound-effects">
+							{t("assets.sounds.tabs.effects")}
+						</TabsTrigger>
+						<TabsTrigger value="saved">
+							{t("assets.sounds.tabs.saved")}
+						</TabsTrigger>
 					</TabsList>
 				</div>
 				<Separator className="my-4" />
@@ -169,7 +173,7 @@ function SoundEffectsView() {
 				console.error("Failed to fetch top sounds:", err);
 				setError({
 					error:
-						err instanceof Error ? err.message : "Failed to load sounds",
+						err instanceof Error ? err.message : t("assets.sounds.load_failed"),
 				});
 			} finally {
 				if (!ignore) setLoading({ loading: false });
@@ -191,11 +195,13 @@ function SoundEffectsView() {
 		setCurrentPage,
 		setHasNextPage,
 		setTotalCount,
+		t,
 	]);
 
 	// Toggling the license filter or swapping the API key invalidates the
 	// cached browse list. Flip `hasLoaded` back so the fetch effect above
 	// runs again with the new inputs.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: apiKey and showCommercialOnly intentionally trigger cache invalidation.
 	useEffect(() => {
 		setHasLoaded({ loaded: false });
 	}, [apiKey, showCommercialOnly, setHasLoaded]);
@@ -274,6 +280,8 @@ function SoundEffectsView() {
 							variant="text"
 							size="icon"
 							className={cn(showCommercialOnly && "text-primary")}
+							aria-label={t("assets.sounds.effects.filter_tooltip")}
+							title={t("assets.sounds.effects.filter_tooltip")}
 						>
 							<HugeiconsIcon icon={FilterMailIcon} />
 						</Button>
@@ -334,7 +342,9 @@ function SoundEffectsView() {
 							</div>
 						)}
 						{isSearching && searchQuery && (
-							<div className="text-muted-foreground text-sm">{t("assets.sounds.effects.searching")}</div>
+							<div className="text-muted-foreground text-sm">
+								{t("assets.sounds.effects.searching")}
+							</div>
 						)}
 						{displayedSounds.map((sound) => (
 							<AudioItem
@@ -349,7 +359,9 @@ function SoundEffectsView() {
 							!noApiKey &&
 							displayedSounds.length === 0 && (
 								<div className="text-muted-foreground text-sm">
-									{searchQuery ? t("assets.sounds.effects.empty_search") : t("assets.sounds.effects.empty_no_search")}
+									{searchQuery
+										? t("assets.sounds.effects.empty_search")
+										: t("assets.sounds.effects.empty_no_search")}
 								</div>
 							)}
 						{isLoadingMore && (
@@ -396,6 +408,7 @@ function FreesoundApiKeyPopover() {
 					variant="text"
 					size="icon"
 					className={cn(apiKey ? "text-primary" : "text-muted-foreground")}
+					aria-label={t("assets.sounds.api_key.tooltip")}
 					title={t("assets.sounds.api_key.tooltip")}
 				>
 					<HugeiconsIcon icon={Settings01Icon} />
@@ -403,7 +416,9 @@ function FreesoundApiKeyPopover() {
 			</PopoverTrigger>
 			<PopoverContent align="end" className="w-80 space-y-3">
 				<div className="space-y-1">
-					<p className="text-sm font-medium">{t("assets.sounds.api_key.popover_title")}</p>
+					<p className="text-sm font-medium">
+						{t("assets.sounds.api_key.popover_title")}
+					</p>
 					<p className="text-muted-foreground text-xs">
 						{t("assets.sounds.api_key.popover_description")}
 					</p>
@@ -569,7 +584,9 @@ function SavedSoundsView() {
 					className="text-muted-foreground size-10"
 				/>
 				<div className="flex flex-col gap-2 text-center">
-					<p className="text-lg font-medium">{t("assets.sounds.saved.empty_title")}</p>
+					<p className="text-lg font-medium">
+						{t("assets.sounds.saved.empty_title")}
+					</p>
 					<p className="text-muted-foreground text-sm text-balance">
 						{t("assets.sounds.saved.empty_hint")}
 					</p>
@@ -596,9 +613,13 @@ function SavedSoundsView() {
 					</DialogTrigger>
 					<DialogContent>
 						<DialogHeader>
-							<DialogTitle>{t("assets.sounds.saved.clear_all_title")}</DialogTitle>
+							<DialogTitle>
+								{t("assets.sounds.saved.clear_all_title")}
+							</DialogTitle>
 							<DialogDescription>
-								{t("assets.sounds.saved.clear_all_description", { count: savedSounds.length })}
+								{t("assets.sounds.saved.clear_all_description", {
+									count: savedSounds.length,
+								})}
 							</DialogDescription>
 						</DialogHeader>
 						<DialogFooter>
@@ -677,6 +698,16 @@ function AudioItem({ sound, isPlaying, onPlay }: AudioItemProps) {
 				type="button"
 				className="flex min-w-0 flex-1 items-center gap-3 text-left"
 				onClick={handleClick}
+				aria-label={
+					isPlaying
+						? t("assets.sounds.item.pause_aria", { name: sound.name })
+						: t("assets.sounds.item.play_aria", { name: sound.name })
+				}
+				title={
+					isPlaying
+						? t("assets.sounds.item.pause_tooltip")
+						: t("assets.sounds.item.play_tooltip")
+				}
 			>
 				<div className="bg-accent relative flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-md">
 					<div className="from-primary/20 absolute inset-0 bg-gradient-to-br to-transparent" />
@@ -702,7 +733,16 @@ function AudioItem({ sound, isPlaying, onPlay }: AudioItemProps) {
 					className="text-muted-foreground hover:text-foreground w-auto !opacity-100 disabled:opacity-60"
 					onClick={handleAddToTimeline}
 					disabled={isDownloading}
-					title={isDownloading ? t("assets.sounds.item.downloading_tooltip") : t("assets.sounds.item.add_tooltip")}
+					aria-label={
+						isDownloading
+							? t("assets.sounds.item.downloading_tooltip")
+							: t("assets.sounds.item.add_tooltip")
+					}
+					title={
+						isDownloading
+							? t("assets.sounds.item.downloading_tooltip")
+							: t("assets.sounds.item.add_tooltip")
+					}
 				>
 					{isDownloading ? (
 						<Spinner className="size-4" />
@@ -719,7 +759,16 @@ function AudioItem({ sound, isPlaying, onPlay }: AudioItemProps) {
 							: "text-muted-foreground"
 					}`}
 					onClick={handleSaveClick}
-					title={isSaved ? t("assets.sounds.item.unsave_tooltip") : t("assets.sounds.item.save_tooltip")}
+					aria-label={
+						isSaved
+							? t("assets.sounds.item.unsave_tooltip")
+							: t("assets.sounds.item.save_tooltip")
+					}
+					title={
+						isSaved
+							? t("assets.sounds.item.unsave_tooltip")
+							: t("assets.sounds.item.save_tooltip")
+					}
 				>
 					<HugeiconsIcon
 						icon={FavouriteIcon}

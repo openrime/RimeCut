@@ -10,7 +10,6 @@ import { cn } from "@/utils/ui";
 import { addMediaTime, type MediaTime } from "@/lib/wasm";
 import type {
 	TemplateDefinition,
-	TemplateCategory,
 	TemplateParamDefinition,
 	TemplateParamValue,
 	AspectRatio,
@@ -39,10 +38,9 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ArrowLeft02Icon } from "@hugeicons/core-free-icons";
 import { MoreHorizontal, Download, Upload, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 
-import { getT } from "@/lib/i18n";
-
-import { useT } from "@/lib/i18n";
+import { getT, useT } from "@/lib/i18n";
 import { exportTemplate } from "@/services/template/template-export";
 import {
 	importTemplate,
@@ -85,20 +83,6 @@ import { remapTemplateMediaIds } from "@/lib/templates/remap-media-ids";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
 import { buildScene } from "@/services/renderer/scene-builder";
 import { Canvas2dPreviewCompositor } from "@/services/renderer/canvas2d-preview-compositor";
-
-const CATEGORY_LABELS: Partial<Record<TemplateCategory, string>> = {
-	intro: "Intro",
-	outro: "Outro",
-	"lower-third": "Lower Third",
-	"title-card": "Title Card",
-	"text-animation": "Text Animation",
-	"logo-reveal": "Logo Reveal",
-	"photo-slideshow": "Slideshow",
-	"social-story": "Social Story",
-	"social-post": "Social Post",
-	background: "Background",
-	overlay: "Overlay",
-};
 
 type SourceFilter = "all" | "builtin" | "user";
 
@@ -202,6 +186,7 @@ export function TemplatesView() {
 						size="icon"
 						className="h-7 w-7"
 						title={t("assets.templates.import_title")}
+						aria-label={t("assets.templates.import_title")}
 						onClick={handleImport}
 					>
 						<Upload className="size-3.5" />
@@ -816,6 +801,7 @@ function TemplateCard({
 	onDelete?: () => void;
 	onExport: () => void;
 }) {
+	const t = useT("editor.panels");
 	const visibilityRef = useRef<HTMLDivElement>(null);
 	const mediaAssets = useEditor((editor) => editor.media.getAssets());
 	const [hovered, setHovered] = useState(false);
@@ -902,7 +888,7 @@ function TemplateCard({
 					</div>
 					{template.source === "community" && (
 						<div className="absolute top-0.5 left-0.5 bg-primary/80 px-1 rounded text-[10px] text-primary-foreground">
-							My
+							{t("assets.templates.badge_my")}
 						</div>
 					)}
 				</div>
@@ -911,7 +897,7 @@ function TemplateCard({
 						{template.name}
 					</span>
 					<span className="text-[10px] text-muted-foreground">
-						{CATEGORY_LABELS[template.category] ?? template.category}
+						{t(`assets.templates.categories.${template.category}`)}
 					</span>
 				</div>
 			</button>
@@ -921,6 +907,8 @@ function TemplateCard({
 					<DropdownMenuTrigger asChild>
 						<button
 							type="button"
+							aria-label={t("assets.templates.more_actions")}
+							title={t("assets.templates.more_actions")}
 							className="size-5 flex items-center justify-center rounded bg-black/60 text-white hover:bg-black/80"
 							onClick={(e) => e.stopPropagation()}
 						>
@@ -935,7 +923,7 @@ function TemplateCard({
 							}}
 						>
 							<Download className="size-3.5 mr-2" />
-							Export
+							{t("assets.templates.export")}
 						</DropdownMenuItem>
 						{onDelete && (
 							<DropdownMenuItem
@@ -946,7 +934,7 @@ function TemplateCard({
 								className="text-destructive"
 							>
 								<Trash2 className="size-3.5 mr-2" />
-								Delete
+								{t("assets.templates.delete")}
 							</DropdownMenuItem>
 						)}
 					</DropdownMenuContent>
@@ -969,6 +957,7 @@ function TemplateDetail({
 	onDelete?: () => void;
 	onExport: () => void;
 }) {
+	const t = useT("editor.panels");
 	const editor = useEditor();
 	const mediaAssets = useEditor((e) => e.media.getAssets());
 	const visibilityRef = useRef<HTMLDivElement>(null);
@@ -1060,6 +1049,8 @@ function TemplateDetail({
 						variant="ghost"
 						size="icon"
 						className="h-7 w-7"
+						aria-label={t("assets.templates.back")}
+						title={t("assets.templates.back")}
 						onClick={onBack}
 					>
 						<HugeiconsIcon icon={ArrowLeft02Icon} />
@@ -1094,14 +1085,16 @@ function TemplateDetail({
 
 				<div className="flex flex-wrap gap-1.5">
 					<MetadataBadge
-						label={CATEGORY_LABELS[template.category] ?? template.category}
+						label={t(`assets.templates.categories.${template.category}`)}
 					/>
 					<MetadataBadge label={template.aspectRatio} />
 					<MetadataBadge label={formatDuration(template.duration)} />
 					{template.level !== "template" && (
 						<MetadataBadge label={template.level} />
 					)}
-					{template.source === "community" && <MetadataBadge label="User" />}
+					{template.source === "community" && (
+						<MetadataBadge label={t("assets.templates.badge_user")} />
+					)}
 				</div>
 
 				{template.description && (
@@ -1125,7 +1118,7 @@ function TemplateDetail({
 						className="w-full"
 						onClick={handleInsertScene}
 					>
-						Insert as Scene
+						{t("assets.templates.insert_as_scene")}
 					</Button>
 					<Button
 						variant="secondary"
@@ -1133,7 +1126,7 @@ function TemplateDetail({
 						className="w-full"
 						onClick={handleInsertClip}
 					>
-						Insert as Clip
+						{t("assets.templates.insert_as_clip")}
 					</Button>
 					<div className="flex gap-1.5">
 						<Button
@@ -1143,7 +1136,7 @@ function TemplateDetail({
 							onClick={onExport}
 						>
 							<Download className="size-3" />
-							Export
+							{t("assets.templates.export")}
 						</Button>
 						{onDelete && (
 							<Button
@@ -1153,7 +1146,7 @@ function TemplateDetail({
 								onClick={onDelete}
 							>
 								<Trash2 className="size-3" />
-								Delete
+								{t("assets.templates.delete")}
 							</Button>
 						)}
 					</div>
@@ -1184,6 +1177,7 @@ function ParamEditor({
 	values: Record<string, TemplateParamValue>;
 	onChange: (key: string, value: TemplateParamValue) => void;
 }) {
+	const t = useT("editor.panels");
 	const groups = useMemo(() => {
 		const map = new Map<string, TemplateParamDefinition[]>();
 		for (const param of params) {
@@ -1198,7 +1192,7 @@ function ParamEditor({
 	return (
 		<div className="flex flex-col gap-2">
 			<span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-				Parameters
+				{t("assets.templates.parameters")}
 			</span>
 			{[...groups.entries()].map(([groupName, groupParams]) => (
 				<div key={groupName} className="flex flex-col gap-2">
@@ -1252,6 +1246,7 @@ function ParamControl({
 	value: TemplateParamValue;
 	onChange: (value: TemplateParamValue) => void;
 }) {
+	const t = useT("editor.panels");
 	switch (param.type) {
 		case "text":
 			return (
@@ -1315,7 +1310,9 @@ function ParamControl({
 					type="text"
 					size="sm"
 					value={String(value)}
-					placeholder={param.placeholder ?? "Font name"}
+					placeholder={
+						param.placeholder ?? t("assets.templates.font_name_placeholder")
+					}
 					onChange={(e) => onChange(e.target.value)}
 				/>
 			);
@@ -1327,7 +1324,14 @@ function ParamControl({
 					type="text"
 					size="sm"
 					value={String(value)}
-					placeholder={param.placeholder ?? `${param.type} URL`}
+					placeholder={
+						param.placeholder ??
+						t(
+							param.type === "image"
+								? "assets.templates.image_url_placeholder"
+								: "assets.templates.video_url_placeholder",
+						)
+					}
 					onChange={(e) => onChange(e.target.value)}
 				/>
 			);
@@ -1491,9 +1495,11 @@ async function importTemplateAssets(
 	}
 
 	if (missing.length > 0) {
-		getT()("editor.panels.assets.templates.media_missing", {
-			media: missing.join(", "),
-		});
+		toast.warning(
+			getT()("editor.panels.assets.templates.media_missing", {
+				media: missing.join(", "),
+			}),
+		);
 	}
 
 	return idMap;

@@ -15,8 +15,8 @@ depends-on: [package-api, package-panorama-contract, package-media-telemetry]
 - `src/index.tsx` exports the default module and `panoramaFeatureModule`, with module ID `panorama`.
 - Recognizes panorama media, registers extensions, opens dual tracks, inserts default parameters, and contributes property tabs, skills, movement presets and render handlers.
 - Publishes `org.rimecut.panorama-framework`'s `render.frame.compositor/v1`, adapting the current host compositor.
-- Stitching algorithms and shaders are supplied by Providers of `panorama-contract`; the framework does not embed an adaptive solver.
-- When a provider advertises `opflow-fusion`, the stitch picker offers Adaptive Stitching - Test Mode. It shares frame-center corrections and color settings with `opflow`. The default mode is unchanged. Independent Web covers use direct stitching without changing the saved mode.
+- Stitching algorithms and shaders are supplied by Providers of `panorama-contract`; the framework does not embed an adaptive solver or private provider stitch-mode translations. Mode labels in the stitch picker and parameter definitions resolve from each registered provider's `stitchModeLabels` (such as `provider.panorama-direct.stitch_mode.direct` or Premium's `plugin.rimeflow-panorama-adaptive.stitch_mode.*`), while framework-owned UI copy (`plugin.panorama`, including the playback read-only banner, keyframe toggle titles, online calibration states, and panoramic asset badge) maintains 100% parity across all nine supported locales.
+- When a provider advertises `opflow-fusion`, the stitch picker surfaces that provider's localized mode label. It shares frame-center corrections and color settings with `opflow`. The default mode is unchanged. Independent Web covers use direct stitching without changing the saved mode.
 - `src/runtime.ts` exposes detection, view/orientation and continuity utilities; it does not include UI initialization or automatic Provider runtime creation.
 
 ## Initialization and Rendering Lifecycle

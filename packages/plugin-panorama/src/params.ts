@@ -1,7 +1,10 @@
 import type { PluginParamDefinition } from "@rimecut/api";
 import { DEFAULT_PANORAMA_MODE, PANORAMA_MODE_DEFAULTS } from "./constants";
 import { getAvailableStitchModes } from "./stitch-mode-availability";
-import { getStitchProviderEntries } from "./stitch-providers";
+import {
+	getStitchModeLabel,
+	getStitchProviderEntries,
+} from "./stitch-providers";
 
 export const panoramaElementParams: PluginParamDefinition[] = [
 	{
@@ -116,7 +119,7 @@ export function buildPanoramaElementParams(): PluginParamDefinition[] {
 					...param,
 					options: getAvailableStitchModes().map((value) => ({
 						value,
-						label: `plugin.panorama.stitch_mode.${value}`,
+						label: getStitchModeLabel(value),
 					})),
 				}
 			: param,

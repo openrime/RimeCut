@@ -51,7 +51,7 @@ export function LutsView() {
 				setActiveCategory("custom");
 			} catch (err) {
 				toast.error(
-					err instanceof Error ? err.message : "Failed to import LUT",
+					err instanceof Error ? err.message : t("assets.luts.import_failed"),
 				);
 			} finally {
 				setIsImporting(false);
@@ -333,6 +333,7 @@ function LutItem({ lut }: { lut: LutEntry }) {
 				type="button"
 				className="relative aspect-square w-full overflow-hidden rounded-sm bg-accent cursor-pointer"
 				onClick={handleAddToTimeline}
+				aria-label={t("assets.luts.add_title", { name: lut.name })}
 				title={t("assets.luts.add_title", { name: lut.name })}
 			>
 				<LutPreviewCanvas lut={lut} />
@@ -372,11 +373,14 @@ function LutItem({ lut }: { lut: LutEntry }) {
 							activeProject,
 						).catch((error) => {
 							toast.error(
-								error instanceof Error ? error.message : "Failed to remove LUT",
+								error instanceof Error
+									? error.message
+									: t("assets.luts.remove_failed"),
 							);
 						});
 					}}
 					className="absolute top-2 right-2 rounded-md bg-black/60 p-1 text-white opacity-0 hover:bg-destructive group-hover:opacity-100 transition-all z-10"
+					aria-label={t("assets.luts.delete_custom")}
 					title={t("assets.luts.delete_custom")}
 				>
 					<HugeiconsIcon icon={Delete02Icon} size={12} />

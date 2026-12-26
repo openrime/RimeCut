@@ -98,5 +98,8 @@ it("renders provider-owned labels from a scoped plugin surface", () => {
 	expect(
 		formatScoped(formatter, "common", "provider.example.filter.tilt"),
 	).toBe("Tilt filter");
+	expect(
+		formatScoped(formatter, "common", "provider.example.missing_key"),
+	).toBe("provider.example.missing_key");
 	expect(formatScoped(formatter, "common", "field.amount")).toBe("Amount");
 });

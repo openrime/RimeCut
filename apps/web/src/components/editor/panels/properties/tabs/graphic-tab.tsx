@@ -13,6 +13,7 @@ import type { GraphicElement } from "@/lib/timeline";
 import { graphicsRegistry, registerDefaultGraphics } from "@/lib/graphics";
 import { useElementPreview } from "@/hooks/use-element-preview";
 import { useEditor } from "@/hooks/use-editor";
+import { useT } from "@/lib/i18n";
 import {
 	Section,
 	SectionContent,
@@ -91,6 +92,7 @@ function StrokeSection({
 	element: GraphicElement;
 	trackId: string;
 }) {
+	const t = useT("editor.panels");
 	const editor = useEditor();
 	const definition = graphicsRegistry.get(element.definitionId);
 	const { localTime, isPlayheadWithinElementRange } = useElementPlayhead({
@@ -117,30 +119,34 @@ function StrokeSection({
 			lastStrokeWidth.current = Number(
 				element.params.strokeWidth ?? DEFAULT_STROKE_WIDTH,
 			);
-			void editor.timeline.updateElements({
-				updates: [
-					{
-						trackId,
-						elementId: element.id,
-						patch: { params: { ...element.params, strokeWidth: 0 } },
-					},
-				],
-			}).catch((error) => console.error("Timeline mutation failed:", error));
+			void editor.timeline
+				.updateElements({
+					updates: [
+						{
+							trackId,
+							elementId: element.id,
+							patch: { params: { ...element.params, strokeWidth: 0 } },
+						},
+					],
+				})
+				.catch((error) => console.error("Timeline mutation failed:", error));
 		} else {
-			void editor.timeline.updateElements({
-				updates: [
-					{
-						trackId,
-						elementId: element.id,
-						patch: {
-							params: {
-								...element.params,
-								strokeWidth: lastStrokeWidth.current,
+			void editor.timeline
+				.updateElements({
+					updates: [
+						{
+							trackId,
+							elementId: element.id,
+							patch: {
+								params: {
+									...element.params,
+									strokeWidth: lastStrokeWidth.current,
+								},
 							},
 						},
-					},
-				],
-			}).catch((error) => console.error("Timeline mutation failed:", error));
+					],
+				})
+				.catch((error) => console.error("Timeline mutation failed:", error));
 		}
 	};
 
@@ -155,6 +161,11 @@ function StrokeSection({
 					<Button
 						variant="ghost"
 						size="icon"
+						aria-label={t(
+							isStrokeEnabled
+								? "properties.graphic.remove_stroke"
+								: "properties.graphic.add_stroke",
+						)}
 						onClick={(event) => {
 							event.stopPropagation();
 							toggleStroke();
@@ -167,7 +178,7 @@ function StrokeSection({
 					</Button>
 				}
 			>
-				<SectionTitle>Stroke</SectionTitle>
+				<SectionTitle>{t("properties.graphic.stroke")}</SectionTitle>
 			</SectionHeader>
 			<SectionContent
 				className={cn(!isStrokeEnabled && "pointer-events-none opacity-50")}

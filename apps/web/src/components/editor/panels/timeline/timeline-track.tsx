@@ -2,7 +2,7 @@
 
 import { useElementSelection } from "@/hooks/timeline/element/use-element-selection";
 import { useTransitionSelection } from "@/hooks/timeline/use-transition-selection";
-import { useEditor } from "@/hooks/use-editor";
+import { useT } from "@/lib/i18n";
 import { TimelineElement } from "./timeline-element";
 import { TimelineTransitionIndicator } from "./timeline-transition-indicator";
 import type { TimelineTrack } from "@/lib/timeline";
@@ -51,14 +51,14 @@ export function TimelineTrackContent({
 }: TimelineTrackContentProps) {
 	const { isElementSelected } = useElementSelection();
 	const { isTransitionSelected, selectTransition } = useTransitionSelection();
-	const editor = useEditor();
+	const t = useT("editor.panels");
 
 	return (
 		<div className="relative size-full">
 			<button
 				type="button"
 				className="absolute inset-0 m-0 size-full appearance-none border-0 bg-transparent p-0"
-				aria-label={`Select ${track.name} track`}
+				aria-label={t("timeline.select_track", { name: track.name })}
 				onMouseUp={(event) => {
 					if (shouldIgnoreClick?.()) return;
 					onTrackMouseUp?.(event);

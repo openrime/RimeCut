@@ -46,6 +46,20 @@ export { getYoloCapabilityProviders, YOLOV8N_TRACKING_PROVIDER_ID };
 export const trackingYolov8nProviderModule: RimeCutFeatureModule = {
 	id: YOLOV8N_TRACKING_PROVIDER_ID,
 	name: "RimeCut YOLOv8n Tracking Provider",
+	i18n: {
+		namespace: "provider.tracking-yolov8n",
+		messages: {
+			en: { "model.yolov8n": "Object tracking (YOLO)" },
+			"zh-CN": { "model.yolov8n": "目标跟踪（YOLO）" },
+			"zh-TW": { "model.yolov8n": "物件追蹤（YOLO）" },
+			ja: { "model.yolov8n": "オブジェクト追跡（YOLO）" },
+			es: { "model.yolov8n": "Seguimiento de objetos (YOLO)" },
+			de: { "model.yolov8n": "Objektverfolgung (YOLO)" },
+			fr: { "model.yolov8n": "Suivi d’objets (YOLO)" },
+			it: { "model.yolov8n": "Tracciamento oggetti (YOLO)" },
+			nl: { "model.yolov8n": "Objecttracking (YOLO)" },
+		},
+	},
 	getProviders: () => getYoloCapabilityProviders(),
 	getHandlers: () => [],
 };

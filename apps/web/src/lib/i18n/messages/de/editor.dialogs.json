@@ -7,7 +7,8 @@
 		"title": "Projekt umbenennen",
 		"new_name_label": "Neuer Name",
 		"placeholder": "Neuen Namen eingeben",
-		"confirm": "Umbenennen"
+		"confirm": "Umbenennen",
+		"description": "Gib einen neuen Namen für dieses Projekt ein."
 	},
 	"delete": {
 		"title_single": "„{name}“ löschen?",
@@ -17,14 +18,16 @@
 		"warning_body_many": "{count} Projekte und alle zugehörigen Dateien werden dauerhaft gelöscht.",
 		"confirm_label": "Zur Bestätigung „DELETE“ eingeben",
 		"confirm_placeholder": "DELETE",
-		"confirm": "Projekt löschen"
+		"confirm": "Projekt löschen",
+		"description": "Überprüfe die zum Löschen ausgewählten Projekte."
 	},
 	"project_info": {
 		"duration": "Dauer",
 		"created": "Erstellt",
 		"modified": "Geändert",
 		"project_id": "Projekt-ID",
-		"done": "Fertig"
+		"done": "Fertig",
+		"description": "Projekt-Metadaten und Zeitinformationen."
 	},
 	"open_source": {
 		"title": "Danksagung",
@@ -35,12 +38,138 @@
 		"body1": "Bei knappem Speicherplatz kann der Browser deine Projekte automatisch löschen.",
 		"body2": "Darf RimeCut sie schützen?",
 		"not_now": "Nicht jetzt",
-		"allow": "Erlauben"
+		"allow": "Erlauben",
+		"description": "Wähle aus, ob RimeCut Projektdaten dauerhaft lokal speichern darf."
 	},
 	"migration": {
 		"title_single": "Projekt wird aktualisiert",
 		"title_many": "Projekte werden aktualisiert",
 		"description_single": "„{name}“ wird von v{from} auf v{to} aktualisiert",
 		"description_many": "Projekte werden von v{from} auf v{to} aktualisiert"
+	},
+	"media_admission": {
+		"title": "Formatkonvertierung für Medienimport erforderlich",
+		"description": "Die folgenden Dateien können nicht direkt importiert werden. Die RimeCut-Laufzeitumgebung erfordert unterstützte Medienformate.",
+		"status_transfer_required": "Konvertierung erforderlich",
+		"status_invalid": "Ungültiges Format",
+		"detected_version_label": "Erkannte Version:",
+		"supported_version_label": "Unterstützte Version:",
+		"unknown_version": "Unbekannt",
+		"transfer_command_label": "Konvertierungsbefehl:",
+		"copy_command": "Befehl kopieren",
+		"copied": "Kopiert",
+		"copy_failed": "Kopieren in die Zwischenablage fehlgeschlagen",
+		"web_notice": "In Browserumgebungen ist aus Sicherheitsgründen kein Zugriff auf den vollständigen lokalen Dateipfad möglich. Öffne ein Terminal im Ordner der Datei (oder ersetze den Dateinamen durch den vollständigen Pfad) und führe diesen Befehl aus, um sie ohne Neukodierung zu konvertieren.",
+		"native_notice": "Führe diesen Befehl im Terminal aus, um die Datei ohne Neukodierung zu konvertieren.",
+		"content_uri_notice": "Diese Datei befindet sich in einem Android-Content-Provider. Exportiere oder kopiere die Datei in einen regulären lokalen Ordner auf deinem Computer, um den Konvertierungsbefehl auszuführen.",
+		"docs_help_button": "Konvertierungsanleitung",
+		"conversion_help": "Führe den angezeigten Befehl im Terminal aus und importiere anschließend die neue Ausgabedatei. Die Konvertierung kodiert Medien nicht neu und verändert die Quelldatei nicht. Vorhandene Ausgabedateien werden nicht überschrieben, sofern nicht explizit --force angegeben wird.",
+		"close": "Schließen",
+		"convert_and_import": "Konvertieren und importieren",
+		"converting": "Wird konvertiert…",
+		"retry": "Erneut versuchen",
+		"diagnostics": "Diagnose"
+	},
+	"capability": {
+		"title": "Fähigkeiten",
+		"description": "Browser-, GPU-, Codec- und Plugin-Fähigkeiten prüfen.",
+		"close": "Schließen",
+		"no_plugins": "Keine Plugins geladen.",
+		"decode": "Dekodierung",
+		"encode": "Kodierung",
+		"codec_mode": {
+			"web": "Web-Codec",
+			"native": "Nativer Codec",
+			"auto": "Automatisch"
+		},
+		"codec_mode_split": "{decodeLabel}: {decode} · {encodeLabel}: {encode}",
+		"sections": {
+			"webgpu": "WebGPU",
+			"wasm": "WebAssembly",
+			"webcodecs_decode": "WebCodecs (Vorschau-Dekodierung)",
+			"webcodecs_encode": "WebCodecs (Export-Kodierung)",
+			"canvas": "Canvas",
+			"loaded_plugins": "Geladene Plugins ({count})",
+			"windows_hevc_setup": "Windows-HEVC-Einrichtung",
+			"windows_webview2_8k_setup": "Windows-WebView2-8K-Kodierungseinrichtung",
+			"warnings": "Warnungen"
+		},
+		"status": {
+			"supported": "Unterstützt",
+			"not_supported": "Nicht unterstützt",
+			"likely_supported_gpu": "Wahrscheinlich unterstützt (GPU-Hersteller)",
+			"not_available_gpu": "Nicht verfügbar (GPU-Hersteller)",
+			"unknown": "Unbekannt",
+			"hw_accelerated": "Hardwarebeschleunigt",
+			"software_only": "Nur Software"
+		}
+	},
+	"save_template": {
+		"title_metadata": "Als Vorlage speichern",
+		"title_params": "Bearbeitbare Parameter auswählen",
+		"dialog_description": "Das aktuelle Projekt als wiederverwendbare Vorlage speichern.",
+		"default_name": "Meine Vorlage",
+		"fields": {
+			"name_label": "Name",
+			"name_placeholder": "Vorlagenname",
+			"description_label": "Beschreibung",
+			"description_placeholder": "Vorlage beschreiben…",
+			"category_label": "Kategorie",
+			"aspect_ratio_label": "Seitenverhältnis",
+			"tags_label": "Tags (kommagetrennt)",
+			"tags_placeholder": "Intro, schlicht, minimalistisch"
+		},
+		"categories": {
+			"intro": "Intro",
+			"outro": "Outro",
+			"lower-third": "Bauchbinde",
+			"title-card": "Titelkarte",
+			"text-animation": "Textanimation",
+			"logo-reveal": "Logo-Animation",
+			"photo-slideshow": "Foto-Diashow",
+			"social-story": "Social-Story",
+			"social-post": "Social-Post",
+			"background": "Hintergrund",
+			"overlay": "Overlay",
+			"end-card": "Endkarte",
+			"bumper": "Bumper"
+		},
+		"stages": {
+			"collecting": "Assets werden gesammelt",
+			"encoding": "Medien werden kodiert",
+			"writing": "Archiv wird geschrieben",
+			"finalizing": "Wird abgeschlossen"
+		},
+		"param_label": "{name} — {kind}",
+		"param_kinds": {
+			"text": "Text",
+			"color": "Farbe",
+			"font_size": "Schriftgröße",
+			"fill": "Füllung"
+		},
+		"param_types": {
+			"text": "Text",
+			"color": "Farbe",
+			"number": "Zahl"
+		},
+		"params_hint": "Wähle aus, welche Eigenschaften beim Verwenden dieser Vorlage bearbeitet werden können.",
+		"params_empty": "In dieser Szene wurden keine verknüpfbaren Eigenschaften gefunden.",
+		"actions": {
+			"cancel": "Abbrechen",
+			"next": "Weiter",
+			"back": "Zurück",
+			"saving": "Wird gespeichert…",
+			"save": "Vorlage speichern"
+		},
+		"toast_export_failed": "Vorlage gespeichert, aber der .rimt-Export ist fehlgeschlagen"
+	},
+	"shortcuts": {
+		"title": "Tastenkürzel",
+		"description": "Tastenkürzel anzeigen und anpassen.",
+		"reset_to_default": "Auf Standard zurücksetzen",
+		"or": "oder",
+		"recording_placeholder": "Beliebige Tastenkombination drücken…",
+		"click_to_edit": "Klicken, um Tastenkürzel zu ändern",
+		"conflict_toast": "Taste „{key}“ ist bereits „{action}“ zugewiesen"
 	}
 }

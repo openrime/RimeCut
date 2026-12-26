@@ -13,7 +13,11 @@ import {
 } from "@hugeicons/core-free-icons";
 import { getBezierPoint } from "@/lib/animation/bezier";
 import type { NormalizedCubicBezier } from "@/lib/animation/types";
-import type { GraphEditorComponentOption } from "./session";
+import { useT } from "@/lib/i18n";
+import type {
+	GraphEditorComponentOption,
+	GraphEditorUnavailableReason,
+} from "./session";
 import {
 	BUILTIN_PRESETS,
 	PRESET_MATCH_TOLERANCE,
@@ -41,6 +45,7 @@ export function GraphEditorPopover({
 	open,
 	onOpenChange,
 	value,
+	unavailableReason,
 	message,
 	componentOptions,
 	activeComponentKey,
@@ -54,6 +59,7 @@ export function GraphEditorPopover({
 	open?: boolean;
 	onOpenChange?: (open: boolean) => void;
 	value: NormalizedCubicBezier | null;
+	unavailableReason?: GraphEditorUnavailableReason;
 	message: string;
 	componentOptions: GraphEditorComponentOption[];
 	activeComponentKey: string | null;
@@ -62,6 +68,7 @@ export function GraphEditorPopover({
 	onCommitValue?: (value: NormalizedCubicBezier) => void;
 	onCancelPreview?: () => void;
 }) {
+	const t = useT("editor.panels");
 	const [isExpanded, setIsExpanded] = useState(false);
 	const custom = useCustomPresets();
 	const allPresets = [...BUILTIN_PRESETS, ...custom];
@@ -107,7 +114,11 @@ export function GraphEditorPopover({
 											: "text-muted-foreground hover:text-foreground",
 									)}
 								>
-									{component.label}
+									{component.key === "value" && component.label === "Value"
+										? t("timeline.graph_editor.component_value")
+										: component.key === "value" && component.label === "Curve"
+											? t("timeline.graph_editor.component_curve")
+											: component.label}
 								</button>
 							))}
 						</div>
@@ -123,7 +134,13 @@ export function GraphEditorPopover({
 							onCancel={onCancelPreview}
 						/>
 					) : (
-						<GraphEditorEmptyState message={message} />
+						<GraphEditorEmptyState
+							message={
+								unavailableReason
+									? t(`timeline.graph_unavailable.${unavailableReason}`)
+									: message
+							}
+						/>
 					)}
 				</div>
 
@@ -134,10 +151,10 @@ export function GraphEditorPopover({
 				>
 					<TabsList className="px-3">
 						<TabsTrigger value="presets" className="text-xs">
-							Presets
+							{t("timeline.graph_editor.presets")}
 						</TabsTrigger>
 						<TabsTrigger value="saved" className="text-xs">
-							Saved
+							{t("timeline.graph_editor.saved")}
 						</TabsTrigger>
 					</TabsList>
 					<TabsContent value="presets" className="px-3 pb-0">
@@ -186,7 +203,9 @@ export function GraphEditorPopover({
 										className="size-3.5 opacity-40"
 									/>
 								</div>
-								<span className="text-[10px] leading-tight">Save</span>
+								<span className="text-[10px] leading-tight">
+									{t("timeline.graph_editor.save")}
+								</span>
 							</button>
 						</div>
 					</TabsContent>
@@ -316,6 +335,7 @@ function toThumbY({ value }: { value: number }) {
 }
 
 function CurveThumb({ value }: { value: NormalizedCubicBezier }) {
+	const t = useT("editor.panels");
 	const points: string[] = [];
 	for (let i = 0; i <= THUMB_SEGMENTS; i++) {
 		const progress = i / THUMB_SEGMENTS;
@@ -345,7 +365,7 @@ function CurveThumb({ value }: { value: NormalizedCubicBezier }) {
 			height={THUMB_HEIGHT}
 			viewBox={`0 0 ${THUMB_WIDTH} ${THUMB_HEIGHT}`}
 		>
-			<title>Curve preset preview</title>
+			<title>{t("timeline.graph_editor.preset_preview_title")}</title>
 			<path
 				d={`M${points.join("L")}`}
 				fill="none"

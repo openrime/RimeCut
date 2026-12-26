@@ -3,6 +3,11 @@
 		"namespace": "editor.panels",
 		"description": "Pannelli dell'editor: tabbar risorse + cornice pannello condivisa + schede del pannello proprietà + corpi delle schede risorse/suoni/genai/testo."
 	},
+	"audioMeter": {
+		"title": "Audio",
+		"label": "Livelli audio master",
+		"description": "Picchi di campionamento in tempo reale dei canali sinistro e destro, da -60 a 0 dBFS. I trattini indicano che la misurazione non è disponibile."
+	},
 	"mediaInspector": {
 		"sphere": "Sfera panoramica",
 		"label": "Ispettore multimediale",
@@ -27,6 +32,7 @@
 			"effects": "Effetti",
 			"lut": "LUT",
 			"transitions": "Transizioni",
+			"movement": "Movimento",
 			"captions": "Sottotitoli",
 			"settings": "Impostazioni"
 		},
@@ -53,6 +59,9 @@
 		},
 		"context_menu": {
 			"export_clips": "Esporta clip",
+			"export_saved": "Immagine salvata",
+			"export_failed": "Impossibile esportare la clip",
+			"export_unsupported": "Il salvataggio in una cartella scelta richiede un browser supportato o l’app desktop",
 			"delete_one": "Elimina",
 			"delete_many": "Elimina {count} elementi"
 		},
@@ -83,7 +92,8 @@
 				"empty_search": "Nessun suono trovato",
 				"loading": "Caricamento suoni...",
 				"searching": "Ricerca in corso...",
-				"loading_more": "Caricamento altri suoni..."
+				"loading_more": "Caricamento altri suoni...",
+				"filter_tooltip": "Filtra per licenza"
 			},
 			"api_key": {
 				"required_title": "Chiave API Freesound richiesta",
@@ -117,8 +127,13 @@
 				"downloading_tooltip": "Download in corso…",
 				"add_tooltip": "Aggiungi alla timeline",
 				"save_tooltip": "Salva suono",
-				"unsave_tooltip": "Rimuovi dai salvati"
-			}
+				"unsave_tooltip": "Rimuovi dai salvati",
+				"play_tooltip": "Riproduci anteprima",
+				"pause_tooltip": "Metti in pausa anteprima",
+				"play_aria": "Riproduci {name}",
+				"pause_aria": "Metti in pausa {name}"
+			},
+			"load_failed": "Impossibile caricare i suoni"
 		},
 		"genai": {
 			"header_title": "GenAI · Seedance 2.0",
@@ -198,11 +213,50 @@
 				"reinsert_failed": "Reinserimento non riuscito",
 				"video_added": "\"{name}\" aggiunto alla timeline a {seconds}s.",
 				"seedance_failed": "Generazione Seedance non riuscita"
+			},
+			"duration_seconds": "{seconds}s",
+			"status": {
+				"queued": "In coda",
+				"running": "In esecuzione",
+				"succeeded": "Completato",
+				"failed": "Non riuscito",
+				"cancelled": "Annullato"
 			}
 		},
 		"text": {
 			"header_title": "Testo",
 			"default_label": "Testo predefinito"
+		},
+		"movement": {
+			"settings": "Impostazioni movimento",
+			"duration_label": "Durata (secondi)",
+			"fov_label": "FOV orizzontale iniziale (°)",
+			"end_fov_label": "FOV orizzontale finale (°)",
+			"transition_curve": "Transizione al movimento successivo",
+			"fov_inherit": "Ereditato; inserisci per impostare",
+			"fov_hint": "Modifica inizio e fine visibili in modo indipendente, inclusi i movimenti tagliati. Tra un movimento e l’altro, lente e orientamento si fondono secondo la curva di transizione in uscita.",
+			"apply_settings": "Applica",
+			"invalid_duration": "Inserisci una durata positiva.",
+			"invalid_fov": "Inserisci un FOV valido per questa proiezione.",
+			"title": "Movimento",
+			"search_placeholder": "Cerca movimenti…",
+			"empty_title": "Nessun predefinito di movimento disponibile",
+			"empty_desc": "Installa o attiva un plugin panorama per sbloccare i predefiniti di movimento.",
+			"category_all": "Tutti",
+			"duration_seconds": "{seconds}s",
+			"applied": "Predefinito di movimento applicato",
+			"no_eligible_clip": "Seleziona una clip video panoramica compatibile o posiziona la testina su di essa.",
+			"drop_target_ineligible": "Rilascia il predefinito di movimento su una clip video panoramica compatibile.",
+			"curve_title": "Interpolazione cubica del segmento di movimento",
+			"curve_edit_tooltip": "Modifica curva di interpolazione",
+			"delete_range_tooltip": "Elimina intervallo di movimento",
+			"error_apply": "Impossibile applicare il predefinito di movimento",
+			"error_update": "Impossibile aggiornare l’intervallo di movimento",
+			"error_remove": "Impossibile rimuovere l’intervallo di movimento",
+			"error_easing": "Impossibile aggiornare la curva di interpolazione del movimento",
+			"badge_fov": "FOV",
+			"badge_pan": "Panoramica",
+			"badge_tilt": "Inclinazione"
 		},
 		"stickers": {
 			"search_placeholder": "Search stickers...",
@@ -217,13 +271,18 @@
 			"empty_search": "No stickers found for \"{query}\"",
 			"empty_available": "No stickers available yet.",
 			"empty_category": "No stickers available in {category} yet.",
-			"results_count": "{count} results"
+			"results_count": "{count} results",
+			"section_recent": "Usati di recente",
+			"clear_recent": "Cancella",
+			"see_all": "Vedi tutti",
+			"add_failed": "Impossibile aggiungere l’adesivo alla timeline"
 		},
 		"effects": {
 			"title": "Effects",
 			"search_placeholder": "Search...",
 			"category_all": "All",
 			"categories": {
+				"grading": "Color grading",
 				"color": "Color",
 				"filter": "Filter",
 				"stylize": "Stylize",
@@ -247,7 +306,9 @@
 			},
 			"empty": "No LUTs found",
 			"add_title": "Add {name} LUT",
-			"delete_custom": "Delete custom LUT"
+			"delete_custom": "Delete custom LUT",
+			"import_failed": "Impossibile importare la LUT",
+			"remove_failed": "Impossibile rimuovere la LUT"
 		},
 		"transitions": {
 			"title": "Transitions",
@@ -285,7 +346,8 @@
 			"no_captions": "No captions were generated",
 			"no_valid_cues": "No valid subtitle cues were found in the subtitle file",
 			"unexpected_error": "An unexpected error occurred",
-			"import_warning": "Imported {count} subtitle cue(s) and skipped {skipped} malformed cue(s)."
+			"import_warning": "Imported {count} subtitle cue(s) and skipped {skipped} malformed cue(s).",
+			"no_audio_detected": "Nessun audio rilevato. Aggiungi prima una clip con audio alla timeline."
 		},
 		"templates": {
 			"title": "Templates",
@@ -306,11 +368,25 @@
 				"social-story": "Social Story",
 				"social-post": "Social Post",
 				"background": "Background",
-				"overlay": "Overlay"
+				"overlay": "Overlay",
+				"end-card": "Schermata finale",
+				"bumper": "Bumper"
 			},
 			"empty_user": "No user templates yet. Save a scene as a template or import one.",
 			"empty": "No templates found",
-			"media_missing": "Template media not found: {media}. Re-link these clips manually."
+			"media_missing": "Template media not found: {media}. Re-link these clips manually.",
+			"badge_my": "Mio",
+			"badge_user": "Utente",
+			"more_actions": "Azioni modello",
+			"back": "Torna ai modelli",
+			"export": "Esporta",
+			"delete": "Elimina",
+			"insert_as_scene": "Inserisci come scena",
+			"insert_as_clip": "Inserisci come clip",
+			"parameters": "Parametri",
+			"font_name_placeholder": "Nome carattere",
+			"image_url_placeholder": "URL immagine",
+			"video_url_placeholder": "URL video"
 		},
 		"settings": {
 			"tabs": {
@@ -335,7 +411,10 @@
 				},
 				"blur_select": "Select {label} blur",
 				"select": "Select background {background}",
-				"custom_color": "Pick a custom background color"
+				"custom_color": "Pick a custom background color",
+				"blur_light": "Leggera",
+				"blur_medium": "Media",
+				"blur_heavy": "Intensa"
 			},
 			"codecs": {
 				"description": "Backend selection is explicit. If the requested backend is unavailable, the operation stops and reports the terminal error below; it never starts the other backend automatically.",
@@ -357,6 +436,9 @@
 				"retry": "Retry",
 				"fallback_count": "Automatic fallback count: {count}",
 				"save_diagnostics": "Save sanitized diagnostics",
+				"operation_decode": "Decodifica",
+				"operation_encode": "Codifica",
+				"selected_none": "nessuno",
 				"prores_web_locked_title": "Impossibile passare la decodifica a Nativo",
 				"prores_web_locked_description": "Le risorse del progetto contengono video ProRes non supportati dalla decodifica nativa su questa piattaforma. WebCodecs rimane attivo.",
 				"prores_native_locked_title": "Impossibile passare la decodifica a WebCodecs",
@@ -373,6 +455,36 @@
 				"project": "Project",
 				"use_profile": "Use profile"
 			}
+		},
+		"browser": {
+			"delete": "Elimina selezionati",
+			"back": "Indietro",
+			"forward": "Avanti",
+			"up": "Cartella superiore",
+			"search": "Cerca risorse",
+			"clear_search": "Cancella ricerca",
+			"empty": "Nessuna risorsa in questa cartella",
+			"loading": "Caricamento risorse…",
+			"failed": "Impossibile aggiornare le risorse",
+			"open": "Apri",
+			"cut": "Taglia",
+			"paste": "Sposta qui",
+			"select_all": "Seleziona tutto",
+			"clear_selection": "Cancella selezione",
+			"options": "Opzioni",
+			"actions": "Azioni",
+			"folders_first": "Prima le cartelle",
+			"sort_name": "Ordina per nome",
+			"sort_size": "Ordina per dimensione",
+			"name": "Nome",
+			"type": "Tipo",
+			"size": "Dimensione",
+			"date": "Modificato",
+			"items": "{count} elementi",
+			"items_one": "{count} elemento",
+			"selected": "{count} selezionati",
+			"hidden": "{count} nascosti",
+			"cancel": "Annulla"
 		},
 		"folders": {
 			"new": "Nuova cartella",
@@ -412,6 +524,17 @@
 			"error_host_required": "Inserisci un host o URL del server",
 			"error_invalid_port": "La porta deve essere compresa tra 1 e 65535",
 			"error_streaming_unsupported": "Playlist e protocolli di streaming non sono supportati"
+		},
+		"common": {
+			"add_or_drag_tooltip": "Aggiungi alla timeline o trascina in posizione",
+			"add_to_timeline": "Aggiungi alla timeline"
+		},
+		"upload": {
+			"uploading": "{count, plural, one {Caricamento risorsa multimediale…} other {Caricamento di # risorse multimediali…}}",
+			"uploaded_named": "{label} è stato caricato",
+			"uploaded_count": "{count, plural, one {# risorsa multimediale caricata} other {# risorse multimediali caricate}}",
+			"uploaded_none": "Nessuna risorsa multimediale caricata",
+			"failed": "{count, plural, one {Impossibile caricare la risorsa multimediale} other {Impossibile caricare le risorse multimediali}}"
 		}
 	},
 	"properties": {
@@ -421,6 +544,15 @@
 			"group_item": "Maschera {index} - {name}",
 			"single_mask_hint": "Al momento è supportata una sola maschera. Se ne servono altre, duplica il clip e applica una maschera diversa a ogni copia.",
 			"toggle_inversion": "Attiva/disattiva l’inversione della maschera «{name}»",
+			"pixelmask_capture": "Acquisizione anteprima…",
+			"pixelmask_select": "Seleziona il soggetto nell’anteprima corrente",
+			"pixelmask_hint": "Generato da questo fotogramma e riutilizzato per l’intera clip. Il movimento non viene tracciato.",
+			"pixelmask_box": "Riquadro",
+			"pixelmask_point": "Punto",
+			"pixelmask_generate": "Genera",
+			"pixelmask_generating": "Generazione ritaglio…",
+			"pixelmask_cancel": "Annulla",
+			"pixelmask_reselect": "Riseleziona",
 			"remove": "Rimuovi la maschera «{name}»",
 			"types": {
 				"split": "Divisione",
@@ -431,7 +563,15 @@
 				"diamond": "Rombo",
 				"star": "Stella",
 				"text": "Testo",
-				"freeform": "Forma libera"
+				"freeform": "Forma libera",
+				"pixelmask": "Ritaglio IA"
+			},
+			"errors": {
+				"capture_failed": "Acquisizione dell’anteprima non riuscita",
+				"preview_changed": "L’anteprima è cambiata. Seleziona nuovamente il soggetto.",
+				"read_frame_failed": "Impossibile leggere il fotogramma di anteprima",
+				"element_removed": "L’elemento selezionato è stato rimosso",
+				"generation_failed": "Generazione del ritaglio non riuscita"
 			}
 		},
 		"speed": {
@@ -450,8 +590,92 @@
 			"media": "Media",
 			"graphic": "Grafica",
 			"template": "Modello",
+			"data": "Dati",
 			"motion": "Assetto di movimento"
-		}
+		},
+		"header": {
+			"title": "Proprietà"
+		},
+		"multi_selected": "{count, plural, one {# elemento selezionato} other {# elementi selezionati}}",
+		"empty": {
+			"title": "Qui è vuoto",
+			"description": "Fai clic su un elemento nella timeline per modificarne le proprietà"
+		},
+		"template": {
+			"scene_title": "Scena modello",
+			"scene_description": "Personalizza parametri e media del modello",
+			"parameters": "Parametri modello",
+			"editable_text": "Testo modificabile",
+			"clip_description": "Personalizza testo e media in questa clip modello",
+			"text": "Testo",
+			"media": "Media",
+			"replaced": "(sostituito)",
+			"replace_media": "Sostituisci media",
+			"select_asset": "Seleziona risorsa…",
+			"no_assets": "Nessuna risorsa disponibile. Aggiungi prima dei file multimediali.",
+			"start_offset": "Offset iniziale",
+			"duration_too_short": "La durata del file multimediale ({actual}) è inferiore a quella richiesta ({required}). Seleziona una clip più lunga."
+		},
+		"transition": {
+			"title": "Transizione",
+			"type": "Tipo",
+			"type_aria": "Tipo di transizione",
+			"duration": "Durata",
+			"duration_aria": "Durata transizione (secondi)",
+			"seconds_unit": "sec",
+			"parameters": "Parametri",
+			"remove": "Rimuovi transizione",
+			"remove_aria": "Rimuovi transizione"
+		},
+		"effects": {
+			"standalone_title": "Effetto",
+			"no_luts": "Nessuna LUT applicata",
+			"no_effects": "Nessun effetto",
+			"empty_hint": "Aggiungi effetti a questo livello dal pannello Risorse.",
+			"open_panel": "Apri pannello",
+			"toggle_effect": "Attiva/disattiva {name}",
+			"remove_effect": "Rimuovi {name}"
+		},
+		"graphic": {
+			"stroke": "Contorno",
+			"add_stroke": "Aggiungi contorno",
+			"remove_stroke": "Rimuovi contorno"
+		},
+		"text_animation": {
+			"presets": "Predefiniti",
+			"none": "Nessuna",
+			"entrance": "Entrata",
+			"exit": "Uscita",
+			"type": "Tipo",
+			"unit": "Unità",
+			"duration": "Durata",
+			"stagger": "Scaglionamento",
+			"unit_character": "Carattere",
+			"unit_word": "Parola",
+			"unit_line": "Riga"
+		},
+		"media": {
+			"replaced_toast": "Media sostituito",
+			"replace_failed_toast": "Impossibile sostituire il media",
+			"replacing": "Sostituzione in corso…",
+			"replace": "Sostituisci",
+			"type": {
+				"video": "Video",
+				"image": "Immagine",
+				"audio": "Audio"
+			},
+			"replace_media": "Sostituisci media",
+			"select_asset": "Seleziona risorsa…",
+			"no_assets": "Nessuna risorsa disponibile. Aggiungi prima dei file multimediali.",
+			"start_offset": "Offset iniziale",
+			"duration_too_short": "La durata del file multimediale ({actual}) è inferiore a quella richiesta ({required}). Seleziona una clip più lunga."
+		},
+		"gauge": {
+			"unit_metric": "Metrico",
+			"unit_imperial": "Imperiale"
+		},
+		"param_file_custom": "File personalizzato",
+		"param_file_browse": "Sfoglia"
 	},
 	"gauge": {
 		"slot": {
@@ -538,7 +762,11 @@
 		"extract_audio": "Estrai audio",
 		"recover_audio": "Ripristina audio",
 		"duplicate_element": "Duplica clip",
-		"freeze_frame_coming_soon": "Fermo immagine (prossimamente)",
+		"freeze_frame": "Fermo immagine",
+		"freeze_frame_select_video": "Seleziona una clip video disponibile per creare un fermo immagine",
+		"freeze_frame_outside": "Sposta la testina di riproduzione all’interno della clip video selezionata",
+		"freeze_frame_busy": "Creazione fermo immagine…",
+		"freeze_frame_failed": "Impossibile creare il fermo immagine",
 		"delete_element": "Elimina clip",
 		"add_bookmark": "Aggiungi segnalibro",
 		"remove_bookmark": "Rimuovi segnalibro",
@@ -570,6 +798,98 @@
 			"selected-keyframe-has-no-next-segment": "Seleziona un fotogramma chiave con un segmento in uscita.",
 			"selected-segment-is-hold": "I segmenti di mantenimento hanno un valore fisso; l’interpolazione non ha effetto qui.",
 			"selected-segment-is-flat": "Non è possibile modificare un segmento con entrambi i fotogrammi chiave nello stesso istante."
+		},
+		"aria_label": "Timeline",
+		"context_menu": {
+			"paste_elements": "Incolla elementi",
+			"browse_templates": "Sfoglia modelli",
+			"delete_track": "Elimina traccia"
+		},
+		"element_menu": {
+			"split": "Dividi",
+			"copy": "Copia",
+			"duplicate": "Duplica",
+			"mute": "Disattiva audio",
+			"unmute": "Attiva audio",
+			"show": "Mostra",
+			"hide": "Nascondi",
+			"expand_keyframes": "Espandi fotogrammi chiave",
+			"collapse_keyframes": "Comprimi fotogrammi chiave",
+			"reveal_media": "Mostra media in Risorse",
+			"replace_media": "Sostituisci media",
+			"delete_many": "Elimina {count} elementi",
+			"delete_text": "Elimina testo",
+			"delete_clip": "Elimina clip"
+		},
+		"element": {
+			"resize_left": "Maniglia di ridimensionamento sinistra",
+			"resize_right": "Maniglia di ridimensionamento destra",
+			"scene_badge": "Scena"
+		},
+		"property_labels": {
+			"transform_position_x": "Posizione X",
+			"transform_position_y": "Posizione Y",
+			"transform_scale_x": "Scala X",
+			"transform_scale_y": "Scala Y",
+			"transform_rotate": "Rotazione",
+			"opacity": "Opacità",
+			"volume": "Volume",
+			"color": "Colore",
+			"retime_speed": "Velocità",
+			"background_color": "Colore sfondo",
+			"background_padding_x": "Margine sfondo X",
+			"background_padding_y": "Margine sfondo Y",
+			"background_offset_x": "Offset sfondo X",
+			"background_offset_y": "Offset sfondo Y",
+			"background_corner_radius": "Raggio angoli",
+			"mask_point": "Punto maschera {pointId} {component}",
+			"mask_param": "Maschera {param}",
+			"mask_centerX": "Posizione X maschera",
+			"mask_centerY": "Posizione Y maschera",
+			"mask_width": "Larghezza maschera",
+			"mask_height": "Altezza maschera",
+			"mask_rotation": "Rotazione maschera",
+			"mask_scale": "Scala maschera",
+			"mask_feather": "Sfumatura maschera",
+			"mask_strokeWidth": "Spessore contorno maschera",
+			"mask_fontSize": "Dimensione carattere maschera",
+			"mask_letterSpacing": "Spaziatura lettere maschera",
+			"mask_lineHeight": "Altezza riga maschera"
+		},
+		"no_scene": "Nessuna scena",
+		"zoom_slider": "Zoom timeline",
+		"select_track": "Seleziona traccia {name}",
+		"ruler_aria": "Righello timeline",
+		"playhead_aria": "Testina di riproduzione timeline",
+		"drag_playhead": "Trascina testina di riproduzione",
+		"transition_aria": "Transizione {type}",
+		"resize_transition_duration": "Ridimensiona durata transizione",
+		"adjust_clip_volume": "Trascina per regolare il volume della clip",
+		"movement": {
+			"range_aria": "Intervallo di movimento: {label}, durata {duration} secondi",
+			"select_range_aria": "Seleziona intervallo di movimento: {label}",
+			"actions_aria": "Azioni movimento"
+		},
+		"bookmarks": {
+			"ruler_aria": "Righello timeline",
+			"bookmark_at": "Segnalibro a {time}s",
+			"note": "Nota",
+			"note_placeholder": "Aggiungi una nota…",
+			"color": "Colore",
+			"duration": "Durata",
+			"delete": "Elimina",
+			"delete_aria": "Elimina segnalibro"
+		},
+		"graph_editor": {
+			"presets": "Predefiniti",
+			"saved": "Salvati",
+			"save": "Salva",
+			"component_value": "Valore",
+			"component_curve": "Curva",
+			"edit_graph": "Modifica curva",
+			"edit_graph_many": "Modifica curva per {count} proprietà",
+			"preset_preview_title": "Anteprima predefinito curva",
+			"bezier_editor_title": "Editor curve di Bézier"
 		}
 	},
 	"agent": {
@@ -590,7 +910,9 @@
 		},
 		"header": {
 			"clear": "Cancella chat",
-			"settings": "Impostazioni IA"
+			"settings": "Impostazioni IA",
+			"collapse": "Comprimi pannello chat",
+			"expand": "Espandi pannello chat"
 		},
 		"settings": {
 			"default_configuration": "Configurazione predefinita",
@@ -606,7 +928,10 @@
 			"provider_placeholder": "https://api.openai.com/v1",
 			"model_placeholder": "gpt-4.1",
 			"show_api_key": "Mostra chiave API",
-			"hide_api_key": "Nascondi chiave API"
+			"hide_api_key": "Nascondi chiave API",
+			"provider_local": "Locale",
+			"provider_custom": "Personalizzato",
+			"role_override_toggle": "Abilita configurazione personalizzata per {role}"
 		},
 		"roles": {
 			"general": {
@@ -651,6 +976,46 @@
 			"hint": "L'ultima esecuzione è stata interrotta. Riprendila per completarla.",
 			"resume": "Riprendi esecuzione",
 			"discard": "Scarta e ricomincia"
+		}
+	},
+	"preview": {
+		"toolbar": {
+			"scope_monitor": "Monitor oscilloscopio",
+			"fullscreen": "Schermo intero",
+			"fit": "Adatta",
+			"zoom": "Zoom anteprima",
+			"play_pause": "Riproduci/Pausa",
+			"play": "Riproduci",
+			"pause": "Pausa"
+		},
+		"context_menu": {
+			"fit_to_screen": "Adatta allo schermo",
+			"fullscreen": "Schermo intero",
+			"save_snapshot": "Salva istantanea",
+			"copy_snapshot": "Copia istantanea",
+			"show_bookmark_notes": "Mostra note dei segnalibri",
+			"show_stitch_telemetry": "Mostra telemetria di stitching",
+			"debug_line_comparison": "Debug · Confronto linee",
+			"copy_snapshot_failed": "Impossibile copiare l’istantanea",
+			"save_snapshot_failed": "Impossibile salvare l’istantanea",
+			"try_again": "Riprova"
+		},
+		"scopes": {
+			"rgb_parade": "Parata RGB",
+			"rgb_overlay": "Sovrapposizione RGB",
+			"vectorscope": "Vettorscopio",
+			"canvas_aria": "Oscilloscopio {kind}"
+		},
+		"guides": {
+			"title": "Guide"
+		},
+		"edit_text": "Modifica testo",
+		"ema_telemetry": {
+			"center": "Centro EMA",
+			"edge": "bordo",
+			"activity": "attività",
+			"off": "EMA disattivato",
+			"unknown": "Sconosciuto"
 		}
 	}
 }

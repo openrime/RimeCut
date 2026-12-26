@@ -123,6 +123,7 @@ const TRACK_ICONS: Record<TimelineTrack["type"], ReactNode> = {
 };
 
 export function Timeline() {
+	const t = useT("editor.panels");
 	const snappingEnabled = useTimelineStore((s) => s.snappingEnabled);
 	const {
 		sphereOpen,
@@ -447,7 +448,7 @@ export function Timeline() {
 				"panel bg-background relative flex h-full flex-col overflow-hidden rounded-sm border"
 			}
 			{...dragProps}
-			aria-label="Timeline"
+			aria-label={t("timeline.aria_label")}
 		>
 			<TimelineToolbar
 				zoomLevel={zoomLevel}
@@ -796,6 +797,7 @@ function TimelineTrackRows({
 	isDragOver: boolean;
 	dropTarget: DropTarget | null;
 }) {
+	const t = useT("editor.panels");
 	const timeline = useEditor((e) => e.timeline);
 	const scene = useEditor((e) => e.scenes.getActiveSceneOrNull());
 	const tracks = useMemo<TimelineTrack[]>(
@@ -881,7 +883,7 @@ function TimelineTrackRows({
 								invokeAction("paste-copied");
 							}}
 						>
-							Paste elements
+							{t("timeline.context_menu.paste_elements")}
 						</ContextMenuItem>
 						<ContextMenuItem
 							icon={<HugeiconsIcon icon={LayoutGridIcon} />}
@@ -890,7 +892,7 @@ function TimelineTrackRows({
 								useAssetsPanelStore.getState().setActiveTab("templates");
 							}}
 						>
-							Browse Templates
+							{t("timeline.context_menu.browse_templates")}
 						</ContextMenuItem>
 						<ContextMenuItem
 							icon={<HugeiconsIcon icon={VolumeHighIcon} />}
@@ -900,8 +902,8 @@ function TimelineTrackRows({
 							}}
 						>
 							{canTrackHaveAudio(track) && track.muted
-								? "Unmute track"
-								: "Mute track"}
+								? t("timeline.unmute_track")
+								: t("timeline.mute_track")}
 						</ContextMenuItem>
 						<ContextMenuItem
 							icon={<HugeiconsIcon icon={ViewIcon} />}
@@ -911,8 +913,8 @@ function TimelineTrackRows({
 							}}
 						>
 							{canTrackBeHidden(track) && track.hidden
-								? "Show track"
-								: "Hide track"}
+								? t("timeline.show_track")
+								: t("timeline.hide_track")}
 						</ContextMenuItem>
 						{track.id !== mainTrackId && (
 							<ContextMenuItem
@@ -923,7 +925,7 @@ function TimelineTrackRows({
 								}}
 								variant="destructive"
 							>
-								Delete track
+								{t("timeline.context_menu.delete_track")}
 							</ContextMenuItem>
 						)}
 					</ContextMenuContent>
@@ -989,6 +991,8 @@ function TrackToggleIcon({
 }
 
 function PropertyTree({ rows }: { rows: ExpandedRow[] }) {
+	const tPanels = useT("editor.panels");
+	const tParams = useT("editor.params");
 	return (
 		<div className="flex flex-col overflow-hidden">
 			{rows.map((row) => (
@@ -998,7 +1002,7 @@ function PropertyTree({ rows }: { rows: ExpandedRow[] }) {
 					style={{ height: `${KEYFRAME_LANE_HEIGHT_PX}px` }}
 				>
 					<span className="text-muted-foreground truncate text-xs leading-none">
-						{getPropertyLabel(row.propertyPath)}
+						{getPropertyLabel(row.propertyPath, { tPanels, tParams })}
 					</span>
 				</div>
 			))}

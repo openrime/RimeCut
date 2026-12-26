@@ -261,6 +261,11 @@ function ToolbarLeftSection() {
 							? graphEditor.state.cubicBezier
 							: null
 					}
+					unavailableReason={
+						graphEditor.state.status === "unavailable"
+							? graphEditor.state.reason
+							: undefined
+					}
 					message={graphEditor.state.message}
 					componentOptions={graphEditor.state.componentOptions}
 					activeComponentKey={graphEditor.state.activeComponentKey}
@@ -329,7 +334,7 @@ function SceneSelector() {
 					)}
 					<BreadcrumbItem>
 						<BreadcrumbPage className="text-xs whitespace-nowrap">
-							{currentScene?.name || "No Scene"}
+							{currentScene?.name || t("timeline.no_scene")}
 						</BreadcrumbPage>
 					</BreadcrumbItem>
 				</BreadcrumbList>
@@ -413,6 +418,7 @@ export function TimelineToolbarRightSection({
 					</Tooltip>
 					<Slider
 						className="w-28"
+						aria-label={t("timeline.zoom_slider")}
 						value={[zoomToSlider({ zoomLevel, minZoom })]}
 						onValueChange={(values) =>
 							onZoomChange(sliderToZoom({ sliderPosition: values[0], minZoom }))

@@ -16,6 +16,7 @@ import {
 	ZERO_MEDIA_TIME,
 } from "@/lib/wasm";
 import { useEditor } from "@/hooks/use-editor";
+import { useT } from "@/lib/i18n";
 import { TIMELINE_SCROLLBAR_SIZE_PX } from "./layout";
 import { TIMELINE_LAYERS } from "./layers";
 
@@ -40,6 +41,7 @@ export function TimelinePlayhead({
 	playheadRef: externalPlayheadRef,
 	isSnappingToPlayhead = false,
 }: TimelinePlayheadProps) {
+	const t = useT("editor.panels");
 	const editor = useEditor();
 	const duration = editor.timeline.getTotalDuration();
 	const internalPlayheadRef = useRef<HTMLDivElement>(null);
@@ -103,7 +105,7 @@ export function TimelinePlayhead({
 		<div
 			ref={playheadRef}
 			role="slider"
-			aria-label="Timeline playhead"
+			aria-label={t("timeline.playhead_aria")}
 			aria-valuemin={0}
 			aria-valuemax={duration}
 			aria-valuenow={currentTime}
@@ -122,7 +124,7 @@ export function TimelinePlayhead({
 
 			<button
 				type="button"
-				aria-label="Drag playhead"
+				aria-label={t("timeline.drag_playhead")}
 				className="pointer-events-auto absolute top-0 left-1/2 -translate-x-1/2 flex items-center justify-center cursor-col-resize"
 				style={{ width: 28, height: 28 }}
 				onMouseDown={handlePlayheadMouseDown}

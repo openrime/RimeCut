@@ -7,7 +7,8 @@
 		"title": "Renombrar proyecto",
 		"new_name_label": "Nuevo nombre",
 		"placeholder": "Introduce un nuevo nombre",
-		"confirm": "Renombrar"
+		"confirm": "Renombrar",
+		"description": "Introduce un nuevo nombre para este proyecto."
 	},
 	"delete": {
 		"title_single": "¿Eliminar «{name}»?",
@@ -17,14 +18,16 @@
 		"warning_body_many": "Esto eliminará permanentemente {count} proyectos y todos los archivos asociados.",
 		"confirm_label": "Escribe «DELETE» para confirmar",
 		"confirm_placeholder": "DELETE",
-		"confirm": "Eliminar proyecto"
+		"confirm": "Eliminar proyecto",
+		"description": "Revisa los proyectos seleccionados para su eliminación."
 	},
 	"project_info": {
 		"duration": "Duración",
 		"created": "Creado",
 		"modified": "Modificado",
 		"project_id": "ID del proyecto",
-		"done": "Listo"
+		"done": "Listo",
+		"description": "Metadatos e información de duración del proyecto."
 	},
 	"open_source": {
 		"title": "Agradecimientos",
@@ -35,12 +38,138 @@
 		"body1": "Tu navegador puede eliminar tus proyectos automáticamente si se queda sin espacio.",
 		"body2": "¿Permitir que RimeCut los proteja?",
 		"not_now": "Ahora no",
-		"allow": "Permitir"
+		"allow": "Permitir",
+		"description": "Elige si RimeCut puede conservar los datos del proyecto localmente."
 	},
 	"migration": {
 		"title_single": "Actualizando proyecto",
 		"title_many": "Actualizando proyectos",
 		"description_single": "Actualizando «{name}» de v{from} a v{to}",
 		"description_many": "Actualizando proyectos de v{from} a v{to}"
+	},
+	"media_admission": {
+		"title": "Se requiere conversión para importar medios",
+		"description": "Los siguientes archivos no se pueden importar directamente. El entorno de ejecución de RimeCut requiere formatos multimedia compatibles.",
+		"status_transfer_required": "Conversión requerida",
+		"status_invalid": "Formato no válido",
+		"detected_version_label": "Versión detectada:",
+		"supported_version_label": "Versión compatible:",
+		"unknown_version": "Desconocida",
+		"transfer_command_label": "Comando de conversión:",
+		"copy_command": "Copiar comando",
+		"copied": "Copiado",
+		"copy_failed": "No se pudo copiar al portapapeles",
+		"web_notice": "En entornos de navegador, no se puede acceder a la ruta completa del sistema de archivos local por motivos de seguridad. Abre tu terminal en la carpeta que contiene el archivo (o sustituye el nombre de archivo por la ruta completa) y ejecuta este comando para convertirlo sin recodificar.",
+		"native_notice": "Ejecuta este comando en tu terminal para convertir el archivo sin recodificar.",
+		"content_uri_notice": "Este archivo está almacenado en un proveedor de contenido de Android. Exporta o copia el archivo a una carpeta local estándar en tu ordenador para ejecutar el comando de conversión.",
+		"docs_help_button": "Instrucciones de conversión",
+		"conversion_help": "Ejecuta el comando mostrado en tu terminal y luego importa el nuevo archivo generado. La conversión no recodifica los medios ni modifica el archivo original. Los archivos de salida existentes se rechazan salvo que pases explícitamente --force.",
+		"close": "Cerrar",
+		"convert_and_import": "Convertir e importar",
+		"converting": "Convirtiendo…",
+		"retry": "Reintentar",
+		"diagnostics": "Diagnóstico"
+	},
+	"capability": {
+		"title": "Capacidad",
+		"description": "Inspecciona las capacidades del navegador, GPU, códecs y plugins.",
+		"close": "Cerrar",
+		"no_plugins": "No hay plugins cargados.",
+		"decode": "Decodificación",
+		"encode": "Codificación",
+		"codec_mode": {
+			"web": "Códec web",
+			"native": "Códec nativo",
+			"auto": "Automático"
+		},
+		"codec_mode_split": "{decodeLabel}: {decode} · {encodeLabel}: {encode}",
+		"sections": {
+			"webgpu": "WebGPU",
+			"wasm": "WebAssembly",
+			"webcodecs_decode": "WebCodecs (decodificación de vista previa)",
+			"webcodecs_encode": "WebCodecs (codificación de exportación)",
+			"canvas": "Canvas",
+			"loaded_plugins": "Plugins cargados ({count})",
+			"windows_hevc_setup": "Configuración de HEVC en Windows",
+			"windows_webview2_8k_setup": "Configuración de codificación 8K en Windows WebView2",
+			"warnings": "Advertencias"
+		},
+		"status": {
+			"supported": "Compatible",
+			"not_supported": "No compatible",
+			"likely_supported_gpu": "Probablemente compatible (fabricante de GPU)",
+			"not_available_gpu": "No disponible (fabricante de GPU)",
+			"unknown": "Desconocido",
+			"hw_accelerated": "Acelerado por hardware",
+			"software_only": "Solo software"
+		}
+	},
+	"save_template": {
+		"title_metadata": "Guardar como plantilla",
+		"title_params": "Seleccionar parámetros editables",
+		"dialog_description": "Guarda el proyecto actual como una plantilla reutilizable.",
+		"default_name": "Mi plantilla",
+		"fields": {
+			"name_label": "Nombre",
+			"name_placeholder": "Nombre de la plantilla",
+			"description_label": "Descripción",
+			"description_placeholder": "Describe tu plantilla…",
+			"category_label": "Categoría",
+			"aspect_ratio_label": "Relación de aspecto",
+			"tags_label": "Etiquetas (separadas por comas)",
+			"tags_placeholder": "intro, limpio, minimalista"
+		},
+		"categories": {
+			"intro": "Intro",
+			"outro": "Cierre",
+			"lower-third": "Tercio inferior",
+			"title-card": "Tarjeta de título",
+			"text-animation": "Animación de texto",
+			"logo-reveal": "Revelación de logotipo",
+			"photo-slideshow": "Presentación de fotos",
+			"social-story": "Historia social",
+			"social-post": "Publicación social",
+			"background": "Fondo",
+			"overlay": "Superposición",
+			"end-card": "Pantalla final",
+			"bumper": "Cortinilla"
+		},
+		"stages": {
+			"collecting": "Recopilando recursos",
+			"encoding": "Codificando medios",
+			"writing": "Escribiendo archivo",
+			"finalizing": "Finalizando"
+		},
+		"param_label": "{name} — {kind}",
+		"param_kinds": {
+			"text": "Texto",
+			"color": "Color",
+			"font_size": "Tamaño de fuente",
+			"fill": "Relleno"
+		},
+		"param_types": {
+			"text": "texto",
+			"color": "color",
+			"number": "número"
+		},
+		"params_hint": "Selecciona qué propiedades podrán editar los usuarios al usar esta plantilla.",
+		"params_empty": "No se encontraron propiedades vinculables en esta escena.",
+		"actions": {
+			"cancel": "Cancelar",
+			"next": "Siguiente",
+			"back": "Atrás",
+			"saving": "Guardando…",
+			"save": "Guardar plantilla"
+		},
+		"toast_export_failed": "Plantilla guardada, pero falló la exportación .rimt"
+	},
+	"shortcuts": {
+		"title": "Atajos de teclado",
+		"description": "Consulta y personaliza los atajos de teclado.",
+		"reset_to_default": "Restablecer predeterminados",
+		"or": "o",
+		"recording_placeholder": "Pulsa cualquier combinación de teclas…",
+		"click_to_edit": "Haz clic para editar el atajo",
+		"conflict_toast": "La tecla «{key}» ya está asignada a «{action}»"
 	}
 }

@@ -16,7 +16,7 @@ depends-on: [package-api, package-tracking-contract]
 - Module ID is `tracking`; it probes tracking markers for videos with duration and contributes video parameters and property pages.
 - The tracking property tab contributes a 16px Lucide `ScanEye` icon: a cornered target frame around an observed object. The shared property rail renders this plugin-owned icon with its localized tracking label and tooltip in both Web and Tauri.
 - `getProviders()` is empty and `render.frame` returns an empty object; the feature module itself is not an algorithm provider.
-- `src/capability-method.ts` looks up providers by full algorithm ID and enumerates provider-owned menu metadata.
+- `src/capability-method.ts` looks up providers by full algorithm ID and enumerates provider-owned menu metadata (`provider.tracking`, `provider.tracking-yolov8n`, or external/Premium providers). `buildTrackingElementParams` populates `tracking.model` options dynamically from registered `TrackerProvider.menuOptions`, and `TrackingTabContent` derives region-vs-marker target UI strictly from `option.targetKind === "region"` without hardcoded algorithm-ID branches while providing nine-locale accessible labels for marker/region lock and delete controls.
 - `src/capability-requirements.ts` requires only track for lk and also detect for other algorithms; missing capabilities do not justify silently switching algorithms.
 
 ## Initialization and Scheduling

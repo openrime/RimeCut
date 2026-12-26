@@ -7,7 +7,8 @@
 		"title": "重新命名專案",
 		"new_name_label": "新名稱",
 		"placeholder": "輸入新名稱",
-		"confirm": "重新命名"
+		"confirm": "重新命名",
+		"description": "為此專案輸入新名稱。"
 	},
 	"delete": {
 		"title_single": "刪除「{name}」？",
@@ -17,14 +18,16 @@
 		"warning_body_many": "此操作將永久刪除 {count} 個專案及其所有相關檔案。",
 		"confirm_label": "輸入「DELETE」以確認",
 		"confirm_placeholder": "DELETE",
-		"confirm": "刪除專案"
+		"confirm": "刪除專案",
+		"description": "確認所選要刪除的專案。"
 	},
 	"project_info": {
 		"duration": "時長",
 		"created": "建立時間",
 		"modified": "修改時間",
 		"project_id": "專案 ID",
-		"done": "完成"
+		"done": "完成",
+		"description": "專案的中繼資料與時長資訊。"
 	},
 	"open_source": {
 		"title": "開源致謝",
@@ -35,12 +38,138 @@
 		"body1": "儲存空間不足時，瀏覽器可能會自動刪除你的專案。",
 		"body2": "允許 RimeCut 保護它們嗎？",
 		"not_now": "暫不",
-		"allow": "允許"
+		"allow": "允許",
+		"description": "選擇是否允許 RimeCut 在本機持久保存專案資料。"
 	},
 	"migration": {
 		"title_single": "正在升級專案",
 		"title_many": "正在升級專案",
 		"description_single": "將「{name}」從 v{from} 升級至 v{to}",
 		"description_many": "將專案從 v{from} 升級至 v{to}"
+	},
+	"media_admission": {
+		"title": "媒體匯入需要格式轉換",
+		"description": "以下檔案無法直接匯入。RimeCut 執行環境僅支援相容的媒體格式。",
+		"status_transfer_required": "需要版本轉換",
+		"status_invalid": "格式無效或已損毀",
+		"detected_version_label": "偵測版本：",
+		"supported_version_label": "支援版本：",
+		"unknown_version": "未知",
+		"transfer_command_label": "轉換指令：",
+		"copy_command": "複製指令",
+		"copied": "已複製",
+		"copy_failed": "複製到剪貼簿失敗",
+		"web_notice": "受瀏覽器安全限制，無法取得完整本機路徑。請在終端機中進入檔案所在目錄（或將檔名替換為完整路徑），執行此指令進行轉換（無需重新編碼）。",
+		"native_notice": "請在終端機中執行此指令，將檔案轉換為支援的格式（無需重新編碼）。",
+		"content_uri_notice": "此檔案儲存於 Android 內容提供者中。請先將檔案匯出或複製到電腦的一般本機資料夾，再執行轉換指令。",
+		"docs_help_button": "轉換說明",
+		"conversion_help": "請在終端機執行上方顯示的指令，再匯入新產生的輸出檔案。轉換不會重新編碼媒體或修改原始檔案；預設拒絕覆寫既有輸出檔案，除非明確傳入 --force。",
+		"close": "關閉",
+		"convert_and_import": "轉換並匯入",
+		"converting": "正在轉換…",
+		"retry": "重試",
+		"diagnostics": "診斷資訊"
+	},
+	"capability": {
+		"title": "效能檢測",
+		"description": "檢視瀏覽器、GPU、編解碼器與外掛支援狀況。",
+		"close": "關閉",
+		"no_plugins": "尚未載入任何外掛。",
+		"decode": "解碼",
+		"encode": "編碼",
+		"codec_mode": {
+			"web": "Web 編解碼器",
+			"native": "原生編解碼器",
+			"auto": "自動"
+		},
+		"codec_mode_split": "{decodeLabel}：{decode} · {encodeLabel}：{encode}",
+		"sections": {
+			"webgpu": "WebGPU",
+			"wasm": "WebAssembly",
+			"webcodecs_decode": "WebCodecs（預覽解碼）",
+			"webcodecs_encode": "WebCodecs（匯出編碼）",
+			"canvas": "Canvas",
+			"loaded_plugins": "已載入外掛（{count}）",
+			"windows_hevc_setup": "Windows HEVC 設定",
+			"windows_webview2_8k_setup": "Windows WebView2 8K 編碼設定",
+			"warnings": "警告"
+		},
+		"status": {
+			"supported": "支援",
+			"not_supported": "不支援",
+			"likely_supported_gpu": "可能支援（依 GPU 廠商推斷）",
+			"not_available_gpu": "不可用（依 GPU 廠商推斷）",
+			"unknown": "未知",
+			"hw_accelerated": "硬體加速",
+			"software_only": "僅軟體編碼"
+		}
+	},
+	"save_template": {
+		"title_metadata": "另存為範本",
+		"title_params": "選擇可編輯參數",
+		"dialog_description": "將目前專案儲存為可重複使用的範本。",
+		"default_name": "我的範本",
+		"fields": {
+			"name_label": "名稱",
+			"name_placeholder": "範本名稱",
+			"description_label": "描述",
+			"description_placeholder": "描述此範本…",
+			"category_label": "分類",
+			"aspect_ratio_label": "畫面比例",
+			"tags_label": "標籤（以逗號分隔）",
+			"tags_placeholder": "片頭, 簡潔, 極簡"
+		},
+		"categories": {
+			"intro": "片頭",
+			"outro": "片尾",
+			"lower-third": "下三分之一字幕",
+			"title-card": "標題卡",
+			"text-animation": "文字動畫",
+			"logo-reveal": "Logo 展示",
+			"photo-slideshow": "相片投影片",
+			"social-story": "社群限時動態",
+			"social-post": "社群貼文",
+			"background": "背景",
+			"overlay": "疊加",
+			"end-card": "片尾卡",
+			"bumper": "過場短片"
+		},
+		"stages": {
+			"collecting": "正在收集素材",
+			"encoding": "正在編碼媒體",
+			"writing": "正在寫入封存檔",
+			"finalizing": "即將完成"
+		},
+		"param_label": "{name} — {kind}",
+		"param_kinds": {
+			"text": "文字",
+			"color": "顏色",
+			"font_size": "字級",
+			"fill": "填色"
+		},
+		"param_types": {
+			"text": "文字",
+			"color": "顏色",
+			"number": "數值"
+		},
+		"params_hint": "選擇使用此範本時允許使用者編輯的屬性。",
+		"params_empty": "此場景中沒有可綁定的屬性。",
+		"actions": {
+			"cancel": "取消",
+			"next": "下一步",
+			"back": "上一步",
+			"saving": "正在儲存…",
+			"save": "儲存範本"
+		},
+		"toast_export_failed": "範本已儲存，但匯出 .rimt 檔案失敗"
+	},
+	"shortcuts": {
+		"title": "鍵盤快捷鍵",
+		"description": "檢視並自訂鍵盤快捷鍵。",
+		"reset_to_default": "恢復預設值",
+		"or": "或",
+		"recording_placeholder": "請按下任意組合鍵…",
+		"click_to_edit": "點選以修改快捷鍵",
+		"conflict_toast": "按鍵「{key}」已綁定至「{action}」"
 	}
 }

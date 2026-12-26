@@ -52,8 +52,11 @@ const CALIBRATION_KIND_TO_MODEL: Record<
 export const directPanoramaStitchProvider: PanoramaStitchProvider = {
 	outputCameraContract: PANORAMA_OUTPUT_CAMERA_CONTRACT,
 	id: DIRECT_PANORAMA_PROVIDER_ID,
-	label: "plugin.panorama.stitch.direct",
+	label: "provider.panorama-direct.stitch_mode.direct",
 	stitchModes: ["direct"],
+	stitchModeLabels: {
+		direct: "provider.panorama-direct.stitch_mode.direct",
+	},
 	// Stateless projection passes: every host composes them in place, so the
 	// Worker surface can run this provider without a main-thread round trip.
 	renderPlacement: { realms: ["worker", "main"] },

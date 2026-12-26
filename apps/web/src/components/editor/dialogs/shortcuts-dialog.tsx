@@ -17,6 +17,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import { useT } from "@/lib/i18n";
 
 export function ShortcutsDialog({
 	isOpen,
@@ -25,6 +26,7 @@ export function ShortcutsDialog({
 	isOpen: boolean;
 	onOpenChange: (open: boolean) => void;
 }) {
+	const t = useT("editor.dialogs");
 	const [recordingShortcut, setRecordingShortcut] =
 		useState<KeyboardShortcut | null>(null);
 
@@ -58,7 +60,10 @@ export function ShortcutsDialog({
 				);
 				if (conflict) {
 					toast.error(
-						`Key "${keyString}" is already bound to "${conflict.existingAction}"`,
+						t("shortcuts.conflict_toast", {
+							key: keyString,
+							action: conflict.existingAction,
+						}),
 					);
 					setRecordingShortcut(null);
 					return;
@@ -97,6 +102,7 @@ export function ShortcutsDialog({
 		getKeybindingsForAction,
 		setIsRecording,
 		isRecording,
+		t,
 	]);
 
 	const handleStartRecording = (shortcut: KeyboardShortcut) => {
@@ -108,9 +114,9 @@ export function ShortcutsDialog({
 		<Dialog open={isOpen} onOpenChange={onOpenChange}>
 			<DialogContent className="flex max-h-[80vh] max-w-2xl flex-col p-0">
 				<DialogHeader>
-					<DialogTitle>Keyboard shortcuts</DialogTitle>
+					<DialogTitle>{t("shortcuts.title")}</DialogTitle>
 					<DialogDescription className="sr-only">
-						View and customize keyboard shortcuts.
+						{t("shortcuts.description")}
 					</DialogDescription>
 				</DialogHeader>
 
@@ -141,7 +147,7 @@ export function ShortcutsDialog({
 				</DialogBody>
 				<DialogFooter>
 					<Button variant="destructive" onClick={resetToDefaults}>
-						Reset to default
+						{t("shortcuts.reset_to_default")}
 					</Button>
 				</DialogFooter>
 			</DialogContent>
@@ -158,6 +164,7 @@ function ShortcutItem({
 	isRecording: boolean;
 	onStartRecording: (params: { shortcut: KeyboardShortcut }) => void;
 }) {
+	const t = useT("editor.dialogs");
 	const displayKeys = shortcut.keys.filter((key: string) => {
 		if (
 			key.includes("Cmd") &&
@@ -194,7 +201,9 @@ function ShortcutItem({
 							})}
 						</div>
 						{index < displayKeys.length - 1 && (
-							<span className="text-muted-foreground text-xs">or</span>
+							<span className="text-muted-foreground text-xs">
+								{t("shortcuts.or")}
+							</span>
 						)}
 					</div>
 				))}
@@ -212,6 +221,7 @@ function EditableShortcutKey({
 	isRecording: boolean;
 	onStartRecording: () => void;
 }) {
+	const t = useT("editor.dialogs");
 	const handleClick = (e: React.MouseEvent) => {
 		e.preventDefault();
 		e.stopPropagation();
@@ -224,7 +234,9 @@ function EditableShortcutKey({
 			size="sm"
 			onClick={handleClick}
 			title={
-				isRecording ? "Press any key combination..." : "Click to edit shortcut"
+				isRecording
+					? t("shortcuts.recording_placeholder")
+					: t("shortcuts.click_to_edit")
 			}
 		>
 			{children}

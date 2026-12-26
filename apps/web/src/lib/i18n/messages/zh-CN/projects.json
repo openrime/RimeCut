@@ -20,7 +20,8 @@
 		"sort_ascending": "升序排序",
 		"sort_descending": "降序排序",
 		"project_menu": "项目菜单",
-		"search_placeholder": "搜索…"
+		"search_placeholder": "搜索…",
+		"search": "搜索"
 	},
 	"sort": {
 		"created": "创建时间",
@@ -43,7 +44,9 @@
 	},
 	"card": {
 		"created_at": "创建于 {date}",
-		"no_duration": "—"
+		"no_duration": "—",
+		"thumbnail_alt": "项目缩略图",
+		"select_project": "选择项目「{name}」"
 	},
 	"migration": {
 		"title_single": "正在升级项目",

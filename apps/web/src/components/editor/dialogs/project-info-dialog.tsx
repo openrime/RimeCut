@@ -57,7 +57,7 @@ export function ProjectInfoDialog({
 						{project.name}
 					</DialogTitle>
 					<DialogDescription className="sr-only">
-						Project metadata and timing information.
+						{t("project_info.description")}
 					</DialogDescription>
 				</DialogHeader>
 

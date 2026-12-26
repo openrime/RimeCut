@@ -10,6 +10,7 @@ import {
 	Image02Icon,
 } from "@hugeicons/core-free-icons";
 import { useEditor } from "@/hooks/use-editor";
+import { useT } from "@/lib/i18n";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
 	Section,
@@ -46,6 +47,7 @@ import {
 } from "@/lib/wasm";
 
 export function EmptyView() {
+	const t = useT("editor.panels");
 	const editor = useEditor();
 	const activeScene = useEditor((e) => e.scenes.getActiveSceneOrNull());
 	const templateScene = isTemplateScene(activeScene);
@@ -75,9 +77,9 @@ export function EmptyView() {
 					strokeWidth={1}
 				/>
 				<div className="flex flex-col gap-2 text-center">
-					<p className="text-lg font-medium ">It's empty here</p>
+					<p className="text-lg font-medium ">{t("properties.empty.title")}</p>
 					<p className="text-muted-foreground text-sm text-balance">
-						Click an element on the timeline to edit its properties
+						{t("properties.empty.description")}
 					</p>
 				</div>
 			</div>
@@ -88,10 +90,12 @@ export function EmptyView() {
 		<div className="flex h-full flex-col">
 			<div className="border-b px-3 py-2">
 				<p className="text-sm font-medium">
-					{templateDef ? templateDef.name : "Template Scene"}
+					{templateDef
+						? templateDef.name
+						: t("properties.template.scene_title")}
 				</p>
 				<p className="text-muted-foreground text-xs">
-					Customize template parameters and media
+					{t("properties.template.scene_description")}
 				</p>
 			</div>
 			<ScrollArea className="flex-1">
@@ -126,6 +130,7 @@ function TemplateParamsSection({
 	params: TemplateParamDefinition[];
 	appliedValues: Record<string, TemplateParamValue>;
 }) {
+	const t = useT("editor.panels");
 	const editor = useEditor();
 	const [localValues, setLocalValues] = useState<
 		Record<string, TemplateParamValue>
@@ -208,7 +213,7 @@ function TemplateParamsSection({
 	return (
 		<Section collapsible defaultOpen sectionKey="empty-view:template-params">
 			<SectionHeader>
-				<SectionTitle>Template Parameters</SectionTitle>
+				<SectionTitle>{t("properties.template.parameters")}</SectionTitle>
 			</SectionHeader>
 			<SectionContent>
 				<div className="flex flex-col gap-2">
@@ -384,6 +389,7 @@ function collectEditableTexts(scene: TScene): EditableTextInfo[] {
 }
 
 function EditableTextsSection({ items }: { items: EditableTextInfo[] }) {
+	const t = useT("editor.panels");
 	const editor = useEditor();
 
 	const handleTextChange = useCallback(
@@ -406,7 +412,7 @@ function EditableTextsSection({ items }: { items: EditableTextInfo[] }) {
 	return (
 		<Section collapsible defaultOpen sectionKey="empty-view:editable-texts">
 			<SectionHeader>
-				<SectionTitle>Editable Text</SectionTitle>
+				<SectionTitle>{t("properties.template.editable_text")}</SectionTitle>
 			</SectionHeader>
 			<SectionContent>
 				<div className="flex flex-col gap-2">
@@ -505,10 +511,11 @@ function collectReplaceableMedia(scene: TScene): ReplaceableMediaInfo[] {
 }
 
 function ReplaceableMediaSection({ items }: { items: ReplaceableMediaInfo[] }) {
+	const t = useT("editor.panels");
 	return (
 		<Section collapsible defaultOpen sectionKey="empty-view:replaceable-media">
 			<SectionHeader>
-				<SectionTitle>Media</SectionTitle>
+				<SectionTitle>{t("properties.template.media")}</SectionTitle>
 			</SectionHeader>
 			<SectionContent>
 				<div className="flex flex-col gap-2">
@@ -529,6 +536,7 @@ function formatDuration(seconds: number): string {
 }
 
 function ReplaceableMediaField({ item }: { item: ReplaceableMediaInfo }) {
+	const t = useT("editor.panels");
 	const editor = useEditor();
 	const mediaAssets = useEditor((e) => e.media.getAssets());
 	const videoAssets = mediaAssets.filter((a) => a.type === "video");
@@ -549,7 +557,10 @@ function ReplaceableMediaField({ item }: { item: ReplaceableMediaInfo }) {
 			const asset = mediaAssets.find((a) => a.id === assetId);
 			if (asset?.duration != null && asset.duration < elementDurationSec) {
 				toast.warning(
-					`Media duration (${formatDuration(asset.duration)}) is shorter than required (${formatDuration(elementDurationSec)}). Please select a longer clip.`,
+					t("properties.template.duration_too_short", {
+						actual: formatDuration(asset.duration),
+						required: formatDuration(elementDurationSec),
+					}),
 				);
 				return;
 			}
@@ -570,7 +581,7 @@ function ReplaceableMediaField({ item }: { item: ReplaceableMediaInfo }) {
 				})
 				.catch((error) => console.error("Timeline mutation failed:", error));
 		},
-		[editor, item, mediaAssets, elementDurationSec],
+		[editor, item, mediaAssets, elementDurationSec, t],
 	);
 
 	const handleTrimStartChange = useCallback(
@@ -606,12 +617,12 @@ function ReplaceableMediaField({ item }: { item: ReplaceableMediaInfo }) {
 			</span>
 			<Select value={item.mediaId} onValueChange={handleSelect}>
 				<SelectTrigger className="h-7 w-full text-xs">
-					<SelectValue placeholder="Select asset..." />
+					<SelectValue placeholder={t("properties.template.select_asset")} />
 				</SelectTrigger>
 				<SelectContent>
 					{assets.length === 0 ? (
 						<div className="px-2 py-1.5 text-xs text-muted-foreground">
-							No assets available. Add media first.
+							{t("properties.template.no_assets")}
 						</div>
 					) : (
 						assets.map((asset) => (
@@ -626,7 +637,7 @@ function ReplaceableMediaField({ item }: { item: ReplaceableMediaInfo }) {
 				<div className="flex flex-col gap-1 mt-1">
 					<div className="flex items-center justify-between">
 						<span className="text-[10px] text-muted-foreground">
-							Start offset
+							{t("properties.template.start_offset")}
 						</span>
 						<span className="text-[10px] text-muted-foreground">
 							{formatDuration(trimStartSec)}

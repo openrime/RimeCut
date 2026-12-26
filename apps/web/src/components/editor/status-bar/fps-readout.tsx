@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { useT } from "@/lib/i18n";
 import {
 	rafSampler,
 	previewSampler,
@@ -59,6 +60,7 @@ function onnxFpsClass(fps: number): string {
  *     `1000 / session.run_ms` (~30fps @ 30ms, ~14fps @ 4K on 3050 Ti).
  */
 export function FpsReadout() {
+	const t = useT("editor");
 	const raf = useSyncExternalStore(
 		(fn) => rafSampler.subscribe(fn),
 		() => rafSampler.getFps(),
@@ -88,20 +90,25 @@ export function FpsReadout() {
 	return (
 		<div className="justify-self-end flex items-center gap-3 whitespace-nowrap tabular-nums">
 			<span>
-				rAF <span className={fpsClass(raf)}>{fmt(raf)}</span>
+				{t("status_bar.fps.raf")}{" "}
+				<span className={fpsClass(raf)}>{fmt(raf)}</span>
 			</span>
 			<span>
-				Preview <span className={fpsClass(preview)}>{fmt(preview)}</span>
+				{t("status_bar.fps.preview")}{" "}
+				<span className={fpsClass(preview)}>{fmt(preview)}</span>
 			</span>
 			<span>
-				Decoder <span className={fpsClass(decoding)}>{fmt(decoding)}</span>
+				{t("status_bar.fps.decoder")}{" "}
+				<span className={fpsClass(decoding)}>{fmt(decoding)}</span>
 			</span>
 			<span>
-				Composition{" "}
+				{t("status_bar.fps.composition")}{" "}
 				<span className={fpsClass(composition)}>{fmt(composition)}</span>
 			</span>
 			<span>
-				ONNX <span className={onnxFpsClass(onnx)}>{fmt(onnx)}</span> fps
+				{t("status_bar.fps.onnx")}{" "}
+				<span className={onnxFpsClass(onnx)}>{fmt(onnx)}</span>{" "}
+				{t("status_bar.fps.unit")}
 			</span>
 		</div>
 	);

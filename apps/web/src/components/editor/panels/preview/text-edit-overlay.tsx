@@ -5,6 +5,7 @@ import { bundledTextFontBytes } from "rimecut-wasm";
 import { loadFontBytes } from "@/lib/fonts/google-fonts";
 import { usePreviewViewport } from "@/components/editor/panels/preview/preview-viewport";
 import { useEditor } from "@/hooks/use-editor";
+import { useT } from "@/lib/i18n";
 import type { TextElement } from "@/lib/timeline";
 import { DEFAULTS } from "@/lib/timeline/defaults";
 import { getElementLocalTime } from "@/lib/animation";
@@ -29,6 +30,7 @@ export function TextEditOverlay({
 	element: TextElement;
 	onCommit: () => void;
 }) {
+	const t = useT("editor.panels");
 	const editor = useEditor();
 	const viewport = usePreviewViewport();
 	const divRef = useRef<HTMLDivElement>(null);
@@ -209,7 +211,7 @@ export function TextEditOverlay({
 				aria-busy={!fontReady}
 				tabIndex={0}
 				role="textbox"
-				aria-label="Edit text"
+				aria-label={t("preview.edit_text")}
 				className="cursor-text select-text outline-none whitespace-pre"
 				style={{
 					fontSize: resolvedTextLayout.scaledFontSize,

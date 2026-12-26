@@ -1,5 +1,9 @@
-import type { AnyInjectionHandler, RimeCutFeatureModule } from "@rimecut/api";
-import { trackingElementParams } from "./params";
+import type {
+	AnyInjectionHandler,
+	CapabilityLookup,
+	RimeCutFeatureModule,
+} from "@rimecut/api";
+import { buildTrackingElementParams } from "./params";
 import { buildTrackingTab } from "./tracking-tab";
 import trackingMessagesEn from "./i18n/en.json";
 import trackingMessagesZhCN from "./i18n/zh-CN.json";
@@ -12,11 +16,17 @@ import trackingMessagesIt from "./i18n/it.json";
 import trackingMessagesNl from "./i18n/nl.json";
 import { loadTrackingWasm, setTrackingWasmAssetService } from "./wasm-runtime";
 
+let trackingCapabilities: CapabilityLookup | undefined;
+
 const trackingFeature: RimeCutFeatureModule = {
 	id: "tracking",
 	name: "Motion Tracking",
 	init(services) {
+		trackingCapabilities = services.capabilities;
 		setTrackingWasmAssetService(services.assets);
+	},
+	dispose() {
+		trackingCapabilities = undefined;
 	},
 	getProviders() {
 		return [];
@@ -54,7 +64,9 @@ const trackingFeature: RimeCutFeatureModule = {
 				featureId: "tracking",
 				point: "clip.params",
 				handle: (ctx) =>
-					ctx.elementType === "video" ? trackingElementParams : [],
+					ctx.elementType === "video"
+						? buildTrackingElementParams(trackingCapabilities)
+						: [],
 			},
 			{
 				featureId: "tracking",

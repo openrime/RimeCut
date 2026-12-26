@@ -56,6 +56,47 @@ export const TRACKING_ALGORITHMS: readonly {
 export const trackingProviderModule: RimeCutFeatureModule = {
 	id: TRACKING_PROVIDER_ID,
 	name: "RimeCut Tracking Provider",
+	i18n: {
+		namespace: "provider.tracking",
+		messages: {
+			en: {
+				"model.lk": "LK optical flow",
+				"model.lk_short": "LK optical flow (fast)",
+			},
+			"zh-CN": {
+				"model.lk": "LK 光流法",
+				"model.lk_short": "LK 光流法（快速）",
+			},
+			"zh-TW": {
+				"model.lk": "LK 光流法",
+				"model.lk_short": "LK 光流法（快速）",
+			},
+			ja: {
+				"model.lk": "LK オプティカルフロー",
+				"model.lk_short": "LK オプティカルフロー（高速）",
+			},
+			es: {
+				"model.lk": "Flujo óptico LK",
+				"model.lk_short": "Flujo óptico LK (rápido)",
+			},
+			de: {
+				"model.lk": "LK Optischer Fluss",
+				"model.lk_short": "LK Optischer Fluss (schnell)",
+			},
+			fr: {
+				"model.lk": "Flux optique LK",
+				"model.lk_short": "Flux optique LK (rapide)",
+			},
+			it: {
+				"model.lk": "Flusso ottico LK",
+				"model.lk_short": "Flusso ottico LK (veloce)",
+			},
+			nl: {
+				"model.lk": "LK optische stroom",
+				"model.lk_short": "LK optische stroom (snel)",
+			},
+		},
+	},
 	getHandlers: () => [],
 	getProviders: () => [trackingProvider],
 };

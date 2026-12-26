@@ -469,7 +469,7 @@ export function TimelineElement({
 						action="split"
 						icon={<HugeiconsIcon icon={ScissorIcon} />}
 					>
-						Split
+						{t("timeline.element_menu.split")}
 					</ActionMenuItem>
 					<CopyMenuItem />
 					{selectedElements.length === 1 && (
@@ -477,7 +477,7 @@ export function TimelineElement({
 							action="duplicate-selected"
 							icon={<HugeiconsIcon icon={Copy01Icon} />}
 						>
-							Duplicate
+							{t("timeline.element_menu.duplicate")}
 						</ActionMenuItem>
 					)}
 					{canElementHaveAudio(element) && hasAudio && (
@@ -519,7 +519,9 @@ export function TimelineElement({
 								toggleElementExpanded(element.id);
 							}}
 						>
-							{isExpanded ? "Collapse keyframes" : "Expand keyframes"}
+							{isExpanded
+								? t("timeline.element_menu.collapse_keyframes")
+								: t("timeline.element_menu.expand_keyframes")}
 						</ContextMenuItem>
 					)}
 					{selectedElements.length === 1 && hasMediaId(element) && (
@@ -529,7 +531,7 @@ export function TimelineElement({
 								handleRevealInMedia({ event })
 							}
 						>
-							Reveal media
+							{t("timeline.element_menu.reveal_media")}
 						</ContextMenuItem>
 					)}
 					{selectedElements.length === 1 && canReplaceMedia && (
@@ -545,7 +547,7 @@ export function TimelineElement({
 								}
 							}}
 						>
-							Replace media
+							{t("timeline.element_menu.replace_media")}
 						</ContextMenuItem>
 					)}
 					<ContextMenuSeparator />
@@ -709,6 +711,7 @@ function ResizeHandle({
 		side: "left" | "right";
 	}) => void;
 }) {
+	const t = useT("editor.panels");
 	const isLeft = side === "left";
 	return (
 		<button
@@ -719,7 +722,11 @@ function ResizeHandle({
 			)}
 			onMouseDown={(event) => onResizeStart({ event, element, track, side })}
 			onClick={(event) => event.stopPropagation()}
-			aria-label={`${isLeft ? "Left" : "Right"} resize handle`}
+			aria-label={
+				isLeft
+					? t("timeline.element.resize_left")
+					: t("timeline.element.resize_right")
+			}
 		></button>
 	);
 }
@@ -1422,6 +1429,7 @@ function TemplateClipElementContent({
 }: {
 	element: TemplateClipElement;
 }) {
+	const t = useT("editor.panels");
 	const visibilityRef = useRef<HTMLDivElement>(null);
 	const mediaAssets = useEditor((e) => e.media.getAssets());
 	const scenes = useEditor((e) => e.scenes.getScenes());
@@ -1510,7 +1518,7 @@ function TemplateClipElementContent({
 								className="size-2.5 shrink-0 text-amber-900"
 							/>
 							<span className="text-[0.5rem] font-semibold leading-tight text-amber-900">
-								Scene
+								{t("timeline.element.scene_badge")}
 							</span>
 						</div>
 					) : (
@@ -1539,7 +1547,7 @@ function TemplateClipElementContent({
 						className="size-2.5 shrink-0 text-amber-900"
 					/>
 					<span className="text-[0.5rem] font-semibold leading-tight text-amber-900">
-						Scene
+						{t("timeline.element.scene_badge")}
 					</span>
 				</div>
 				<span className="truncate text-xs font-medium text-amber-900">
@@ -1566,12 +1574,13 @@ function TemplateClipElementContent({
 }
 
 function CopyMenuItem() {
+	const t = useT("editor.panels");
 	return (
 		<ActionMenuItem
 			action="copy-selected"
 			icon={<HugeiconsIcon icon={Copy01Icon} />}
 		>
-			Copy
+			{t("timeline.element_menu.copy")}
 		</ActionMenuItem>
 	);
 }
@@ -1585,6 +1594,7 @@ function MuteMenuItem({
 	isCurrentElementSelected: boolean;
 	isMuted: boolean;
 }) {
+	const t = useT("editor.panels");
 	const getIcon = () => {
 		if (isMultipleSelected && isCurrentElementSelected) {
 			return <HugeiconsIcon icon={VolumeMute02Icon} />;
@@ -1598,7 +1608,9 @@ function MuteMenuItem({
 
 	return (
 		<ActionMenuItem action="toggle-elements-muted-selected" icon={getIcon()}>
-			{isMuted ? "Unmute" : "Mute"}
+			{isMuted
+				? t("timeline.element_menu.unmute")
+				: t("timeline.element_menu.mute")}
 		</ActionMenuItem>
 	);
 }
@@ -1612,6 +1624,7 @@ function VisibilityMenuItem({
 	isMultipleSelected: boolean;
 	isCurrentElementSelected: boolean;
 }) {
+	const t = useT("editor.panels");
 	const isHidden = canElementBeHidden(element) && element.hidden;
 
 	const getIcon = () => {
@@ -1630,7 +1643,9 @@ function VisibilityMenuItem({
 			action="toggle-elements-visibility-selected"
 			icon={getIcon()}
 		>
-			{isHidden ? "Show" : "Hide"}
+			{isHidden
+				? t("timeline.element_menu.show")
+				: t("timeline.element_menu.hide")}
 		</ActionMenuItem>
 	);
 }
@@ -1646,6 +1661,7 @@ function DeleteMenuItem({
 	elementType: TimelineElementType["type"];
 	selectedCount: number;
 }) {
+	const t = useT("editor.panels");
 	return (
 		<ActionMenuItem
 			action="delete-selected"
@@ -1653,8 +1669,10 @@ function DeleteMenuItem({
 			icon={<HugeiconsIcon icon={Delete02Icon} />}
 		>
 			{isMultipleSelected && isCurrentElementSelected
-				? `Delete ${selectedCount} elements`
-				: `Delete ${elementType === "text" ? "text" : "clip"}`}
+				? t("timeline.element_menu.delete_many", { count: selectedCount })
+				: elementType === "text"
+					? t("timeline.element_menu.delete_text")
+					: t("timeline.element_menu.delete_clip")}
 		</ActionMenuItem>
 	);
 }

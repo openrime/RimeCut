@@ -10,6 +10,14 @@
 	},
 	"export": {
 		"button": "Exporter",
+		"scene_title": "Exporter la scène : {name}",
+		"scene_title_active": "Exportation de la scène : {name}",
+		"errors": {
+			"main-scene-empty": "La scène principale est vide. Ajoutez du contenu à la scène principale ou exportez une scène individuelle depuis le panneau Scènes.",
+			"scene-empty": "Cette scène est vide. Ajoutez du contenu avant d’exporter.",
+			"main-scene-not-found": "La scène principale est introuvable. Créez une scène principale avant d’exporter le projet.",
+			"scene-not-found": "Cette scène n’existe plus. Fermez cette boîte de dialogue et choisissez une autre scène."
+		},
 		"popover_title_idle": "Exporter le projet",
 		"popover_title_active": "Exportation en cours",
 		"cancel": "Annuler",
@@ -45,9 +53,11 @@
 			"default": "Dossier de téléchargement (par défaut du navigateur)",
 			"browse": "Choisir l’emplacement…",
 			"clear": "Réinitialiser"
-		}
+		},
+		"dialog_description": "Configurer et suivre l’exportation vidéo."
 	},
 	"scenes": {
+		"export_scene": "Exporter la scène : {name}",
 		"sheet_title": "Scènes",
 		"sheet_title_select_mode": "Sélectionner des scènes ({count})",
 		"sheet_description": "Faites glisser pour réorganiser les scènes",
@@ -76,5 +86,33 @@
 		"toast_scene_empty": "La scène est vide, rien à ajouter",
 		"toast_added_to_main": "« {name} » ajoutée à la piste principale",
 		"toast_add_failed": "Impossible d’ajouter à la piste principale"
+	},
+	"banner": {
+		"degraded_renderer": "Pour une expérience optimale, ouvrez RimeCut dans Chrome.",
+		"dismiss": "Ignorer"
+	},
+	"loading": {
+		"editor": "Chargement de l’éditeur…",
+		"project": "Chargement du projet…",
+		"exiting": "Fermeture du projet…",
+		"untitled_project": "Projet sans titre",
+		"create_failed": "Impossible de créer le projet",
+		"load_failed": "Impossible de charger le projet",
+		"load_failed_detail": "Impossible de charger le projet : {detail}",
+		"prores_codec_unavailable": "Impossible d’activer la paire codec/GPU requise pour les médias ProRes"
+	},
+	"status_bar": {
+		"fps": {
+			"raf": "rAF",
+			"preview": "Aperçu",
+			"decoder": "Décodeur",
+			"composition": "Composition",
+			"onnx": "ONNX",
+			"unit": "fps"
+		},
+		"download": {
+			"active": "Téléchargement : {label}",
+			"more": "(+{count} de plus)"
+		}
 	}
 }

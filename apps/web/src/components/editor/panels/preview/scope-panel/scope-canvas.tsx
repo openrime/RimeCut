@@ -2,8 +2,15 @@
 
 import { useEffect, useRef } from "react";
 
+import { useT } from "@/lib/i18n";
 import { scopeService } from "@/services/scopes/scope-service";
 import type { ScopeKind } from "@/services/scopes/types";
+
+const SCOPE_LABEL_KEYS: Record<ScopeKind, string> = {
+	"rgb-parade": "preview.scopes.rgb_parade",
+	"rgb-overlay": "preview.scopes.rgb_overlay",
+	vectorscope: "preview.scopes.vectorscope",
+};
 
 /**
  * A `<canvas>` that subscribes to `scopeService` for one `ScopeKind` and
@@ -24,6 +31,7 @@ export function ScopeCanvas({
 	height?: number;
 	className?: string;
 }) {
+	const t = useT("editor.panels");
 	const canvasRef = useRef<HTMLCanvasElement>(null);
 
 	useEffect(() => {
@@ -59,7 +67,9 @@ export function ScopeCanvas({
 			width={width}
 			height={height}
 			className={className}
-			aria-label={`${kind} scope`}
+			aria-label={t("preview.scopes.canvas_aria", {
+				kind: t(SCOPE_LABEL_KEYS[kind]),
+			})}
 		/>
 	);
 }

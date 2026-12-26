@@ -752,7 +752,7 @@ function PromptSection({
 					<SelectContent>
 						{DURATION_OPTIONS.map((d) => (
 							<SelectItem key={d} value={String(d)}>
-								{d}s
+								{t("assets.genai.duration_seconds", { seconds: d })}
 							</SelectItem>
 						))}
 					</SelectContent>
@@ -806,7 +806,7 @@ function TaskList({
 								{task.prompt.split("\n")[0]}
 							</div>
 							<div className="text-muted-foreground text-[10px]">
-								{task.status}
+								{t(`assets.genai.status.${task.status}`)}
 								{task.status === "failed" && task.errorMessage
 									? ` · ${task.errorMessage.slice(0, 80)}`
 									: ""}

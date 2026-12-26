@@ -10,7 +10,10 @@ import {
 import { useReducer, useRef, useState } from "react";
 import { extractTimelineAudio } from "@/lib/media/mediabunny";
 import { useEditor } from "@/hooks/use-editor";
-import { TRANSCRIPTION_DIAGNOSTICS_SCOPE } from "@/lib/transcription/diagnostics";
+import {
+	TRANSCRIPTION_DIAGNOSTICS_SCOPE,
+	TRANSCRIPTION_NO_AUDIO_DIAGNOSTIC_ID,
+} from "@/lib/transcription/diagnostics";
 import { DEFAULT_TRANSCRIPTION_SAMPLE_RATE } from "@/lib/transcription/audio";
 import { TRANSCRIPTION_LANGUAGES } from "@/lib/transcription/supported-languages";
 import type {
@@ -260,20 +263,26 @@ export function Captions() {
 				<TooltipProvider>
 					<div className="flex items-center gap-1.5">
 						{!isProcessing &&
-							activeDiagnostics.map((diagnostic) => (
-								<Tooltip key={diagnostic.id}>
-									<TooltipTrigger asChild>
-										<Button
-											variant={DIAGNOSTIC_BUTTON_VARIANT[diagnostic.severity]}
-											size="icon"
-											aria-label={diagnostic.message}
-										>
-											<HugeiconsIcon icon={AlertCircleIcon} size={16} />
-										</Button>
-									</TooltipTrigger>
-									<TooltipContent>{diagnostic.message}</TooltipContent>
-								</Tooltip>
-							))}
+							activeDiagnostics.map((diagnostic) => {
+								const message =
+									diagnostic.id === TRANSCRIPTION_NO_AUDIO_DIAGNOSTIC_ID
+										? t("assets.captions.no_audio_detected")
+										: diagnostic.message;
+								return (
+									<Tooltip key={diagnostic.id}>
+										<TooltipTrigger asChild>
+											<Button
+												variant={DIAGNOSTIC_BUTTON_VARIANT[diagnostic.severity]}
+												size="icon"
+												aria-label={message}
+											>
+												<HugeiconsIcon icon={AlertCircleIcon} size={16} />
+											</Button>
+										</TooltipTrigger>
+										<TooltipContent>{message}</TooltipContent>
+									</Tooltip>
+								);
+							})}
 						<Button
 							type="button"
 							variant="outline"

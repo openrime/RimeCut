@@ -24,11 +24,24 @@ import { cn } from "@/utils/ui";
 import { ChevronDown, Search } from "lucide-react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { TextIcon } from "@hugeicons/core-free-icons";
+import { useT } from "@/lib/i18n";
 
 const FONT_TABS = [
-	{ key: "all", label: "All fonts" },
-	{ key: "my-fonts", label: "My fonts" },
-	{ key: "favorites", label: "Favorites" },
+	{
+		key: "all",
+		labelKey: "ui.font_picker.tabs.all",
+		searchKey: "ui.font_picker.search_all",
+	},
+	{
+		key: "my-fonts",
+		labelKey: "ui.font_picker.tabs.my_fonts",
+		searchKey: "ui.font_picker.search_my_fonts",
+	},
+	{
+		key: "favorites",
+		labelKey: "ui.font_picker.tabs.favorites",
+		searchKey: "ui.font_picker.search_favorites",
+	},
 ] as const;
 
 type FontTab = (typeof FONT_TABS)[number]["key"];
@@ -50,6 +63,7 @@ export function FontPicker({
 	onValueChange,
 	className,
 }: FontPickerProps) {
+	const t = useT("common");
 	const [open, setOpen] = useState(false);
 	const [search, setSearch] = useState("");
 	const [activeTab, setActiveTab] = useState<FontTab>("all");
@@ -94,8 +108,9 @@ export function FontPicker({
 		}
 	}, [open]);
 
-	const activeTabLabel =
-		FONT_TABS.find((t) => t.key === activeTab)?.label.toLowerCase() ?? "";
+	const activeTabSearchKey =
+		FONT_TABS.find((tab) => tab.key === activeTab)?.searchKey ??
+		"ui.font_picker.search_all";
 
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
@@ -110,7 +125,7 @@ export function FontPicker({
 						<HugeiconsIcon icon={TextIcon} />
 					</span>
 					<span className="truncate" style={{ fontFamily: defaultValue }}>
-						{defaultValue ?? "Select a font"}
+						{defaultValue ?? t("ui.font_picker.select_placeholder")}
 					</span>
 				</div>
 				<ChevronDown className="size-3 shrink-0 opacity-50" />
@@ -132,7 +147,7 @@ export function FontPicker({
 					<Search className="absolute left-3 top-1/2 -translate-y-1/2 size-3.5 shrink-0 opacity-50" />
 					<Input
 						ref={searchInputRef}
-						placeholder={`Search ${activeTabLabel}...`}
+						placeholder={t(activeTabSearchKey)}
 						value={search}
 						onChange={(event) => setSearch(event.target.value)}
 						size="xs"
@@ -152,28 +167,28 @@ export function FontPicker({
 							)}
 							onClick={() => setActiveTab(tab.key)}
 						>
-							{tab.label}
+							{t(tab.labelKey)}
 						</button>
 					))}
 				</div>
 				{status === "loading" && (
 					<div className="py-8 text-center text-sm text-muted-foreground">
-						Loading fonts...
+						{t("ui.font_picker.loading")}
 					</div>
 				)}
 				{status === "error" && (
 					<div className="flex flex-col items-center gap-3 py-8 px-4">
 						<p className="text-sm text-muted-foreground text-center">
-							Failed to load font previews.
+							{t("ui.font_picker.load_failed")}
 						</p>
 						<Button variant="outline" size="sm" onClick={handleRetry}>
-							Retry
+							{t("actions.retry")}
 						</Button>
 					</div>
 				)}
 				{status !== "loading" && filteredFonts.length === 0 && (
 					<div className="py-6 text-center text-sm text-muted-foreground">
-						No fonts found.
+						{t("ui.font_picker.empty")}
 					</div>
 				)}
 				{status !== "loading" && filteredFonts.length > 0 && (

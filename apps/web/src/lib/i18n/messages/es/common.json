@@ -1,4 +1,23 @@
 {
+	"updater": {
+		"about": "Acerca de RimeCut",
+		"unsupported": "Las actualizaciones en línea no están disponibles en esta compilación.",
+		"idle": "Listo para comprobar",
+		"checking": "Buscando actualizaciones…",
+		"current": "Estás al día.",
+		"available": "Actualización disponible",
+		"error": "Error al actualizar",
+		"check": "Buscar actualizaciones",
+		"downloading": "Descargando actualización…",
+		"ready": "Actualización lista para instalar",
+		"installing": "Preparando para salir e instalar…",
+		"download_install": "Descargar actualización",
+		"install": "Guardar, salir e instalar",
+		"install_hint": "RimeCut guardará el proyecto actual, se cerrará e iniciará el instalador. Termina cualquier exportación antes de continuar.",
+		"download": "Abrir descargas de versiones",
+		"update_failed": "La actualización ha fallado. Comprueba tu conexión o contacta con el administrador de versiones y vuelve a intentarlo.",
+		"manual_install": "Descarga el instalador desde la página de versiones, guarda tu proyecto y ejecútalo manualmente para actualizar RimeCut."
+	},
 	"_meta": {
 		"namespace": "common",
 		"description": "Acciones, etiquetas y errores compartidos por toda la aplicación."
@@ -10,20 +29,91 @@
 		"retry": "Reintentar",
 		"close": "Cerrar",
 		"delete": "Eliminar",
-		"rename": "Renombrar"
+		"rename": "Renombrar",
+		"play": "Reproducir",
+		"pause": "Pausar",
+		"undo": "Deshacer",
+		"redo": "Rehacer"
 	},
 	"language": {
 		"label": "Idioma",
 		"switch_hint": "Elige el idioma para menús, paneles y diálogos."
 	},
+	"project_file": {
+		"relink": "Reconectar medios…",
+		"offline": "La falta de medios no impide abrir el proyecto. Selecciona cada reemplazo de forma explícita; los tiempos de los clips, los efectos y los ID de medios permanecen sin cambios.",
+		"choose": "Elegir reemplazo…",
+		"choose_files": "Elegir varios archivos…",
+		"batch_hint": "Elige los archivos y luego selecciona un reemplazo para cada elemento faltante abajo. Nada se asocia automáticamente. Elegir archivos de nuevo borra estas selecciones.",
+		"files_selected": "{count, plural, one {# archivo seleccionado} other {# archivos seleccionados}}",
+		"not_selected": "Ningún reemplazo seleccionado",
+		"apply_selected": "Reconectar seleccionados ({count})",
+		"relinking": "Reconectando…",
+		"no_missing": "Todos los medios del proyecto están conectados.",
+		"batch_success": "{count, plural, one {Se reconectó # elemento seleccionado.} other {Se reconectaron # elementos seleccionados.}}",
+		"batch_failed": "Se reconectaron {succeeded}; falló la reconexión de {failed}. Revisa los errores y vuelve a intentar las selecciones fallidas.",
+		"project_changed": "El proyecto activo ha cambiado. Vuelve a abrir el diálogo de reconexión.",
+		"import": "Importar proyecto .rimp…",
+		"export": "Exportar proyecto .rimp…",
+		"export_button": "Exportar proyecto",
+		"description": "Guarda la línea de tiempo, los metadatos de medios y las selecciones de proveedores. Los archivos multimedia de origen no se incluyen.",
+		"locators": "Incluir localizadores de medios locales (uso local / CLI)",
+		"privacy": "Desactivado de forma predeterminada al compartir. Los localizadores pueden revelar directorios privados o nombres de usuario. La CLI no puede leer directamente las referencias del repositorio del navegador.",
+		"save": "Elegir ubicación y exportar"
+	},
 	"editor_header": {
 		"exit_project": "Salir del proyecto",
 		"shortcuts": "Atajos",
 		"capability": "Capacidad",
-		"acknowledgement": "Créditos"
+		"acknowledgement": "Créditos",
+		"menu": "Menú"
 	},
 	"errors": {
 		"runtime_error_title": "Error de ejecución",
 		"no_stack": "(sin pila)"
+	},
+	"theme": {
+		"dark": "Oscuro",
+		"light": "Claro"
+	},
+	"ui": {
+		"font_picker": {
+			"tabs": {
+				"all": "Todas las fuentes",
+				"my_fonts": "Mis fuentes",
+				"favorites": "Favoritas"
+			},
+			"select_placeholder": "Selecciona una fuente",
+			"search_all": "Buscar en todas las fuentes…",
+			"search_my_fonts": "Buscar en mis fuentes…",
+			"search_favorites": "Buscar en favoritas…",
+			"loading": "Cargando fuentes…",
+			"load_failed": "No se pudieron cargar las vistas previas de fuentes.",
+			"empty": "No se encontraron fuentes."
+		},
+		"color_picker": {
+			"open": "Abrir selector de color",
+			"select_mode": "Seleccionar un modo",
+			"mode_custom": "Personalizado",
+			"mode_saved": "Guardados",
+			"eyedropper": "Tomar color de la pantalla",
+			"saturation_brightness": "Saturación y brillo",
+			"hue": "Tono",
+			"opacity": "Opacidad",
+			"format": "Formato de color",
+			"value": "Valor de color"
+		},
+		"angle_wheel": {
+			"subtract_turn": "Restar una vuelta (−{degrees}°)",
+			"angle": "Ángulo",
+			"add_turn": "Sumar una vuelta (+{degrees}°)"
+		},
+		"number_field": {
+			"scrub": "Arrastra para ajustar el valor",
+			"reset": "Restablecer al valor predeterminado"
+		},
+		"timecode": {
+			"click_to_edit": "Haz clic para editar el tiempo"
+		}
 	}
 }

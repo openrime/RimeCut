@@ -23,7 +23,7 @@ zh-TW falls back to zh-CN then en; other non-English locales fall back to en; if
 All seven current `Namespace` values are in `CRITICAL_NAMESPACES`: common, landing, projects, editor, editor.dialogs, editor.panels, editor.params.
 [loader.ts](loader.ts) statically enumerates JSON imports for every locale/namespace; adding a locale requires updating types, labels, resources, and the import table together.
 `flatten(json, namespace)` adds the namespace prefix, recursively flattens objects, and skips `_meta` and non-string leaves.
-`useT(ns)` prefixes relative keys; only keys beginning with `${ns}.` or `plugin.` pass through unchanged, not arbitrary absolute cross-namespace references.
+`useT(ns)` prefixes relative keys; keys beginning with `${ns}.`, `plugin.`, or `provider.` pass through unchanged so plugin- and provider-owned namespaces never accumulate a caller namespace prefix on missing-key fallback.
 `useT` itself does not load bundles; `useEnsureNamespace()` returns an explicit loading function, although all current namespaces are critical.
 
 ## Caching, Dynamic Loading, and Failure
@@ -45,8 +45,8 @@ Without a Provider, hooks return the default locale/original key/no-op; `getT()`
 The [plugin registry](../plugins/registry.ts) prefixes registered modules' `i18n.messages[locale]` with `bundle.namespace`; later traversal overwrites identical keys.
 The [plugin loader](../plugins/loader.ts) collects nine locales after registration and calls `mergeExternalBundles`; the Provider shallow-merges by locale, with new identical keys overwriting old values.
 Without a published callback, merging is a no-op; locale switches retain plugin keys, but there is no translation unload/hot-reload protocol, and Provider cleanup does not clear the merge callback.
-The [language menu](../../components/editor/editor-header.tsx) calls both the Provider setter and preferences store setter; the former is asynchronous but not awaited by the caller.
-[preferences-store.ts](../../stores/preferences-store.ts) writes Zustand JSON (including locale and other preferences) to the same storage key, unlike the Provider's raw string format; full interoperability must not be claimed.
+The [language menu](../../components/editor/editor-header.tsx) and mobile project menu call both the Provider setter and preferences store setter; the former is asynchronous but not awaited by the caller.
+`LOCALE_STORAGE_KEY` (`rimecut-locale`) stores only the raw locale string and matching cookie, while [preferences-store.ts](../../stores/preferences-store.ts) persists Zustand JSON under `PREFERENCES_STORAGE_KEY` (`rimecut-preferences`). Both `readStoredLocale` and `preferences-store` transparently read legacy Zustand JSON snapshots previously written under `rimecut-locale` so existing sessions preserve both locale and provider/codec preferences without overwriting one another.
 
 ## Server and Startup Paths
 
@@ -60,6 +60,7 @@ The SSR path mounts the Provider immediately; startup asynchronously updates its
 ## Evidence and Open Scope
 
 All config/formatter/loader/react/server/bootstrap/index source in this directory has been read, and the layout, menu, plugin, and storage call sites above checked.
-[formatter.test.ts](__tests__/formatter.test.ts) covers flattening, namespace prefixes, current locale, Chinese fallback, missing keys, and ICU plural.
+[formatter.test.ts](__tests__/formatter.test.ts) covers flattening, namespace prefixes, `plugin.`/`provider.` passthrough, current locale, Chinese fallback, missing keys, and ICU plural.
 [timeline-toolbar.test.ts](__tests__/timeline-toolbar.test.ts) checks tooltip/curve-reason keys in nine locales, freeze-frame fallback, and some exact Simplified Chinese text.
+[locale-parity.test.ts](__tests__/locale-parity.test.ts) enforces 100% nine-locale key-set parity, non-empty strings, and `IntlMessageFormat` compilation across all seven critical namespaces and all public plugin/provider i18n bundles.
 This was static documentation inspection only; no tests, builds, or host verification were run. These tests do not demonstrate import-failure retries, startup synchronization, storage interoperability, concurrent switches, or plugin-unload consistency.

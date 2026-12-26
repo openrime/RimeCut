@@ -10,6 +10,14 @@
 	},
 	"export": {
 		"button": "書き出し",
+		"scene_title": "シーンを書き出す：{name}",
+		"scene_title_active": "シーンを書き出し中：{name}",
+		"errors": {
+			"main-scene-empty": "メインシーンが空です。メインシーンにコンテンツを追加するか、シーンパネルから個別のシーンを書き出してください。",
+			"scene-empty": "このシーンは空です。コンテンツを追加してから書き出してください。",
+			"main-scene-not-found": "メインシーンが見つかりません。プロジェクトを書き出す前にメインシーンを作成してください。",
+			"scene-not-found": "このシーンは存在しません。ダイアログを閉じて別のシーンを選択してください。"
+		},
 		"popover_title_idle": "プロジェクトを書き出す",
 		"popover_title_active": "書き出し中",
 		"cancel": "キャンセル",
@@ -45,9 +53,11 @@
 			"default": "ダウンロードフォルダー（ブラウザー既定）",
 			"browse": "場所を選択…",
 			"clear": "リセット"
-		}
+		},
+		"dialog_description": "動画の書き出し設定と進行状況を確認します。"
 	},
 	"scenes": {
+		"export_scene": "シーンを書き出す：{name}",
 		"sheet_title": "シーン",
 		"sheet_title_select_mode": "シーンを選択（{count}）",
 		"sheet_description": "ドラッグして並び順を変更",
@@ -76,5 +86,33 @@
 		"toast_scene_empty": "シーンが空のため追加できません",
 		"toast_added_to_main": "「{name}」をメイントラックに追加しました",
 		"toast_add_failed": "メイントラックへの追加に失敗しました"
+	},
+	"banner": {
+		"degraded_renderer": "快適にご利用いただくため、RimeCut は Chrome で開いてください。",
+		"dismiss": "閉じる"
+	},
+	"loading": {
+		"editor": "エディターを読み込み中…",
+		"project": "プロジェクトを読み込み中…",
+		"exiting": "プロジェクトを閉じています…",
+		"untitled_project": "名称未設定プロジェクト",
+		"create_failed": "プロジェクトの作成に失敗しました",
+		"load_failed": "プロジェクトの読み込みに失敗しました",
+		"load_failed_detail": "プロジェクトの読み込みに失敗しました：{detail}",
+		"prores_codec_unavailable": "ProRes メディアに必要なコーデック／GPU の組み合わせを有効化できません"
+	},
+	"status_bar": {
+		"fps": {
+			"raf": "rAF",
+			"preview": "プレビュー",
+			"decoder": "デコード",
+			"composition": "コンポジション",
+			"onnx": "ONNX",
+			"unit": "fps"
+		},
+		"download": {
+			"active": "ダウンロード中：{label}",
+			"more": "（他 {count} 件）"
+		}
 	}
 }

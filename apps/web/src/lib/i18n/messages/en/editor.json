@@ -53,7 +53,8 @@
 			"default": "Download folder (browser default)",
 			"browse": "Choose location…",
 			"clear": "Reset"
-		}
+		},
+		"dialog_description": "Configure and monitor the video export."
 	},
 	"scenes": {
 		"export_scene": "Export scene: {name}",
@@ -85,5 +86,33 @@
 		"toast_scene_empty": "Scene is empty, nothing to add",
 		"toast_added_to_main": "\"{name}\" added to main track",
 		"toast_add_failed": "Failed to add to main track"
+	},
+	"banner": {
+		"degraded_renderer": "For the best experience, open RimeCut in Chrome.",
+		"dismiss": "Dismiss"
+	},
+	"loading": {
+		"editor": "Loading editor...",
+		"project": "Loading project...",
+		"exiting": "Exiting project...",
+		"untitled_project": "Untitled Project",
+		"create_failed": "Failed to create project",
+		"load_failed": "Failed to load project",
+		"load_failed_detail": "Failed to load project: {detail}",
+		"prores_codec_unavailable": "Unable to activate the codec/GPU pair required for ProRes media"
+	},
+	"status_bar": {
+		"fps": {
+			"raf": "rAF",
+			"preview": "Preview",
+			"decoder": "Decoder",
+			"composition": "Composition",
+			"onnx": "ONNX",
+			"unit": "fps"
+		},
+		"download": {
+			"active": "Downloading: {label}",
+			"more": "(+{count} more)"
+		}
 	}
 }

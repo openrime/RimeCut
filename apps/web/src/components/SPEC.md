@@ -12,7 +12,7 @@ depends-on: [web-editor-core, web-i18n]
 ## Ownership and Dependency Direction
 
 This module covers shared editor UI and base controls, along with associated hooks, UI stores, actions, shortcuts, selection, and preview interaction geometry.
-[ui](ui/) provides primitives such as buttons and dialogs; [editor](editor/) composes asset, timeline, preview, property, and agent panels, with mobile layouts reusing the same editing core.
+[ui](ui/) provides primitives such as buttons, dialogs, sheets, font/color pickers, angle wheels, and number fields; [editor](editor/) composes asset, timeline, preview, property, and agent panels, status bar readouts, and dialogs, with mobile layouts reusing the same editing core and exposing the shared language switcher. Panel chrome, context menus, form controls, tooltips, status/error banners, and accessible labels resolve localized copy through `useT`/`getT` across all nine supported locales (`en`, `zh-CN`, `zh-TW`, `ja`, `es`, `de`, `fr`, `it`, `nl`), while built-in catalog data names (effect, transition, easing and text-animation preset names, shortcut action descriptions, and capability diagnostic prose) remain data-driven strings.
 The route consumer is the [editor page](../app/editor/[project_id]/page.tsx); routing handles layout wiring and does not establish a second business model. Entering the editor does not show a first-run welcome walkthrough.
 Components read `EditorCore` through [useEditor](../hooks/use-editor.ts); business modifications go through existing managers/services and Headless contracts.
 Authoritative project, scene, media, timeline, and history state does not belong in component-local state or duplicated across multiple view Zustand stores.

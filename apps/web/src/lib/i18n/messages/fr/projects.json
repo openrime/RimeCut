@@ -20,7 +20,8 @@
 		"sort_ascending": "Tri croissant",
 		"sort_descending": "Tri décroissant",
 		"project_menu": "Menu du projet",
-		"search_placeholder": "Rechercher…"
+		"search_placeholder": "Rechercher…",
+		"search": "Rechercher"
 	},
 	"sort": {
 		"created": "Créé",
@@ -43,7 +44,9 @@
 	},
 	"card": {
 		"created_at": "Créé le {date}",
-		"no_duration": "—"
+		"no_duration": "—",
+		"thumbnail_alt": "Miniature du projet",
+		"select_project": "Sélectionner le projet {name}"
 	},
 	"migration": {
 		"title_single": "Mise à jour du projet",

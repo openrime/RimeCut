@@ -7,7 +7,8 @@
 		"title": "重命名项目",
 		"new_name_label": "新名称",
 		"placeholder": "输入新名称",
-		"confirm": "重命名"
+		"confirm": "重命名",
+		"description": "为此项目输入新名称。"
 	},
 	"delete": {
 		"title_single": "删除「{name}」？",
@@ -17,14 +18,16 @@
 		"warning_body_many": "此操作将永久删除 {count} 个项目及其所有关联文件。",
 		"confirm_label": "输入「DELETE」以确认",
 		"confirm_placeholder": "DELETE",
-		"confirm": "删除项目"
+		"confirm": "删除项目",
+		"description": "确认所选要删除的项目。"
 	},
 	"project_info": {
 		"duration": "时长",
 		"created": "创建时间",
 		"modified": "修改时间",
 		"project_id": "项目 ID",
-		"done": "完成"
+		"done": "完成",
+		"description": "项目的元数据与时长信息。"
 	},
 	"open_source": {
 		"title": "开源致谢",
@@ -35,7 +38,8 @@
 		"body1": "存储空间不足时，浏览器可能会自动删除你的项目。",
 		"body2": "允许 RimeCut 保护它们吗？",
 		"not_now": "暂不",
-		"allow": "允许"
+		"allow": "允许",
+		"description": "选择是否允许 RimeCut 在本地持久保存项目数据。"
 	},
 	"migration": {
 		"title_single": "正在升级项目",
@@ -65,5 +69,107 @@
 		"converting": "正在转换...",
 		"retry": "重试",
 		"diagnostics": "诊断信息"
+	},
+	"capability": {
+		"title": "能力检测",
+		"description": "查看浏览器、GPU、编解码器与插件支持情况。",
+		"close": "关闭",
+		"no_plugins": "未加载任何插件。",
+		"decode": "解码",
+		"encode": "编码",
+		"codec_mode": {
+			"web": "Web 编解码器",
+			"native": "原生编解码器",
+			"auto": "自动"
+		},
+		"codec_mode_split": "{decodeLabel}：{decode} · {encodeLabel}：{encode}",
+		"sections": {
+			"webgpu": "WebGPU",
+			"wasm": "WebAssembly",
+			"webcodecs_decode": "WebCodecs（预览解码）",
+			"webcodecs_encode": "WebCodecs（导出编码）",
+			"canvas": "Canvas",
+			"loaded_plugins": "已加载插件（{count}）",
+			"windows_hevc_setup": "Windows HEVC 配置",
+			"windows_webview2_8k_setup": "Windows WebView2 8K 编码配置",
+			"warnings": "警告"
+		},
+		"status": {
+			"supported": "支持",
+			"not_supported": "不支持",
+			"likely_supported_gpu": "可能支持（按 GPU 厂商推断）",
+			"not_available_gpu": "不可用（按 GPU 厂商推断）",
+			"unknown": "未知",
+			"hw_accelerated": "硬件加速",
+			"software_only": "仅软件编码"
+		}
+	},
+	"save_template": {
+		"title_metadata": "另存为模板",
+		"title_params": "选择可编辑参数",
+		"dialog_description": "将当前场景保存为可复用的模板。",
+		"default_name": "我的模板",
+		"fields": {
+			"name_label": "名称",
+			"name_placeholder": "模板名称",
+			"description_label": "描述",
+			"description_placeholder": "描述此模板…",
+			"category_label": "分类",
+			"aspect_ratio_label": "画面比例",
+			"tags_label": "标签（逗号分隔）",
+			"tags_placeholder": "片头, 简洁, 极简"
+		},
+		"categories": {
+			"intro": "片头",
+			"outro": "片尾",
+			"lower-third": "下三分之一字幕",
+			"title-card": "标题卡",
+			"text-animation": "文字动画",
+			"logo-reveal": "Logo 展示",
+			"photo-slideshow": "照片幻灯片",
+			"social-story": "社交动态",
+			"social-post": "社交帖子",
+			"background": "背景",
+			"overlay": "叠加",
+			"end-card": "片尾卡",
+			"bumper": "过场片花"
+		},
+		"stages": {
+			"collecting": "正在收集素材",
+			"encoding": "正在编码媒体",
+			"writing": "正在写入归档",
+			"finalizing": "正在完成"
+		},
+		"param_label": "{name} — {kind}",
+		"param_kinds": {
+			"text": "文字",
+			"color": "颜色",
+			"font_size": "字号",
+			"fill": "填充"
+		},
+		"param_types": {
+			"text": "文字",
+			"color": "颜色",
+			"number": "数值"
+		},
+		"params_hint": "选择使用此模板时允许用户编辑的属性。",
+		"params_empty": "当前场景中没有可绑定的属性。",
+		"actions": {
+			"cancel": "取消",
+			"next": "下一步",
+			"back": "上一步",
+			"saving": "正在保存…",
+			"save": "保存模板"
+		},
+		"toast_export_failed": "模板已保存，但导出 .rimt 文件失败"
+	},
+	"shortcuts": {
+		"title": "键盘快捷键",
+		"description": "查看并自定义键盘快捷键。",
+		"reset_to_default": "恢复默认",
+		"or": "或",
+		"recording_placeholder": "请按下任意组合键…",
+		"click_to_edit": "点击修改快捷键",
+		"conflict_toast": "按键「{key}」已绑定到「{action}」"
 	}
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { FrameRate, TimeCodeFormat } from "rimecut-wasm";
+import { useT } from "@/lib/i18n";
 import { cn } from "@/utils/ui";
 import {
 	formatTimecodeSafe,
@@ -29,6 +30,7 @@ export function EditableTimecode({
 	className,
 	disabled = false,
 }: EditableTimecodeProps) {
+	const t = useT("common");
 	const [isEditing, setIsEditing] = useState(false);
 	const [inputValue, setInputValue] = useState("");
 	const [hasError, setHasError] = useState(false);
@@ -150,7 +152,7 @@ export function EditableTimecode({
 				disabled && "cursor-default hover:bg-transparent",
 				className,
 			)}
-			title={disabled ? undefined : "Click to edit time"}
+			title={disabled ? undefined : t("ui.timecode.click_to_edit")}
 		>
 			{formattedTime}
 		</button>

@@ -5,6 +5,7 @@ import type { PropertyTabContext } from "@rimecut/api/react";
 import type { GpsMetadata } from "../types";
 import { isDegenerateBbox } from "../track-projection";
 import { useIsMobile } from "../use-is-mobile";
+import { useMapViewT } from "../use-map-view-t";
 import { BasemapPicker } from "./basemap-picker";
 import { HeadingToggle } from "./heading-toggle";
 import { DopPicker } from "./dop-picker";
@@ -36,6 +37,7 @@ const MapLibreView = lazy(() => import("./maplibre-view"));
  * while `maplibre-gl` streams in. The host keys the map by asset so changing media replaces its map.
  */
 export function MediaTabSection({ ctx }: { ctx: PropertyTabContext }) {
+	const t = useMapViewT();
 	const isMobile = useIsMobile();
 	if (ctx.elementType !== "video") return null;
 	if (isMobile) return null;
@@ -55,10 +57,10 @@ export function MediaTabSection({ ctx }: { ctx: PropertyTabContext }) {
 					{isStationary && (
 						<span
 							className="text-muted-foreground text-[10px] uppercase tracking-wide"
-							title="GPS bounding box collapses to a point — the camera didn't move."
+							title={t("plugin.map-view.stationary.title")}
 							data-testid="map-view-stationary-hint"
 						>
-							stationary
+							{t("plugin.map-view.stationary.badge")}
 						</span>
 					)}
 					{(gps.hasQuaternions || Boolean(ctx.mediaAsset?.gyro)) && (
@@ -84,12 +86,13 @@ export function MediaTabSection({ ctx }: { ctx: PropertyTabContext }) {
 }
 
 function MapSkeleton() {
+	const t = useMapViewT();
 	return (
 		<div
 			className="bg-muted/40 text-muted-foreground flex h-full w-full items-center justify-center text-xs"
 			data-testid="map-view-skeleton"
 		>
-			Loading map…
+			{t("plugin.map-view.loading_map")}
 		</div>
 	);
 }

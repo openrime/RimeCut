@@ -9,6 +9,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { toast } from "sonner";
 import { useEditor } from "@/hooks/use-editor";
+import { useT } from "@/lib/i18n";
 import {
 	Section,
 	SectionContent,
@@ -39,6 +40,7 @@ export function TemplateClipTab({
 	element: TemplateClipElement;
 	trackId: string;
 }) {
+	const t = useT("editor.panels");
 	const { editableTexts, replaceableMedia } = element.templateMeta;
 
 	return (
@@ -46,14 +48,14 @@ export function TemplateClipTab({
 			<div className="mb-2">
 				<p className="text-sm font-medium">{element.templateMeta.name}</p>
 				<p className="text-muted-foreground text-xs">
-					Customize text and media in this template clip
+					{t("properties.template.clip_description")}
 				</p>
 			</div>
 
 			{editableTexts.length > 0 && (
 				<Section collapsible defaultOpen sectionKey="template-clip:texts">
 					<SectionHeader>
-						<SectionTitle>Text</SectionTitle>
+						<SectionTitle>{t("properties.template.text")}</SectionTitle>
 					</SectionHeader>
 					<SectionContent>
 						<div className="flex flex-col gap-2">
@@ -72,7 +74,7 @@ export function TemplateClipTab({
 
 			<Section collapsible defaultOpen sectionKey="template-clip:media">
 				<SectionHeader>
-					<SectionTitle>Media</SectionTitle>
+					<SectionTitle>{t("properties.template.media")}</SectionTitle>
 				</SectionHeader>
 				<SectionContent>
 					{replaceableMedia.length > 0 ? (
@@ -165,6 +167,7 @@ function AssetSelect({
 	onSelect: (assetId: string) => void;
 	placeholder: string;
 }) {
+	const t = useT("editor.panels");
 	return (
 		<Select value={value ?? ""} onValueChange={onSelect}>
 			<SelectTrigger className="h-7 w-full text-xs">
@@ -173,7 +176,7 @@ function AssetSelect({
 			<SelectContent>
 				{assets.length === 0 ? (
 					<div className="px-2 py-1.5 text-xs text-muted-foreground">
-						No assets available. Add media first.
+						{t("properties.template.no_assets")}
 					</div>
 				) : (
 					assets.map((asset) => (
@@ -218,6 +221,7 @@ function MediaOverrideField({
 	trackId: string;
 	item: TemplateClipElement["templateMeta"]["replaceableMedia"][number];
 }) {
+	const t = useT("editor.panels");
 	const editor = useEditor();
 	const mediaAssets = useEditor((e) => e.media.getAssets());
 	const videoAssets = useMediaAssetsForType("video");
@@ -243,7 +247,10 @@ function MediaOverrideField({
 			const asset = mediaAssets.find((a) => a.id === assetId);
 			if (asset?.duration != null && asset.duration < requiredDurationSec) {
 				toast.warning(
-					`Media duration (${formatDuration(asset.duration)}) is shorter than required (${formatDuration(requiredDurationSec)}). Please select a longer clip.`,
+					t("properties.template.duration_too_short", {
+						actual: formatDuration(asset.duration),
+						required: formatDuration(requiredDurationSec),
+					}),
 				);
 				return;
 			}
@@ -271,6 +278,7 @@ function MediaOverrideField({
 			item.elementId,
 			mediaAssets,
 			requiredDurationSec,
+			t,
 		],
 	);
 
@@ -307,14 +315,16 @@ function MediaOverrideField({
 				/>
 				{item.name}
 				{currentOverride && (
-					<span className="text-[10px] text-primary">(replaced)</span>
+					<span className="text-[10px] text-primary">
+						{t("properties.template.replaced")}
+					</span>
 				)}
 			</span>
 			<AssetSelect
 				assets={assets}
 				value={currentOverride}
 				onSelect={handleSelect}
-				placeholder="Select asset..."
+				placeholder={t("properties.template.select_asset")}
 			/>
 			{currentOverride &&
 				selectedAsset?.duration != null &&
@@ -322,7 +332,7 @@ function MediaOverrideField({
 					<div className="flex flex-col gap-1 mt-1">
 						<div className="flex items-center justify-between">
 							<span className="text-[10px] text-muted-foreground">
-								Start offset
+								{t("properties.template.start_offset")}
 							</span>
 							<span className="text-[10px] text-muted-foreground">
 								{formatDuration(mediaTimeToSeconds({ time: currentTrimStart }))}
@@ -348,6 +358,7 @@ function MediaReplaceForClip({
 	element: TemplateClipElement;
 	trackId: string;
 }) {
+	const t = useT("editor.panels");
 	const editor = useEditor();
 	const mediaAssets = useEditor((e) => e.media.getAssets());
 	const videoAssets = useMediaAssetsForType("video");
@@ -386,7 +397,10 @@ function MediaReplaceForClip({
 			const asset = mediaAssets.find((a) => a.id === assetId);
 			if (asset?.duration != null && asset.duration < requiredDurationSec) {
 				toast.warning(
-					`Media duration (${formatDuration(asset.duration)}) is shorter than required (${formatDuration(requiredDurationSec)}). Please select a longer clip.`,
+					t("properties.template.duration_too_short", {
+						actual: formatDuration(asset.duration),
+						required: formatDuration(requiredDurationSec),
+					}),
 				);
 				return;
 			}
@@ -414,6 +428,7 @@ function MediaReplaceForClip({
 			targetElementId,
 			mediaAssets,
 			requiredDurationSec,
+			t,
 		],
 	);
 
@@ -448,13 +463,13 @@ function MediaReplaceForClip({
 					size={12}
 					className="text-muted-foreground"
 				/>
-				Replace Media
+				{t("properties.template.replace_media")}
 			</span>
 			<AssetSelect
 				assets={allVisualAssets}
 				value={currentOverride}
 				onSelect={handleSelect}
-				placeholder="Select asset..."
+				placeholder={t("properties.template.select_asset")}
 			/>
 			{currentOverride &&
 				selectedAsset?.duration != null &&
@@ -462,7 +477,7 @@ function MediaReplaceForClip({
 					<div className="flex flex-col gap-1 mt-1">
 						<div className="flex items-center justify-between">
 							<span className="text-[10px] text-muted-foreground">
-								Start offset
+								{t("properties.template.start_offset")}
 							</span>
 							<span className="text-[10px] text-muted-foreground">
 								{formatDuration(mediaTimeToSeconds({ time: currentTrimStart }))}

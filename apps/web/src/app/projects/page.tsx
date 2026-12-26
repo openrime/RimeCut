@@ -431,6 +431,7 @@ function SearchBar({
 						size="icon"
 						variant="outline"
 						className="size-10.5 rounded-full"
+						aria-label={t("toolbar.search")}
 					>
 						<HugeiconsIcon icon={Search01Icon} />
 					</Button>
@@ -512,6 +513,8 @@ function ProjectActions() {
 							size="icon"
 							variant={action.variant}
 							className="size-9"
+							aria-label={t(action.labelKey)}
+							title={t(action.labelKey)}
 							onClick={actionHandlers[action.id]}
 						>
 							<HugeiconsIcon icon={action.icon} />
@@ -521,7 +524,12 @@ function ProjectActions() {
 
 				<DropdownMenu>
 					<DropdownMenuTrigger asChild className="sm:hidden">
-						<Button size="icon" variant="outline" className="size-9">
+						<Button
+							size="icon"
+							variant="outline"
+							className="size-9"
+							aria-label={t("toolbar.project_menu")}
+						>
 							<HugeiconsIcon icon={MoreHorizontalIcon} />
 						</Button>
 					</DropdownMenuTrigger>
@@ -734,7 +742,7 @@ function ProjectItem({
 					{project.thumbnail ? (
 						<Image
 							src={project.thumbnail}
-							alt="Project thumbnail"
+							alt={t("card.thumbnail_alt")}
 							fill
 							className="object-cover"
 							unoptimized
@@ -775,7 +783,7 @@ function ProjectItem({
 				{project.thumbnail ? (
 					<Image
 						src={project.thumbnail}
-						alt="Project thumbnail"
+						alt={t("card.thumbnail_alt")}
 						fill
 						className="object-cover"
 						unoptimized
@@ -809,6 +817,7 @@ function ProjectItem({
 		>
 			<Checkbox
 				checked={isSelected}
+				aria-label={t("card.select_project", { name: project.name })}
 				onMouseDown={(event) => event.preventDefault()}
 				onClick={(event) => {
 					handleCheckboxChange({
@@ -851,6 +860,7 @@ function ProjectItem({
 
 								<Checkbox
 									checked={isSelected}
+									aria-label={t("card.select_project", { name: project.name })}
 									onMouseDown={(event) => event.preventDefault()}
 									onClick={(event) => {
 										handleCheckboxChange({

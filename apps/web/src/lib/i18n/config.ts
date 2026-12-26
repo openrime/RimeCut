@@ -102,6 +102,7 @@ export type Namespace =
 	| "editor.panels"
 	| "editor.params";
 export const LOCALE_STORAGE_KEY = "rimecut-locale";
+export const PREFERENCES_STORAGE_KEY = "rimecut-preferences";
 
 export function isSupportedLocale(v: unknown): v is Locale {
 	return typeof v === "string" && (LOCALES as readonly string[]).includes(v);
@@ -112,7 +113,9 @@ export function isSupportedLocale(v: unknown): v is Locale {
  * to one of our supported locales. Returns `null` when nothing matches;
  * callers decide whether to fall back to `DEFAULT_LOCALE`.
  */
-export function resolveLocale(candidate: string | undefined | null): Locale | null {
+export function resolveLocale(
+	candidate: string | undefined | null,
+): Locale | null {
 	if (!candidate) return null;
 	const lower = candidate.toLowerCase();
 
