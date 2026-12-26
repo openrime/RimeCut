@@ -627,4 +627,56 @@ describe("Tauri export frame bridge", () => {
 			"video:export-frame:job-stable:osv-1:rear:frame",
 		]);
 	});
+
+	test("NativeExportVideoCache delegates single-IPC exact decode when decodeExactFrame is provided", async () => {
+		const hostExactCalls: Array<{ mediaId: string; timeSecs: number }> = [];
+		let legacyDecodeCalls = 0;
+		const cache = new NativeExportVideoCache(
+			"job-single-ipc",
+			async <T>(): Promise<T> => undefined as T,
+			(async (_plugin: string, cmd: string) => {
+				if (cmd === "media_open") {
+					return {
+						width: 1920,
+						height: 1080,
+						durationSecs: 4,
+						frameRate: 30,
+						videoTrackCount: 1,
+					};
+				}
+				if (cmd === "media_decode_frame") {
+					legacyDecodeCalls += 1;
+				}
+				return null;
+			}) as never,
+			async (mediaId, timeSecs) => {
+				hostExactCalls.push({ mediaId, timeSecs });
+				return {
+					textureId: `video:${mediaId}:0`,
+					timestampSecs: timeSecs,
+					durationSecs: 1 / 30,
+					sampleIndex: 15,
+				};
+			},
+		);
+
+		cache.beginFrame();
+		const frame = await cache.getExactFrameAt({
+			mediaId: "clip-1",
+			source: {
+				kind: "content-uri",
+				uri: "content://media/external/video/9",
+			} as never,
+			time: 0.5,
+		});
+		expect(frame?.kind).toBe("native-texture");
+		expect(legacyDecodeCalls).toBe(0);
+		expect(hostExactCalls).toEqual([
+			{
+				mediaId: "export-frame:job-single-ipc:clip-1",
+				timeSecs: 0.5,
+			},
+		]);
+		await cache.dispose();
+	});
 });

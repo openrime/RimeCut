@@ -288,6 +288,7 @@ pub fn run() {
                 headless::headless_complete_worker_provider,
                 headless::headless_complete_export_audio,
                 headless::headless_complete_export_frame,
+                headless::headless_export_decode_frame,
             ];
             move |invoke| {
                 if invoke.message.command() == "headless_open_session" {

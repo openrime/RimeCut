@@ -1205,7 +1205,9 @@ export class VideoCache {
 		) {
 			if (
 				!hasNativeVideoInvoke() ||
-				(source.kind !== "native-path" && source.kind !== "app-container-path")
+				(source.kind !== "native-path" &&
+					source.kind !== "app-container-path" &&
+					source.kind !== "content-uri")
 			) {
 				throw new Error(
 					"native-preview-unavailable: the selected native provider requires an authorized local source and a host pixel adapter",
@@ -1213,18 +1215,20 @@ export class VideoCache {
 			}
 		}
 		// Native-decoder pipeline: the worker bridges media_decode_frame to
-		// the native codec and materializes its pixels for the Worker. Both
-		// local source kinds retain their identity; the host resolves the
-		// authorized locator at its native boundary.
+		// the native codec and materializes its pixels for the Worker. Local
+		// paths and Android content URIs retain their identity; the host resolves
+		// the authorized locator at its native boundary.
 		if (
 			this.frameOutput === "preview" &&
-			(source.kind === "native-path" || source.kind === "app-container-path") &&
+			(source.kind === "native-path" ||
+				source.kind === "app-container-path" ||
+				source.kind === "content-uri") &&
 			hasNativeVideoInvoke() &&
 			videoCacheDecodeBackend() === "native"
 		) {
 			const native = initNativePipeline({
 				mediaId: key,
-				path: source.path,
+				path: source.kind === "content-uri" ? source.uri : source.path,
 				onFrameAvailable,
 				initialTime,
 			});

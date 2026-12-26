@@ -50,6 +50,7 @@ struct AndroidHostTexture {
 
 struct HostContext {
     handle: AppHandle,
+    in_flight_export_frame: parking_lot::Mutex<Option<(Vec<u8>, compositor::FrameDescriptor)>>,
     #[cfg(target_os = "windows")]
     gpu_generations: parking_lot::Mutex<HashMap<String, u64>>,
     #[cfg(target_os = "android")]
@@ -168,6 +169,7 @@ impl NativePluginRegistry {
     pub fn discover(app: &AppHandle) -> Self {
         let mut host_context = Box::new(HostContext {
             handle: app.clone(),
+            in_flight_export_frame: parking_lot::Mutex::new(None),
             #[cfg(target_os = "windows")]
             gpu_generations: parking_lot::Mutex::new(HashMap::new()),
             #[cfg(target_os = "android")]
@@ -263,7 +265,7 @@ impl NativePluginRegistry {
         payload: Value,
     ) -> Result<Value, String> {
         let payload = serde_json::to_vec(&payload).map_err(|error| error.to_string())?;
-        let outcome = self.invoke_raw(plugin_id, command, &payload).await?;
+        let outcome = self.invoke_raw_owned(plugin_id, command, payload).await?;
         if outcome.status != NATIVE_CALL_OK {
             return Err(format_native_error(outcome));
         }
@@ -275,6 +277,41 @@ impl NativePluginRegistry {
         })
     }
 
+    pub async fn invoke_export_feed_frame(
+        self: &Arc<Self>,
+        plugin_id: &str,
+        frame: &compositor::FrameDescriptor,
+        timestamp_secs: f64,
+    ) -> Result<(), String> {
+        let frame_bytes = serde_json::to_vec(frame).map_err(|error| error.to_string())?;
+        let mut payload = Vec::with_capacity(frame_bytes.len() + 64);
+        payload.extend_from_slice(b"{\"frame\":");
+        payload.extend_from_slice(&frame_bytes);
+        payload.extend_from_slice(b",\"timestampSecs\":");
+        serde_json::to_writer(&mut payload, &timestamp_secs).map_err(|error| error.to_string())?;
+        payload.push(b'}');
+
+        struct InFlightExportFrameGuard<'a> {
+            slot: &'a parking_lot::Mutex<Option<(Vec<u8>, compositor::FrameDescriptor)>>,
+        }
+        impl Drop for InFlightExportFrameGuard<'_> {
+            fn drop(&mut self) {
+                *self.slot.lock() = None;
+            }
+        }
+        *self._host_context.in_flight_export_frame.lock() = Some((frame_bytes, frame.clone()));
+        let _guard = InFlightExportFrameGuard {
+            slot: &self._host_context.in_flight_export_frame,
+        };
+        let outcome = self
+            .invoke_raw_owned(plugin_id, "export_feed_frame", payload)
+            .await?;
+        if outcome.status != NATIVE_CALL_OK {
+            return Err(format_native_error(outcome));
+        }
+        Ok(())
+    }
+
     pub async fn invoke_binary(
         self: &Arc<Self>,
         plugin_id: &str,
@@ -283,18 +320,20 @@ impl NativePluginRegistry {
         payload: &[u8],
     ) -> Result<Vec<u8>, String> {
         validate_binary_payload_abi(abi_version)?;
-        let outcome = self.invoke_raw(plugin_id, command, payload).await?;
+        let outcome = self
+            .invoke_raw_owned(plugin_id, command, payload.to_vec())
+            .await?;
         if outcome.status != NATIVE_CALL_OK {
             return Err(format_native_error(outcome));
         }
         Ok(outcome.output)
     }
 
-    async fn invoke_raw(
+    async fn invoke_raw_owned(
         self: &Arc<Self>,
         plugin_id: &str,
         command: &str,
-        payload: &[u8],
+        payload: Vec<u8>,
     ) -> Result<PluginCallOutput, String> {
         let (invoke, invoke_async, free_buffer) = {
             let plugin = self
@@ -322,11 +361,9 @@ impl NativePluginRegistry {
         }
         #[cfg(target_os = "android")]
         let (android_payload, _android_fd, android_destination) =
-            self.prepare_android_payload(plugin_id, command, payload)?;
+            self.prepare_android_payload(plugin_id, command, &payload)?;
         #[cfg(target_os = "android")]
-        let mut payload = android_payload.as_deref().unwrap_or(payload).to_vec();
-        #[cfg(not(target_os = "android"))]
-        let payload = payload.to_vec();
+        let mut payload = android_payload.unwrap_or(payload);
         #[cfg(target_os = "android")]
         if plugin_id == "tracking" && matches!(command, "tracker_initialize_v2" | "tracker_init") {
             let mut value: Value = serde_json::from_slice(&payload).map_err(|error| {
@@ -2183,6 +2220,31 @@ unsafe extern "C" fn host_upsert_gpu_texture(
     })
 }
 
+fn take_matching_in_flight_frame(
+    slot: &parking_lot::Mutex<Option<(Vec<u8>, compositor::FrameDescriptor)>>,
+    raw_frame_json: &[u8],
+) -> Result<compositor::FrameDescriptor, String> {
+    {
+        let mut guard = slot.lock();
+        if guard
+            .as_ref()
+            .is_some_and(|(cached_bytes, _)| cached_bytes.as_slice() == raw_frame_json)
+        {
+            if let Some((_, cached_frame)) = guard.take() {
+                return Ok(cached_frame);
+            }
+        }
+    }
+    serde_json::from_slice(raw_frame_json).map_err(|error| error.to_string())
+}
+
+fn decode_host_frame(
+    context: &HostContext,
+    raw_frame_json: &[u8],
+) -> Result<compositor::FrameDescriptor, String> {
+    take_matching_in_flight_frame(&context.in_flight_export_frame, raw_frame_json)
+}
+
 unsafe extern "C" fn host_render_frame_to_gpu(
     _context: *mut c_void,
     _frame_json: ByteSlice,
@@ -2196,9 +2258,7 @@ unsafe extern "C" fn host_render_frame_to_gpu(
             {
                 // SAFETY: context, JSON bytes, and target are valid for this call.
                 let context = unsafe { &*(_context.cast::<HostContext>()) };
-                let frame: compositor::FrameDescriptor =
-                    serde_json::from_slice(unsafe { _frame_json.as_slice() })
-                        .map_err(|error| error.to_string())?;
+                let frame = decode_host_frame(context, unsafe { _frame_json.as_slice() })?;
                 let state = context.handle.state::<RenderState>();
                 let mut guard = state.gpu.lock();
                 let runtime = guard
@@ -2236,9 +2296,7 @@ unsafe extern "C" fn host_render_frame_to_gpu(
                     return Err("Android render target is missing its handle generation".into());
                 }
                 let context = unsafe { &*(_context.cast::<HostContext>()) };
-                let frame: compositor::FrameDescriptor =
-                    serde_json::from_slice(unsafe { _frame_json.as_slice() })
-                        .map_err(|error| error.to_string())?;
+                let frame = decode_host_frame(context, unsafe { _frame_json.as_slice() })?;
                 let state = context.handle.state::<RenderState>();
                 let mut guard = state.gpu.lock();
                 let runtime = guard
@@ -2296,9 +2354,7 @@ unsafe extern "C" fn host_render_frame_to_gpu(
                 }
                 // SAFETY: _context is created from a live HostContext in discover().
                 let context = unsafe { &*(_context.cast::<HostContext>()) };
-                let frame: compositor::FrameDescriptor =
-                    serde_json::from_slice(unsafe { _frame_json.as_slice() })
-                        .map_err(|error: serde_json::Error| error.to_string())?;
+                let frame = decode_host_frame(context, unsafe { _frame_json.as_slice() })?;
                 let state = context.handle.state::<RenderState>();
                 let mut guard = state.gpu.lock();
                 let runtime = guard
@@ -3077,6 +3133,34 @@ mod telemetry_capability_tests {
         assert!(std::fs::metadata(&path).unwrap().permissions().readonly());
         remove_possibly_readonly_file(&path);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn in_flight_export_frame_fast_path_matches_exact_bytes_and_falls_back_on_mismatch() {
+        let frame = compositor::FrameDescriptor {
+            width: 1920,
+            height: 1080,
+            clear: compositor::CanvasClearDescriptor {
+                color: [0.0, 0.0, 0.0, 1.0],
+            },
+            items: Vec::new(),
+            time: 0.25,
+            frame_index: 12,
+        };
+        let bytes = serde_json::to_vec(&frame).expect("serialize frame");
+        let slot = parking_lot::Mutex::new(Some((bytes.clone(), frame)));
+        let taken = take_matching_in_flight_frame(&slot, &bytes).expect("fast-path hit");
+        assert_eq!(taken.frame_index, 12);
+        assert!(
+            slot.lock().is_none(),
+            "matched frame is moved out without extra clone"
+        );
+
+        // A subsequent or reordered JSON payload falls back cleanly to from_slice.
+        let reordered = br#"{"clear":{"color":[0,0,0,1]},"frameIndex":99,"height":720,"items":[],"time":0.5,"width":1280}"#;
+        let parsed = take_matching_in_flight_frame(&slot, reordered).expect("fallback parse");
+        assert_eq!(parsed.frame_index, 99);
+        assert_eq!(parsed.width, 1280);
     }
 }
 

@@ -21,7 +21,7 @@ import {
 	isWorkerTrackingSession,
 	type WorkerSurfaceSession,
 } from "@/lib/headless/worker-adapter";
-import { mediaAssetToDescriptor } from "@/lib/headless/media-source-adapter";
+import { mediaAssetToRenderSourceDescriptor } from "@/lib/headless/media-source-adapter";
 import type { RootNode } from "@/services/renderer/nodes/root-node";
 import { videoCache } from "@/services/video-cache/service";
 import { featureRegistry } from "@/lib/plugins/registry";
@@ -364,6 +364,19 @@ function PreviewCanvas({
 	}, []);
 
 	const hasRenderedRef = useRef(false);
+	const previewSourcesCacheRef = useRef<{
+		projectId: string;
+		assets: readonly ReturnType<typeof editor.media.getAssets>[number][];
+		sources: readonly ReturnType<typeof mediaAssetToRenderSourceDescriptor>[];
+	} | null>(null);
+	const previewScopeRevisionCacheRef = useRef<{
+		projectId: string;
+		settings: typeof activeProject.settings;
+		sceneId: string;
+		renderInputVersion: number;
+		overridesKey: string;
+		scopeRevision: number;
+	} | null>(null);
 	/**
 	 * Gate the main-thread render path on the host GPU session. Frames routed
 	 * to the main thread (Adaptive/plugin stitching) decode straight into that
@@ -723,15 +736,39 @@ function PreviewCanvas({
 				const project = editor.project.getActive();
 				const renderInputVersion =
 					editor.timeline.getVersion() + editor.scenes.getVersion();
-				const scopeRevision = scopeService.sourceRevision(
-					JSON.stringify([
-						project.metadata.id,
-						project.settings,
-						activeScene.id,
+				const panoramaOverrides = editor.timeline.getPanoramaPreviewOverrides();
+				const overridesKey =
+					panoramaOverrides.size === 0
+						? ""
+						: JSON.stringify([...panoramaOverrides]);
+				let scopeCache = previewScopeRevisionCacheRef.current;
+				if (
+					!scopeCache ||
+					scopeCache.projectId !== project.metadata.id ||
+					scopeCache.settings !== project.settings ||
+					scopeCache.sceneId !== activeScene.id ||
+					scopeCache.renderInputVersion !== renderInputVersion ||
+					scopeCache.overridesKey !== overridesKey
+				) {
+					scopeCache = {
+						projectId: project.metadata.id,
+						settings: project.settings,
+						sceneId: activeScene.id,
 						renderInputVersion,
-						[...editor.timeline.getPanoramaPreviewOverrides()],
-					]),
-				);
+						overridesKey,
+						scopeRevision: scopeService.sourceRevision(
+							JSON.stringify([
+								project.metadata.id,
+								project.settings,
+								activeScene.id,
+								renderInputVersion,
+								overridesKey,
+							]),
+						),
+					};
+					previewScopeRevisionCacheRef.current = scopeCache;
+				}
+				const scopeRevision = scopeCache.scopeRevision;
 				const renderingPreviewSessionId = previewSessionIdRef.current;
 				const seekRevision = previewSeekRevisionRef.current;
 				const contentRevision = editor.renderer.contentRevision;
@@ -747,6 +784,22 @@ function PreviewCanvas({
 							.releasePanoramaSphere(sphereRequest.namespace)
 							.catch(() => {});
 					});
+				const assets = editor.media.getAssets();
+				let previewSources = previewSourcesCacheRef.current;
+				if (
+					!previewSources ||
+					previewSources.projectId !== project.metadata.id ||
+					previewSources.assets !== assets
+				) {
+					previewSources = {
+						projectId: project.metadata.id,
+						assets,
+						sources: assets.map((asset) =>
+							mediaAssetToRenderSourceDescriptor(project.metadata.id, asset),
+						),
+					};
+					previewSourcesCacheRef.current = previewSources;
+				}
 				void headlessSession
 					.render({
 						sessionId: headlessSession.describe().sessionId,
@@ -757,11 +810,7 @@ function PreviewCanvas({
 						),
 						width: nativeWidth,
 						height: nativeHeight,
-						sources: editor.media
-							.getAssets()
-							.map((asset) =>
-								mediaAssetToDescriptor(project.metadata.id, asset),
-							),
+						sources: previewSources.sources,
 						previewElementPatches: editor.timeline.getPreviewElementPatches(),
 						panoramaSphere: sphereRequest ?? undefined,
 						scopeRevision,

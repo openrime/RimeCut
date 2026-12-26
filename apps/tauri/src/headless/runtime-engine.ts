@@ -43,11 +43,27 @@ const WORKER_MEDIA_SOURCE_COMMANDS = new Set([
 	"android_read_media_range",
 ]);
 
+const WORKER_MEDIA_SOURCE_BINARY_COMMANDS = new Set([
+	"media_read_range",
+	"media_read_ranges",
+	"android_read_media_range",
+]);
+
 async function invokeWorkerMediaSource(command: string, payload: unknown) {
 	if (!WORKER_MEDIA_SOURCE_COMMANDS.has(command)) {
 		throw new Error(`Worker media source command denied: ${command}`);
 	}
-	return invokeCommand(command, payload as Record<string, unknown>);
+	const result = await invokeCommand(
+		command,
+		payload as Record<string, unknown>,
+	);
+	if (
+		WORKER_MEDIA_SOURCE_BINARY_COMMANDS.has(command) &&
+		Array.isArray(result)
+	) {
+		return Uint8Array.from(result).buffer;
+	}
+	return result;
 }
 
 export async function createRuntimeEngine(): Promise<RuntimeEngineLease> {
@@ -152,6 +168,11 @@ export async function createRuntimeEngine(): Promise<RuntimeEngineLease> {
 						invokeNative,
 						listen,
 						nativeCompositor,
+						decodeExactFrame: (mediaId, timeSecs) =>
+							invokeCommand("headless_export_decode_frame", {
+								mediaId,
+								timeSecs,
+							}),
 					}),
 				}),
 		);
@@ -298,6 +319,13 @@ export async function createRuntimeEngine(): Promise<RuntimeEngineLease> {
 							"path" in payload &&
 							typeof payload.path === "string"
 						) {
+							if (payload.path.startsWith("content://")) {
+								return invokeNative(
+									"native-codec",
+									"media_open",
+									payload as never,
+								);
+							}
 							const path = nativeMediaPath(payload.path);
 							await invokeCommand("media_allow_path", { path });
 							return invokeNative("native-codec", "media_open", {

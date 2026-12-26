@@ -330,8 +330,55 @@ export function createHeadlessWorkerHandler(
 	options: HeadlessWorkerHandlerOptions = {},
 ): () => Promise<void> {
 	const sessions = new Map<string, HeadlessSession>();
+	const sessionSnapshots = new Map<string, ProjectDocument>();
+	const inFlightSessionSnapshots = new Map<string, Promise<ProjectDocument>>();
 	const sessionSubscriptions = new Map<string, SessionSubscription>();
 	const sessionMediaIds = new Map<string, Set<string>>();
+	const cacheAppliedSnapshot = (
+		sessionId: string,
+		result: ProjectCommandResult | TimelineEditResult,
+	): void => {
+		if (result.status === "applied") {
+			sessionSnapshots.set(sessionId, result.document);
+		}
+	};
+	const getSessionSnapshot = (
+		sessionId: string,
+		session: HeadlessSession,
+	): Promise<ProjectDocument> => {
+		const liveRevision = session.describe().revision;
+		const cached = sessionSnapshots.get(sessionId);
+		if (
+			cached &&
+			cached.revision.counter === liveRevision.counter &&
+			cached.revision.hash === liveRevision.hash
+		) {
+			return Promise.resolve(cached);
+		}
+		const existing = inFlightSessionSnapshots.get(sessionId);
+		if (existing) return existing;
+		const request = session
+			.snapshot()
+			.then((snapshot) => {
+				if (sessions.get(sessionId) === session) {
+					const current = sessionSnapshots.get(sessionId);
+					if (
+						!current ||
+						snapshot.revision.counter >= current.revision.counter
+					) {
+						sessionSnapshots.set(sessionId, snapshot);
+					}
+				}
+				return snapshot;
+			})
+			.finally(() => {
+				if (inFlightSessionSnapshots.get(sessionId) === request) {
+					inFlightSessionSnapshots.delete(sessionId);
+				}
+			});
+		inFlightSessionSnapshots.set(sessionId, request);
+		return request;
+	};
 	const renderResources = new Map<
 		string,
 		{
@@ -815,15 +862,26 @@ export function createHeadlessWorkerHandler(
 					sessionSubscriptions.set(
 						sessionId,
 						session.subscribe((sessionEvent) => {
-							if (
-								sessionEvent.type === "project-patched" &&
-								sessionEvent.patch.ops.some((op) =>
-									/^\/(scenes|currentSceneId|renderSettings)(\/|$)/.test(
-										op.path,
-									),
-								)
-							) {
-								thumbnails.expectPreview(sessionId, true);
+							if (sessionEvent.type === "project-patched") {
+								const cached = sessionSnapshots.get(sessionId);
+								if (
+									cached &&
+									(sessionEvent.revision.counter > cached.revision.counter ||
+										(sessionEvent.revision.counter ===
+											cached.revision.counter &&
+											sessionEvent.revision.hash !== cached.revision.hash))
+								) {
+									sessionSnapshots.delete(sessionId);
+								}
+								if (
+									sessionEvent.patch.ops.some((op) =>
+										/^\/(scenes|currentSceneId|renderSettings)(\/|$)/.test(
+											op.path,
+										),
+									)
+								) {
+									thumbnails.expectPreview(sessionId, true);
+								}
 							}
 							scope.postMessage({
 								kind: "event",
@@ -843,10 +901,13 @@ export function createHeadlessWorkerHandler(
 					break;
 				}
 				case "snapshot": {
-					value = await requireSession(
-						sessions,
-						request.payload as string,
-					).snapshot();
+					const sessionId = request.payload as string;
+					const session = requireSession(sessions, sessionId);
+					const snapshot = await session.snapshot();
+					if (sessions.get(sessionId) === session) {
+						sessionSnapshots.set(sessionId, snapshot);
+					}
+					value = snapshot;
 					break;
 				}
 				case "describe": {
@@ -1151,10 +1212,12 @@ export function createHeadlessWorkerHandler(
 					await captures?.consume();
 					await thumbnails.cancelMedia(payload.sessionId);
 
-					value = await requireSession(
+					const selectResult = await requireSession(
 						sessions,
 						payload.sessionId,
 					).selectProvider(payload.request);
+					cacheAppliedSnapshot(payload.sessionId, selectResult);
+					value = selectResult;
 					setVideoCacheDecodeBackend(
 						decodeBackendForCodecProvider(
 							requireSession(sessions, payload.sessionId).describe().providers[
@@ -1227,6 +1290,7 @@ export function createHeadlessWorkerHandler(
 								}`.trim(),
 							);
 						}
+						cacheAppliedSnapshot(payload.sessionId, result);
 						// Post-select guard: the set-provider command acquires and
 						// binds the lease; surface a precise error if it somehow did
 						// not, instead of the opaque controller-side failure.
@@ -1282,9 +1346,12 @@ export function createHeadlessWorkerHandler(
 					) {
 						await thumbnails.cancelMedia(payload.sessionId);
 					}
-					value = await requireSession(sessions, payload.sessionId).apply(
-						payload.command,
-					);
+					const applyResult = await requireSession(
+						sessions,
+						payload.sessionId,
+					).apply(payload.command);
+					cacheAppliedSnapshot(payload.sessionId, applyResult);
+					value = applyResult;
 					setVideoCacheDecodeBackend(
 						decodeBackendForCodecProvider(
 							requireSession(sessions, payload.sessionId).describe().providers[
@@ -1302,9 +1369,12 @@ export function createHeadlessWorkerHandler(
 					renderResources
 						.get(payload.sessionId)
 						?.preview.previewCaptures.cancel();
-					value = await requireSession(sessions, payload.sessionId).executeEdit(
-						payload.command,
-					);
+					const editResult = await requireSession(
+						sessions,
+						payload.sessionId,
+					).executeEdit(payload.command);
+					cacheAppliedSnapshot(payload.sessionId, editResult);
+					value = editResult;
 					break;
 				}
 				case "undoEdit": {
@@ -1312,7 +1382,12 @@ export function createHeadlessWorkerHandler(
 					renderResources
 						.get(payload.sessionId)
 						?.preview.previewCaptures.cancel();
-					value = await requireSession(sessions, payload.sessionId).undoEdit();
+					const undoResult = await requireSession(
+						sessions,
+						payload.sessionId,
+					).undoEdit();
+					cacheAppliedSnapshot(payload.sessionId, undoResult);
+					value = undoResult;
 					break;
 				}
 				case "redoEdit": {
@@ -1320,7 +1395,12 @@ export function createHeadlessWorkerHandler(
 					renderResources
 						.get(payload.sessionId)
 						?.preview.previewCaptures.cancel();
-					value = await requireSession(sessions, payload.sessionId).redoEdit();
+					const redoResult = await requireSession(
+						sessions,
+						payload.sessionId,
+					).redoEdit();
+					cacheAppliedSnapshot(payload.sessionId, redoResult);
+					value = redoResult;
 					break;
 				}
 				case "beginEditGroup": {
@@ -1613,7 +1693,10 @@ export function createHeadlessWorkerHandler(
 							} satisfies SessionRenderResult;
 							break;
 						}
-						const document = await session.snapshot();
+						const document = await getSessionSnapshot(
+							payload.sessionId,
+							session,
+						);
 						const renderScene = document.scenes.find(
 							(scene) => scene.sceneId === payload.sceneId,
 						)?.payload as unknown as TScene | undefined;
@@ -2013,7 +2096,10 @@ export function createHeadlessWorkerHandler(
 						?.preview.previewCaptures;
 					previewCaptures?.cancel();
 					const captureDrain = previewCaptures?.consume();
-					const exportDocumentPromise = session.snapshot();
+					const exportDocumentPromise = getSessionSnapshot(
+						payload.sessionId,
+						session,
+					);
 					setWorkerExportMediaAssets([...workerMediaSource.values()]);
 					const job = session.export(payload.request);
 					jobs.set(payload.request.jobId, job);
@@ -2065,6 +2151,8 @@ export function createHeadlessWorkerHandler(
 					const disposedSession = requireSession(sessions, sessionId);
 					await thumbnails.disposeSession(sessionId);
 					sessions.delete(sessionId);
+					sessionSnapshots.delete(sessionId);
+					inFlightSessionSnapshots.delete(sessionId);
 					let cleanupError: unknown;
 					for (const [jobId, ownerSessionId] of jobSessions) {
 						if (ownerSessionId === sessionId) await jobs.get(jobId)?.cancel();
@@ -2140,6 +2228,8 @@ export function createHeadlessWorkerHandler(
 	const releaseRetime = () =>
 		retimePromise.then((m) => m.releaseCompiledRetimeMappings());
 	return async () => {
+		sessionSnapshots.clear();
+		inFlightSessionSnapshots.clear();
 		await thumbnails.dispose();
 		await Promise.allSettled([...inFlightRenders]);
 		await Promise.allSettled(
@@ -2168,6 +2258,22 @@ function requireSession(
 	const session = sessions.get(id);
 	if (!session) throw new Error(`session not found: ${id}`);
 	return session;
+}
+
+function nativeInvokeResponseTransferables(value: unknown): Transferable[] {
+	if (value instanceof ArrayBuffer) {
+		return value.byteLength > 0 ? [value] : [];
+	}
+	if (
+		ArrayBuffer.isView(value) &&
+		value.buffer instanceof ArrayBuffer &&
+		value.byteOffset === 0 &&
+		value.byteLength === value.buffer.byteLength &&
+		value.byteLength > 0
+	) {
+		return [value.buffer];
+	}
+	return [];
 }
 
 interface WorkerPending {
@@ -2323,12 +2429,15 @@ export async function createWorkerHeadlessEngine(
 			const deliver = (execute: () => Promise<unknown>): void => {
 				execute().then(
 					(value) =>
-						worker.postMessage({
-							kind: "native-invoke-response",
-							id: message.id,
-							ok: true,
-							value,
-						}),
+						worker.postMessage(
+							{
+								kind: "native-invoke-response",
+								id: message.id,
+								ok: true,
+								value,
+							},
+							nativeInvokeResponseTransferables(value),
+						),
 					(error) =>
 						worker.postMessage({
 							kind: "native-invoke-response",

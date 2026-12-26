@@ -8,12 +8,12 @@ use compositor::{
     BlendMode, CanvasClearDescriptor, FrameDescriptor, FrameItemDescriptor, LayerDescriptor,
     LayerMaskDescriptor, MotionGaugeDescriptor, QuadTransformDescriptor, TransitionDescriptor,
 };
-use effects::{EffectPass, UniformValue, gaussian_blur_passes, resolve_builtin_passes};
+use effects::{gaussian_blur_passes, resolve_builtin_passes, EffectPass, UniformValue};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
+use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 
-use crate::{FrameBuildError, MediaTime, resolve::resolve_scene_state_with_geometry_and_sources};
+use crate::{resolve::resolve_scene_state_with_geometry_and_sources, FrameBuildError, MediaTime};
 
 fn one() -> f64 {
     1.0
@@ -36,13 +36,43 @@ pub struct SceneFrameRequest {
     pub contributions: Value,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SceneFrameMedia {
     pub width: u32,
     pub height: u32,
     #[serde(default)]
     pub rotation: f64,
+}
+
+impl SceneFrameMedia {
+    /// Normalize portable media metadata dimensions into the coded-axis space
+    /// required by `SceneFrameRequest`.
+    ///
+    /// Persisted Web metadata uses display axes (`dimensionSpace` absent or
+    /// `"display"`), whereas verified native probes store `"coded"`.
+    /// Quarter-turn (`90°` / `270°`, normalized modulo `360°`) display
+    /// dimensions swap once on entry, matching `scene-frame-host.ts`.
+    pub fn from_portable_metadata(
+        width: u32,
+        height: u32,
+        rotation: f64,
+        dimension_space: Option<&str>,
+    ) -> Self {
+        let rotation = if rotation.is_finite() { rotation } else { 0.0 };
+        let normalized = ((rotation % 360.0) + 360.0) % 360.0;
+        let is_quarter_turn = (normalized - 90.0).abs() < 1e-6 || (normalized - 270.0).abs() < 1e-6;
+        let (width, height) = if dimension_space != Some("coded") && is_quarter_turn {
+            (height, width)
+        } else {
+            (width, height)
+        };
+        Self {
+            width: width.max(1),
+            height: height.max(1),
+            rotation: if normalized == 0.0 { 0.0 } else { normalized },
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
