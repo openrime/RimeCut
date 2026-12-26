@@ -60,7 +60,7 @@ The media participant prepares source open/close before canonical transactions; 
 After transaction success only target membership is published; publication-listener exceptions are logged without undoing successful canonical commits.
 Deleted source bytes remain for undo; runtime close is not permanent deletion, and generation/project/adapter guards prevent late tasks from contaminating new projects.
 [save-manager.ts](managers/save-manager.ts) debounces saves and coalesces in-flight writes, restoring dirty on failure; `stop()` does not drain saving.
-[project-manager.ts](managers/project-manager.ts) preloads remote Google Fonts asynchronously during restoration (invalidating the renderer on completion instead of blocking project open on remote font timeouts), defers missing/blank project-cover regeneration or cleared-cover persistence to post-session `refreshProjectCoverIfNeeded`, and coalesces concurrent exits: cancels background tasks, attempts flush, then awaits compositor invalidation before closing.
+[project-manager.ts](managers/project-manager.ts) preloads remote Google Fonts asynchronously during restoration (invalidating the renderer on completion instead of blocking project open on remote font timeouts), defers missing/blank project-cover regeneration or cleared-cover persistence to post-session `refreshProjectCoverIfNeeded`, guards `saveCurrentProject` cover capture (`prepareAsync({ projectCover: true })` and `renderProjectCover`) against active playback, active scrubbing, and degraded rendering across every asynchronous boundary (aborting cover rendering, releasing any prepared cover frame, and preserving the existing thumbnail if playback or scrubbing begins mid-save), and coalesces concurrent exits: cancels background tasks, attempts flush, then awaits compositor invalidation before closing.
 Exit flush exceptions are logged and closing continues; successful disk writes are not guaranteed on every exit, and beforeunload cannot guarantee asynchronous save completion.
 [editor-provider.tsx](../components/providers/editor-provider.tsx) coordinates acquisition/release: unbind first, then dispose session, finally release the runtime lease.
 
@@ -72,6 +72,7 @@ The following is source/test-reading evidence, not results executed in this revi
 - [media-resource-participant.test.ts](managers/__tests__/media-resource-participant.test.ts): prepare/rollback, undo/redo, publication exceptions not undoing commits.
 - [media-manager-session-lifecycle.test.ts](managers/__tests__/media-manager-session-lifecycle.test.ts): storage/source failures and stale-project isolation verification entry points.
 - [project-manager-exit.test.ts](managers/__tests__/project-manager-exit.test.ts): concurrent-exit coalescing and closing despite flush failure.
+- [project-manager-cover-playback-guard.test.ts](managers/__tests__/project-manager-cover-playback-guard.test.ts): skipping cover capture during scrubbing and aborting `renderProjectCover` with prepared-resource release when playback starts during `prepareAsync`.
 
 `EditorCore.reset()` only nulls the static instance; it does not stop saving, unsubscribe cache, or dispose external sessions, and is not a total teardown API.
 This layer has no unified destructor guaranteeing release of all managers/services; resource release must be traced through actual owners.

@@ -426,10 +426,12 @@ export class ProjectManager {
 		const scenes = this.editor.scenes.getScenes();
 		const agentHistory = useAgentStore.getState().getSerializableHistory();
 		let thumbnail = projectAtStart.metadata.thumbnail;
-		if (
+		const canCaptureProjectCover = () =>
+			isCurrentProjectSave(projectAtStart, this.active) &&
 			!this.editor.playback.getIsPlaying() &&
-			!this.editor.renderer.isDegraded
-		) {
+			!(this.editor.playback.getIsScrubbing?.() ?? false) &&
+			!this.editor.renderer.isDegraded;
+		if (canCaptureProjectCover()) {
 			try {
 				const activeScene = this.editor.scenes.getActiveSceneOrNull();
 				if (activeScene) {
@@ -444,50 +446,54 @@ export class ProjectManager {
 						import("@/services/renderer/project-cover-time"),
 						import("@/services/renderer/scene-builder"),
 					]);
-					const renderer = new CanvasRenderer({
-						width: projectAtStart.settings.canvasSize.width,
-						height: projectAtStart.settings.canvasSize.height,
-						fps: projectAtStart.settings.fps,
-					});
-					try {
-						const scene = buildScene({
-							tracks: activeScene.tracks,
-							mediaAssets: this.editor.media.getAssets(),
-							duration: getProjectDurationFromScenes({ scenes }) || 1,
-							canvasSize: projectAtStart.settings.canvasSize,
-							background: projectAtStart.settings.background,
-							projectId: projectAtStart.metadata.id,
-						});
-						const renderTime = chooseProjectCoverTime({
-							tracks: activeScene.tracks,
-							currentTime: this.editor.playback.getCurrentTime(),
-							lastFrameTime: this.editor.timeline.getLastFrameTime(),
+					if (canCaptureProjectCover()) {
+						const renderer = new CanvasRenderer({
+							width: projectAtStart.settings.canvasSize.width,
+							height: projectAtStart.settings.canvasSize.height,
 							fps: projectAtStart.settings.fps,
 						});
-						const prepared = await renderer.prepareAsync({
-							projectCover: true,
-							node: scene,
-							time: renderTime,
-						});
 						try {
-							if (
-								!hasRenderableProjectCover({
-									tracks: activeScene.tracks,
-									time: renderTime,
-									resolvedItemCount: prepared.frame.items.length,
-									resolvedTextureCount: prepared.textures.length,
-								})
-							) {
-								throw new Error(
-									"Project cover frame has no resolved visuals; preserving the previous cover",
-								);
+							const scene = buildScene({
+								tracks: activeScene.tracks,
+								mediaAssets: this.editor.media.getAssets(),
+								duration: getProjectDurationFromScenes({ scenes }) || 1,
+								canvasSize: projectAtStart.settings.canvasSize,
+								background: projectAtStart.settings.background,
+								projectId: projectAtStart.metadata.id,
+							});
+							const renderTime = chooseProjectCoverTime({
+								tracks: activeScene.tracks,
+								currentTime: this.editor.playback.getCurrentTime(),
+								lastFrameTime: this.editor.timeline.getLastFrameTime(),
+								fps: projectAtStart.settings.fps,
+							});
+							const prepared = await renderer.prepareAsync({
+								projectCover: true,
+								node: scene,
+								time: renderTime,
+							});
+							try {
+								if (canCaptureProjectCover()) {
+									if (
+										!hasRenderableProjectCover({
+											tracks: activeScene.tracks,
+											time: renderTime,
+											resolvedItemCount: prepared.frame.items.length,
+											resolvedTextureCount: prepared.textures.length,
+										})
+									) {
+										throw new Error(
+											"Project cover frame has no resolved visuals; preserving the previous cover",
+										);
+									}
+									thumbnail = await renderProjectCover({ prepared });
+								}
+							} finally {
+								prepared.release();
 							}
-							thumbnail = await renderProjectCover({ prepared });
 						} finally {
-							prepared.release();
+							renderer.dispose();
 						}
-					} finally {
-						renderer.dispose();
 					}
 				}
 			} catch (error) {
