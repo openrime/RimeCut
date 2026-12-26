@@ -254,3 +254,41 @@ test("synchronous session-disposed during teardown neither throws nor poisons su
 	expect(delivered).toBe(1);
 	service.detach();
 });
+
+test("reusing a cached source signature across plain seeks advances sourceRevision and keeps presenting post-seek scope frames", () => {
+	const h = harness();
+	h.service.setWorkerSource(h.source);
+	h.service.attach();
+	let rendered = 0;
+	h.service.subscribe("rgb-parade", () => rendered++);
+
+	const cachedSignature = JSON.stringify([
+		"proj-1",
+		{ fps: 30 },
+		"scene-1",
+		1,
+		"",
+	]);
+	const initialRevision = h.service.sourceRevision(cachedSignature);
+	h.send({ ...h.frame(1), sourceRevision: initialRevision });
+	h.tick();
+	expect(rendered).toBe(1);
+
+	// Plain playhead seek without modifying the document invalidates the current source.
+	h.service.invalidateSource();
+
+	// In-flight pre-seek frame with the old revision is dropped immediately.
+	h.send({ ...h.frame(2), sourceRevision: initialRevision });
+	h.tick();
+	expect(rendered).toBe(1);
+
+	// Post-seek render calls sourceRevision with the unchanged cached signature and must
+	// obtain the new expected revision so subsequent scope frames continue updating.
+	const postSeekRevision = h.service.sourceRevision(cachedSignature);
+	expect(postSeekRevision).toBeGreaterThan(initialRevision);
+	h.send({ ...h.frame(3), sourceRevision: postSeekRevision });
+	h.tick();
+	expect(rendered).toBe(2);
+	expect(h.closed()).toBe(3);
+	h.service.detach();
+});
