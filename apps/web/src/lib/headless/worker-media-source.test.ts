@@ -67,3 +67,41 @@ test("instance entries for unopened assets are ignored until openMedia", () => {
 		"clip-a",
 	]);
 });
+
+test("retainTimelineInstances unions export occurrences without evicting active preview or falling back to bare assets on empty scenes", () => {
+	const source = new WorkerMediaSource();
+	source.set(video("preview-asset"));
+	source.set(video("export-asset"));
+	source.syncTimelineInstances([
+		{ mediaId: "preview-asset", instanceKey: "main/preview-clip" },
+	]);
+
+	const releaseVideoExport = source.retainTimelineInstances("export:sub-1", [
+		{ mediaId: "export-asset", instanceKey: "sub/clip-left" },
+		{ mediaId: "export-asset", instanceKey: "sub/clip-right" },
+	]);
+	expect(
+		source
+			.getTimelineVideos()
+			.map((item) => `${item.mediaId}::${item.instanceKey ?? ""}`),
+	).toEqual([
+		"preview-asset::main/preview-clip",
+		"export-asset::sub/clip-left",
+		"export-asset::sub/clip-right",
+	]);
+
+	const releaseEmptyExport = source.retainTimelineInstances("export:empty", []);
+	expect(
+		source
+			.getTimelineVideos()
+			.map((item) => `${item.mediaId}::${item.instanceKey ?? ""}`),
+	).toContain("preview-asset::main/preview-clip");
+
+	releaseEmptyExport();
+	releaseVideoExport();
+	expect(
+		source
+			.getTimelineVideos()
+			.map((item) => `${item.mediaId}::${item.instanceKey ?? ""}`),
+	).toEqual(["preview-asset::main/preview-clip"]);
+});

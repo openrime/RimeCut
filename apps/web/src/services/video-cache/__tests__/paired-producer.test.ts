@@ -1406,5 +1406,184 @@ describe("PairedProducer", () => {
 			expect(backend.streamFromCalls).toEqual([{ fromSecs: 4, trackIndex: 0 }]);
 			producer.dispose();
 		});
+
+		test("dual-track sequential sampleAt with asymmetric track lead triggers zero fullResetSeek across GOP boundary", async () => {
+			FakeVideoDecoder.clearInstances();
+			const backend = new MockPairedDemuxerBackend({
+				frameCount: 60,
+				isDualTrack: true,
+				gopSize: 8,
+			});
+			for (let i = 0; i < 20; i++) {
+				const kind: EncodedVideoChunkType = i % 8 === 0 ? "key" : "delta";
+				backend.pendingChunks0.push(chunk(i, kind));
+				backend.pendingChunks1.push(chunk(i, kind));
+			}
+			const producer = new PairedProducer(
+				asBackend(backend),
+				dummyConfig,
+				dummyConfig,
+				30,
+				() => {},
+			);
+			await producer.init(0);
+			expect(FakeVideoDecoder.instances).toHaveLength(2);
+			const [dec0, dec1] = FakeVideoDecoder.instances;
+			let emitted0 = -1;
+			let emitted1 = -1;
+
+			for (let i = 0; i < 20; i++) {
+				const samplePromise = producer.sampleAt(i / 30);
+				await waitFor(
+					() =>
+						dec0.decodeCalls.some(({ chunk: c }) => c.sampleIndex === i) &&
+						dec1.decodeCalls.some(({ chunk: c }) => c.sampleIndex === i),
+				);
+				if (i < 10) {
+					// Track 0 runs up to 2 decoded frames ahead into staging before track 1 pairs i.
+					const leadTarget0 = Math.min(
+						i + 2,
+						dec0.decodeCalls.at(-1)?.chunk.sampleIndex ?? i,
+					);
+					while (emitted0 < leadTarget0) {
+						emitted0++;
+						dec0.emitOutput((emitted0 * 1_000_000) / 30);
+					}
+					while (emitted1 < i) {
+						emitted1++;
+						dec1.emitOutput((emitted1 * 1_000_000) / 30);
+					}
+				} else {
+					// Flip asymmetry: track 1 runs ahead into staging across the GOP boundary at 16.
+					const leadTarget1 = Math.min(
+						i + 2,
+						dec1.decodeCalls.at(-1)?.chunk.sampleIndex ?? i,
+					);
+					while (emitted1 < leadTarget1) {
+						emitted1++;
+						dec1.emitOutput((emitted1 * 1_000_000) / 30);
+					}
+					while (emitted0 < i) {
+						emitted0++;
+						dec0.emitOutput((emitted0 * 1_000_000) / 30);
+					}
+				}
+				const sampled = await samplePromise;
+				expect(sampled?.sampleIndex).toBe(i);
+				expect(sampled?.frame0).toBeDefined();
+				expect(sampled?.frame1).not.toBeNull();
+			}
+
+			expect(FakeVideoDecoder.instances).toHaveLength(2);
+			expect(backend.streamFromCalls).toEqual([
+				{ fromSecs: 0, trackIndex: 0 },
+				{ fromSecs: 0, trackIndex: 1 },
+			]);
+			producer.dispose();
+		});
+
+		test("forward P0 seek closes lagging-track pre-target frames instead of leaving orphan staging slots", async () => {
+			const fx = await build({ isDualTrack: true });
+			const [dec0, dec1] = fx.decoders;
+			for (let i = 0; i <= 6; i++) {
+				const kind: EncodedVideoChunkType = i === 0 ? "key" : "delta";
+				fx.backend.pendingChunks0.push(chunk(i, kind));
+				fx.backend.pendingChunks1.push(chunk(i, kind));
+			}
+
+			// Pair frame 0, then let track 0 run ahead with frames 1..3 in staging.
+			dec0.emitOutput(0);
+			dec1.emitOutput(0);
+			const ahead0 = [1, 2, 3].map((idx) =>
+				dec0.emitOutput((idx * 1_000_000) / 30),
+			);
+			expect(fx.producer.getSnapshot().stagingSize).toBe(3);
+
+			const seekPromise = fx.producer.seekTo(5);
+			await tick();
+			for (const frame of ahead0) expect(frame.closed).toBe(true);
+
+			// Lagging track 1 now emits pre-target frames 1..4 before target 5.
+			const lagging1 = [1, 2, 3, 4].map((idx) =>
+				dec1.emitOutput((idx * 1_000_000) / 30),
+			);
+			const pre4Front = dec0.emitOutput((4 * 1_000_000) / 30);
+			for (const frame of lagging1) expect(frame.closed).toBe(true);
+			expect(pre4Front.closed).toBe(true);
+			expect(fx.producer.getSnapshot().stagingSize).toBe(0);
+
+			dec0.emitOutput((5 * 1_000_000) / 30);
+			dec1.emitOutput((5 * 1_000_000) / 30);
+			await seekPromise;
+
+			expect(FakeVideoDecoder.instances).toHaveLength(2);
+			expect(fx.producer.getSnapshot().stagingSize).toBe(0);
+			expect(fx.producer.peek()?.sampleIndex).toBe(5);
+			fx.producer.dispose();
+		});
+
+		test("sequential sampleAt refills beyond the initial batch on buffered hits while one-shot sampleAt stays bounded", async () => {
+			FakeVideoDecoder.clearInstances();
+			const backend = new MockPairedDemuxerBackend({
+				frameCount: 100,
+				isDualTrack: false,
+				gopSize: 10,
+			});
+			for (let i = 0; i < 40; i++) {
+				backend.pendingChunks0.push(chunk(i, i % 10 === 0 ? "key" : "delta"));
+			}
+			const producer = new PairedProducer(
+				asBackend(backend),
+				dummyConfig,
+				null,
+				30,
+				() => {},
+			);
+			await producer.init(0);
+			const decoder = FakeVideoDecoder.instances[0];
+			if (!decoder) throw new Error("expected initial decoder");
+
+			// One-shot sampleAt(0): reuses init(0) decoder and stops feeding once the
+			// seek settles under SCRUB_DEPTH = 1 (well below fifoTarget = 30).
+			const firstPromise = producer.sampleAt(0);
+			await waitFor(() => decoder.decodeCalls.length >= 8);
+			for (const call of [...decoder.decodeCalls]) {
+				decoder.emitOutput((call.chunk.sampleIndex * 1_000_000) / 30);
+			}
+			expect((await firstPromise)?.sampleIndex).toBe(0);
+			for (const call of decoder.decodeCalls.slice(8)) {
+				decoder.emitOutput((call.chunk.sampleIndex * 1_000_000) / 30);
+			}
+			await tick();
+			await tick();
+			const oneShotSubmitted = decoder.decodeCalls.length;
+			expect(oneShotSubmitted).toBeLessThanOrEqual(11);
+			expect(oneShotSubmitted).toBeLessThan(producer.getSnapshot().fifoTarget);
+			expect(FakeVideoDecoder.instances).toHaveLength(1);
+
+			// Sequential sampleAt(1): hits the FIFO buffer AND arms continuous pump(fifoTarget).
+			const second = await producer.sampleAt(1 / 30);
+			expect(second?.sampleIndex).toBe(1);
+			await waitFor(() => decoder.decodeCalls.length > oneShotSubmitted);
+			expect(decoder.decodeCalls.length).toBeGreaterThan(oneShotSubmitted);
+			producer.dispose();
+		});
+
+		test("scrubSeek on an already-warm held frame keeps the decoder and look-ahead FIFO intact", async () => {
+			const fx = await build({ isDualTrack: false });
+			const decoder = fx.decoders[0];
+			for (let i = 0; i <= 4; i++) {
+				decoder.emitOutput((i * 1_000_000) / 30);
+			}
+			expect(fx.producer.advanceTo(1 / 30)).toBe(true);
+			expect(fx.producer.buffered).toBe(3);
+
+			const sought = await fx.producer.scrubSeek(1 / 30, 1);
+			expect(sought?.sampleIndex).toBe(1);
+			expect(FakeVideoDecoder.instances).toHaveLength(1);
+			expect(fx.producer.buffered).toBe(3);
+			expect(fx.producer.headIndex).toBe(2);
+			fx.producer.dispose();
+		});
 	});
 });

@@ -21,6 +21,10 @@ export class WorkerMediaSource implements VideoCacheSource {
 	// entries remain for paths that address the whole asset (warmUp, export).
 	private readonly assets = new Map<string, MediaAsset>();
 	private readonly instances = new Map<string, WorkerTimelineInstance>();
+	private readonly retainedScopes = new Map<
+		string,
+		Map<string, WorkerTimelineInstance>
+	>();
 	private readonly listeners = new Set<() => void>();
 
 	set(asset: MediaAsset): void {
@@ -34,6 +38,12 @@ export class WorkerMediaSource implements VideoCacheSource {
 		invalidateGaugeChannels(mediaId);
 		for (const [key, instance] of this.instances) {
 			if (instance.mediaId === mediaId) this.instances.delete(key);
+		}
+		for (const [scopeId, scoped] of this.retainedScopes) {
+			for (const [key, instance] of scoped) {
+				if (instance.mediaId === mediaId) scoped.delete(key);
+			}
+			if (scoped.size === 0) this.retainedScopes.delete(scopeId);
 		}
 		this.notify();
 	}
@@ -72,18 +82,62 @@ export class WorkerMediaSource implements VideoCacheSource {
 		this.notify();
 	}
 
+	/**
+	 * Additively retain authored video occurrences for an isolated job (such as
+	 * exporting a sub-scene or non-active scene) without evicting the active
+	 * preview scene's pipelines. Calling the returned function releases only
+	 * this scope's retained occurrences.
+	 */
+	retainTimelineInstances(
+		scopeId: string,
+		entries: readonly WorkerTimelineInstance[],
+	): () => void {
+		const scoped = new Map<string, WorkerTimelineInstance>();
+		for (const entry of entries) {
+			if (!this.assets.has(entry.mediaId)) continue;
+			scoped.set(`${entry.mediaId}::${entry.instanceKey}`, entry);
+		}
+		const previous = this.retainedScopes.get(scopeId);
+		const unchanged =
+			previous !== undefined &&
+			previous.size === scoped.size &&
+			[...scoped.keys()].every((key) => previous.has(key));
+		if (scoped.size > 0) {
+			this.retainedScopes.set(scopeId, scoped);
+		} else {
+			this.retainedScopes.delete(scopeId);
+		}
+		if (!unchanged && (scoped.size > 0 || previous !== undefined)) {
+			this.notify();
+		}
+		let released = false;
+		return () => {
+			if (released) return;
+			released = true;
+			if (this.retainedScopes.get(scopeId) !== scoped) return;
+			this.retainedScopes.delete(scopeId);
+			this.notify();
+		};
+	}
+
 	getTimelineVideos(): Array<{
 		mediaId: string;
 		source: MediaAsset["source"];
 		instanceKey?: string;
 	}> {
-		if (this.instances.size > 0) {
+		if (this.instances.size > 0 || this.retainedScopes.size > 0) {
+			const merged = new Map<string, WorkerTimelineInstance>(this.instances);
+			for (const scoped of this.retainedScopes.values()) {
+				for (const [key, entry] of scoped) {
+					merged.set(key, entry);
+				}
+			}
 			const entries: Array<{
 				mediaId: string;
 				source: MediaAsset["source"];
 				instanceKey: string;
 			}> = [];
-			for (const entry of this.instances.values()) {
+			for (const entry of merged.values()) {
 				const asset = this.assets.get(entry.mediaId);
 				if (asset === undefined) continue;
 				entries.push({

@@ -317,6 +317,12 @@ export class PairedProducer {
 		return this.playbackSchedule.workGeneration;
 	}
 	private lastDecodedIndex = -1;
+	private lastDecodedIndex0 = -1;
+	private lastDecodedIndex1 = -1;
+	/** Furthest presentation index paired across active tracks. */
+	private lastPairedIndex = -1;
+	/** Keyframe presentation index anchored by an untouched `init(fromSecs)` stream. */
+	private freshInitKeyframeIndex: number | null = null;
 	private decoderGeneration = 0;
 	/** Paused look-ahead was released; the next forward request must re-anchor. */
 	private buffersReleased = false;
@@ -412,6 +418,22 @@ export class PairedProducer {
 		if (this.config1 !== null) {
 			this.iterator1 = this.demuxer.streamFrom(fromSecs, 1);
 		}
+		this.freshInitKeyframeIndex = this.keyframeIndexForInit(fromSecs);
+	}
+
+	private keyframeIndexForSample(sampleIndex: number): number {
+		if (this.demuxer.frameCount <= 0) return 0;
+		const clamped = Math.max(
+			0,
+			Math.min(sampleIndex, this.demuxer.frameCount - 1),
+		);
+		return clamped - this.demuxer.distanceFromKeyframe(clamped);
+	}
+
+	private keyframeIndexForInit(fromSecs: number | null): number | null {
+		if (this.demuxer.frameCount <= 0) return null;
+		if (fromSecs === null) return 0;
+		return this.keyframeIndexForSample(this.demuxer.findSampleAtTime(fromSecs));
 	}
 
 	/**
@@ -483,24 +505,68 @@ export class PairedProducer {
 		targetIndex: number,
 		seekDepth?: number,
 	): Promise<void> {
-		// Preserve the current decode stream for a forward seek in the same GOP,
-		// or for the immediately-next frame requested by sequential export.
 		if (
 			!this.buffersReleased &&
-			targetIndex > this.lastDecodedIndex &&
-			this.lastDecodedIndex >= 0 &&
-			!this.eos &&
 			this.decoder0 !== null &&
 			this.decoder0.state === "configured" &&
 			(this.decoder1 === null || this.decoder1.state === "configured") &&
 			this.iterator0 !== null
 		) {
-			const gap = targetIndex - this.lastDecodedIndex;
-			const sequentialNextFrame = targetIndex === this.lastDecodedIndex + 1;
 			if (
-				sequentialNextFrame ||
-				this.demuxer.distanceFromKeyframe(targetIndex) >= gap
+				this.fifo.length > 0 &&
+				targetIndex >= this.fifo[0].sampleIndex &&
+				targetIndex <= this.fifo[this.fifo.length - 1].sampleIndex
 			) {
+				try {
+					while (
+						this.fifo.length > 0 &&
+						this.fifo[0].sampleIndex < targetIndex
+					) {
+						const old = this.fifo.dequeue();
+						if (old !== undefined) this.closePair(old.frame0, old.frame1);
+					}
+					this.dropStagingBelow(targetIndex);
+				} finally {
+					this.clearFirstFrame(true);
+					this.seeking = false;
+				}
+				return;
+			}
+
+			// Reuse the freshly initialized decoder/iterator pair when init(fromSecs)
+			// already anchored at targetIndex's keyframe and no packets were consumed.
+			const canUseFreshInit =
+				this.lastPairedIndex < 0 &&
+				this.freshInitKeyframeIndex !== null &&
+				!this.abort &&
+				!this.eos &&
+				this.feedLoop === null &&
+				this.feedTicks === 0 &&
+				this.pending0 === 0 &&
+				this.pending1 === 0 &&
+				this.staging.size === 0 &&
+				targetIndex >= this.freshInitKeyframeIndex &&
+				this.keyframeIndexForSample(targetIndex) ===
+					this.freshInitKeyframeIndex;
+
+			// Preserve the current decode stream for a forward seek in the same GOP
+			// or small sequential forward stride, keyed by paired progress so one
+			// dual-track decoder running ahead into staging never triggers reset.
+			const gap = targetIndex - this.lastPairedIndex;
+			const streamHasRemainingWork =
+				!this.eos ||
+				this.eosFlushPromise !== null ||
+				this.pending0 > 0 ||
+				this.pending1 > 0 ||
+				this.staging.has(targetIndex);
+			const canAdvanceActiveStream =
+				this.lastPairedIndex >= 0 &&
+				targetIndex > this.lastPairedIndex &&
+				streamHasRemainingWork &&
+				(gap <= PLAYBACK_BATCH_SIZE ||
+					this.demuxer.distanceFromKeyframe(targetIndex) >= gap);
+
+			if (canUseFreshInit || canAdvanceActiveStream) {
 				// A prior cancelPendingDecode() (service-level discontinuous
 				// seek) leaves `abort = true` with no owner. Only the full-reset
 				// path and playback pump() ever clear it; a P0 fast-path seek
@@ -508,7 +574,9 @@ export class PairedProducer {
 				// `!this.abort` and stall the producer (observed as 8s seek
 				// TIMEOUT with feedLoopActive false, pending 0). This seek
 				// supersedes the cancellation: take ownership of the flag.
+				this.freshInitKeyframeIndex = null;
 				this.abort = false;
+				this.seeking = true;
 				try {
 					while (
 						this.fifo.length > 0 &&
@@ -589,6 +657,10 @@ export class PairedProducer {
 			this.eos = false;
 			this.eosFlushPromise = null;
 			this.lastDecodedIndex = -1;
+			this.lastDecodedIndex0 = -1;
+			this.lastDecodedIndex1 = -1;
+			this.lastPairedIndex = -1;
+			this.freshInitKeyframeIndex = null;
 			this.decoder0NeedsKeyframe = true;
 			try {
 				const decoder = await this.createDecoder(0);
@@ -765,7 +837,7 @@ export class PairedProducer {
 	 * async seek instead of silently serving tail frames forever.
 	 */
 	needsReanchor(timeSecs: number): boolean {
-		if (this.seeking) return false;
+		if (this.seeking || this.seekRun !== null) return false;
 		if (this.buffersReleased) return true;
 		if (this.heldPair === null) return false;
 		if (this.fifo.length > 0) {
@@ -813,8 +885,39 @@ export class PairedProducer {
 	 * playback resumes. Without this gate a clip boundary that rewinds source
 	 * time keeps presenting the previous clip's tail frames.
 	 */
+	/**
+	 * Re-anchor a paused-and-released pipeline when playback resumes so active
+	 * render pulls never have to trigger an implicit seek in the hot loop.
+	 */
+	resumeReleasedPlayback(): Promise<void> | null {
+		if (
+			this.disposed ||
+			!this.buffersReleased ||
+			this.heldPair === null ||
+			this.seeking ||
+			this.seekRun !== null
+		) {
+			return null;
+		}
+		const anchorIndex = this.heldPair.sampleIndex;
+		return this.seekTo(anchorIndex, this.fifoTarget).then(() => {
+			if (this.disposed) return;
+			if (this.heldPair?.sampleIndex === anchorIndex) {
+				this.outputCursor = anchorIndex + 1;
+				for (const duplicate of this.fifo.discardUntil(
+					(entry) => entry.sampleIndex > anchorIndex,
+				)) {
+					this.closePair(duplicate.frame0, duplicate.frame1);
+				}
+			}
+			if (this.state === "playing" && !this.buffersReleased) {
+				this.pump(this.fifoTarget);
+			}
+		});
+	}
+
 	pullAtTime(timeSecs: number): PairedFrameOutput | null {
-		if (this.seeking) {
+		if (this.seeking || this.seekRun !== null) {
 			return this.heldPair !== null ? entryToOutput(this.heldPair) : null;
 		}
 		if (this.frameCoversTime(timeSecs)) {
@@ -871,6 +974,14 @@ export class PairedProducer {
 		// `setState("playing")` mid-scrubSeek it was silently clobbered on
 		// the way out and the pipeline deadlocked in a stale state.
 		const targetIdx = this.demuxer.findSampleAtTime(timeSecs);
+		if (
+			!this.buffersReleased &&
+			this.heldPair !== null &&
+			this.heldPair.sampleIndex === targetIdx
+		) {
+			this.outputCursor = targetIdx + 1;
+			return entryToOutput(this.heldPair);
+		}
 		const drained = this.drainTo(targetIdx);
 		if (!drained) {
 			const seekPromise = this.seekTo(targetIdx, seekDepth);
@@ -903,6 +1014,12 @@ export class PairedProducer {
 			}
 		}
 
+		const sequential =
+			this.heldPair !== null &&
+			targetIndex > this.heldPair.sampleIndex &&
+			targetIndex - this.heldPair.sampleIndex <= PLAYBACK_BATCH_SIZE;
+		const desiredDepth = sequential ? this.fifoTarget : SCRUB_DEPTH;
+
 		const installBufferedTarget = (): PairedFrameOutput | null => {
 			this.prepareHead(targetIndex);
 			const head = this.peekEntry();
@@ -914,13 +1031,22 @@ export class PairedProducer {
 		};
 
 		const buffered = installBufferedTarget();
-		if (buffered !== null) return buffered;
+		if (buffered !== null) {
+			if (sequential && !this.buffersReleased) {
+				this.pump(this.fifoTarget);
+			}
+			return buffered;
+		}
 
-		await this.seekTo(targetIndex, 1);
+		await this.seekTo(targetIndex, desiredDepth);
 		if (this.heldPair?.sampleIndex === targetIndex) {
 			return entryToOutput(this.heldPair);
 		}
-		return installBufferedTarget();
+		const resolved = installBufferedTarget();
+		if (resolved !== null && sequential && !this.buffersReleased) {
+			this.pump(this.fifoTarget);
+		}
+		return resolved;
 	}
 
 	// ── Low-level FIFO helpers (private) ─────────────────────────────────
@@ -1020,6 +1146,11 @@ export class PairedProducer {
 		this.decoder1 = null;
 		this.pending0 = 0;
 		this.pending1 = 0;
+		this.lastDecodedIndex = -1;
+		this.lastDecodedIndex0 = -1;
+		this.lastDecodedIndex1 = -1;
+		this.lastPairedIndex = -1;
+		this.freshInitKeyframeIndex = null;
 		this.flushFifoAndStaging();
 		for (const entry of this.heldPairs) {
 			if (entry !== this.heldPair) this.closePair(entry.frame0, entry.frame1);
@@ -1113,6 +1244,7 @@ export class PairedProducer {
 		this.seeking = false;
 		this.seekAwaitIndex = null;
 		this.queuedSeek = null;
+		this.freshInitKeyframeIndex = null;
 		// §3.7.7 #7: unblock any external await on firstFrameReady.
 		this.clearFirstFrame(true);
 		if (this.seekResolve !== null) {
@@ -1162,6 +1294,7 @@ export class PairedProducer {
 	/** Cancel staged decode without publishing any in-flight seek result. */
 	cancelPendingDecode(): void {
 		this.playbackSchedule.invalidateWork();
+		this.freshInitKeyframeIndex = null;
 		this.abort = true;
 		this.seeking = false;
 		this.clearFirstFrame(true);
@@ -1197,7 +1330,10 @@ export class PairedProducer {
 		// Fast path: the target (or something past it) is already in the
 		// FIFO. Nothing new will be decoded, so no commitPair would ever fire
 		// seekResolve — resolve immediately instead of racing the 8s timer.
-		if (this.fifo.some((entry) => entry.sampleIndex >= targetIndex)) {
+		if (
+			this.fifo.some((entry) => entry.sampleIndex >= targetIndex) ||
+			this.isFeedEos
+		) {
 			this.seekAwaitIndex = null;
 			this.seekResolve = null;
 			return;
@@ -1294,6 +1430,7 @@ export class PairedProducer {
 					Math.max(this.pending0, this.pending1);
 				const batchLimit = Math.max(1, Math.min(baseBatch, room));
 				for (let i = 0; i < batchLimit; i++) {
+					this.freshInitKeyframeIndex = null;
 					this.feedTicks++;
 					const nextP1 =
 						iter1 !== null
@@ -1446,6 +1583,8 @@ export class PairedProducer {
 		this.pending0 = Math.max(0, this.pending0 - 1);
 		trackFrame(ownedFrame);
 		const idx = this.demuxer.indexForTimestampUs(ownedFrame.timestamp ?? 0);
+		this.freshInitKeyframeIndex = null;
+		this.lastDecodedIndex0 = Math.max(this.lastDecodedIndex0, idx);
 		this.lastDecodedIndex = Math.max(this.lastDecodedIndex, idx);
 		if (this.decoder1 === null) {
 			this.commitPair(idx, ownedFrame, null);
@@ -1468,6 +1607,8 @@ export class PairedProducer {
 		this.pending1 = Math.max(0, this.pending1 - 1);
 		trackFrame(ownedFrame);
 		const idx = this.demuxer.indexForTimestampUs(ownedFrame.timestamp ?? 0);
+		this.freshInitKeyframeIndex = null;
+		this.lastDecodedIndex1 = Math.max(this.lastDecodedIndex1, idx);
 		this.lastDecodedIndex = Math.max(this.lastDecodedIndex, idx);
 		this.putIntoStaging(idx, 1, ownedFrame);
 		this.finishEosIfDrained();
@@ -1526,7 +1667,30 @@ export class PairedProducer {
 		});
 	}
 
+	private advancePairedProgress(pairedIdx?: number): void {
+		const synced =
+			this.decoder1 === null
+				? this.lastDecodedIndex0
+				: Math.min(this.lastDecodedIndex0, this.lastDecodedIndex1);
+		if (synced >= 0) {
+			this.lastPairedIndex = Math.max(this.lastPairedIndex, synced);
+		}
+		if (pairedIdx !== undefined) {
+			this.lastPairedIndex = Math.max(this.lastPairedIndex, pairedIdx);
+		}
+	}
+
 	private putIntoStaging(idx: number, side: 0 | 1, frame: VideoFrame): void {
+		if (this.seekAwaitIndex !== null && idx < this.seekAwaitIndex) {
+			const stale = this.staging.get(idx);
+			if (stale !== undefined) {
+				this.closePair(stale.frame0, stale.frame1);
+				this.staging.delete(idx);
+			}
+			this.closePair(frame, null);
+			this.advancePairedProgress();
+			return;
+		}
 		const existing = this.staging.get(idx);
 		const slot: StagingSlot = existing ?? {};
 		if (side === 0) slot.frame0 = frame;
@@ -1554,6 +1718,7 @@ export class PairedProducer {
 		frame0: VideoFrame,
 		frame1: VideoFrame | null,
 	): void {
+		this.advancePairedProgress(idx);
 		// Seek drain: eagerly remove pre-target reference frames so the FIFO
 		// stays lean. Without this, reference frames fill the FIFO to fifoCap,
 		// the backpressure gate (fifo + pending >= cap) blocks runFeed/kickFeed,

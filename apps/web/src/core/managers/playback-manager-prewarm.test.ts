@@ -325,3 +325,122 @@ test("skips main-thread videoCache prewarm while Worker preview surface is attac
 	]);
 	manager.pause();
 });
+
+test("prewarms t=0 and upcoming visible overlay-track video clips with qualified track instance keys", async () => {
+	videoCache.warmUp = async (request) => {
+		warmUps.push({
+			mediaId: request.mediaId,
+			time: request.time,
+			instanceKey: request.instanceKey,
+		});
+		return true;
+	};
+	globalThis.requestAnimationFrame = (() => 1) as typeof requestAnimationFrame;
+	globalThis.cancelAnimationFrame = (() =>
+		undefined) as typeof cancelAnimationFrame;
+	const scene = {
+		tracks: {
+			main: {
+				id: "main",
+				elements: [
+					{
+						id: "main-clip",
+						mediaId: "main-media",
+						type: "video",
+						startTime: 0,
+						duration: 480_000,
+						trimStart: 0,
+					},
+				],
+				transitions: [],
+			},
+			overlay: [
+				{
+					id: "overlay-pip",
+					type: "video",
+					hidden: false,
+					muted: false,
+					elements: [
+						{
+							id: "pip-origin",
+							mediaId: "pip-media-0",
+							type: "video",
+							startTime: 0,
+							duration: 120_000,
+							trimStart: 60_000,
+						},
+						{
+							id: "pip-upcoming",
+							mediaId: "pip-media-1",
+							type: "video",
+							startTime: 180_000,
+							duration: 120_000,
+							trimStart: 240_000,
+						},
+					],
+					transitions: [],
+				},
+				{
+					id: "overlay-hidden",
+					type: "video",
+					hidden: true,
+					muted: false,
+					elements: [
+						{
+							id: "hidden-clip",
+							mediaId: "pip-media-1",
+							type: "video",
+							startTime: 60_000,
+							duration: 120_000,
+							trimStart: 0,
+						},
+					],
+					transitions: [],
+				},
+			],
+		},
+	};
+	const editor = {
+		timeline: {
+			getTotalDuration: () => 480_000,
+			subscribe: () => () => undefined,
+		},
+		scenes: {
+			getActiveScene: () => scene,
+			getActiveSceneOrNull: () => scene,
+			subscribe: () => () => undefined,
+		},
+		project: {
+			getActive: () => ({
+				settings: { fps: { numerator: 30, denominator: 1 } },
+			}),
+		},
+		media: {
+			getAssets: () => [
+				{ id: "main-media", source: { kind: "file" } },
+				{ id: "pip-media-0", source: { kind: "file" } },
+				{ id: "pip-media-1", source: { kind: "file" } },
+			],
+		},
+		getHeadlessSession: () => null,
+	} as unknown as EditorCore;
+
+	const manager = new PlaybackManager(editor);
+	manager.play();
+	await awaitPrewarmSettled();
+
+	expect(warmUps).toEqual([
+		{ mediaId: "main-media", time: 0, instanceKey: "main/main-clip" },
+		{
+			mediaId: "pip-media-0",
+			time: 0.5,
+			instanceKey: "overlay-pip/pip-origin",
+		},
+		{
+			mediaId: "pip-media-1",
+			time: 2,
+			instanceKey: "overlay-pip/pip-upcoming",
+		},
+	]);
+	manager.pause();
+});

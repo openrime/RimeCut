@@ -93,8 +93,11 @@ export class PlaybackManager {
 		this.awaitingRenderSync = true;
 		this.isPlaying = true;
 		videoCache.setPlaybackActive(true);
-		void this.prewarmCurrentVideoClip();
-		void this.prewarmAdjacentVideoClip();
+		void this.prewarmCurrentVideoClip().finally(() => {
+			if (this.isPlaying) {
+				void this.prewarmAdjacentVideoClip();
+			}
+		});
 		this.startTimer();
 		this.notify();
 	}
@@ -577,41 +580,98 @@ export class PlaybackManager {
 		return warmed && this.getWorkerDecodeClockSession() === worker;
 	}
 
+	private collectPrewarmVideoTracks(scene: TScene): VideoTrack[] {
+		const tracks: VideoTrack[] = [];
+		if (!scene.tracks.main.hidden) {
+			tracks.push(scene.tracks.main);
+		}
+		for (const overlay of scene.tracks.overlay ?? []) {
+			if (
+				(overlay.type === undefined || overlay.type === "video") &&
+				!overlay.hidden
+			) {
+				tracks.push(overlay as VideoTrack);
+			}
+		}
+		return tracks;
+	}
+
 	private async prewarmCurrentVideoClip(): Promise<void> {
 		if ((this.currentTime as number) !== 0) return;
-		const current = this.findVideoClockSource(this.currentTime);
-		if (!current) return;
-		const asset = this.editor.media
-			.getAssets()
-			.find((candidate) => candidate.id === current.mediaId);
-		if (!asset) return;
+		const scene =
+			this.editor.scenes.getActiveSceneOrNull?.() ??
+			(() => {
+				try {
+					return this.editor.scenes.getActiveScene();
+				} catch {
+					return null;
+				}
+			})();
+		if (!scene) return;
+		const nowTicks = this.currentTime as number;
+		const targets: Array<{
+			trackId: string;
+			element: VideoTrack["elements"][number] & { type: "video" };
+		}> = [];
+		for (const track of this.collectPrewarmVideoTracks(scene)) {
+			for (const element of track.elements) {
+				if (element.type !== "video" || element.hidden) continue;
+				const start = element.startTime as number;
+				const end = start + (element.duration as number);
+				if (nowTicks >= start && nowTicks < end) {
+					targets.push({ trackId: track.id, element });
+				}
+			}
+		}
+		if (targets.length === 0) return;
 
-		try {
-			const workerSession = this.getWorkerDecodeClockSession();
-			if (workerSession) {
-				await workerSession.warmUp({
-					mediaId: asset.id,
-					time: (current.trimStart as number) / TICKS_PER_SECOND,
-					instanceKey: current.instanceKey,
+		const workerSession = this.getWorkerDecodeClockSession();
+		const session = workerSession ? null : this.editor.getHeadlessSession();
+		if (
+			!workerSession &&
+			session &&
+			this.editor.renderer?.previewSurface.isAttaching(session)
+		) {
+			return;
+		}
+		const assets = this.editor.media.getAssets();
+		for (const { trackId, element } of targets) {
+			const asset = assets.find(
+				(candidate) => candidate.id === element.mediaId,
+			);
+			if (!asset) continue;
+			const clipTicks = nowTicks - (element.startTime as number);
+			const sourceTicks =
+				(element.trimStart as number) +
+				getSourceTimeAtClipTime({
+					clipTime: clipTicks,
+					retime: element.retime,
+					sourceStart: element.trimStart as number,
 				});
-				return;
+			const warmUpTime = sourceTicks / TICKS_PER_SECOND;
+			const instanceKey = getSceneVideoInstanceKey(scene, trackId, element.id);
+			try {
+				if (workerSession) {
+					await workerSession.warmUp({
+						mediaId: asset.id,
+						time: warmUpTime,
+						instanceKey,
+					});
+				} else {
+					await videoCache.warmUp({
+						mediaId: asset.id,
+						source: asset.source,
+						time: warmUpTime,
+						instanceKey,
+						analysisLuma: needsPanoramaAnalysisLuma(
+							asset,
+							element.params?.["panorama.stitchMode"],
+						),
+					});
+				}
+			} catch {
+				// The first render still owns the authoritative retry path.
 			}
-			const session = this.editor.getHeadlessSession();
-			if (
-				session &&
-				this.editor.renderer?.previewSurface.isAttaching(session)
-			) {
-				return;
-			}
-			await videoCache.warmUp({
-				mediaId: asset.id,
-				source: asset.source,
-				time: (current.trimStart as number) / TICKS_PER_SECOND,
-				instanceKey: current.instanceKey,
-				analysisLuma: needsPanoramaAnalysisLuma(asset, current.stitchMode),
-			});
-		} catch {
-			// The first render still owns the authoritative retry path.
 		}
 	}
 
@@ -645,45 +705,57 @@ export class PlaybackManager {
 	private async prewarmAdjacentVideoClipInner(): Promise<void> {
 		const scene = this.editor.scenes.getActiveSceneOrNull?.();
 		if (!scene) return;
+		const nowTicks = this.currentTime as number;
 		const current = this.findVideoClockSource(this.currentTime);
-		const upcoming = scene.tracks.main.elements
-			.filter(
-				(element) =>
-					element.type === "video" &&
-					element.id !== current?.elementId &&
-					(element.startTime as number) >= (this.currentTime as number),
-			)
-			.sort((a, b) => (a.startTime as number) - (b.startTime as number));
+		const upcoming: Array<{
+			track: VideoTrack;
+			element: VideoTrack["elements"][number] & { type: "video" };
+			key: string;
+		}> = [];
+		for (const track of this.collectPrewarmVideoTracks(scene)) {
+			const isMain = track === scene.tracks.main;
+			for (const element of track.elements) {
+				if (element.type !== "video" || element.hidden) continue;
+				if (isMain && element.id === current?.elementId) continue;
+				const start = element.startTime as number;
+				const end = start + (element.duration as number);
+				if (nowTicks === 0 && nowTicks >= start && nowTicks < end) continue;
+				if (start < nowTicks) continue;
+				upcoming.push({
+					track,
+					element,
+					key: `${track.id}:${element.id}`,
+				});
+			}
+		}
+		upcoming.sort(
+			(a, b) =>
+				(a.element.startTime as number) - (b.element.startTime as number),
+		);
 		const leadTicks = PlaybackManager.PREWARM_LEAD_SECONDS * TICKS_PER_SECOND;
 		// Warm EVERY clip starting inside the lead window, not just the first:
 		// dense multi-clip timelines otherwise cross each boundary on a cold
 		// pipeline (the previous single-element guard serialized them), which
 		// is the observed low frame rate right after pressing play.
-		const warmTargets = upcoming.filter((element) => {
-			if (
-				(element.startTime as number) - (this.currentTime as number) >
-				leadTicks
-			)
-				return false;
-			const incomingTransition = (
-				scene.tracks.main as VideoTrack
-			).transitions?.find(
+		const warmTargets = upcoming.filter(({ track, element, key }) => {
+			if ((element.startTime as number) - nowTicks > leadTicks) return false;
+			const incomingTransition = track.transitions?.find(
 				(transition) =>
 					transition.enabled && transition.elementBId === element.id,
 			);
 			const visibleStart =
 				(element.startTime as number) -
 				(incomingTransition ? (incomingTransition.duration as number) : 0);
-			if (visibleStart - (this.currentTime as number) > leadTicks) return false;
+			if (visibleStart - nowTicks > leadTicks) return false;
 			if (
-				(this.currentTime as number) >=
+				nowTicks >=
 				(element.startTime as number) + (element.duration as number)
 			)
 				return false;
-			return !this.prewarmedElementIds.has(element.id);
+			return !this.prewarmedElementIds.has(key);
 		});
 		if (warmTargets.length === 0) return;
-		for (const element of warmTargets) this.prewarmedElementIds.add(element.id);
+		for (const target of warmTargets) this.prewarmedElementIds.add(target.key);
 
 		// OOM guard: every warm-up builds a decode pipeline (NV12 FIFO sized
 		// by the shared GPU budget registry). Warming all upcoming clips at
@@ -700,7 +772,7 @@ export class PlaybackManager {
 				for (;;) {
 					const next = queue.shift();
 					if (!next) return;
-					await this.warmOneClip(scene, next);
+					await this.warmOneClip(scene, next.track.id, next.element, next.key);
 				}
 			}),
 		);
@@ -708,7 +780,9 @@ export class PlaybackManager {
 
 	private async warmOneClip(
 		scene: TScene,
-		element: (typeof scene.tracks.main)["elements"][number],
+		trackId: string,
+		element: VideoTrack["elements"][number],
+		prewarmKey: string,
 	): Promise<void> {
 		if (element.type !== "video") return;
 		const next = element;
@@ -717,11 +791,7 @@ export class PlaybackManager {
 			.find((candidate) => candidate.id === next.mediaId);
 		if (!asset) return;
 		const warmUpTime = (next.trimStart as number) / TICKS_PER_SECOND;
-		const instanceKey = getSceneVideoInstanceKey(
-			scene,
-			scene.tracks.main.id,
-			next.id,
-		);
+		const instanceKey = getSceneVideoInstanceKey(scene, trackId, next.id);
 		// Worker-surface mode decodes inside the render worker; warming the
 		// main-thread cache there builds a pipeline nothing consumes. Route by
 		// the same worker-surface session that owns preview rendering.
@@ -732,7 +802,7 @@ export class PlaybackManager {
 			session &&
 			this.editor.renderer?.previewSurface.isAttaching(session)
 		) {
-			this.prewarmedElementIds.delete(next.id);
+			this.prewarmedElementIds.delete(prewarmKey);
 			return;
 		}
 		try {
@@ -756,9 +826,9 @@ export class PlaybackManager {
 			// (unreadable source, transient init failure). Clear the one-shot
 			// guard so the next tick retries instead of assuming success and
 			// stalling at the clip boundary.
-			if (!warmed) this.prewarmedElementIds.delete(next.id);
+			if (!warmed) this.prewarmedElementIds.delete(prewarmKey);
 		} catch {
-			this.prewarmedElementIds.delete(next.id);
+			this.prewarmedElementIds.delete(prewarmKey);
 		}
 	}
 
