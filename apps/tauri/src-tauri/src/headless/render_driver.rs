@@ -135,7 +135,7 @@ impl NativeSessionRenderDriver {
             .map(|selection| selection.provider_id.as_str());
         let plugin_id = registry
             .resolve_codec_plugin_id(provider_id)
-            .unwrap_or_else(|| "native-codec".to_owned());
+            .map_err(|reason| EngineError::new(EngineErrorCode::ProviderUnavailable, reason))?;
         let resources = Arc::new(SessionResources {
             media_signature: media_signature.to_owned(),
             materializer: NativeResourceMaterializer::new(
