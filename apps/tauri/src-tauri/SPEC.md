@@ -33,7 +33,7 @@ The Android activity plugin registers only on Android; platform cfg is an implem
 
 ## Headless and Event Ownership
 
-[headless/mod.rs](src/headless/mod.rs) holds process-level timeline engine, sessions, subscriptions, media/frame owners, and job/stage mappings.
+[headless/mod.rs](src/headless/mod.rs) holds process-level timeline engine, sessions, subscriptions, media/frame owners, and job/stage mappings. During `open_media` under a native codec provider, `should_preopen_native_codec_media` skips `pool`, `remote-url`, `recording://`, `image/*`, `audio/*`, and non-`"video"` descriptors, and any failed `native-codec` `media_open` pre-warm logs a diagnostic without inserting into `media_owners` or aborting session media registration with `ProviderInitFailed` (while on-demand render/export materialization still fails closed with `MediaSourceUnreadable` when an unreadable video clip is rendered).
 WebView generation invalidates and disposes opens completing during navigation, preventing old documents from reregistering sessions.
 Page Started/window Destroyed triggers native asynchronous cleanup without relying on await in already-unmounted JS.
 Session release first cancels and waits for its exports, then clears media/frames, core session, events, and owner records; some cleanup is best-effort.

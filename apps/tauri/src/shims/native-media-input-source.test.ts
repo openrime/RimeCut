@@ -255,4 +255,74 @@ describe("native MediaSource adapter", () => {
 			fetchSpy.mockRestore();
 		}
 	});
+
+	test("probes external source availability and reports missing files as offline", async () => {
+		const fetchSpy = spyOn(globalThis, "fetch")
+			.mockResolvedValueOnce(new Response(null, { status: 200 }))
+			.mockResolvedValueOnce(new Response(null, { status: 404 }));
+		try {
+			const file = new File(["video"], "clip.mp4", { type: "video/mp4" });
+			expect(
+				await mediaInputSourceAdapter.isSourceAvailable?.({
+					kind: "file",
+					file,
+				}),
+			).toBe(true);
+
+			expect(
+				await mediaInputSourceAdapter.isSourceAvailable?.({
+					kind: "app-container-path",
+					path: "D:/existing.mp4",
+				}),
+			).toBe(true);
+			expect(invokeCommand).toHaveBeenLastCalledWith("media_source_size", {
+				path: "D:/existing.mp4",
+			});
+
+			invokeCommand.mockRejectedValueOnce(
+				new Error(
+					"stat media source: The system cannot find the file specified. (os error 2)",
+				),
+			);
+			expect(
+				await mediaInputSourceAdapter.isSourceAvailable?.({
+					kind: "app-container-path",
+					path: "D:/deleted.mp4",
+				}),
+			).toBe(false);
+
+			expect(
+				await mediaInputSourceAdapter.isSourceAvailable?.({
+					kind: "content-uri",
+					uri: "content://media/video/42",
+					capabilityId: "content://media/video/42",
+					grantDisposition: "persisted",
+				}),
+			).toBe(true);
+			invokeCommand.mockRejectedValueOnce(new Error("URI permission revoked"));
+			expect(
+				await mediaInputSourceAdapter.isSourceAvailable?.({
+					kind: "content-uri",
+					uri: "content://media/video/99",
+					capabilityId: "content://media/video/99",
+					grantDisposition: "persisted",
+				}),
+			).toBe(false);
+
+			expect(
+				await mediaInputSourceAdapter.isSourceAvailable?.({
+					kind: "native-path",
+					path: "http://asset.localhost/D%3A%5Cpresent.mp4",
+				}),
+			).toBe(true);
+			expect(
+				await mediaInputSourceAdapter.isSourceAvailable?.({
+					kind: "native-path",
+					path: "http://asset.localhost/D%3A%5Cmissing.mp4",
+				}),
+			).toBe(false);
+		} finally {
+			fetchSpy.mockRestore();
+		}
+	});
 });

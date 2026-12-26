@@ -1125,6 +1125,38 @@ pub struct HeadlessRuntime {
     pub(crate) export_audio_bridge: Arc<export_audio::ExportAudioBridge>,
     pub(crate) export_frame_bridge: Arc<export_frame::ExportFrameBridge>,
 }
+fn should_preopen_native_codec_media(source: &MediaSourceDescriptor) -> bool {
+    if matches!(
+        source.kind,
+        MediaSourceKind::Pool | MediaSourceKind::RemoteUrl
+    ) {
+        return false;
+    }
+    if source
+        .locator
+        .starts_with(crate::recording::RECORDING_PREFIX)
+    {
+        return false;
+    }
+    if let Some(mime) = source.mime_type.as_deref() {
+        let normalized = mime.trim().to_ascii_lowercase();
+        if normalized.starts_with("image/") || normalized.starts_with("audio/") {
+            return false;
+        }
+    }
+    if let Some(media_type) = source
+        .telemetry
+        .as_ref()
+        .and_then(|telemetry| telemetry.get("type"))
+        .and_then(serde_json::Value::as_str)
+    {
+        if media_type != "video" {
+            return false;
+        }
+    }
+    true
+}
+
 impl HeadlessRuntime {
     pub fn new() -> Result<Self, rimecut_headless::EngineError> {
         let provider_catalog = Arc::new(create_in_process_readback_provider_catalog(
@@ -1745,21 +1777,37 @@ impl HeadlessRuntime {
         session_id: &str,
         source: MediaSourceDescriptor,
     ) -> Result<MediaHandle, rimecut_headless::EngineError> {
+        self.open_media_with_preopener(session_id, source, false, |payload| async move {
+            let registry = self.native_registry()?;
+            Ok(registry.invoke("native-codec", "media_open", payload).await)
+        })
+        .await
+    }
+
+    async fn open_media_with_preopener<F, Fut>(
+        &self,
+        session_id: &str,
+        source: MediaSourceDescriptor,
+        force_native_provider: bool,
+        preopen: F,
+    ) -> Result<MediaHandle, rimecut_headless::EngineError>
+    where
+        F: FnOnce(serde_json::Value) -> Fut,
+        Fut: std::future::Future<
+            Output = Result<Result<serde_json::Value, String>, rimecut_headless::EngineError>,
+        >,
+    {
         let session = self.session(session_id)?;
         let handle = session.open_media(source.clone()).await?;
         let media_key = Self::media_key(session_id, &source.media_id);
         self.export_host
             .remember_media(media_key.clone(), source.clone());
         let provider = Self::selected_codec_provider(session.as_ref());
-        if provider
-            .as_deref()
-            .is_some_and(|id| id != providers::WEB_CODEC_PROVIDER_ID)
-            && !matches!(
-                source.kind,
-                MediaSourceKind::Pool | MediaSourceKind::RemoteUrl
-            )
-        {
-            let registry = self.native_registry()?;
+        let uses_native_provider = force_native_provider
+            || provider
+                .as_deref()
+                .is_some_and(|id| id != providers::WEB_CODEC_PROVIDER_ID);
+        if uses_native_provider && should_preopen_native_codec_media(&source) {
             let native_media_id = Self::media_key(session_id, &source.media_id);
             let payload = serde_json::json!({
                 "mediaId": native_media_id,
@@ -1768,18 +1816,22 @@ impl HeadlessRuntime {
                 "inputOffset": null,
                 "inputLength": null,
             });
-            if let Err(error) = registry.invoke("native-codec", "media_open", payload).await {
-                let _ = session.close_media(&source.media_id).await;
-                self.export_host.forget_media(&media_key);
-                return Err(rimecut_headless::EngineError::new(
-                    rimecut_headless::EngineErrorCode::ProviderInitFailed,
-                    format!("native media open failed: {error}"),
-                ));
+            match preopen(payload).await {
+                Ok(Ok(_)) => {
+                    self.media_owners.lock().insert(media_key, native_media_id);
+                }
+                Ok(Err(error)) => {
+                    eprintln!(
+                        "[headless] native media pre-open skipped for {}: {error}",
+                        source.media_id
+                    );
+                }
+                Err(error) => {
+                    let _ = session.close_media(&source.media_id).await;
+                    self.export_host.forget_media(&media_key);
+                    return Err(error);
+                }
             }
-            self.media_owners.lock().insert(
-                Self::media_key(session_id, &source.media_id),
-                native_media_id,
-            );
         }
         Ok(handle)
     }
@@ -3382,6 +3434,168 @@ mod tests {
         runtime.retain_export_stage(job_id, &result);
         assert!(runtime.export_stage(job_id).is_err());
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn should_preopen_native_codec_media_skips_non_video_pool_remote_and_recording_sources() {
+        let make_source = |kind: MediaSourceKind,
+                           locator: &str,
+                           mime_type: Option<&str>,
+                           telemetry: Option<serde_json::Value>| {
+            MediaSourceDescriptor {
+                media_id: "asset".into(),
+                kind,
+                locator: locator.into(),
+                mime_type: mime_type.map(str::to_owned),
+                telemetry,
+            }
+        };
+
+        assert!(super::should_preopen_native_codec_media(&make_source(
+            MediaSourceKind::AppContainerPath,
+            "D:/media/clip.mp4",
+            Some("video/mp4"),
+            Some(serde_json::json!({ "type": "video" })),
+        )));
+        assert!(super::should_preopen_native_codec_media(&make_source(
+            MediaSourceKind::NativePath,
+            "D:/media/clip.osv",
+            None,
+            None,
+        )));
+
+        assert!(!super::should_preopen_native_codec_media(&make_source(
+            MediaSourceKind::AppContainerPath,
+            "D:/media/photo.png",
+            None,
+            Some(serde_json::json!({ "type": "image" })),
+        )));
+        assert!(!super::should_preopen_native_codec_media(&make_source(
+            MediaSourceKind::NativePath,
+            "D:/media/bgm.mp3",
+            Some("audio/mpeg"),
+            Some(serde_json::json!({ "type": "audio" })),
+        )));
+        assert!(!super::should_preopen_native_codec_media(&make_source(
+            MediaSourceKind::AppContainerPath,
+            "recording://session-1",
+            None,
+            Some(serde_json::json!({ "type": "video" })),
+        )));
+        assert!(!super::should_preopen_native_codec_media(&make_source(
+            MediaSourceKind::Pool,
+            "proj/asset",
+            Some("video/mp4"),
+            Some(serde_json::json!({ "type": "video" })),
+        )));
+        assert!(!super::should_preopen_native_codec_media(&make_source(
+            MediaSourceKind::RemoteUrl,
+            "https://example.com/clip.mp4",
+            Some("video/mp4"),
+            Some(serde_json::json!({ "type": "video" })),
+        )));
+    }
+
+    #[tokio::test]
+    async fn native_open_media_keeps_session_usable_when_preopen_misses_or_source_is_image() {
+        let runtime = HeadlessRuntime::new().expect("initialize runtime");
+        let session_id = open_test_session(&runtime).await;
+        let preopen_calls = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+
+        let calls = preopen_calls.clone();
+        let image_handle = runtime
+            .open_media_with_preopener(
+                &session_id,
+                MediaSourceDescriptor {
+                    media_id: "cover-image".into(),
+                    kind: MediaSourceKind::AppContainerPath,
+                    locator: "D:/media/cover.png".into(),
+                    mime_type: None,
+                    telemetry: Some(serde_json::json!({ "type": "image", "name": "cover.png" })),
+                },
+                true,
+                move |payload| {
+                    calls.lock().push(payload);
+                    async { Ok(Ok(serde_json::json!({}))) }
+                },
+            )
+            .await
+            .expect("image open skips native-codec preopen");
+        assert_eq!(image_handle.media_id, "cover-image");
+        assert!(
+            preopen_calls.lock().is_empty(),
+            "image sources must not invoke native-codec media_open"
+        );
+
+        let calls = preopen_calls.clone();
+        let missing_handle = runtime
+            .open_media_with_preopener(
+                &session_id,
+                MediaSourceDescriptor {
+                    media_id: "missing-video".into(),
+                    kind: MediaSourceKind::AppContainerPath,
+                    locator: "D:/media/deleted.mp4".into(),
+                    mime_type: Some("video/mp4".into()),
+                    telemetry: Some(serde_json::json!({ "type": "video", "name": "deleted.mp4" })),
+                },
+                true,
+                move |payload| {
+                    calls.lock().push(payload);
+                    async {
+                        Ok(Err(
+                            r#"{"code":"decoder-open-failed","recoverable":false,"platformDetail":"open: The system cannot find the file specified. (os error 2)"}"#
+                                .to_owned(),
+                        ))
+                    }
+                },
+            )
+            .await
+            .expect("missing video preopen failure must not abort session media registration");
+        assert_eq!(missing_handle.media_id, "missing-video");
+        assert_eq!(preopen_calls.lock().len(), 1);
+        assert!(
+            runtime.media_owners.lock().is_empty(),
+            "failed preopen must not record a live native decoder owner"
+        );
+        let missing_key = HeadlessRuntime::media_key(&session_id, "missing-video");
+        assert!(runtime.export_host.media_source(&missing_key).is_some());
+
+        runtime
+            .close_media(&session_id, "missing-video")
+            .await
+            .expect("closing unpreopened media skips native media_close");
+
+        let calls = preopen_calls.clone();
+        let valid_handle = runtime
+            .open_media_with_preopener(
+                &session_id,
+                MediaSourceDescriptor {
+                    media_id: "online-video".into(),
+                    kind: MediaSourceKind::AppContainerPath,
+                    locator: "D:/media/online.mp4".into(),
+                    mime_type: Some("video/mp4".into()),
+                    telemetry: Some(serde_json::json!({ "type": "video", "name": "online.mp4" })),
+                },
+                true,
+                move |payload| {
+                    calls.lock().push(payload);
+                    async { Ok(Ok(serde_json::json!({ "width": 1920, "height": 1080 }))) }
+                },
+            )
+            .await
+            .expect("online video records preopen owner");
+        assert_eq!(valid_handle.media_id, "online-video");
+        let online_key = HeadlessRuntime::media_key(&session_id, "online-video");
+        assert_eq!(
+            runtime
+                .media_owners
+                .lock()
+                .get(&online_key)
+                .map(String::as_str),
+            Some(online_key.as_str())
+        );
+
+        runtime.dispose(&session_id).await.expect("dispose session");
     }
 }
 

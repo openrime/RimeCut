@@ -146,6 +146,7 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 				if (cancelled) return;
 				const project = editor.project.getActive();
 				const storedAssets = editor.media.getAssets();
+				const offlineAssets = editor.media.getOfflineAssets();
 				const unprobedCount = storedAssets.filter(
 					(asset) => asset.type === "video" && !asset.videoCodec,
 				).length;
@@ -177,11 +178,16 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 					{ isCancelled: () => cancelled },
 				);
 				if (cancelled) return;
+				const allProjectAssets = [...assets, ...offlineAssets];
 				reportProjectLoadingProgress("Preparing project document...");
 				const document = await startupTimer.measure(
 					"project.headless-document",
 					() =>
-						projectToHeadlessDocument(project, getCurrentPlatform(), assets),
+						projectToHeadlessDocument(
+							project,
+							getCurrentPlatform(),
+							allProjectAssets,
+						),
 				);
 				if (cancelled) return;
 				const workerLocatorByPath = new Map<
@@ -229,7 +235,9 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 				if (cancelled) return;
 				const codecPreference = projectDecodePreferenceForMedia({
 					platform: getCurrentPlatform(),
-					media: assets.map((asset) => ({ videoCodec: asset.videoCodec })),
+					media: allProjectAssets.map((asset) => ({
+						videoCodec: asset.videoCodec,
+					})),
 					configured: usePreferencesStore.getState().codec.decode,
 				});
 				if (

@@ -55,6 +55,8 @@ type AppliedProjectCommand = Extract<
 
 export class MediaManager {
 	private assets: MediaAsset[] = [];
+	/** Persisted project assets whose external source is currently missing on disk. */
+	private offlineAssets: MediaAsset[] = [];
 	/** Every host-owned resource, including media currently inactive in Session history. */
 	private readonly archiveMap = new Map<string, MediaAsset>();
 	/** Runtime handles acquired before coordinator attachment are already open. */
@@ -234,6 +236,18 @@ export class MediaManager {
 					ensureCurrent,
 				});
 				ensureCurrent();
+				if (
+					asset.source.kind !== "file" &&
+					mediaInputSourceAdapter.isSourceAvailable &&
+					!(await mediaInputSourceAdapter.isSourceAvailable(asset.source))
+				) {
+					ensureCurrent();
+					if (!this.offlineAssets.some((item) => item.id === asset.id)) {
+						this.offlineAssets = [...this.offlineAssets, asset];
+					}
+					continue;
+				}
+				ensureCurrent();
 				const wasOpen = openIds.has(mediaId);
 				await this.openResource({ projectId, asset, adapter, openIds });
 				if (!wasOpen && openIds.has(mediaId)) opened.push(asset);
@@ -382,11 +396,26 @@ export class MediaManager {
 		for (const media of target) {
 			const asset = this.archiveMap.get(media.mediaId);
 			if (!asset) {
-				console.error(`Canonical media ${media.mediaId} has no host resource`);
+				if (!this.offlineAssets.some((item) => item.id === media.mediaId)) {
+					console.error(
+						`Canonical media ${media.mediaId} has no host resource`,
+					);
+				}
+				continue;
+			}
+			if (
+				!this.openMediaIds.has(media.mediaId) &&
+				this.offlineAssets.some((item) => item.id === media.mediaId)
+			) {
 				continue;
 			}
 			visible.push(this.displayAsset(asset));
 		}
+		this.offlineAssets = this.offlineAssets.filter(
+			(asset) =>
+				targetIds.has(asset.id) &&
+				!visible.some((online) => online.id === asset.id),
+		);
 		this.assets = visible;
 		// Media resources (incl. native-path allow-listing in Tauri hosts)
 		// are committed here — retry any audio metadata probe that failed
@@ -752,9 +781,22 @@ export class MediaManager {
 		const project = this.editor.project.getActive();
 		const adapter = this.headlessAdapter;
 		const generation = this.sessionGeneration;
-		const reference = project.headlessDocumentBundle?.document.media?.find(
-			(media) => media.mediaId === mediaId,
-		);
+		const offlineAsset = this.offlineAssets.find((item) => item.id === mediaId);
+		const reference =
+			project.headlessDocumentBundle?.document.media?.find(
+				(media) => media.mediaId === mediaId,
+			) ??
+			(offlineAsset
+				? {
+						mediaId: offlineAsset.id,
+						descriptorVersion: 1,
+						source: mediaAssetToProjectSource(
+							project.metadata.id,
+							offlineAsset,
+						),
+						metadata: portableMediaMetadata(offlineAsset),
+					}
+				: undefined);
 		if (!reference || !adapter?.openMedia || !adapter.closeMedia)
 			throw new Error(
 				"Media relinking requires an active project media reference",
@@ -831,6 +873,9 @@ export class MediaManager {
 		}
 		const normalized = this.displayAsset(this.normalizeAsset(asset));
 		releaseGyroSession(mediaId);
+		this.offlineAssets = this.offlineAssets.filter(
+			(item) => item.id !== mediaId,
+		);
 		this.archiveMap.set(mediaId, normalized);
 		this.assets = [
 			...this.assets.filter((item) => item.id !== mediaId),
@@ -881,6 +926,7 @@ export class MediaManager {
 			let finishedAssets = 0;
 			type AssetRestoreOutcome =
 				| { readonly kind: "cancelled" }
+				| { readonly kind: "offline"; readonly asset: MediaAsset }
 				| {
 						readonly kind: "rejected";
 						readonly rejection?: MediaRejectionItem;
@@ -896,6 +942,19 @@ export class MediaManager {
 					reportProjectLoadingProgress(
 						`Loading media: ${label} (${startedAssets}/${totalAssets})`,
 					);
+					if (
+						raw.source.kind !== "file" &&
+						mediaInputSourceAdapter.isSourceAvailable &&
+						!(await mediaInputSourceAdapter.isSourceAvailable(raw.source))
+					) {
+						if (!current()) return { kind: "cancelled" };
+						console.warn(`Media ${raw.id} (${label}) is offline`);
+						finishedAssets++;
+						reportProjectLoadingProgress(
+							`Offline media: ${label} (${finishedAssets}/${totalAssets})`,
+						);
+						return { kind: "offline", asset: raw };
+					}
 					const admission = await checkMediaAdmission(raw.source);
 					if (!current()) return { kind: "cancelled" };
 					if (!admission.admitted) {
@@ -924,10 +983,15 @@ export class MediaManager {
 				return;
 			}
 			const admittedAssets: MediaAsset[] = [];
+			const offlineAssets: MediaAsset[] = [];
 			const rejections: MediaRejectionItem[] = [];
 			const restoredSources = new Map<string, MediaAsset>();
 			for (const outcome of outcomes) {
 				if (!outcome || outcome.kind === "cancelled") continue;
+				if (outcome.kind === "offline") {
+					offlineAssets.push(this.normalizeAsset(outcome.asset));
+					continue;
+				}
 				if (outcome.kind === "rejected") {
 					if (outcome.rejection) rejections.push(outcome.rejection);
 					continue;
@@ -945,7 +1009,14 @@ export class MediaManager {
 			if (rejections.length > 0)
 				useMediaAdmissionStore.getState().showRejections(rejections);
 			const activeIds =
-				canonicalIds ?? new Set(admittedAssets.map((asset) => asset.id));
+				canonicalIds ??
+				new Set([
+					...admittedAssets.map((asset) => asset.id),
+					...offlineAssets.map((asset) => asset.id),
+				]);
+			this.offlineAssets = offlineAssets.filter((asset) =>
+				activeIds.has(asset.id),
+			);
 			this.assets = admittedAssets.filter((asset) => activeIds.has(asset.id));
 			for (const asset of this.assets) this.openMediaIds.add(asset.id);
 			this.backgroundTasks.reconcile({ activeAssetIds: activeIds });
@@ -1044,6 +1115,7 @@ export class MediaManager {
 		thumbnailStripCache.clearAll();
 		this.revokeAssetUrlsFor([...this.archiveMap.values()]);
 		this.assets = [];
+		this.offlineAssets = [];
 		this.archiveMap.clear();
 		this.openMediaIds = new Set();
 		this.unregisterMediaResources?.();
@@ -1057,8 +1129,16 @@ export class MediaManager {
 		return this.assets;
 	}
 
+	getOfflineAssets(): MediaAsset[] {
+		return this.offlineAssets;
+	}
+
 	setAssets({ assets }: { assets: MediaAsset[] }): void {
 		const normalized = assets.map((asset) => this.normalizeAsset(asset));
+		const nextIds = new Set(normalized.map((asset) => asset.id));
+		this.offlineAssets = this.offlineAssets.filter(
+			(asset) => !nextIds.has(asset.id),
+		);
 		for (const asset of normalized) {
 			this.archiveMap.set(asset.id, asset);
 			this.openMediaIds.add(asset.id);
