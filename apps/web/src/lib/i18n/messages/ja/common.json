@@ -1,4 +1,23 @@
 {
+	"updater": {
+		"about": "RimeCut について",
+		"unsupported": "このビルドではオンライン更新を利用できません。",
+		"idle": "更新を確認できます",
+		"checking": "更新を確認中…",
+		"current": "最新の状態です。",
+		"available": "更新があります",
+		"error": "更新に失敗しました",
+		"check": "更新を確認",
+		"downloading": "更新をダウンロード中…",
+		"ready": "更新をインストールする準備ができました",
+		"installing": "終了してインストールする準備中…",
+		"download_install": "更新をダウンロード",
+		"install": "保存して終了・インストール",
+		"install_hint": "RimeCut は現在のプロジェクトを保存して終了し、インストーラーを起動します。進行中の書き出しを完了してから続行してください。",
+		"download": "リリースダウンロードページを開く",
+		"update_failed": "更新に失敗しました。ネットワーク接続を確認するかリリース管理者に連絡してから、再試行してください。",
+		"manual_install": "リリースページからインストーラーをダウンロードし、プロジェクトを保存してから実行して RimeCut を更新してください。"
+	},
 	"_meta": {
 		"namespace": "common",
 		"description": "アプリ全体で共有される動作・ラベル・エラー文字列。"
@@ -10,20 +29,91 @@
 		"retry": "再試行",
 		"close": "閉じる",
 		"delete": "削除",
-		"rename": "名前を変更"
+		"rename": "名前を変更",
+		"play": "再生",
+		"pause": "一時停止",
+		"undo": "元に戻す",
+		"redo": "やり直す"
 	},
 	"language": {
 		"label": "言語",
 		"switch_hint": "メニュー、パネル、ダイアログで使用する言語を選択します。"
 	},
+	"project_file": {
+		"relink": "メディアを再リンク…",
+		"offline": "メディアが見つからなくてもプロジェクトを開けます。代替ファイルを個別に指定してください。クリップのタイミング、エフェクト、メディア ID は変更されません。",
+		"choose": "代替ファイルを選択…",
+		"choose_files": "複数のファイルを選択…",
+		"batch_hint": "ファイルを選択した後、下の各未リンク項目に対応する代替ファイルを指定してください。自動照合は行われません。ファイルを再選択すると現在の選択内容はクリアされます。",
+		"files_selected": "{count} 個のファイルを選択済み",
+		"not_selected": "代替ファイルが未選択です",
+		"apply_selected": "選択項目を再リンク（{count}）",
+		"relinking": "再リンク中…",
+		"no_missing": "すべてのプロジェクトメディアがリンクされています。",
+		"batch_success": "{count} 件の選択項目を再リンクしました。",
+		"batch_failed": "{succeeded} 件を再リンクしましたが、{failed} 件の再リンクに失敗しました。エラーを確認して失敗した項目を再試行してください。",
+		"project_changed": "アクティブなプロジェクトが変更されました。再リンクダイアログをもう一度開いてください。",
+		"import": "プロジェクト (.rimp) をインポート…",
+		"export": "プロジェクト (.rimp) をエクスポート…",
+		"export_button": "プロジェクトをエクスポート",
+		"description": "タイムライン、メディアメタデータ、プロバイダー選択を保存します。ソースメディアファイル本体は含まれません。",
+		"locators": "ローカルメディアの位置情報を含める（ローカル / CLI 用）",
+		"privacy": "共有時の安全のため既定でオフになっています。位置情報にはプライベートディレクトリやユーザー名が含まれる場合があります。ブラウザーのメディアプール参照は CLI から直接読み取れません。",
+		"save": "保存先を選択してエクスポート"
+	},
 	"editor_header": {
 		"exit_project": "プロジェクトを閉じる",
 		"shortcuts": "ショートカット",
 		"capability": "機能診断",
-		"acknowledgement": "謝辞"
+		"acknowledgement": "謝辞",
+		"menu": "メニュー"
 	},
 	"errors": {
 		"runtime_error_title": "ランタイムエラー",
 		"no_stack": "（スタックなし）"
+	},
+	"theme": {
+		"dark": "ダーク",
+		"light": "ライト"
+	},
+	"ui": {
+		"font_picker": {
+			"tabs": {
+				"all": "すべてのフォント",
+				"my_fonts": "マイフォント",
+				"favorites": "お気に入り"
+			},
+			"select_placeholder": "フォントを選択",
+			"search_all": "すべてのフォントを検索…",
+			"search_my_fonts": "マイフォントを検索…",
+			"search_favorites": "お気に入りを検索…",
+			"loading": "フォントを読み込み中…",
+			"load_failed": "フォントプレビューの読み込みに失敗しました。",
+			"empty": "フォントが見つかりません。"
+		},
+		"color_picker": {
+			"open": "カラーピッカーを開く",
+			"select_mode": "モードを選択",
+			"mode_custom": "カスタム",
+			"mode_saved": "保存済み",
+			"eyedropper": "画面から色を取得",
+			"saturation_brightness": "彩度と明度",
+			"hue": "色相",
+			"opacity": "不透明度",
+			"format": "カラー形式",
+			"value": "カラー値"
+		},
+		"angle_wheel": {
+			"subtract_turn": "1回転減らす（−{degrees}°）",
+			"angle": "角度",
+			"add_turn": "1回転増やす（+{degrees}°）"
+		},
+		"number_field": {
+			"scrub": "ドラッグして値を調整",
+			"reset": "既定値に戻す"
+		},
+		"timecode": {
+			"click_to_edit": "クリックして時間を編集"
+		}
 	}
 }

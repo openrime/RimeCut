@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useEditor } from "@/hooks/use-editor";
+import { useT } from "@/lib/i18n";
 import { DEFAULTS } from "@/lib/timeline/defaults";
 import {
 	getDbFromLinePos,
@@ -57,6 +58,7 @@ export function AudioVolumeLine({
 	element: AudioElement;
 	trackId: string;
 }) {
+	const t = useT("editor.panels");
 	const editor = useEditor();
 	const surfaceRef = useRef<HTMLDivElement>(null);
 	const activePointerIdRef = useRef<number | null>(null);
@@ -109,7 +111,7 @@ export function AudioVolumeLine({
 				rightValue: nextVolume,
 			});
 		},
-		[editor, element.id, trackId],
+		[editor, element.id, element.params, trackId],
 	);
 
 	const finishDrag = useCallback(
@@ -118,7 +120,9 @@ export function AudioVolumeLine({
 			setIsDragging(false);
 
 			if (shouldCommit && hasChangedRef.current) {
-				void editor.timeline.commitPreview().catch((error) => console.error("Timeline mutation failed:", error));
+				void editor.timeline
+					.commitPreview()
+					.catch((error) => console.error("Timeline mutation failed:", error));
 			} else {
 				editor.timeline.discardPreview();
 			}
@@ -257,7 +261,7 @@ export function AudioVolumeLine({
 					onPointerUp={handlePointerUp}
 					onPointerCancel={handlePointerCancel}
 					onLostPointerCapture={handleLostPointerCapture}
-					title="Drag to adjust clip volume"
+					title={t("timeline.adjust_clip_volume")}
 				/>
 				{isDragging &&
 					tooltipClientPos &&

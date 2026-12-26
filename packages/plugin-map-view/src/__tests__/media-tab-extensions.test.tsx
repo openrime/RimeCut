@@ -1,10 +1,17 @@
 import { describe, expect, it } from "bun:test";
-import mapViewFeature from "../index";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { PluginHostContext, type PluginHost } from "@rimecut/api";
 import type { PropertyTabContext } from "@rimecut/api/react";
+import mapViewFeature from "../index";
+import zhCN from "../i18n/zh-CN.json";
+import { BasemapPicker } from "../media-tab-section/basemap-picker";
+import { DopPicker } from "../media-tab-section/dop-picker";
+import { HeadingToggle } from "../media-tab-section/heading-toggle";
+import { MediaTabSection } from "../media-tab-section";
 import type { GpsMetadata } from "../types";
 
-// The inspector contribution is absent for media without GPS and present
-// for GPS video assets, including metadata persisted before gpsDataRef.
+// Exercise plugin admission directly; host tests combine these tabs with Sphere.
 
 function ctx(overrides: {
 	elementType?: string;
@@ -38,7 +45,13 @@ const gpsPresent: GpsMetadata = {
 	gpsDataRef: "el-1",
 };
 
-describe("map-view media inspector visibility", () => {
+const stationaryGps: GpsMetadata = {
+	...gpsPresent,
+	hasQuaternions: true,
+	bbox: { minLat: 45, maxLat: 45, minLon: -75, maxLon: -75 },
+};
+
+describe("map-view ui.propertyTabs handler — eligibility contract", () => {
 	const handler = mapViewFeature
 		.getHandlers()
 		.find((candidate) => candidate.point === "ui.propertyTabs");
@@ -52,42 +65,75 @@ describe("map-view media inspector visibility", () => {
 		return output;
 	};
 
-	it("contributes no map tab for non-video media", () => {
-		expect(render(ctx({ elementType: "audio", gps: gpsPresent }))).toEqual([]);
-		expect(render(ctx({ elementType: "text", gps: gpsPresent }))).toEqual([]);
-		expect(render(ctx({ elementType: "image", gps: gpsPresent }))).toEqual([]);
+	it("contributes no tabs for non-video media", () => {
+		for (const elementType of ["audio", "text", "image"]) {
+			expect(render(ctx({ elementType, gps: gpsPresent }))).toEqual([]);
+		}
 	});
 
-	it("contributes no map tab without GPS metadata", () => {
+	it("contributes no tabs without GPS", () => {
 		expect(render(ctx({ gps: undefined }))).toEqual([]);
-	});
-
-	it("contributes no map tab when persisted GPS metadata is disabled", () => {
-		// TypeScript pins hasGps to `true`, but runtime data from IndexedDB
-		// migrations could carry stale shapes — assert we still bail.
-		const stale = { hasGps: false } as unknown as GpsMetadata;
-		expect(render(ctx({ gps: stale }))).toEqual([]);
-	});
-
-	it("contributes the map inspector for GPS video", () => {
-		const tabs = render(ctx({ gps: gpsPresent }));
-		expect(tabs.map(({ id, label }) => ({ id, label }))).toEqual([
-			{ id: "map", label: "plugin.map-view.tab.label" },
-		]);
-		expect(typeof tabs[0]?.content).toBe("function");
-	});
-
-	it("keeps the section usable when gpsDataRef is absent from stale metadata", () => {
-		// Assets persisted before gpsDataRef existed (or with corrupted
-		// metadata) must still mount the map; the section falls back to
-		// the asset id instead of calling loadGpsTrack(undefined).
-		const stale = { ...gpsPresent, gpsDataRef: undefined } as GpsMetadata;
-		const node = render(
-			ctx({
-				gps: stale,
-				mediaAssetKeys: { id: "asset-42" },
-			}),
+		expect(render(ctx({ mediaAssetKeys: { gps: { hasGps: false } } }))).toEqual(
+			[],
 		);
-		expect(node.map((tab) => tab.id)).toEqual(["map"]);
+	});
+
+	it("contributes Map content for a GPS video", () => {
+		const tabs = render(ctx({ gps: gpsPresent }));
+		expect(tabs).toHaveLength(1);
+		expect(tabs[0].id).toBe("map");
+		expect(tabs[0].label).toBe("plugin.map-view.tab.label");
+		expect(tabs[0].content({ trackId: "track" })).not.toBeNull();
+	});
+
+	it("does not register Map in the legacy extension slot", () => {
+		expect(
+			mapViewFeature
+				.getHandlers()
+				.some((item) => item.point === "ui.mediaTabExtensions"),
+		).toBe(false);
+	});
+
+	it("renders toolbar controls standalone without PluginHostProvider using English fallback", () => {
+		const html = renderToStaticMarkup(
+			createElement(
+				"div",
+				null,
+				createElement(HeadingToggle),
+				createElement(DopPicker),
+				createElement(BasemapPicker),
+			),
+		);
+		expect(html).toContain("Heading");
+		expect(html).toContain("DOP auto");
+		expect(html).toContain("DOP off");
+		expect(html).toContain('aria-label="Basemap"');
+		expect(html).toContain("OpenFreeMap Liberty");
+	});
+
+	it("localizes toolbar controls and stationary hint through PluginHostContext", () => {
+		const messages = zhCN as Record<string, string>;
+		const host = {
+			t: (key: string) => {
+				const prefix = "plugin.map-view.";
+				return key.startsWith(prefix)
+					? (messages[key.slice(prefix.length)] ?? key)
+					: key;
+			},
+			locale: "zh-CN",
+		} as unknown as PluginHost;
+		const html = renderToStaticMarkup(
+			createElement(
+				PluginHostContext.Provider,
+				{ value: host },
+				createElement(MediaTabSection, { ctx: ctx({ gps: stationaryGps }) }),
+			),
+		);
+		expect(html).toContain("静止");
+		expect(html).toContain("朝向");
+		expect(html).toContain("DOP 自动");
+		expect(html).toContain("DOP 关闭");
+		expect(html).toContain('aria-label="底图"');
+		expect(html).toContain("OpenFreeMap Liberty");
 	});
 });

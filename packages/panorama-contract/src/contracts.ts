@@ -594,6 +594,8 @@ export interface PanoramaStitchProvider {
 	readonly label: string;
 	/** Stitch-mode literals this provider implements, such as `direct`. */
 	readonly stitchModes: readonly string[];
+	/** Optional provider-owned i18n label keys keyed by stitch mode literal. */
+	readonly stitchModeLabels?: Readonly<Record<string, string>>;
 	readonly renderPlacement?: PanoramaRenderPlacement;
 	readonly settings?: readonly PanoramaProviderSetting[];
 	createCalibration(input: PanoramaCalibrationInput): PanoramaCalibration;

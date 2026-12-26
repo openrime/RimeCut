@@ -5,7 +5,12 @@ import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
+	DropdownMenuRadioGroup,
+	DropdownMenuRadioItem,
 	DropdownMenuSeparator,
+	DropdownMenuSub,
+	DropdownMenuSubContent,
+	DropdownMenuSubTrigger,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useRouter } from "next/navigation";
@@ -20,6 +25,7 @@ import {
 	ArrowTurnBackwardIcon,
 	ArrowTurnForwardIcon,
 	FolderLibraryIcon,
+	GlobalSearchIcon,
 	PropertyEditIcon,
 	LicenseDraftIcon,
 } from "@hugeicons/core-free-icons";
@@ -31,7 +37,15 @@ import { ExportButton } from "@/components/editor/export-button";
 import { DEFAULT_LOGO_URL } from "@/lib/site/brand";
 import { useDialogSwitcher } from "@/hooks/use-dialog-switcher";
 import Image from "next/image";
-import { useT } from "@/lib/i18n";
+import {
+	LOCALES,
+	LOCALE_LABELS,
+	useLocale,
+	useSetLocale,
+	useT,
+	type Locale,
+} from "@/lib/i18n";
+import { usePreferencesStore } from "@/stores/preferences-store";
 
 interface MobileHeaderProps {
 	onOpenAssets: () => void;
@@ -45,6 +59,8 @@ export function MobileHeader({
 	const isPlaying = useEditor((e) => e.playback.getIsPlaying());
 	const activeProject = useEditor((e) => e.project.getActive());
 	const projectName = activeProject?.metadata.name || "";
+	const t = useT("common");
+	const tp = useT("editor.panels");
 
 	return (
 		<header className="bg-background flex h-[2.8rem] shrink-0 items-center justify-between gap-1 border-b px-2">
@@ -55,6 +71,7 @@ export function MobileHeader({
 					size="icon"
 					className="size-7"
 					onClick={onOpenAssets}
+					aria-label={tp("assets.header.aria")}
 					data-testid="mobile-assets-button"
 				>
 					<HugeiconsIcon icon={FolderLibraryIcon} className="size-4" />
@@ -64,6 +81,7 @@ export function MobileHeader({
 					size="icon"
 					className="size-7"
 					onClick={onOpenProperties}
+					aria-label={tp("properties.header.title")}
 					data-testid="mobile-properties-button"
 				>
 					<HugeiconsIcon icon={PropertyEditIcon} className="size-4" />
@@ -77,6 +95,7 @@ export function MobileHeader({
 					variant="ghost"
 					size="icon"
 					className="size-7"
+					aria-label={isPlaying ? t("actions.pause") : t("actions.play")}
 					onClick={() => invokeAction("toggle-play")}
 				>
 					<HugeiconsIcon
@@ -88,6 +107,7 @@ export function MobileHeader({
 					variant="ghost"
 					size="icon"
 					className="size-7"
+					aria-label={t("actions.undo")}
 					onClick={() => invokeAction("undo")}
 				>
 					<HugeiconsIcon icon={ArrowTurnBackwardIcon} className="size-4" />
@@ -96,6 +116,7 @@ export function MobileHeader({
 					variant="ghost"
 					size="icon"
 					className="size-7"
+					aria-label={t("actions.redo")}
 					onClick={() => invokeAction("redo")}
 				>
 					<HugeiconsIcon icon={ArrowTurnForwardIcon} className="size-4" />
@@ -103,6 +124,36 @@ export function MobileHeader({
 				<ExportButton />
 			</div>
 		</header>
+	);
+}
+
+function LanguageSubMenu() {
+	const t = useT("common");
+	const locale = useLocale();
+	const setProviderLocale = useSetLocale();
+
+	return (
+		<DropdownMenuSub>
+			<DropdownMenuSubTrigger>
+				<HugeiconsIcon icon={GlobalSearchIcon} className="mr-2 size-4" />
+				{t("language.label")}
+			</DropdownMenuSubTrigger>
+			<DropdownMenuSubContent className="z-100">
+				<DropdownMenuRadioGroup
+					value={locale}
+					onValueChange={(next) => {
+						setProviderLocale(next as Locale);
+						usePreferencesStore.getState().setLocale(next as Locale);
+					}}
+				>
+					{LOCALES.map((code) => (
+						<DropdownMenuRadioItem key={code} value={code}>
+							{LOCALE_LABELS[code]}
+						</DropdownMenuRadioItem>
+					))}
+				</DropdownMenuRadioGroup>
+			</DropdownMenuSubContent>
+		</DropdownMenuSub>
 	);
 }
 
@@ -130,11 +181,12 @@ function ProjectMenu() {
 						variant="ghost"
 						size="icon"
 						className="size-7 rounded-sm p-1"
+						aria-label={t("editor_header.menu")}
 						data-testid="project-menu-trigger"
 					>
 						<Image
 							src={DEFAULT_LOGO_URL}
-							alt="Menu"
+							alt={t("editor_header.menu")}
 							width={28}
 							height={28}
 							className="size-4 rounded-sm"
@@ -156,6 +208,8 @@ function ProjectMenu() {
 					>
 						{t("editor_header.shortcuts")}
 					</DropdownMenuItem>
+					<DropdownMenuSeparator />
+					<LanguageSubMenu />
 					<DropdownMenuSeparator />
 					<DropdownMenuItem
 						onClick={() => dialogs.open("capability")}

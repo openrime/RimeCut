@@ -1,4 +1,5 @@
-import type { PluginParamDefinition } from "@rimecut/api";
+import type { CapabilityLookup, PluginParamDefinition } from "@rimecut/api";
+import { getTrackingCapabilityMenuOptions } from "./capability-method";
 
 export const trackingElementParams: PluginParamDefinition[] = [
 	// ── Marker/Region storage (non-keyframable, serialized as JSON arrays) ──
@@ -23,10 +24,7 @@ export const trackingElementParams: PluginParamDefinition[] = [
 		default: "lk",
 		label: "plugin.tracking.params.model",
 		keyframable: false,
-		options: [
-			{ value: "lk", label: "plugin.tracking.model.lk" },
-			{ value: "yolov8n-track", label: "plugin.tracking.model.yolo" },
-		],
+		options: [],
 	},
 	// ── Tracking settings ──
 	{
@@ -107,3 +105,22 @@ export const trackingElementParams: PluginParamDefinition[] = [
 		keyframable: true,
 	},
 ];
+
+export function buildTrackingElementParams(
+	capabilities?: CapabilityLookup,
+): PluginParamDefinition[] {
+	const menuOptions = capabilities
+		? getTrackingCapabilityMenuOptions(capabilities)
+		: [];
+	return trackingElementParams.map((param) =>
+		param.key === "tracking.model"
+			? {
+					...param,
+					options: menuOptions.map(({ algorithmId, label }) => ({
+						value: algorithmId,
+						label,
+					})),
+				}
+			: param,
+	);
+}

@@ -92,7 +92,8 @@
 				"empty_search": "No sounds found",
 				"loading": "Loading sounds...",
 				"searching": "Searching...",
-				"loading_more": "Loading more sounds..."
+				"loading_more": "Loading more sounds...",
+				"filter_tooltip": "Filter by license"
 			},
 			"api_key": {
 				"required_title": "Freesound API key required",
@@ -126,8 +127,13 @@
 				"downloading_tooltip": "Downloading…",
 				"add_tooltip": "Add to timeline",
 				"save_tooltip": "Save sound",
-				"unsave_tooltip": "Remove from saved"
-			}
+				"unsave_tooltip": "Remove from saved",
+				"play_tooltip": "Play preview",
+				"pause_tooltip": "Pause preview",
+				"play_aria": "Play {name}",
+				"pause_aria": "Pause {name}"
+			},
+			"load_failed": "Failed to load sounds"
 		},
 		"genai": {
 			"header_title": "GenAI · Seedance 2.0",
@@ -207,6 +213,14 @@
 				"reinsert_failed": "Failed to re-insert",
 				"video_added": "\"{name}\" added to timeline at {seconds}s.",
 				"seedance_failed": "Seedance generation failed"
+			},
+			"duration_seconds": "{seconds}s",
+			"status": {
+				"queued": "Queued",
+				"running": "Running",
+				"succeeded": "Succeeded",
+				"failed": "Failed",
+				"cancelled": "Cancelled"
 			}
 		},
 		"text": {
@@ -239,7 +253,10 @@
 			"error_apply": "Failed to apply movement preset",
 			"error_update": "Failed to update movement range",
 			"error_remove": "Failed to remove movement range",
-			"error_easing": "Failed to update movement easing curve"
+			"error_easing": "Failed to update movement easing curve",
+			"badge_fov": "FOV",
+			"badge_pan": "Pan",
+			"badge_tilt": "Tilt"
 		},
 		"stickers": {
 			"search_placeholder": "Search stickers...",
@@ -254,7 +271,11 @@
 			"empty_search": "No stickers found for \"{query}\"",
 			"empty_available": "No stickers available yet.",
 			"empty_category": "No stickers available in {category} yet.",
-			"results_count": "{count} results"
+			"results_count": "{count} results",
+			"section_recent": "Recently used",
+			"clear_recent": "Clear",
+			"see_all": "See all",
+			"add_failed": "Failed to add sticker to timeline"
 		},
 		"effects": {
 			"title": "Effects",
@@ -285,7 +306,9 @@
 			},
 			"empty": "No LUTs found",
 			"add_title": "Add {name} LUT",
-			"delete_custom": "Delete custom LUT"
+			"delete_custom": "Delete custom LUT",
+			"import_failed": "Failed to import LUT",
+			"remove_failed": "Failed to remove LUT"
 		},
 		"transitions": {
 			"title": "Transitions",
@@ -323,7 +346,8 @@
 			"no_captions": "No captions were generated",
 			"no_valid_cues": "No valid subtitle cues were found in the subtitle file",
 			"unexpected_error": "An unexpected error occurred",
-			"import_warning": "Imported {count} subtitle cue(s) and skipped {skipped} malformed cue(s)."
+			"import_warning": "Imported {count} subtitle cue(s) and skipped {skipped} malformed cue(s).",
+			"no_audio_detected": "No audio detected. Add a clip with audio to the timeline first."
 		},
 		"templates": {
 			"title": "Templates",
@@ -344,11 +368,25 @@
 				"social-story": "Social Story",
 				"social-post": "Social Post",
 				"background": "Background",
-				"overlay": "Overlay"
+				"overlay": "Overlay",
+				"end-card": "End Card",
+				"bumper": "Bumper"
 			},
 			"empty_user": "No user templates yet. Save a scene as a template or import one.",
 			"empty": "No templates found",
-			"media_missing": "Template media not found: {media}. Re-link these clips manually."
+			"media_missing": "Template media not found: {media}. Re-link these clips manually.",
+			"badge_my": "My",
+			"badge_user": "User",
+			"more_actions": "Template actions",
+			"back": "Back to templates",
+			"export": "Export",
+			"delete": "Delete",
+			"insert_as_scene": "Insert as Scene",
+			"insert_as_clip": "Insert as Clip",
+			"parameters": "Parameters",
+			"font_name_placeholder": "Font name",
+			"image_url_placeholder": "Image URL",
+			"video_url_placeholder": "Video URL"
 		},
 		"settings": {
 			"tabs": {
@@ -373,7 +411,10 @@
 				},
 				"blur_select": "Select {label} blur",
 				"select": "Select background {background}",
-				"custom_color": "Pick a custom background color"
+				"custom_color": "Pick a custom background color",
+				"blur_light": "Light",
+				"blur_medium": "Medium",
+				"blur_heavy": "Heavy"
 			},
 			"codecs": {
 				"description": "Backend selection is explicit. If the requested backend is unavailable, the operation stops and reports the terminal error below; it never starts the other backend automatically.",
@@ -395,6 +436,9 @@
 				"retry": "Retry",
 				"fallback_count": "Automatic fallback count: {count}",
 				"save_diagnostics": "Save sanitized diagnostics",
+				"operation_decode": "Decode",
+				"operation_encode": "Encode",
+				"selected_none": "none",
 				"prores_web_locked_title": "Cannot switch decode to Native",
 				"prores_web_locked_description": "Project assets contain ProRes video, which Native decoding does not support on this platform. Keeping WebCodecs active.",
 				"prores_native_locked_title": "Cannot switch decode to WebCodecs",
@@ -480,6 +524,17 @@
 			"error_host_required": "Enter a server host or URL",
 			"error_invalid_port": "Port must be between 1 and 65535",
 			"error_streaming_unsupported": "Streaming playlists and protocols are not supported"
+		},
+		"common": {
+			"add_or_drag_tooltip": "Add to timeline or drag to position",
+			"add_to_timeline": "Add to timeline"
+		},
+		"upload": {
+			"uploading": "{count, plural, one {Uploading media asset...} other {Uploading # media assets...}}",
+			"uploaded_named": "{label} has been uploaded",
+			"uploaded_count": "{count, plural, one {# media asset has been uploaded} other {# media assets have been uploaded}}",
+			"uploaded_none": "No media assets were uploaded",
+			"failed": "{count, plural, one {Failed to upload media asset} other {Failed to upload media assets}}"
 		}
 	},
 	"properties": {
@@ -510,6 +565,13 @@
 				"text": "Text",
 				"freeform": "Freeform",
 				"pixelmask": "AI Cutout"
+			},
+			"errors": {
+				"capture_failed": "Preview capture failed",
+				"preview_changed": "Preview changed. Please select the subject again.",
+				"read_frame_failed": "Unable to read the preview frame",
+				"element_removed": "The selected element was removed",
+				"generation_failed": "Cutout generation failed"
 			}
 		},
 		"speed": {
@@ -530,7 +592,90 @@
 			"template": "Template",
 			"data": "Data",
 			"motion": "Motion attitude"
-		}
+		},
+		"header": {
+			"title": "Properties"
+		},
+		"multi_selected": "{count, plural, one {# element selected} other {# elements selected}}",
+		"empty": {
+			"title": "It's empty here",
+			"description": "Click an element on the timeline to edit its properties"
+		},
+		"template": {
+			"scene_title": "Template Scene",
+			"scene_description": "Customize template parameters and media",
+			"parameters": "Template Parameters",
+			"editable_text": "Editable Text",
+			"clip_description": "Customize text and media in this template clip",
+			"text": "Text",
+			"media": "Media",
+			"replaced": "(replaced)",
+			"replace_media": "Replace Media",
+			"select_asset": "Select asset...",
+			"no_assets": "No assets available. Add media first.",
+			"start_offset": "Start offset",
+			"duration_too_short": "Media duration ({actual}) is shorter than required ({required}). Please select a longer clip."
+		},
+		"transition": {
+			"title": "Transition",
+			"type": "Type",
+			"type_aria": "Transition type",
+			"duration": "Duration",
+			"duration_aria": "Transition duration (seconds)",
+			"seconds_unit": "sec",
+			"parameters": "Parameters",
+			"remove": "Remove Transition",
+			"remove_aria": "Remove transition"
+		},
+		"effects": {
+			"standalone_title": "Effect",
+			"no_luts": "No LUTs applied",
+			"no_effects": "No effects",
+			"empty_hint": "Add effects to this layer from the Assets panel.",
+			"open_panel": "Open panel",
+			"toggle_effect": "Toggle {name}",
+			"remove_effect": "Remove {name}"
+		},
+		"graphic": {
+			"stroke": "Stroke",
+			"add_stroke": "Add stroke",
+			"remove_stroke": "Remove stroke"
+		},
+		"text_animation": {
+			"presets": "Presets",
+			"none": "None",
+			"entrance": "Entrance",
+			"exit": "Exit",
+			"type": "Type",
+			"unit": "Unit",
+			"duration": "Duration",
+			"stagger": "Stagger",
+			"unit_character": "Character",
+			"unit_word": "Word",
+			"unit_line": "Line"
+		},
+		"media": {
+			"replaced_toast": "Media replaced",
+			"replace_failed_toast": "Failed to replace media",
+			"replacing": "Replacing...",
+			"replace": "Replace",
+			"type": {
+				"video": "Video",
+				"image": "Image",
+				"audio": "Audio"
+			},
+			"replace_media": "Replace Media",
+			"select_asset": "Select asset...",
+			"no_assets": "No assets available. Add media first.",
+			"start_offset": "Start offset",
+			"duration_too_short": "Media duration ({actual}) is shorter than required ({required}). Please select a longer clip."
+		},
+		"gauge": {
+			"unit_metric": "Metric",
+			"unit_imperial": "Imperial"
+		},
+		"param_file_custom": "Custom file",
+		"param_file_browse": "Browse"
 	},
 	"gauge": {
 		"slot": {
@@ -653,6 +798,98 @@
 			"selected-keyframe-has-no-next-segment": "Select a keyframe that has an outgoing segment.",
 			"selected-segment-is-hold": "Hold segments have a fixed value; easing has no effect here.",
 			"selected-segment-is-flat": "Cannot edit a segment where both keyframes are at the same time."
+		},
+		"aria_label": "Timeline",
+		"context_menu": {
+			"paste_elements": "Paste elements",
+			"browse_templates": "Browse Templates",
+			"delete_track": "Delete track"
+		},
+		"element_menu": {
+			"split": "Split",
+			"copy": "Copy",
+			"duplicate": "Duplicate",
+			"mute": "Mute",
+			"unmute": "Unmute",
+			"show": "Show",
+			"hide": "Hide",
+			"expand_keyframes": "Expand keyframes",
+			"collapse_keyframes": "Collapse keyframes",
+			"reveal_media": "Reveal media",
+			"replace_media": "Replace media",
+			"delete_many": "Delete {count} elements",
+			"delete_text": "Delete text",
+			"delete_clip": "Delete clip"
+		},
+		"element": {
+			"resize_left": "Left resize handle",
+			"resize_right": "Right resize handle",
+			"scene_badge": "Scene"
+		},
+		"property_labels": {
+			"transform_position_x": "Position X",
+			"transform_position_y": "Position Y",
+			"transform_scale_x": "Scale X",
+			"transform_scale_y": "Scale Y",
+			"transform_rotate": "Rotation",
+			"opacity": "Opacity",
+			"volume": "Volume",
+			"color": "Color",
+			"retime_speed": "Speed",
+			"background_color": "BG Color",
+			"background_padding_x": "BG Pad X",
+			"background_padding_y": "BG Pad Y",
+			"background_offset_x": "BG Offset X",
+			"background_offset_y": "BG Offset Y",
+			"background_corner_radius": "Corner Radius",
+			"mask_point": "Mask point {pointId} {component}",
+			"mask_param": "Mask {param}",
+			"mask_centerX": "Mask Position X",
+			"mask_centerY": "Mask Position Y",
+			"mask_width": "Mask Width",
+			"mask_height": "Mask Height",
+			"mask_rotation": "Mask Rotation",
+			"mask_scale": "Mask Scale",
+			"mask_feather": "Mask Feather",
+			"mask_strokeWidth": "Mask Stroke width",
+			"mask_fontSize": "Mask Font size",
+			"mask_letterSpacing": "Mask Letter spacing",
+			"mask_lineHeight": "Mask Line height"
+		},
+		"no_scene": "No Scene",
+		"zoom_slider": "Timeline zoom",
+		"select_track": "Select {name} track",
+		"ruler_aria": "Timeline ruler",
+		"playhead_aria": "Timeline playhead",
+		"drag_playhead": "Drag playhead",
+		"transition_aria": "Transition {type}",
+		"resize_transition_duration": "Resize transition duration",
+		"adjust_clip_volume": "Drag to adjust clip volume",
+		"movement": {
+			"range_aria": "Movement range: {label}, duration {duration} seconds",
+			"select_range_aria": "Select movement range: {label}",
+			"actions_aria": "Movement actions"
+		},
+		"bookmarks": {
+			"ruler_aria": "Timeline ruler",
+			"bookmark_at": "Bookmark at {time}s",
+			"note": "Note",
+			"note_placeholder": "Add a note...",
+			"color": "Color",
+			"duration": "Duration",
+			"delete": "Delete",
+			"delete_aria": "Delete bookmark"
+		},
+		"graph_editor": {
+			"presets": "Presets",
+			"saved": "Saved",
+			"save": "Save",
+			"component_value": "Value",
+			"component_curve": "Curve",
+			"edit_graph": "Edit graph",
+			"edit_graph_many": "Edit graph for {count} properties",
+			"preset_preview_title": "Curve preset preview",
+			"bezier_editor_title": "Bezier curve editor"
 		}
 	},
 	"agent": {
@@ -691,7 +928,10 @@
 			"provider_placeholder": "https://api.openai.com/v1",
 			"model_placeholder": "gpt-4.1",
 			"show_api_key": "Show API key",
-			"hide_api_key": "Hide API key"
+			"hide_api_key": "Hide API key",
+			"provider_local": "Local",
+			"provider_custom": "Custom",
+			"role_override_toggle": "Enable custom configuration for {role}"
 		},
 		"roles": {
 			"general": {
@@ -736,6 +976,46 @@
 			"hint": "The last run was interrupted. Resume it to complete the turn.",
 			"resume": "Resume run",
 			"discard": "Discard & start fresh"
+		}
+	},
+	"preview": {
+		"toolbar": {
+			"scope_monitor": "Scope monitor",
+			"fullscreen": "Full screen",
+			"fit": "Fit",
+			"zoom": "Preview zoom",
+			"play_pause": "Play/Pause",
+			"play": "Play",
+			"pause": "Pause"
+		},
+		"context_menu": {
+			"fit_to_screen": "Fit to screen",
+			"fullscreen": "Full screen",
+			"save_snapshot": "Save snapshot",
+			"copy_snapshot": "Copy snapshot",
+			"show_bookmark_notes": "Show bookmark notes",
+			"show_stitch_telemetry": "Show stitch telemetry",
+			"debug_line_comparison": "Debug · Line comparison",
+			"copy_snapshot_failed": "Failed to copy snapshot",
+			"save_snapshot_failed": "Failed to save snapshot",
+			"try_again": "Please try again"
+		},
+		"scopes": {
+			"rgb_parade": "RGB Parade",
+			"rgb_overlay": "RGB Overlay",
+			"vectorscope": "Vectorscope",
+			"canvas_aria": "{kind} scope"
+		},
+		"guides": {
+			"title": "Guides"
+		},
+		"edit_text": "Edit text",
+		"ema_telemetry": {
+			"center": "EMA center",
+			"edge": "edge",
+			"activity": "activity",
+			"off": "EMA off",
+			"unknown": "Unknown"
 		}
 	}
 }

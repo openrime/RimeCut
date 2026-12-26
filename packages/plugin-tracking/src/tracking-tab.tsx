@@ -155,16 +155,23 @@ function TrackingSliderField({
 function MarkerItem({
 	marker,
 	selected,
+	lockLabel,
+	unlockLabel,
+	deleteLabel,
 	onSelect,
 	onToggleLock,
 	onDelete,
 }: {
 	marker: TrackingMarker;
 	selected: boolean;
+	lockLabel: string;
+	unlockLabel: string;
+	deleteLabel: string;
 	onSelect: () => void;
 	onToggleLock: () => void;
 	onDelete: () => void;
 }) {
+	const toggleLockLabel = marker.locked ? unlockLabel : lockLabel;
 	return (
 		// biome-ignore lint/a11y/useSemanticElements: nested lock/delete buttons require a non-button container.
 		<div
@@ -184,6 +191,8 @@ function MarkerItem({
 			<button
 				type="button"
 				className="p-0.5 hover:bg-accent rounded"
+				aria-label={toggleLockLabel}
+				title={toggleLockLabel}
 				onClick={(event) => {
 					event.stopPropagation();
 					onToggleLock();
@@ -194,6 +203,8 @@ function MarkerItem({
 			<button
 				type="button"
 				className="p-0.5 hover:bg-destructive/20 hover:text-destructive rounded"
+				aria-label={deleteLabel}
+				title={deleteLabel}
 				onClick={(event) => {
 					event.stopPropagation();
 					onDelete();
@@ -208,17 +219,24 @@ function MarkerItem({
 function RegionItem({
 	region,
 	selected,
+	lockLabel,
+	unlockLabel,
+	deleteLabel,
 	onSelect,
 	onToggleLock,
 	onDelete,
 }: {
 	region: TrackingRegion;
 	selected: boolean;
+	lockLabel: string;
+	unlockLabel: string;
+	deleteLabel: string;
 	onSelect: () => void;
 	onToggleLock: () => void;
 	onDelete: () => void;
 }) {
 	const { bbox } = region;
+	const toggleLockLabel = region.locked ? unlockLabel : lockLabel;
 	return (
 		// biome-ignore lint/a11y/useSemanticElements: nested lock/delete buttons require a non-button container.
 		<div
@@ -241,6 +259,8 @@ function RegionItem({
 			<button
 				type="button"
 				className="p-0.5 hover:bg-accent rounded"
+				aria-label={toggleLockLabel}
+				title={toggleLockLabel}
 				onClick={(event) => {
 					event.stopPropagation();
 					onToggleLock();
@@ -251,6 +271,8 @@ function RegionItem({
 			<button
 				type="button"
 				className="p-0.5 hover:bg-destructive/20 hover:text-destructive rounded"
+				aria-label={deleteLabel}
+				title={deleteLabel}
 				onClick={(event) => {
 					event.stopPropagation();
 					onDelete();
@@ -290,12 +312,13 @@ function TrackingTabContent({
 	const markers = getMarkers(element);
 	const regions = getRegions(element);
 	const currentModel = getString(element, "tracking.model", "lk");
-	const isRegionModel =
-		currentModel === "yolov8n-track" ||
-		providerMenuOptions.some(
-			(option) =>
-				option.algorithmId === currentModel && option.targetKind === "region",
-		);
+	const isRegionModel = providerMenuOptions.some(
+		(option) =>
+			option.algorithmId === currentModel && option.targetKind === "region",
+	);
+	const lockLabel = t("plugin.tracking.action.lock");
+	const unlockLabel = t("plugin.tracking.action.unlock");
+	const deleteLabel = t("plugin.tracking.action.delete");
 
 	const updateParams = (patch: Record<string, unknown>) => {
 		editor.timeline.updateElements({
@@ -426,6 +449,9 @@ function TrackingTabContent({
 									key={m.id}
 									marker={m}
 									selected={selectedId === m.id}
+									lockLabel={lockLabel}
+									unlockLabel={unlockLabel}
+									deleteLabel={deleteLabel}
 									onSelect={() => setSelectedId(m.id)}
 									onToggleLock={() => toggleMarkerLock(m.id)}
 									onDelete={() => deleteMarker(m.id)}
@@ -437,6 +463,9 @@ function TrackingTabContent({
 									key={r.id}
 									region={r}
 									selected={selectedId === r.id}
+									lockLabel={lockLabel}
+									unlockLabel={unlockLabel}
+									deleteLabel={deleteLabel}
 									onSelect={() => setSelectedId(r.id)}
 									onToggleLock={() => toggleRegionLock(r.id)}
 									onDelete={() => deleteRegion(r.id)}

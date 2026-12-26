@@ -6,7 +6,16 @@ import {
 	getPanoramaRuntimeTelemetrySnapshot,
 } from "@rimecut/panorama-contract";
 import { createWorkerHeadlessEngine } from "@/lib/headless/worker-adapter";
+import { I18nProvider, loadBundle } from "@/lib/i18n";
 import { StaticEmaTelemetryOverlay } from "./static-ema-telemetry-overlay";
+
+const EMA_TELEMETRY_FALLBACK_BUNDLE = {
+	"editor.panels.preview.ema_telemetry.center": "EMA center",
+	"editor.panels.preview.ema_telemetry.edge": "edge",
+	"editor.panels.preview.ema_telemetry.activity": "activity",
+	"editor.panels.preview.ema_telemetry.off": "EMA off",
+	"editor.panels.preview.ema_telemetry.unknown": "Unknown",
+};
 
 afterEach(() => clearPanoramaRuntimeTelemetry());
 
@@ -55,19 +64,25 @@ test("renders Worker runtime telemetry as center and edge EMA values", async () 
 		data: { kind: "panorama-runtime-telemetry", telemetry },
 	} as MessageEvent);
 
+	const enBundle = {
+		...EMA_TELEMETRY_FALLBACK_BUNDLE,
+		...(await loadBundle("en", "editor.panels")),
+	};
 	const html = renderToStaticMarkup(
-		<StaticEmaTelemetryOverlay
-			previewSessionId="preview-attachment"
-			frames={[
-				{
-					previewSessionId: "preview-attachment",
-					surfaceId: "preview",
-					frameIndex: 42,
-					instanceKey: "scene:clip",
-					sourcePtsUs: 1_400_000,
-				},
-			]}
-		/>,
+		<I18nProvider initialLocale="en" initialBundles={{ en: enBundle }}>
+			<StaticEmaTelemetryOverlay
+				previewSessionId="preview-attachment"
+				frames={[
+					{
+						previewSessionId: "preview-attachment",
+						surfaceId: "preview",
+						frameIndex: 42,
+						instanceKey: "scene:clip",
+						sourcePtsUs: 1_400_000,
+					},
+				]}
+			/>
+		</I18nProvider>,
 	);
 	expect(html).toContain("EMA center 0.052");
 	expect(html).toContain("edge 0.046");

@@ -1,4 +1,5 @@
 import { useEditor } from "@/hooks/use-editor";
+import { useT } from "@/lib/i18n";
 import { Switch } from "@/components/ui/switch";
 import {
 	Select,
@@ -60,10 +61,10 @@ const EXIT_TYPES: { value: TextAnimationExitType; label: string }[] = [
 	{ value: "slide-down", label: "Slide Down" },
 ];
 
-const UNIT_OPTIONS: { value: TextAnimationUnit; label: string }[] = [
-	{ value: "character", label: "Character" },
-	{ value: "word", label: "Word" },
-	{ value: "line", label: "Line" },
+const UNIT_OPTIONS: { value: TextAnimationUnit; labelKey: string }[] = [
+	{ value: "character", labelKey: "properties.text_animation.unit_character" },
+	{ value: "word", labelKey: "properties.text_animation.unit_word" },
+	{ value: "line", labelKey: "properties.text_animation.unit_line" },
 ];
 
 const TICKS_TO_MS = 1000 / 120000;
@@ -84,6 +85,7 @@ export function TextAnimationTab({
 	element: TextElement;
 	trackId: string;
 }) {
+	const t = useT("editor.panels");
 	const editor = useEditor();
 	const config = element.textAnimation;
 	const hasEntrance = !!config?.entrance;
@@ -127,7 +129,7 @@ export function TextAnimationTab({
 			{/* Presets */}
 			<Section collapsible sectionKey={`${element.id}:text-anim-presets`}>
 				<SectionHeader>
-					<SectionTitle>Presets</SectionTitle>
+					<SectionTitle>{t("properties.text_animation.presets")}</SectionTitle>
 				</SectionHeader>
 				<SectionContent>
 					<div className="grid grid-cols-3 gap-1.5">
@@ -140,7 +142,7 @@ export function TextAnimationTab({
 							}`}
 							onClick={() => updateConfig(undefined)}
 						>
-							None
+							{t("properties.text_animation.none")}
 						</button>
 						{TEXT_ANIMATION_PRESETS.map((preset) => (
 							<button
@@ -164,7 +166,7 @@ export function TextAnimationTab({
 			{/* Entrance */}
 			<Section collapsible sectionKey={`${element.id}:text-anim-entrance`}>
 				<SectionHeader>
-					<SectionTitle>Entrance</SectionTitle>
+					<SectionTitle>{t("properties.text_animation.entrance")}</SectionTitle>
 					<Switch
 						checked={hasEntrance}
 						onCheckedChange={(checked) => {
@@ -184,7 +186,7 @@ export function TextAnimationTab({
 				{hasEntrance && config?.entrance && (
 					<SectionContent>
 						<SectionFields>
-							<SectionField label="Type">
+							<SectionField label={t("properties.text_animation.type")}>
 								<Select
 									value={config.entrance.type}
 									onValueChange={(v) =>
@@ -197,15 +199,15 @@ export function TextAnimationTab({
 										<SelectValue />
 									</SelectTrigger>
 									<SelectContent>
-										{ENTRANCE_TYPES.map((t) => (
-											<SelectItem key={t.value} value={t.value}>
-												{t.label}
+										{ENTRANCE_TYPES.map((item) => (
+											<SelectItem key={item.value} value={item.value}>
+												{item.label}
 											</SelectItem>
 										))}
 									</SelectContent>
 								</Select>
 							</SectionField>
-							<SectionField label="Unit">
+							<SectionField label={t("properties.text_animation.unit")}>
 								<Select
 									value={config.entrance.unit}
 									onValueChange={(v) =>
@@ -220,13 +222,13 @@ export function TextAnimationTab({
 									<SelectContent>
 										{UNIT_OPTIONS.map((u) => (
 											<SelectItem key={u.value} value={u.value}>
-												{u.label}
+												{t(u.labelKey)}
 											</SelectItem>
 										))}
 									</SelectContent>
 								</Select>
 							</SectionField>
-							<SectionField label="Duration">
+							<SectionField label={t("properties.text_animation.duration")}>
 								<NumberField
 									value={String(ticksToMs(config.entrance.duration))}
 									suffix="ms"
@@ -238,7 +240,7 @@ export function TextAnimationTab({
 									}}
 								/>
 							</SectionField>
-							<SectionField label="Stagger">
+							<SectionField label={t("properties.text_animation.stagger")}>
 								<NumberField
 									value={String(ticksToMs(config.entrance.stagger))}
 									suffix="ms"
@@ -258,7 +260,7 @@ export function TextAnimationTab({
 			{/* Exit */}
 			<Section collapsible sectionKey={`${element.id}:text-anim-exit`}>
 				<SectionHeader>
-					<SectionTitle>Exit</SectionTitle>
+					<SectionTitle>{t("properties.text_animation.exit")}</SectionTitle>
 					<Switch
 						checked={hasExit}
 						onCheckedChange={(checked) => {
@@ -278,7 +280,7 @@ export function TextAnimationTab({
 				{hasExit && config?.exit && (
 					<SectionContent>
 						<SectionFields>
-							<SectionField label="Type">
+							<SectionField label={t("properties.text_animation.type")}>
 								<Select
 									value={config.exit.type}
 									onValueChange={(v) =>
@@ -291,15 +293,15 @@ export function TextAnimationTab({
 										<SelectValue />
 									</SelectTrigger>
 									<SelectContent>
-										{EXIT_TYPES.map((t) => (
-											<SelectItem key={t.value} value={t.value}>
-												{t.label}
+										{EXIT_TYPES.map((item) => (
+											<SelectItem key={item.value} value={item.value}>
+												{item.label}
 											</SelectItem>
 										))}
 									</SelectContent>
 								</Select>
 							</SectionField>
-							<SectionField label="Unit">
+							<SectionField label={t("properties.text_animation.unit")}>
 								<Select
 									value={config.exit.unit}
 									onValueChange={(v) =>
@@ -314,13 +316,13 @@ export function TextAnimationTab({
 									<SelectContent>
 										{UNIT_OPTIONS.map((u) => (
 											<SelectItem key={u.value} value={u.value}>
-												{u.label}
+												{t(u.labelKey)}
 											</SelectItem>
 										))}
 									</SelectContent>
 								</Select>
 							</SectionField>
-							<SectionField label="Duration">
+							<SectionField label={t("properties.text_animation.duration")}>
 								<NumberField
 									value={String(ticksToMs(config.exit.duration))}
 									suffix="ms"
@@ -332,7 +334,7 @@ export function TextAnimationTab({
 									}}
 								/>
 							</SectionField>
-							<SectionField label="Stagger">
+							<SectionField label={t("properties.text_animation.stagger")}>
 								<NumberField
 									value={String(ticksToMs(config.exit.stagger))}
 									suffix="ms"

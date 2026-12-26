@@ -2,6 +2,7 @@
 
 import { useDownloadTracker } from "@/stores/download-tracker";
 import { Spinner } from "@/components/ui/spinner";
+import { useT } from "@/lib/i18n";
 
 /**
  * Left half of the editor status bar: live "downloading …" chip for any
@@ -13,12 +14,15 @@ import { Spinner } from "@/components/ui/spinner";
  */
 export function DownloadIndicator() {
 	const downloads = useDownloadTracker((s) => s.downloads);
+	const t = useT("editor");
 
 	if (downloads.length === 0) return null;
 
 	const [first, ...rest] = downloads;
 	const suffix =
-		rest.length > 0 ? ` (+${rest.length} more)` : "";
+		rest.length > 0
+			? ` ${t("status_bar.download.more", { count: rest.length })}`
+			: "";
 
 	return (
 		<div
@@ -30,7 +34,7 @@ export function DownloadIndicator() {
 		>
 			<Spinner className="size-3 shrink-0" />
 			<span className="truncate" title={first.label}>
-				Downloading: {first.label}
+				{t("status_bar.download.active", { label: first.label })}
 				{suffix}
 			</span>
 		</div>

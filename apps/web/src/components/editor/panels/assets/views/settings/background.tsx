@@ -43,10 +43,12 @@ const BlurPreview = memo(
 		isSelected,
 		onSelect,
 	}: {
-		blur: { label: string; value: number };
+		blur: { label: string; labelKey: string; value: number };
 		isSelected: boolean;
 		onSelect: () => void;
 	}) => {
+		const t = useT("editor.panels");
+		const label = t(blur.labelKey);
 		const canvasRef = useRef<HTMLCanvasElement>(null);
 
 		useEffect(() => {
@@ -75,7 +77,7 @@ const BlurPreview = memo(
 				)}
 				onClick={onSelect}
 				type="button"
-				aria-label={`Select ${blur.label} blur`}
+				aria-label={t("assets.settings.background.blur_select", { label })}
 			>
 				<canvas
 					ref={canvasRef}
@@ -83,7 +85,7 @@ const BlurPreview = memo(
 				/>
 				<div className="absolute right-1 bottom-1 left-1 text-center">
 					<span className="rounded bg-black/50 px-1 text-xs text-white">
-						{blur.label}
+						{label}
 					</span>
 				</div>
 			</button>
@@ -107,6 +109,7 @@ const BackgroundPreviews = memo(
 		onSelect: (bg: string) => void;
 		useBackgroundColor?: boolean;
 	}) => {
+		const t = useT("editor.panels");
 		return useMemo(
 			() =>
 				backgrounds.map((bg) => (
@@ -130,7 +133,9 @@ const BackgroundPreviews = memo(
 						}
 						onClick={() => onSelect(bg)}
 						type="button"
-						aria-label={`Select background ${bg}`}
+						aria-label={t("assets.settings.background.select", {
+							background: bg,
+						})}
 					/>
 				)),
 			[
@@ -138,6 +143,7 @@ const BackgroundPreviews = memo(
 				isColorBackground,
 				currentBackgroundColor,
 				onSelect,
+				t,
 				useBackgroundColor,
 			],
 		);
@@ -161,6 +167,7 @@ function CustomColorPreview({
 	onInteractionStart: () => unknown;
 	onCancel: () => void;
 }) {
+	const t = useT("editor.panels");
 	const cancelTimerRef = useRef<number | null>(null);
 
 	useEffect(() => {
@@ -194,7 +201,7 @@ function CustomColorPreview({
 						isSelected && "border-primary border-2",
 					)}
 					type="button"
-					aria-label="Pick a custom background color"
+					aria-label={t("assets.settings.background.custom_color")}
 				>
 					<span
 						className="absolute inset-0"

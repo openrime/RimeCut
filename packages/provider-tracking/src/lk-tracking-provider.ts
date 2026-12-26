@@ -14,7 +14,7 @@ export class LkTrackerProvider implements TrackerProvider {
 	readonly menuOptions = [
 		{
 			algorithmId: "lk",
-			label: "plugin.tracking.model.lk_short",
+			label: "provider.tracking.model.lk_short",
 			targetKind: "point" as const,
 		},
 	] as const;

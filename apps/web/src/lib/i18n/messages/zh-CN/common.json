@@ -29,7 +29,11 @@
 		"retry": "重试",
 		"close": "关闭",
 		"delete": "删除",
-		"rename": "重命名"
+		"rename": "重命名",
+		"play": "播放",
+		"pause": "暂停",
+		"undo": "撤销",
+		"redo": "重做"
 	},
 	"language": {
 		"label": "语言",
@@ -61,10 +65,55 @@
 		"exit_project": "退出项目",
 		"shortcuts": "快捷键",
 		"capability": "能力检测",
-		"acknowledgement": "开源致谢"
+		"acknowledgement": "开源致谢",
+		"menu": "菜单"
 	},
 	"errors": {
 		"runtime_error_title": "运行时错误",
 		"no_stack": "（无堆栈信息）"
+	},
+	"theme": {
+		"dark": "深色",
+		"light": "浅色"
+	},
+	"ui": {
+		"font_picker": {
+			"tabs": {
+				"all": "全部字体",
+				"my_fonts": "我的字体",
+				"favorites": "收藏"
+			},
+			"select_placeholder": "选择字体",
+			"search_all": "搜索全部字体…",
+			"search_my_fonts": "搜索我的字体…",
+			"search_favorites": "搜索收藏字体…",
+			"loading": "正在加载字体…",
+			"load_failed": "加载字体预览失败。",
+			"empty": "未找到字体。"
+		},
+		"color_picker": {
+			"open": "打开取色器",
+			"select_mode": "选择模式",
+			"mode_custom": "自定义",
+			"mode_saved": "已保存",
+			"eyedropper": "从屏幕取色",
+			"saturation_brightness": "饱和度与明度",
+			"hue": "色相",
+			"opacity": "不透明度",
+			"format": "颜色格式",
+			"value": "颜色值"
+		},
+		"angle_wheel": {
+			"subtract_turn": "减少一圈（−{degrees}°）",
+			"angle": "角度",
+			"add_turn": "增加一圈（+{degrees}°）"
+		},
+		"number_field": {
+			"scrub": "拖动以调整数值",
+			"reset": "恢复默认值"
+		},
+		"timecode": {
+			"click_to_edit": "点击编辑时间码"
+		}
 	}
 }

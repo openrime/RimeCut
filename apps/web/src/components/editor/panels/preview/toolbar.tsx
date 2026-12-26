@@ -33,12 +33,14 @@ import {
 	TooltipTrigger,
 	TooltipContent,
 } from "@/components/ui/tooltip";
+import { useT } from "@/lib/i18n";
 
 export function PreviewToolbar({
 	onToggleFullscreen,
 }: {
 	onToggleFullscreen: () => void;
 }) {
+	const t = useT("editor.panels");
 	const activeGuide = usePreviewStore((state) => state.activeGuide);
 	const activeGuideDefinition = getGuideById(activeGuide);
 	const scopePanelVisible = usePreviewStore((s) => s.scopePanelVisible);
@@ -72,16 +74,26 @@ export function PreviewToolbar({
 							variant={scopePanelVisible ? "secondary" : "text"}
 							size="icon"
 							onClick={toggleScopePanel}
+							aria-label={t("preview.toolbar.scope_monitor")}
 							aria-pressed={scopePanelVisible}
 						>
 							<HugeiconsIcon icon={AudioWaveIcon} />
 						</Button>
 					</TooltipTrigger>
-					<TooltipContent>Scope monitor</TooltipContent>
+					<TooltipContent>{t("preview.toolbar.scope_monitor")}</TooltipContent>
 				</Tooltip>
-				<Button variant="text" onClick={onToggleFullscreen}>
-					<HugeiconsIcon icon={FullScreenIcon} />
-				</Button>
+				<Tooltip>
+					<TooltipTrigger asChild>
+						<Button
+							variant="text"
+							onClick={onToggleFullscreen}
+							aria-label={t("preview.toolbar.fullscreen")}
+						>
+							<HugeiconsIcon icon={FullScreenIcon} />
+						</Button>
+					</TooltipTrigger>
+					<TooltipContent>{t("preview.toolbar.fullscreen")}</TooltipContent>
+				</Tooltip>
 			</div>
 		</div>
 	);
@@ -127,10 +139,11 @@ function TimecodeDisplay() {
 }
 
 function ZoomSelect() {
+	const t = useT("editor.panels");
 	const { isAtFit, zoomPercent, fitToScreen, setViewportPercent } =
 		usePreviewViewport();
 
-	const displayLabel = isAtFit ? "Fit" : `${zoomPercent}%`;
+	const displayLabel = isAtFit ? t("preview.toolbar.fit") : `${zoomPercent}%`;
 
 	const onValueChange = (value: string) => {
 		if (value === "fit") {
@@ -145,9 +158,14 @@ function ZoomSelect() {
 			value={isAtFit ? "fit" : String(zoomPercent)}
 			onValueChange={onValueChange}
 		>
-			<SelectTrigger className="tabular-nums">{displayLabel}</SelectTrigger>
+			<SelectTrigger
+				className="tabular-nums"
+				aria-label={t("preview.toolbar.zoom")}
+			>
+				{displayLabel}
+			</SelectTrigger>
 			<SelectContent>
-				<SelectItem value="fit">Fit</SelectItem>
+				<SelectItem value="fit">{t("preview.toolbar.fit")}</SelectItem>
 				<SelectSeparator />
 				{PREVIEW_ZOOM_PRESETS.map((preset) => (
 					<SelectItem key={preset} value={String(preset)}>
@@ -160,12 +178,14 @@ function ZoomSelect() {
 }
 
 function PlayPauseButton() {
+	const t = useT("editor.panels");
 	const isPlaying = useEditor((e) => e.playback.getIsPlaying());
 	const { shortcuts } = useKeyboardShortcutsHelp();
 	const shortcut = shortcuts.find((s) => s.action === "toggle-play");
+	const baseTooltip = t("preview.toolbar.play_pause");
 	const tooltipText = shortcut
-		? `Play/Pause (${shortcut.keys.join(" or ")})`
-		: "Play/Pause";
+		? `${baseTooltip} (${shortcut.keys.join(` ${t("timeline.shortcut_or")} `)})`
+		: baseTooltip;
 
 	return (
 		<Tooltip delayDuration={200}>
@@ -174,6 +194,9 @@ function PlayPauseButton() {
 					data-testid="preview-play-pause"
 					variant="text"
 					size="icon"
+					aria-label={
+						isPlaying ? t("preview.toolbar.pause") : t("preview.toolbar.play")
+					}
 					onClick={() => invokeAction("toggle-play")}
 				>
 					<HugeiconsIcon icon={isPlaying ? PauseIcon : PlayIcon} />

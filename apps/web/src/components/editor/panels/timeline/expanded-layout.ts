@@ -6,11 +6,17 @@ import {
 	parseMaskParamPath,
 	parseMaskPointParamKey,
 } from "@/lib/animation/mask-param-channel";
+import { getT } from "@/lib/i18n";
 import { KEYFRAME_LANE_HEIGHT_PX } from "./layout";
 
 export interface ExpandedRow {
 	propertyPath: AnimationPath;
 	label: string;
+}
+
+export interface PropertyLabelTranslators {
+	tPanels?: (key: string, values?: Record<string, unknown>) => string;
+	tParams?: (key: string, values?: Record<string, unknown>) => string;
 }
 
 interface PropertyGroupDefinition {
@@ -32,49 +38,151 @@ const PROPERTY_GROUPS: PropertyGroupDefinition[] = [
 	{ matchesPath: (path) => getKeyframableParamKeys().has(path) },
 ];
 
-const PROPERTY_LABELS: Partial<Record<string, string>> = {
-	"transform.positionX": "Position X",
-	"transform.positionY": "Position Y",
-	"transform.scaleX": "Scale X",
-	"transform.scaleY": "Scale Y",
-	"transform.rotate": "Rotation",
-	opacity: "Opacity",
-	volume: "Volume",
-	color: "Color",
-	"retime.speed": "Speed",
-	"background.color": "BG Color",
-	"background.paddingX": "BG Pad X",
-	"background.paddingY": "BG Pad Y",
-	"background.offsetX": "BG Offset X",
-	"background.offsetY": "BG Offset Y",
-	"background.cornerRadius": "Corner Radius",
+const PROPERTY_LABELS: Partial<
+	Record<string, { key: string; fallback: string }>
+> = {
+	"transform.positionX": {
+		key: "timeline.property_labels.transform_position_x",
+		fallback: "Position X",
+	},
+	"transform.positionY": {
+		key: "timeline.property_labels.transform_position_y",
+		fallback: "Position Y",
+	},
+	"transform.scaleX": {
+		key: "timeline.property_labels.transform_scale_x",
+		fallback: "Scale X",
+	},
+	"transform.scaleY": {
+		key: "timeline.property_labels.transform_scale_y",
+		fallback: "Scale Y",
+	},
+	"transform.rotate": {
+		key: "timeline.property_labels.transform_rotate",
+		fallback: "Rotation",
+	},
+	opacity: {
+		key: "timeline.property_labels.opacity",
+		fallback: "Opacity",
+	},
+	volume: {
+		key: "timeline.property_labels.volume",
+		fallback: "Volume",
+	},
+	color: {
+		key: "timeline.property_labels.color",
+		fallback: "Color",
+	},
+	"retime.speed": {
+		key: "timeline.property_labels.retime_speed",
+		fallback: "Speed",
+	},
+	"background.color": {
+		key: "timeline.property_labels.background_color",
+		fallback: "BG Color",
+	},
+	"background.paddingX": {
+		key: "timeline.property_labels.background_padding_x",
+		fallback: "BG Pad X",
+	},
+	"background.paddingY": {
+		key: "timeline.property_labels.background_padding_y",
+		fallback: "BG Pad Y",
+	},
+	"background.offsetX": {
+		key: "timeline.property_labels.background_offset_x",
+		fallback: "BG Offset X",
+	},
+	"background.offsetY": {
+		key: "timeline.property_labels.background_offset_y",
+		fallback: "BG Offset Y",
+	},
+	"background.cornerRadius": {
+		key: "timeline.property_labels.background_corner_radius",
+		fallback: "Corner Radius",
+	},
 };
 
-export function getPropertyLabel(path: AnimationPath): string {
-	if (PROPERTY_LABELS[path]) return PROPERTY_LABELS[path];
+const MASK_PARAM_FALLBACK_LABELS: Record<string, string> = {
+	centerX: "Position X",
+	centerY: "Position Y",
+	width: "Width",
+	height: "Height",
+	rotation: "Rotation",
+	scale: "Scale",
+	feather: "Feather",
+	strokeWidth: "Stroke width",
+	fontSize: "Font size",
+	letterSpacing: "Letter spacing",
+	lineHeight: "Line height",
+};
+
+function translatePanelLabel(
+	translators: PropertyLabelTranslators | undefined,
+	key: string,
+	fallback: string,
+	values?: Record<string, unknown>,
+): string {
+	const fullKey = `editor.panels.${key}`;
+	const result = translators?.tPanels
+		? translators.tPanels(key, values)
+		: getT()(fullKey, values);
+	if (result === key || result === fullKey) return fallback;
+	return result;
+}
+
+function translateParamKey(
+	translators: PropertyLabelTranslators | undefined,
+	paramKey: string,
+): string {
+	const fullKey = `editor.params.${paramKey}`;
+	const result = translators?.tParams
+		? translators.tParams(paramKey)
+		: getT()(fullKey);
+	if (result === paramKey || result === fullKey) return paramKey;
+	return result;
+}
+
+export function getPropertyLabel(
+	path: AnimationPath,
+	translators?: PropertyLabelTranslators,
+): string {
+	const entry = PROPERTY_LABELS[path];
+	if (entry) {
+		return translatePanelLabel(translators, entry.key, entry.fallback);
+	}
 	const maskTarget = parseMaskParamPath({ propertyPath: path });
 	if (maskTarget) {
 		const point = parseMaskPointParamKey(maskTarget.paramKey);
-		if (point) return `Mask point ${point.pointId} ${point.component}`;
-		const labels: Record<string, string> = {
-			centerX: "Position X",
-			centerY: "Position Y",
-			width: "Width",
-			height: "Height",
-			rotation: "Rotation",
-			scale: "Scale",
-			feather: "Feather",
-			strokeWidth: "Stroke width",
-			fontSize: "Font size",
-			letterSpacing: "Letter spacing",
-			lineHeight: "Line height",
-		};
-		return `Mask ${labels[maskTarget.paramKey]}`;
+		if (point) {
+			return translatePanelLabel(
+				translators,
+				"timeline.property_labels.mask_point",
+				`Mask point ${point.pointId} ${point.component}`,
+				{ pointId: point.pointId, component: point.component },
+			);
+		}
+		const fallbackParam = MASK_PARAM_FALLBACK_LABELS[maskTarget.paramKey];
+		if (fallbackParam) {
+			return translatePanelLabel(
+				translators,
+				`timeline.property_labels.mask_${maskTarget.paramKey}`,
+				`Mask ${fallbackParam}`,
+			);
+		}
+		return translatePanelLabel(
+			translators,
+			"timeline.property_labels.mask_param",
+			`Mask ${maskTarget.paramKey}`,
+			{ param: maskTarget.paramKey },
+		);
 	}
-	if (path.startsWith("params.")) return path.slice("params.".length);
+	if (path.startsWith("params.")) {
+		return translateParamKey(translators, path.slice("params.".length));
+	}
 	if (path.startsWith("effects.")) {
 		const parts = path.split(".");
-		return parts[parts.length - 1];
+		return translateParamKey(translators, parts[parts.length - 1]);
 	}
 	// Plugin params: "panorama.fov" → "FOV", "gyro.smoothness" → "Smoothness"
 	const dotIndex = path.lastIndexOf(".");
@@ -88,9 +196,11 @@ export function getPropertyLabel(path: AnimationPath): string {
 export function getExpandedRows({
 	animations,
 	element,
+	translators,
 }: {
 	animations?: ElementAnimations;
 	element?: TimelineElement;
+	translators?: PropertyLabelTranslators;
 }): ExpandedRow[] {
 	const keyframes = getElementKeyframes({ animations, element });
 	const propertyPaths = [...new Set(keyframes.map((kf) => kf.propertyPath))];
@@ -101,7 +211,10 @@ export function getExpandedRows({
 	for (const group of PROPERTY_GROUPS) {
 		const groupPaths = propertyPaths.filter((path) => group.matchesPath(path));
 		for (const path of groupPaths) {
-			rows.push({ propertyPath: path, label: getPropertyLabel(path) });
+			rows.push({
+				propertyPath: path,
+				label: getPropertyLabel(path, translators),
+			});
 		}
 	}
 

@@ -31,7 +31,7 @@ depends-on: [package-api, package-media-telemetry]
 
 ## UI Lifecycle and Failures
 
-- `src/media-tab-section/index.tsx` lazily loads MapLibre; ordinary media without GPS does not load the map view.
+- `src/media-tab-section/index.tsx` lazily loads MapLibre; ordinary media without GPS does not load the map view. All inspector toolbar controls (stationary indicator, heading toggle, PDOP accuracy filter, basemap picker accessible name), offline `CanvasFallback` copy, and `MapLibreView` loading/error/heading-reference strings resolve nine-locale `plugin.map-view` translations (`src/i18n/*.json`) via `useMapViewT` with standalone English fallback when rendered outside `PluginHostProvider`, while basemap provider titles remain proper names.
 - `src/media-tab-section/maplibre-view.tsx` loads tracks, subscribes to playback/orientation changes and manages maps and markers.
 - Track failure displays an error state; map initialization/basemap failure may switch to CanvasFallback, without guaranteeing offline tiles.
 - React effect cleanup removes markers, maps and event subscriptions; the module itself has no top-level dispose hook.

@@ -1,4 +1,23 @@
 {
+	"updater": {
+		"about": "Over RimeCut",
+		"unsupported": "Online-updates zijn niet beschikbaar in deze build.",
+		"idle": "Klaar om te controleren",
+		"checking": "Controleren op updates…",
+		"current": "Je gebruikt de nieuwste versie.",
+		"available": "Update beschikbaar",
+		"error": "Update mislukt",
+		"check": "Controleren op updates",
+		"downloading": "Update downloaden…",
+		"ready": "Update klaar om te installeren",
+		"installing": "Voorbereiden om af te sluiten en te installeren…",
+		"download_install": "Update downloaden",
+		"install": "Opslaan, afsluiten en installeren",
+		"install_hint": "RimeCut slaat het huidige project op, sluit af en start het installatieprogramma. Rond eerst lopende exports af voordat je doorgaat.",
+		"download": "Release-downloads openen",
+		"update_failed": "De update is mislukt. Controleer je verbinding of neem contact op met je releasebeheerder en probeer het opnieuw.",
+		"manual_install": "Download het installatieprogramma vanaf de releasepagina, sla je project op en voer het zelf uit om RimeCut bij te werken."
+	},
 	"_meta": {
 		"namespace": "common",
 		"description": "Acties, labels en foutmeldingen die overal in de app worden gedeeld."
@@ -10,20 +29,91 @@
 		"retry": "Opnieuw proberen",
 		"close": "Sluiten",
 		"delete": "Verwijderen",
-		"rename": "Naam wijzigen"
+		"rename": "Naam wijzigen",
+		"play": "Afspelen",
+		"pause": "Pauzeren",
+		"undo": "Ongedaan maken",
+		"redo": "Opnieuw uitvoeren"
 	},
 	"language": {
 		"label": "Taal",
 		"switch_hint": "Kies de taal voor menu’s, panelen en dialoogvensters."
 	},
+	"project_file": {
+		"relink": "Media opnieuw koppelen…",
+		"offline": "Ontbrekende media verhindert het openen van het project niet. Selecteer elk vervangend bestand handmatig; cliptiming, effecten en media-ID’s blijven ongewijzigd.",
+		"choose": "Vervanging kiezen…",
+		"choose_files": "Meerdere bestanden kiezen…",
+		"batch_hint": "Kies bestanden en selecteer hieronder een vervanging voor elk ontbrekend item. Er wordt niets automatisch gekoppeld. Als je opnieuw bestanden kiest, worden deze selecties gewist.",
+		"files_selected": "{count, plural, one {# bestand gekozen} other {# bestanden gekozen}}",
+		"not_selected": "Geen vervanging geselecteerd",
+		"apply_selected": "Geselecteerde opnieuw koppelen ({count})",
+		"relinking": "Opnieuw koppelen…",
+		"no_missing": "Alle projectmedia is gekoppeld.",
+		"batch_success": "{count, plural, one {# geselecteerd item} other {# geselecteerde items}} opnieuw gekoppeld.",
+		"batch_failed": "{succeeded} opnieuw gekoppeld; {failed} mislukt. Controleer de fouten en probeer de mislukte selecties opnieuw.",
+		"project_changed": "Het actieve project is gewijzigd. Open het dialoogvenster voor opnieuw koppelen opnieuw.",
+		"import": "Project .rimp importeren…",
+		"export": "Project .rimp exporteren…",
+		"export_button": "Project exporteren",
+		"description": "Sla de tijdlijn, mediametadata en providerselecties op. Bronmediabestanden worden niet meegenomen.",
+		"locators": "Lokale medialocaties opnemen (lokaal / CLI-gebruik)",
+		"privacy": "Standaard uitgeschakeld voor delen. Locaties kunnen privémappen of gebruikersnamen onthullen. Verwijzingen uit de browserpool kunnen niet rechtstreeks via de CLI worden gelezen.",
+		"save": "Locatie kiezen en exporteren"
+	},
 	"editor_header": {
 		"exit_project": "Project verlaten",
 		"shortcuts": "Sneltoetsen",
 		"capability": "Mogelijkheden",
-		"acknowledgement": "Dankbetuiging"
+		"acknowledgement": "Dankbetuiging",
+		"menu": "Menu"
 	},
 	"errors": {
 		"runtime_error_title": "Runtimefout",
 		"no_stack": "(geen stack)"
+	},
+	"theme": {
+		"dark": "Donker",
+		"light": "Licht"
+	},
+	"ui": {
+		"font_picker": {
+			"tabs": {
+				"all": "Alle lettertypen",
+				"my_fonts": "Mijn lettertypen",
+				"favorites": "Favorieten"
+			},
+			"select_placeholder": "Kies een lettertype",
+			"search_all": "Alle lettertypen doorzoeken…",
+			"search_my_fonts": "Mijn lettertypen doorzoeken…",
+			"search_favorites": "Favorieten doorzoeken…",
+			"loading": "Lettertypen laden…",
+			"load_failed": "Voorbeelden van lettertypen konden niet worden geladen.",
+			"empty": "Geen lettertypen gevonden."
+		},
+		"color_picker": {
+			"open": "Kleurenkiezer openen",
+			"select_mode": "Kies een modus",
+			"mode_custom": "Aangepast",
+			"mode_saved": "Opgeslagen",
+			"eyedropper": "Kleur van scherm kiezen",
+			"saturation_brightness": "Verzadiging en helderheid",
+			"hue": "Kleurtoon",
+			"opacity": "Dekking",
+			"format": "Kleurindeling",
+			"value": "Kleurwaarde"
+		},
+		"angle_wheel": {
+			"subtract_turn": "Eén omwenteling aftrekken (−{degrees}°)",
+			"angle": "Hoek",
+			"add_turn": "Eén omwenteling toevoegen (+{degrees}°)"
+		},
+		"number_field": {
+			"scrub": "Sleep om waarde aan te passen",
+			"reset": "Standaardwaarde herstellen"
+		},
+		"timecode": {
+			"click_to_edit": "Klik om tijd te bewerken"
+		}
 	}
 }

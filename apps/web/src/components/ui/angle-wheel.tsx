@@ -6,6 +6,7 @@ import {
 	RotateRight01Icon,
 	RotateLeft01Icon,
 } from "@hugeicons/core-free-icons";
+import { useT } from "@/lib/i18n";
 import { cn } from "@/utils/ui";
 import { snapToStep } from "@/utils/math";
 
@@ -108,6 +109,7 @@ export function AngleWheel({
 	onCommit,
 	className,
 }: AngleWheelProps) {
+	const t = useT("common");
 	const containerRef = useRef<HTMLDivElement>(null);
 	const rulerRef = useRef<HTMLDivElement>(null);
 	const dragRef = useRef<DragState | null>(null);
@@ -220,8 +222,7 @@ export function AngleWheel({
 		// One canonical formula for both paths: raw = startValue - dx/pxPerDeg.
 		// Left drag (negative dx) grows the value; right drag shrinks it —
 		// symmetric across zero.
-		let next =
-			drag.startValue + (-deltaPx * sensitivity) / pixelsPerDegree;
+		let next = drag.startValue + (-deltaPx * sensitivity) / pixelsPerDegree;
 		next = applyStep(next, event.ctrlKey || event.metaKey);
 		drag.accumValue = next;
 		schedulePreview(next);
@@ -279,8 +280,7 @@ export function AngleWheel({
 				Math.abs(event.deltaX) > Math.abs(event.deltaY)
 					? -event.deltaX
 					: -pixelDelta;
-			const raw =
-				state.accumValue + (dominant * sensitivity) / pixelsPerDegree;
+			const raw = state.accumValue + (dominant * sensitivity) / pixelsPerDegree;
 			const next = applyStep(raw, event.ctrlKey || event.metaKey);
 			state.accumValue = next;
 			schedulePreview(next);
@@ -366,8 +366,10 @@ export function AngleWheel({
 	// with the raw channel value; no jumps at ±180 boundaries.
 	const labels = useMemo(() => {
 		const halfWindow = viewportWidth / 2 / pixelsPerDegree;
-		const first = Math.ceil((value - halfWindow) / MAJOR_TICK_DEG) * MAJOR_TICK_DEG;
-		const last = Math.floor((value + halfWindow) / MAJOR_TICK_DEG) * MAJOR_TICK_DEG;
+		const first =
+			Math.ceil((value - halfWindow) / MAJOR_TICK_DEG) * MAJOR_TICK_DEG;
+		const last =
+			Math.floor((value + halfWindow) / MAJOR_TICK_DEG) * MAJOR_TICK_DEG;
 		const out: { deg: number; leftPx: number }[] = [];
 		for (let deg = first; deg <= last; deg += MAJOR_TICK_DEG) {
 			out.push({
@@ -409,7 +411,7 @@ export function AngleWheel({
 			<button
 				type="button"
 				disabled={disabled}
-				aria-label={`Subtract one turn (−${turnDegrees}°)`}
+				aria-label={t("ui.angle_wheel.subtract_turn", { degrees: turnDegrees })}
 				title={`−${turnDegrees}°`}
 				onClick={() => jumpTurn(-1)}
 				className={cn(
@@ -428,7 +430,7 @@ export function AngleWheel({
 			<div
 				ref={rulerRef}
 				role="slider"
-				aria-label="Angle"
+				aria-label={t("ui.angle_wheel.angle")}
 				aria-valuenow={Math.round(value)}
 				tabIndex={disabled ? -1 : 0}
 				onPointerDown={onPointerDown}
@@ -496,7 +498,7 @@ export function AngleWheel({
 			<button
 				type="button"
 				disabled={disabled}
-				aria-label={`Add one turn (+${turnDegrees}°)`}
+				aria-label={t("ui.angle_wheel.add_turn", { degrees: turnDegrees })}
 				title={`+${turnDegrees}°`}
 				onClick={() => jumpTurn(1)}
 				className={cn(

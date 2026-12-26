@@ -123,6 +123,7 @@ function ReplaceMediaButton({
 	trackId: string;
 	accept: string;
 }) {
+	const t = useT("editor.panels");
 	const editor = useEditor();
 	const activeProject = useEditor((e) => e.project.getActive());
 	const inputRef = useRef<HTMLInputElement>(null);
@@ -144,15 +145,15 @@ function ReplaceMediaButton({
 						return processed[0] ?? null;
 					},
 				});
-				if (replaced) toast.success("Media replaced");
+				if (replaced) toast.success(t("properties.media.replaced_toast"));
 			} catch (error) {
 				console.error("Failed to replace media:", error);
-				toast.error("Failed to replace media");
+				toast.error(t("properties.media.replace_failed_toast"));
 			} finally {
 				setIsProcessing(false);
 			}
 		},
-		[editor, activeProject, trackId, elementId],
+		[editor, activeProject, trackId, elementId, t],
 	);
 
 	return (
@@ -176,7 +177,9 @@ function ReplaceMediaButton({
 				className="shrink-0"
 			>
 				<HugeiconsIcon icon={CloudUploadIcon} size={14} />
-				{isProcessing ? "Replacing..." : "Replace"}
+				{isProcessing
+					? t("properties.media.replacing")
+					: t("properties.media.replace")}
 			</Button>
 		</>
 	);
@@ -193,6 +196,7 @@ export function MediaElementRow({
 	asset: MediaAsset | undefined;
 	isSelected: boolean;
 }) {
+	const t = useT("editor.panels");
 	const accept = info.type === "video" ? "video/*" : "image/*";
 
 	return (
@@ -206,7 +210,7 @@ export function MediaElementRow({
 			<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 				<span className="truncate text-xs font-medium">{info.name}</span>
 				<span className="text-muted-foreground text-xs capitalize">
-					{info.type}
+					{t(`properties.media.type.${info.type}`)}
 					{asset?.duration != null
 						? ` · ${Math.floor(asset.duration / 60)}:${String(Math.floor(asset.duration % 60)).padStart(2, "0")}`
 						: ""}
@@ -228,6 +232,7 @@ export function MediaTab({
 	element: VideoElement | ImageElement;
 	trackId: string;
 }) {
+	const t = useT("editor.panels");
 	const { renderElement: element } = useElementPreview({
 		trackId,
 		elementId: committedElement.id,
@@ -245,7 +250,7 @@ export function MediaTab({
 				<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 					<span className="truncate text-xs font-medium">{element.name}</span>
 					<span className="text-muted-foreground text-xs capitalize">
-						{element.type}
+						{t(`properties.media.type.${element.type}`)}
 						{currentAsset?.duration != null
 							? ` · ${Math.floor(currentAsset.duration / 60)}:${String(Math.floor(currentAsset.duration % 60)).padStart(2, "0")}`
 							: ""}
@@ -379,6 +384,7 @@ function ReplaceableAssetSelect({
 	element: VideoElement | ImageElement;
 	trackId: string;
 }) {
+	const t = useT("editor.panels");
 	const editor = useEditor();
 	const assetSelectId = useId();
 	const mediaAssets = useEditor((e) => e.media.getAssets());
@@ -398,7 +404,10 @@ function ReplaceableAssetSelect({
 			const asset = mediaAssets.find((a) => a.id === assetId);
 			if (asset?.duration != null && asset.duration < elementDurationSec) {
 				toast.warning(
-					`Media duration (${formatMediaDuration(asset.duration)}) is shorter than required (${formatMediaDuration(elementDurationSec)}). Please select a longer clip.`,
+					t("properties.media.duration_too_short", {
+						actual: formatMediaDuration(asset.duration),
+						required: formatMediaDuration(elementDurationSec),
+					}),
 				);
 				return;
 			}
@@ -419,7 +428,7 @@ function ReplaceableAssetSelect({
 				})
 				.catch((error) => console.error("Timeline mutation failed:", error));
 		},
-		[editor, trackId, element, mediaAssets, elementDurationSec],
+		[editor, trackId, element, mediaAssets, elementDurationSec, t],
 	);
 
 	const handleTrimStartChange = useCallback(
@@ -446,16 +455,16 @@ function ReplaceableAssetSelect({
 	return (
 		<div className="flex flex-col gap-1">
 			<label htmlFor={assetSelectId} className="text-xs text-foreground">
-				Replace Media
+				{t("properties.media.replace_media")}
 			</label>
 			<Select value={element.mediaId} onValueChange={handleSelect}>
 				<SelectTrigger id={assetSelectId} className="h-7 w-full text-xs">
-					<SelectValue placeholder="Select asset..." />
+					<SelectValue placeholder={t("properties.media.select_asset")} />
 				</SelectTrigger>
 				<SelectContent>
 					{assets.length === 0 ? (
 						<div className="px-2 py-1.5 text-xs text-muted-foreground">
-							No assets available. Add media first.
+							{t("properties.media.no_assets")}
 						</div>
 					) : (
 						assets.map((asset) => (
@@ -470,7 +479,7 @@ function ReplaceableAssetSelect({
 				<div className="flex flex-col gap-1 mt-1">
 					<div className="flex items-center justify-between">
 						<span className="text-[10px] text-muted-foreground">
-							Start offset
+							{t("properties.media.start_offset")}
 						</span>
 						<span className="text-[10px] text-muted-foreground">
 							{formatMediaDuration(trimStartSec)}

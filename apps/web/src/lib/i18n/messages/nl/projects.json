@@ -20,7 +20,8 @@
 		"sort_ascending": "Oplopend sorteren",
 		"sort_descending": "Aflopend sorteren",
 		"project_menu": "Projectmenu",
-		"search_placeholder": "Zoeken…"
+		"search_placeholder": "Zoeken…",
+		"search": "Zoeken"
 	},
 	"sort": {
 		"created": "Aangemaakt",
@@ -43,7 +44,9 @@
 	},
 	"card": {
 		"created_at": "Aangemaakt op {date}",
-		"no_duration": "—"
+		"no_duration": "—",
+		"thumbnail_alt": "Projectminiatuur",
+		"select_project": "Project {name} selecteren"
 	},
 	"migration": {
 		"title_single": "Project wordt bijgewerkt",

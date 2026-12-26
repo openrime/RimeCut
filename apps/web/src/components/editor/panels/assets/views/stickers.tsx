@@ -281,6 +281,13 @@ function StickersContentView() {
 	);
 }
 
+const KNOWN_SECTION_TITLE_KEYS: Record<string, string> = {
+	recent: "assets.stickers.section_recent",
+	flags: "assets.stickers.categories.flags",
+	shapes: "assets.stickers.categories.shapes",
+	gauges: "assets.stickers.categories.gauges",
+};
+
 function StickerSection({
 	section,
 	onClearRecent,
@@ -290,15 +297,18 @@ function StickerSection({
 	onClearRecent: () => void;
 	onSeeAll: (category: StickerCategory) => void;
 }) {
+	const t = useT("editor.panels");
+	const sectionTitleKey = KNOWN_SECTION_TITLE_KEYS[section.id];
+	const sectionTitle = sectionTitleKey ? t(sectionTitleKey) : section.title;
 	const hasHeader =
-		Boolean(section.title) || section.id === "recent" || section.action;
+		Boolean(sectionTitle) || section.id === "recent" || section.action;
 
 	return (
 		<div className="flex flex-col gap-2">
 			{hasHeader && (
 				<div className="flex items-center justify-between gap-2">
-					{section.title ? (
-						<p className="text-xs text-muted-foreground">{section.title}</p>
+					{sectionTitle ? (
+						<p className="text-xs text-muted-foreground">{sectionTitle}</p>
 					) : (
 						<div />
 					)}
@@ -311,7 +321,7 @@ function StickerSection({
 								size="sm"
 								className="h-auto gap-1 p-0 text-xs text-muted-foreground"
 							>
-								Clear
+								{t("assets.stickers.clear_recent")}
 							</Button>
 						)}
 
@@ -324,7 +334,7 @@ function StickerSection({
 									onSeeAll(section.action?.category as StickerCategory);
 								}}
 							>
-								See all
+								{t("assets.stickers.see_all")}
 							</Button>
 						)}
 					</div>
@@ -446,7 +456,7 @@ function StickerItem({
 			addToRecentStickers({ stickerId: item.id });
 		} catch (error) {
 			console.error("Failed to add sticker:", error);
-			toast.error("Failed to add sticker to timeline");
+			toast.error(t("assets.stickers.add_failed"));
 		} finally {
 			setIsAdding(false);
 		}

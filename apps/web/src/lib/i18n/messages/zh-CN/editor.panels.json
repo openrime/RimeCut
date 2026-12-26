@@ -92,7 +92,8 @@
 				"empty_search": "未找到音效",
 				"loading": "加载音效中……",
 				"searching": "搜索中……",
-				"loading_more": "加载更多音效……"
+				"loading_more": "加载更多音效……",
+				"filter_tooltip": "按授权筛选"
 			},
 			"api_key": {
 				"required_title": "需要 Freesound API 密钥",
@@ -126,8 +127,13 @@
 				"downloading_tooltip": "下载中……",
 				"add_tooltip": "添加到时间线",
 				"save_tooltip": "收藏音效",
-				"unsave_tooltip": "取消收藏"
-			}
+				"unsave_tooltip": "取消收藏",
+				"play_tooltip": "播放试听",
+				"pause_tooltip": "暂停试听",
+				"play_aria": "播放 {name}",
+				"pause_aria": "暂停 {name}"
+			},
+			"load_failed": "加载音效失败"
 		},
 		"genai": {
 			"header_title": "GenAI · Seedance 2.0",
@@ -179,7 +185,7 @@
 				"subtitle": "BYOK ——密钥只保存在本设备，仅用于调用对应服务商的 API。",
 				"ark_label": "Volcengine Ark（Seedance 2.0 · 必填）",
 				"ark_key_placeholder": "Ark API 密钥",
-				"ark_base_placeholder": "Base URL",
+				"ark_base_placeholder": "基础 URL",
 				"ark_model_placeholder": "视频模型",
 				"ark_get_prefix": "获取密钥：",
 				"openai_label": "OpenAI（gpt-image-1 · 可选）",
@@ -207,6 +213,14 @@
 				"reinsert_failed": "重新插入失败",
 				"video_added": "已将“{name}”添加到时间线，位置 {seconds}s。",
 				"seedance_failed": "Seedance 生成失败"
+			},
+			"duration_seconds": "{seconds} 秒",
+			"status": {
+				"queued": "排队中",
+				"running": "生成中",
+				"succeeded": "已完成",
+				"failed": "失败",
+				"cancelled": "已取消"
 			}
 		},
 		"text": {
@@ -239,7 +253,10 @@
 			"error_apply": "应用运镜预设失败",
 			"error_update": "更新运镜区间失败",
 			"error_remove": "删除运镜区间失败",
-			"error_easing": "更新运镜缓动曲线失败"
+			"error_easing": "更新运镜缓动曲线失败",
+			"badge_fov": "FOV",
+			"badge_pan": "水平",
+			"badge_tilt": "俯仰"
 		},
 		"stickers": {
 			"search_placeholder": "搜索贴纸…",
@@ -254,7 +271,11 @@
 			"empty_search": "未找到“{query}”的贴纸",
 			"empty_available": "暂无可用贴纸。",
 			"empty_category": "暂无可用的{category}贴纸。",
-			"results_count": "{count} 个结果"
+			"results_count": "{count} 个结果",
+			"section_recent": "最近使用",
+			"clear_recent": "清除",
+			"see_all": "查看全部",
+			"add_failed": "添加贴纸到时间线失败"
 		},
 		"effects": {
 			"title": "特效",
@@ -285,7 +306,9 @@
 			},
 			"empty": "未找到 LUT",
 			"add_title": "添加 {name} LUT",
-			"delete_custom": "删除自定义 LUT"
+			"delete_custom": "删除自定义 LUT",
+			"import_failed": "导入 LUT 失败",
+			"remove_failed": "移除 LUT 失败"
 		},
 		"transitions": {
 			"title": "转场",
@@ -323,7 +346,8 @@
 			"no_captions": "未生成字幕",
 			"no_valid_cues": "字幕文件中没有有效的字幕条目",
 			"unexpected_error": "发生意外错误",
-			"import_warning": "已导入 {count} 条字幕，跳过 {skipped} 条格式错误的字幕。"
+			"import_warning": "已导入 {count} 条字幕，跳过 {skipped} 条格式错误的字幕。",
+			"no_audio_detected": "未检测到音频。请先向时间线添加包含音频的片段。"
 		},
 		"templates": {
 			"title": "模板",
@@ -344,11 +368,25 @@
 				"social-story": "社交动态",
 				"social-post": "社交帖子",
 				"background": "背景",
-				"overlay": "叠加"
+				"overlay": "叠加",
+				"end-card": "片尾卡",
+				"bumper": "过场短片"
 			},
 			"empty_user": "暂无用户模板。请将场景保存为模板或导入模板。",
 			"empty": "未找到模板",
-			"media_missing": "未找到模板媒体：{media}。请手动重新关联这些片段。"
+			"media_missing": "未找到模板媒体：{media}。请手动重新关联这些片段。",
+			"badge_my": "我的",
+			"badge_user": "用户",
+			"more_actions": "模板操作",
+			"back": "返回模板列表",
+			"export": "导出",
+			"delete": "删除",
+			"insert_as_scene": "作为场景插入",
+			"insert_as_clip": "作为片段插入",
+			"parameters": "参数",
+			"font_name_placeholder": "字体名称",
+			"image_url_placeholder": "图像 URL",
+			"video_url_placeholder": "视频 URL"
 		},
 		"settings": {
 			"tabs": {
@@ -373,7 +411,10 @@
 				},
 				"blur_select": "选择{label}模糊",
 				"select": "选择背景 {background}",
-				"custom_color": "选择自定义背景颜色"
+				"custom_color": "选择自定义背景颜色",
+				"blur_light": "轻度",
+				"blur_medium": "中度",
+				"blur_heavy": "重度"
 			},
 			"codecs": {
 				"description": "编解码器选择是显式的。如果请求的后端不可用，操作会停止并报告最终错误，不会自动启动另一个后端。",
@@ -395,6 +436,9 @@
 				"retry": "重试",
 				"fallback_count": "自动回退次数：{count}",
 				"save_diagnostics": "保存已清理的诊断信息",
+				"operation_decode": "解码",
+				"operation_encode": "编码",
+				"selected_none": "无",
 				"prores_web_locked_title": "无法切换至原生解码",
 				"prores_web_locked_description": "当前项目素材包含 ProRes 视频，本平台原生解码不支持 ProRes，已保持使用 WebCodecs 解码。",
 				"prores_native_locked_title": "无法切换至 WebCodecs 解码",
@@ -480,6 +524,17 @@
 			"error_host_required": "请输入服务器主机或链接",
 			"error_invalid_port": "端口必须在 1 到 65535 之间",
 			"error_streaming_unsupported": "不支持流媒体播放列表或流协议"
+		},
+		"common": {
+			"add_or_drag_tooltip": "添加到时间线或拖动到指定位置",
+			"add_to_timeline": "添加到时间线"
+		},
+		"upload": {
+			"uploading": "正在上传 {count} 个媒体素材…",
+			"uploaded_named": "已上传 {label}",
+			"uploaded_count": "已上传 {count} 个媒体素材",
+			"uploaded_none": "未上传任何媒体素材",
+			"failed": "上传媒体素材失败"
 		}
 	},
 	"properties": {
@@ -510,6 +565,13 @@
 				"text": "文字",
 				"freeform": "自由形状",
 				"pixelmask": "AI 抠像"
+			},
+			"errors": {
+				"capture_failed": "预览帧捕获失败",
+				"preview_changed": "预览画面已变化，请重新选择主体。",
+				"read_frame_failed": "无法读取预览帧",
+				"element_removed": "所选元素已被移除",
+				"generation_failed": "抠像生成失败"
 			}
 		},
 		"speed": {
@@ -530,7 +592,90 @@
 			"template": "模板",
 			"data": "数据",
 			"motion": "运动姿态"
-		}
+		},
+		"header": {
+			"title": "属性"
+		},
+		"multi_selected": "已选择 {count} 个元素",
+		"empty": {
+			"title": "这里空空如也",
+			"description": "点击时间线上的元素以编辑其属性"
+		},
+		"template": {
+			"scene_title": "模板场景",
+			"scene_description": "自定义模板参数与媒体",
+			"parameters": "模板参数",
+			"editable_text": "可编辑文本",
+			"clip_description": "自定义此模板片段中的文本与媒体",
+			"text": "文本",
+			"media": "媒体",
+			"replaced": "（已替换）",
+			"replace_media": "替换媒体",
+			"select_asset": "选择素材...",
+			"no_assets": "暂无可用素材，请先添加媒体。",
+			"start_offset": "起始偏移",
+			"duration_too_short": "媒体时长（{actual}）短于所需时长（{required}），请选择更长的片段。"
+		},
+		"transition": {
+			"title": "转场",
+			"type": "类型",
+			"type_aria": "转场类型",
+			"duration": "时长",
+			"duration_aria": "转场时长（秒）",
+			"seconds_unit": "秒",
+			"parameters": "参数",
+			"remove": "移除转场",
+			"remove_aria": "移除转场"
+		},
+		"effects": {
+			"standalone_title": "特效",
+			"no_luts": "未应用 LUT",
+			"no_effects": "暂无特效",
+			"empty_hint": "从素材面板为此图层添加特效。",
+			"open_panel": "打开面板",
+			"toggle_effect": "切换 {name}",
+			"remove_effect": "移除 {name}"
+		},
+		"graphic": {
+			"stroke": "描边",
+			"add_stroke": "添加描边",
+			"remove_stroke": "移除描边"
+		},
+		"text_animation": {
+			"presets": "预设",
+			"none": "无",
+			"entrance": "入场",
+			"exit": "出场",
+			"type": "类型",
+			"unit": "单位",
+			"duration": "时长",
+			"stagger": "错开间隔",
+			"unit_character": "字符",
+			"unit_word": "词",
+			"unit_line": "行"
+		},
+		"media": {
+			"replaced_toast": "媒体已替换",
+			"replace_failed_toast": "替换媒体失败",
+			"replacing": "正在替换...",
+			"replace": "替换",
+			"type": {
+				"video": "视频",
+				"image": "图片",
+				"audio": "音频"
+			},
+			"replace_media": "替换媒体",
+			"select_asset": "选择素材...",
+			"no_assets": "暂无可用素材，请先添加媒体。",
+			"start_offset": "起始偏移",
+			"duration_too_short": "媒体时长（{actual}）短于所需时长（{required}），请选择更长的片段。"
+		},
+		"gauge": {
+			"unit_metric": "公制",
+			"unit_imperial": "英制"
+		},
+		"param_file_custom": "自定义文件",
+		"param_file_browse": "浏览"
 	},
 	"gauge": {
 		"slot": {
@@ -653,6 +798,98 @@
 			"selected-keyframe-has-no-next-segment": "请选择带有后续分段的关键帧。",
 			"selected-segment-is-hold": "保持分段的值固定，缓动在此处无效。",
 			"selected-segment-is-flat": "无法编辑两个关键帧处于同一时间的分段。"
+		},
+		"aria_label": "时间线",
+		"context_menu": {
+			"paste_elements": "粘贴元素",
+			"browse_templates": "浏览模板",
+			"delete_track": "删除轨道"
+		},
+		"element_menu": {
+			"split": "分割",
+			"copy": "复制",
+			"duplicate": "创建副本",
+			"mute": "静音",
+			"unmute": "取消静音",
+			"show": "显示",
+			"hide": "隐藏",
+			"expand_keyframes": "展开关键帧",
+			"collapse_keyframes": "收起关键帧",
+			"reveal_media": "在素材库中定位",
+			"replace_media": "替换媒体",
+			"delete_many": "删除 {count} 个元素",
+			"delete_text": "删除文本",
+			"delete_clip": "删除片段"
+		},
+		"element": {
+			"resize_left": "左侧调整手柄",
+			"resize_right": "右侧调整手柄",
+			"scene_badge": "场景"
+		},
+		"property_labels": {
+			"transform_position_x": "位置 X",
+			"transform_position_y": "位置 Y",
+			"transform_scale_x": "缩放 X",
+			"transform_scale_y": "缩放 Y",
+			"transform_rotate": "旋转",
+			"opacity": "不透明度",
+			"volume": "音量",
+			"color": "颜色",
+			"retime_speed": "速度",
+			"background_color": "背景颜色",
+			"background_padding_x": "背景内边距 X",
+			"background_padding_y": "背景内边距 Y",
+			"background_offset_x": "背景偏移 X",
+			"background_offset_y": "背景偏移 Y",
+			"background_corner_radius": "圆角半径",
+			"mask_point": "蒙版控制点 {pointId} {component}",
+			"mask_param": "蒙版 {param}",
+			"mask_centerX": "蒙版位置 X",
+			"mask_centerY": "蒙版位置 Y",
+			"mask_width": "蒙版宽度",
+			"mask_height": "蒙版高度",
+			"mask_rotation": "蒙版旋转",
+			"mask_scale": "蒙版缩放",
+			"mask_feather": "蒙版羽化",
+			"mask_strokeWidth": "蒙版描边宽度",
+			"mask_fontSize": "蒙版字号",
+			"mask_letterSpacing": "蒙版字间距",
+			"mask_lineHeight": "蒙版行高"
+		},
+		"no_scene": "无场景",
+		"zoom_slider": "时间线缩放",
+		"select_track": "选择 {name} 轨道",
+		"ruler_aria": "时间线标尺",
+		"playhead_aria": "时间线播放头",
+		"drag_playhead": "拖动播放头",
+		"transition_aria": "转场 {type}",
+		"resize_transition_duration": "调整转场时长",
+		"adjust_clip_volume": "拖动以调整片段音量",
+		"movement": {
+			"range_aria": "运镜区间：{label}，时长 {duration} 秒",
+			"select_range_aria": "选择运镜区间：{label}",
+			"actions_aria": "运镜操作"
+		},
+		"bookmarks": {
+			"ruler_aria": "时间线标尺",
+			"bookmark_at": "位于 {time} 秒的书签",
+			"note": "备注",
+			"note_placeholder": "添加备注...",
+			"color": "颜色",
+			"duration": "时长",
+			"delete": "删除",
+			"delete_aria": "删除书签"
+		},
+		"graph_editor": {
+			"presets": "预设",
+			"saved": "已保存",
+			"save": "保存",
+			"component_value": "值",
+			"component_curve": "曲线",
+			"edit_graph": "编辑曲线",
+			"edit_graph_many": "编辑 {count} 个属性的曲线",
+			"preset_preview_title": "曲线预设预览",
+			"bezier_editor_title": "贝塞尔曲线编辑器"
 		}
 	},
 	"agent": {
@@ -691,7 +928,10 @@
 			"provider_placeholder": "https://api.openai.com/v1",
 			"model_placeholder": "gpt-4.1",
 			"show_api_key": "显示 API 密钥",
-			"hide_api_key": "隐藏 API 密钥"
+			"hide_api_key": "隐藏 API 密钥",
+			"provider_local": "本地",
+			"provider_custom": "自定义",
+			"role_override_toggle": "为{role}启用自定义配置"
 		},
 		"roles": {
 			"general": {
@@ -736,6 +976,46 @@
 			"hint": "上次运行被中断。继续运行以完成它，或先处理待办事项。",
 			"resume": "继续运行",
 			"discard": "放弃并开新会话"
+		}
+	},
+	"preview": {
+		"toolbar": {
+			"scope_monitor": "示波器",
+			"fullscreen": "全屏",
+			"fit": "适应",
+			"zoom": "预览缩放",
+			"play_pause": "播放/暂停",
+			"play": "播放",
+			"pause": "暂停"
+		},
+		"context_menu": {
+			"fit_to_screen": "适应窗口",
+			"fullscreen": "全屏",
+			"save_snapshot": "保存快照",
+			"copy_snapshot": "复制快照",
+			"show_bookmark_notes": "显示书签备注",
+			"show_stitch_telemetry": "显示拼接遥测",
+			"debug_line_comparison": "调试 · 线条对比",
+			"copy_snapshot_failed": "复制快照失败",
+			"save_snapshot_failed": "保存快照失败",
+			"try_again": "请重试"
+		},
+		"scopes": {
+			"rgb_parade": "RGB 分量",
+			"rgb_overlay": "RGB 波形",
+			"vectorscope": "矢量示波器",
+			"canvas_aria": "{kind}视图"
+		},
+		"guides": {
+			"title": "参考线"
+		},
+		"edit_text": "编辑文字",
+		"ema_telemetry": {
+			"center": "EMA 中心",
+			"edge": "边缘",
+			"activity": "活动度",
+			"off": "EMA 关闭",
+			"unknown": "未知"
 		}
 	}
 }

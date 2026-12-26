@@ -243,7 +243,7 @@ function GaugeDataTab({
 								commit({ action: "set-gauge-unit-system", unitSystem: unit })
 							}
 						>
-							{unit}
+							{t(`properties.gauge.unit_${unit}`)}
 						</button>
 					))}
 				</div>

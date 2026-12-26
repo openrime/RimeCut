@@ -310,8 +310,16 @@ export function readStoredLocale(): Locale | null {
 	try {
 		const stored = window.localStorage.getItem(LOCALE_STORAGE_KEY);
 		if (isSupportedLocale(stored)) return stored;
+		if (stored?.startsWith("{")) {
+			const parsed = JSON.parse(stored) as {
+				state?: { locale?: unknown };
+			};
+			if (isSupportedLocale(parsed?.state?.locale)) {
+				return parsed.state.locale;
+			}
+		}
 	} catch {
-		/* storage disabled */
+		/* storage disabled or malformed legacy payload */
 	}
 
 	return null;

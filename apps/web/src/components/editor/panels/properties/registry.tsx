@@ -202,7 +202,7 @@ function buildClipEffectsTab({
 				element={element}
 				trackId={trackId}
 				filter={(e) => !EFFECTS_TAB_EXCLUDED_TYPES[e.type]}
-				title="Effects"
+				titleKey="properties.tab.effects"
 			/>
 		),
 	};
@@ -225,8 +225,8 @@ function buildLutTab({
 				element={element}
 				trackId={trackId}
 				filter={(e) => e.type === "effect-lut"}
-				title="LUT"
-				emptyText="No LUTs applied"
+				titleKey="properties.tab.lut"
+				emptyTextKey="properties.effects.no_luts"
 			/>
 		),
 	};

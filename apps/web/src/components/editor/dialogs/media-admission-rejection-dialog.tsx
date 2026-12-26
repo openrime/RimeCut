@@ -24,9 +24,22 @@ export function MediaAdmissionRejectionDialog() {
 	const errors = useMediaAdmissionStore((state) => state.errors);
 	const diagnostics = useMediaAdmissionStore((state) => state.diagnostics);
 	const editor = useEditor();
-	const t = useT("editor.dialogs");
+	const td = useT("editor.dialogs");
+	const tc = useT("common");
 	const [copiedId, setCopiedId] = useState<string | null>(null);
 	const [copyErrorId, setCopyErrorId] = useState<string | null>(null);
+
+	const translateNamespaceKey = (ns: string, subKey: string): string => {
+		if (ns === "editor.dialogs.media_admission") {
+			return td(`media_admission.${subKey}`);
+		}
+		if (ns.startsWith("editor.dialogs.")) {
+			return td(`${ns.slice("editor.dialogs.".length)}.${subKey}`);
+		}
+		const fullKey = `${ns}.${subKey}`;
+		const resolved = tc(fullKey);
+		return resolved === `common.${fullKey}` ? fullKey : resolved;
+	};
 
 	const handleCopy = async (id: string, command: string) => {
 		try {
@@ -49,12 +62,14 @@ export function MediaAdmissionRejectionDialog() {
 
 	const first = rejections[0];
 	const namespace = first.i18nNamespace ?? "editor.dialogs.media_admission";
-	const title = first.title ?? t(`${namespace}.title`);
-	const description = first.description ?? t(`${namespace}.description`);
+	const title = first.title ?? translateNamespaceKey(namespace, "title");
+	const description =
+		first.description ?? translateNamespaceKey(namespace, "description");
 	const docsHelpButton =
-		first.docsHelpButton ?? t(`${namespace}.docs_help_button`);
+		first.docsHelpButton ??
+		translateNamespaceKey(namespace, "docs_help_button");
 	const conversionHelp =
-		first.conversionHelp ?? t(`${namespace}.conversion_help`);
+		first.conversionHelp ?? translateNamespaceKey(namespace, "conversion_help");
 
 	return (
 		<Dialog open={isOpen} onOpenChange={(open) => !open && close()}>
@@ -76,59 +91,82 @@ export function MediaAdmissionRejectionDialog() {
 					{rejections.map((item) => {
 						const ns = item.i18nNamespace ?? "editor.dialogs.media_admission";
 						const explanation = item.commandExplanationKey
-							? t(`${ns}.${item.commandExplanationKey}`)
+							? translateNamespaceKey(ns, item.commandExplanationKey)
 							: item.commandExplanation;
-						const detectedLabel = t(`${ns}.detected_version_label`);
-						const supportedLabel = t(`${ns}.supported_version_label`);
-						const transferStatusLabel = t(`${ns}.status_transfer_required`);
-						const invalidStatusLabel = t(`${ns}.status_invalid`);
-						const commandLabel = t(`${ns}.transfer_command_label`);
-						const copyCmdText = t(`${ns}.copy_command`);
-						const copiedText = t(`${ns}.copied`);
-						const copyFailedText = t(`${ns}.copy_failed`);
-						const unknownVersion = t(`${ns}.unknown_version`);
+						const detectedLabel = translateNamespaceKey(
+							ns,
+							"detected_version_label",
+						);
+						const supportedLabel = translateNamespaceKey(
+							ns,
+							"supported_version_label",
+						);
+						const transferStatusLabel = translateNamespaceKey(
+							ns,
+							"status_transfer_required",
+						);
+						const invalidStatusLabel = translateNamespaceKey(
+							ns,
+							"status_invalid",
+						);
+						const commandLabel = translateNamespaceKey(
+							ns,
+							"transfer_command_label",
+						);
+						const copyCmdText = translateNamespaceKey(ns, "copy_command");
+						const copiedText = translateNamespaceKey(ns, "copied");
+						const copyFailedText = translateNamespaceKey(ns, "copy_failed");
+						const unknownVersion = translateNamespaceKey(ns, "unknown_version");
 
 						const isBusy = Boolean(busyIds[item.id]);
 						const errorMessage = errors[item.id];
 						const diagnosticsMessage = diagnostics[item.id];
 
 						const repairKey = item.repair?.labelKey ?? "convert_and_import";
-						const rawRepairLabel = t(`${ns}.${repairKey}`);
+						const rawRepairLabel = translateNamespaceKey(ns, repairKey);
+						const defaultConvertLabel = td(
+							"media_admission.convert_and_import",
+						);
 						const repairLabel =
 							rawRepairLabel !== `${ns}.${repairKey}`
 								? rawRepairLabel
 								: repairKey === "convert_and_import"
-									? t("editor.dialogs.media_admission.convert_and_import") !==
+									? defaultConvertLabel !==
 										"editor.dialogs.media_admission.convert_and_import"
-										? t("editor.dialogs.media_admission.convert_and_import")
+										? defaultConvertLabel
 										: "Convert and Import"
 									: repairKey;
 
-						const rawConvertingLabel = t(`${ns}.converting`);
+						const rawConvertingLabel = translateNamespaceKey(ns, "converting");
+						const defaultConvertingLabel = td("media_admission.converting");
 						const convertingLabel =
 							rawConvertingLabel !== `${ns}.converting`
 								? rawConvertingLabel
-								: t("editor.dialogs.media_admission.converting") !==
+								: defaultConvertingLabel !==
 										"editor.dialogs.media_admission.converting"
-									? t("editor.dialogs.media_admission.converting")
+									? defaultConvertingLabel
 									: "Converting...";
 
-						const rawRetryLabel = t(`${ns}.retry`);
+						const rawRetryLabel = translateNamespaceKey(ns, "retry");
+						const defaultRetryLabel = td("media_admission.retry");
 						const retryLabel =
 							rawRetryLabel !== `${ns}.retry`
 								? rawRetryLabel
-								: t("editor.dialogs.media_admission.retry") !==
-										"editor.dialogs.media_admission.retry"
-									? t("editor.dialogs.media_admission.retry")
+								: defaultRetryLabel !== "editor.dialogs.media_admission.retry"
+									? defaultRetryLabel
 									: "Retry";
 
-						const rawDiagnosticsLabel = t(`${ns}.diagnostics`);
+						const rawDiagnosticsLabel = translateNamespaceKey(
+							ns,
+							"diagnostics",
+						);
+						const defaultDiagnosticsLabel = td("media_admission.diagnostics");
 						const diagnosticsLabel =
 							rawDiagnosticsLabel !== `${ns}.diagnostics`
 								? rawDiagnosticsLabel
-								: t("editor.dialogs.media_admission.diagnostics") !==
+								: defaultDiagnosticsLabel !==
 										"editor.dialogs.media_admission.diagnostics"
-									? t("editor.dialogs.media_admission.diagnostics")
+									? defaultDiagnosticsLabel
 									: "Diagnostics";
 						return (
 							<div
@@ -274,7 +312,7 @@ export function MediaAdmissionRejectionDialog() {
 
 				<DialogFooter className="flex items-center justify-between border-t border-border p-4 px-6">
 					<Button type="button" variant="outline" onClick={close}>
-						{t(`${namespace}.close`)}
+						{translateNamespaceKey(namespace, "close")}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

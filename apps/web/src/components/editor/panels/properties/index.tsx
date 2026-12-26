@@ -34,7 +34,7 @@ export function PropertiesPanel() {
 	// Call this alongside the other hooks — never after a conditional
 	// return — or React trips a "rendered more hooks than during the
 	// previous render" invariant on element-selection changes.
-	const t = useT("editor");
+	const t = useT("editor.panels");
 
 	if (selectedTransition) {
 		return <TransitionPropertiesPanel transitionRef={selectedTransition} />;
@@ -52,7 +52,7 @@ export function PropertiesPanel() {
 		return (
 			<div className="panel bg-background flex h-full flex-col items-center justify-center overflow-hidden rounded-sm border">
 				<p className="text-muted-foreground text-sm">
-					{selectedElements.length} elements selected.0
+					{t("properties.multi_selected", { count: selectedElements.length })}
 				</p>
 			</div>
 		);

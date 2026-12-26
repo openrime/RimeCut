@@ -111,7 +111,7 @@ export function createYoloTrackerProvider(): TrackerProvider {
 		menuOptions: [
 			{
 				algorithmId: "yolov8n-track",
-				label: "plugin.tracking.model.yolo",
+				label: "provider.tracking-yolov8n.model.yolov8n",
 				targetKind: "region",
 			},
 		],

@@ -4,6 +4,14 @@
 	"field.fixed_view": "Festes Sichtfeld optimieren",
 	"field.retained_view": "Breite und Höhe beibehalten",
 	"field.optimize_view": "Stabilisierung optimieren",
+	"auto_fov.cancel": "Scan abbrechen",
+	"auto_fov.label": "Auto-FOV",
+	"auto_fov.scanning": "Quellframes werden geprüft…",
+	"auto_fov.missing_timing": "Zeitstempel der Quellframes sind nicht verfügbar.",
+	"auto_fov.no_fit": "Kein Bildwinkel deckt jeden Frame ab.",
+	"auto_fov.no_smoothing": "Kein getesteter Bildwinkel bietet gleichzeitig volle Abdeckung und aktive Glättung.",
+	"auto_fov.applied": "Bildwinkel über alle Quellframes geprüft.",
+	"auto_fov.failed": "Bildwinkel konnte nicht berechnet werden.",
 	"tab.label": "Stabilisator",
 	"section.fusion": "Sensorfusion",
 	"section.smoothing": "Glättung",
@@ -13,6 +21,10 @@
 	"section.lens": "Objektiv & Verschluss",
 	"section.debug": "Debug",
 	"field.enable": "Aktivieren",
+	"field.mode": "Modus",
+	"mode.offline": "Offline",
+	"mode.online": "Online",
+	"mode.semi_online": "Semi-Online",
 	"field.method": "Methode",
 	"field.per_axis": "Pro Achse",
 	"field.pitch": "Neigung",
@@ -78,10 +90,18 @@
 	"sync.cost_summary": "Kosten={cost} · Verbesserung={improvement}% · Abstand={margin}%",
 	"sync.cost_aria": "Synchronisierungskosten nach Korrekturkandidat",
 	"params.sync_offset": "Sync-Korrektur",
+	"params.sync_drift": "Bewegungsuhr-Drift (ppm)",
 	"params.dump_debug": "Debug-CSV exportieren",
 
 	"fusion.gyro": "Nur Gyro",
 
 	"smoothing.fixed": "Fest",
-	"smoothing.frame_iir": "IIR-Glättung"
+	"smoothing.frame_iir": "IIR-Glättung",
+
+	"section.stabilization": "Stabilisierung",
+	"section.fusion_alt": "Fusion",
+	"section.smoothing_alt": "Glättung",
+	"section.lens_alt": "Objektiv",
+	"section.advanced": "Erweitert",
+	"field.in_camera_hint": "Kamerainterne Stabilisierung erkannt ({name}); Software-Stabilisierung kann nicht zusätzlich angewendet werden."
 }

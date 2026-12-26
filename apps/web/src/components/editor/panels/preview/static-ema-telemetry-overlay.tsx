@@ -5,6 +5,7 @@ import {
 	getPanoramaRuntimeTelemetrySnapshot,
 	subscribePanoramaRuntimeTelemetry,
 } from "@rimecut/panorama-contract";
+import { useT } from "@/lib/i18n";
 
 function telemetryNumber(
 	value: string | number | boolean | null | undefined,
@@ -25,6 +26,7 @@ export function StaticEmaTelemetryOverlay({
 		frameIndex?: number;
 	}[];
 }) {
+	const t = useT("editor.panels");
 	const samples = useSyncExternalStore(
 		subscribePanoramaRuntimeTelemetry,
 		getPanoramaRuntimeTelemetrySnapshot,
@@ -74,7 +76,7 @@ export function StaticEmaTelemetryOverlay({
 	const decision =
 		typeof telemetry.values.decision === "string"
 			? telemetry.values.decision
-			: "Unknown";
+			: t("preview.ema_telemetry.unknown");
 	const emaApplied = telemetry.values.emaApplied === true;
 
 	return (
@@ -86,17 +88,19 @@ export function StaticEmaTelemetryOverlay({
 			dtMs !== null ? (
 				<>
 					<div>
-						EMA center {seamAlpha.toFixed(3)}&nbsp;&nbsp; edge{" "}
+						{t("preview.ema_telemetry.center")} {seamAlpha.toFixed(3)}
+						&nbsp;&nbsp; {t("preview.ema_telemetry.edge")}{" "}
 						{outerAlpha.toFixed(3)}
 					</div>
 					<div>
-						activity {activity.toFixed(3)}&nbsp;&nbsp; dt {dtMs.toFixed(1)} ms
+						{t("preview.ema_telemetry.activity")} {activity.toFixed(3)}
+						&nbsp;&nbsp; dt {dtMs.toFixed(1)} ms
 					</div>
 					<div>{decision}</div>
 				</>
 			) : (
 				<>
-					<div>EMA off</div>
+					<div>{t("preview.ema_telemetry.off")}</div>
 					<div>{decision}</div>
 				</>
 			)}

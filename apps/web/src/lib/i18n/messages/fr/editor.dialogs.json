@@ -7,7 +7,8 @@
 		"title": "Renommer le projet",
 		"new_name_label": "Nouveau nom",
 		"placeholder": "Saisir un nouveau nom",
-		"confirm": "Renommer"
+		"confirm": "Renommer",
+		"description": "Saisissez un nouveau nom pour ce projet."
 	},
 	"delete": {
 		"title_single": "Supprimer « {name} » ?",
@@ -17,14 +18,16 @@
 		"warning_body_many": "Cette action supprimera définitivement {count} projets et tous les fichiers associés.",
 		"confirm_label": "Tapez « DELETE » pour confirmer",
 		"confirm_placeholder": "DELETE",
-		"confirm": "Supprimer le projet"
+		"confirm": "Supprimer le projet",
+		"description": "Vérifiez les projets sélectionnés pour la suppression."
 	},
 	"project_info": {
 		"duration": "Durée",
 		"created": "Créé",
 		"modified": "Modifié",
 		"project_id": "ID du projet",
-		"done": "Terminé"
+		"done": "Terminé",
+		"description": "Métadonnées et informations de durée du projet."
 	},
 	"open_source": {
 		"title": "Remerciements",
@@ -35,12 +38,138 @@
 		"body1": "Votre navigateur peut supprimer automatiquement vos projets si l’espace vient à manquer.",
 		"body2": "Autoriser RimeCut à les protéger ?",
 		"not_now": "Plus tard",
-		"allow": "Autoriser"
+		"allow": "Autoriser",
+		"description": "Choisissez si RimeCut peut conserver localement les données des projets."
 	},
 	"migration": {
 		"title_single": "Mise à jour du projet",
 		"title_many": "Mise à jour des projets",
 		"description_single": "Mise à jour de « {name} » de v{from} vers v{to}",
 		"description_many": "Mise à jour des projets de v{from} vers v{to}"
+	},
+	"media_admission": {
+		"title": "Conversion requise pour l’importation de médias",
+		"description": "Les fichiers suivants ne peuvent pas être importés directement. L’exécution de RimeCut requiert des formats médias pris en charge.",
+		"status_transfer_required": "Conversion requise",
+		"status_invalid": "Format non valide",
+		"detected_version_label": "Version détectée :",
+		"supported_version_label": "Version prise en charge :",
+		"unknown_version": "Inconnue",
+		"transfer_command_label": "Commande de conversion :",
+		"copy_command": "Copier la commande",
+		"copied": "Copié",
+		"copy_failed": "Impossible de copier dans le presse-papiers",
+		"web_notice": "Dans un navigateur, le chemin complet du système de fichiers local est inaccessible pour des raisons de sécurité. Ouvrez un terminal dans le dossier contenant le fichier (ou remplacez le nom du fichier par son chemin complet) et exécutez cette commande pour le convertir sans réencodage.",
+		"native_notice": "Exécutez cette commande dans votre terminal pour convertir le fichier sans réencodage.",
+		"content_uri_notice": "Ce fichier est stocké dans un fournisseur de contenu Android. Exportez ou copiez le fichier dans un dossier local standard sur votre ordinateur pour exécuter la commande de conversion.",
+		"docs_help_button": "Instructions de conversion",
+		"conversion_help": "Exécutez la commande affichée dans votre terminal, puis importez le nouveau fichier généré. La conversion ne réencode pas le média et ne modifie pas le fichier d’entrée. Les fichiers de sortie existants sont refusés sauf si vous passez explicitement --force.",
+		"close": "Fermer",
+		"convert_and_import": "Convertir et importer",
+		"converting": "Conversion en cours…",
+		"retry": "Réessayer",
+		"diagnostics": "Diagnostics"
+	},
+	"capability": {
+		"title": "Capacités",
+		"description": "Inspectez les capacités du navigateur, du GPU, des codecs et des plugins.",
+		"close": "Fermer",
+		"no_plugins": "Aucun plugin chargé.",
+		"decode": "Décodage",
+		"encode": "Encodage",
+		"codec_mode": {
+			"web": "Codec Web",
+			"native": "Codec natif",
+			"auto": "Auto"
+		},
+		"codec_mode_split": "{decodeLabel} : {decode} · {encodeLabel} : {encode}",
+		"sections": {
+			"webgpu": "WebGPU",
+			"wasm": "WebAssembly",
+			"webcodecs_decode": "WebCodecs (décodage d’aperçu)",
+			"webcodecs_encode": "WebCodecs (encodage d’export)",
+			"canvas": "Canvas",
+			"loaded_plugins": "Plugins chargés ({count})",
+			"windows_hevc_setup": "Configuration Windows HEVC",
+			"windows_webview2_8k_setup": "Configuration d’encodage 8K Windows WebView2",
+			"warnings": "Avertissements"
+		},
+		"status": {
+			"supported": "Pris en charge",
+			"not_supported": "Non pris en charge",
+			"likely_supported_gpu": "Probablement pris en charge (fournisseur GPU)",
+			"not_available_gpu": "Indisponible (fournisseur GPU)",
+			"unknown": "Inconnu",
+			"hw_accelerated": "Accélération matérielle",
+			"software_only": "Logiciel uniquement"
+		}
+	},
+	"save_template": {
+		"title_metadata": "Enregistrer comme modèle",
+		"title_params": "Sélectionner les paramètres modifiables",
+		"dialog_description": "Enregistrez le projet actuel en tant que modèle réutilisable.",
+		"default_name": "Mon modèle",
+		"fields": {
+			"name_label": "Nom",
+			"name_placeholder": "Nom du modèle",
+			"description_label": "Description",
+			"description_placeholder": "Décrivez votre modèle…",
+			"category_label": "Catégorie",
+			"aspect_ratio_label": "Format d’image",
+			"tags_label": "Étiquettes (séparées par des virgules)",
+			"tags_placeholder": "intro, épuré, minimal"
+		},
+		"categories": {
+			"intro": "Intro",
+			"outro": "Outro",
+			"lower-third": "Tiers inférieur",
+			"title-card": "Carte de titre",
+			"text-animation": "Animation de texte",
+			"logo-reveal": "Révélation de logo",
+			"photo-slideshow": "Diaporama photo",
+			"social-story": "Story sociale",
+			"social-post": "Publication sociale",
+			"background": "Arrière-plan",
+			"overlay": "Superposition",
+			"end-card": "Écran de fin",
+			"bumper": "Jingle vidéo"
+		},
+		"stages": {
+			"collecting": "Collecte des ressources",
+			"encoding": "Encodage des médias",
+			"writing": "Écriture de l’archive",
+			"finalizing": "Finalisation"
+		},
+		"param_label": "{name} — {kind}",
+		"param_kinds": {
+			"text": "Texte",
+			"color": "Couleur",
+			"font_size": "Taille de police",
+			"fill": "Remplissage"
+		},
+		"param_types": {
+			"text": "texte",
+			"color": "couleur",
+			"number": "nombre"
+		},
+		"params_hint": "Sélectionnez les propriétés que les utilisateurs pourront modifier en utilisant ce modèle.",
+		"params_empty": "Aucune propriété associable trouvée dans cette scène.",
+		"actions": {
+			"cancel": "Annuler",
+			"next": "Suivant",
+			"back": "Retour",
+			"saving": "Enregistrement…",
+			"save": "Enregistrer le modèle"
+		},
+		"toast_export_failed": "Modèle enregistré, mais l’exportation .rimt a échoué"
+	},
+	"shortcuts": {
+		"title": "Raccourcis clavier",
+		"description": "Consultez et personnalisez les raccourcis clavier.",
+		"reset_to_default": "Rétablir les valeurs par défaut",
+		"or": "ou",
+		"recording_placeholder": "Appuyez sur une combinaison de touches…",
+		"click_to_edit": "Cliquer pour modifier le raccourci",
+		"conflict_toast": "La touche « {key} » est déjà associée à « {action} »"
 	}
 }

@@ -272,7 +272,9 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 		} catch (error) {
 			if (generation === captureGeneration.current)
 				setCaptureError(
-					error instanceof Error ? error.message : "Preview capture failed",
+					error instanceof Error && error.message
+						? error.message
+						: t("properties.masks.errors.capture_failed"),
 				);
 		} finally {
 			if (generation === captureGeneration.current) setCapturing(false);
@@ -306,14 +308,15 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 				editor.playback.getCurrentTime() !== session.time ||
 				editor.renderer.contentRevision !== session.revision
 			)
-				throw new Error("Preview changed. Please select the subject again.");
+				throw new Error(t("properties.masks.errors.preview_changed"));
 		};
 		selection.setGenerating();
 		try {
 			const rawImage = session.canvas
 				.getContext("2d", { willReadFrequently: true })
 				?.getImageData(0, 0, session.canvas.width, session.canvas.height);
-			if (!rawImage) throw new Error("Unable to read the preview frame");
+			if (!rawImage)
+				throw new Error(t("properties.masks.errors.read_frame_failed"));
 			const result = await generatePixelMask(
 				rawImage,
 				prompt.kind === "box"
@@ -390,7 +393,8 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 			const currentElement = currentTrack?.elements.find(
 				(item) => item.id === session.elementId,
 			) as MaskableElement | undefined;
-			if (!currentElement) throw new Error("The selected element was removed");
+			if (!currentElement)
+				throw new Error(t("properties.masks.errors.element_removed"));
 			const mask: Mask = {
 				id: generateUUID(),
 				type: "pixelmask",
@@ -424,7 +428,9 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 				if (controller.signal.aborted) selection.finish();
 				else
 					selection.setError(
-						error instanceof Error ? error.message : "Cutout generation failed",
+						error instanceof Error && error.message
+							? error.message
+							: t("properties.masks.errors.generation_failed"),
 					);
 			}
 		} finally {

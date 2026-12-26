@@ -1,4 +1,23 @@
 {
+	"updater": {
+		"about": "Über RimeCut",
+		"unsupported": "Online-Updates sind in diesem Build nicht verfügbar.",
+		"idle": "Bereit zur Prüfung",
+		"checking": "Nach Updates wird gesucht…",
+		"current": "RimeCut ist auf dem neuesten Stand.",
+		"available": "Update verfügbar",
+		"error": "Update fehlgeschlagen",
+		"check": "Nach Updates suchen",
+		"downloading": "Update wird heruntergeladen…",
+		"ready": "Update bereit zur Installation",
+		"installing": "Beenden und Installation werden vorbereitet…",
+		"download_install": "Update herunterladen",
+		"install": "Speichern, beenden und installieren",
+		"install_hint": "RimeCut speichert das aktuelle Projekt, schließt sich und startet das Installationsprogramm. Schließe laufende Exporte ab, bevor du fortfährst.",
+		"download": "Release-Downloads öffnen",
+		"update_failed": "Das Update ist fehlgeschlagen. Prüfe deine Verbindung oder wende dich an die Release-Verwaltung und versuche es erneut.",
+		"manual_install": "Lade das Installationsprogramm von der Release-Seite herunter, speichere dein Projekt und führe die Installation manuell aus, um RimeCut zu aktualisieren."
+	},
 	"_meta": {
 		"namespace": "common",
 		"description": "Aktionen, Beschriftungen und Fehler für die gesamte App."
@@ -10,20 +29,91 @@
 		"retry": "Erneut versuchen",
 		"close": "Schließen",
 		"delete": "Löschen",
-		"rename": "Umbenennen"
+		"rename": "Umbenennen",
+		"play": "Abspielen",
+		"pause": "Pause",
+		"undo": "Rückgängig",
+		"redo": "Wiederholen"
 	},
 	"language": {
 		"label": "Sprache",
 		"switch_hint": "Sprache für Menüs, Panels und Dialoge auswählen."
 	},
+	"project_file": {
+		"relink": "Medien neu verknüpfen…",
+		"offline": "Fehlende Medien verhindern nicht das Öffnen des Projekts. Wähle jede Ersatzdatei einzeln aus; Clip-Timing, Effekte und Medien-IDs bleiben unverändert.",
+		"choose": "Ersatzdatei wählen…",
+		"choose_files": "Mehrere Dateien wählen…",
+		"batch_hint": "Wähle Dateien aus und ordne unten jedem fehlenden Element eine Ersatzdatei zu. Es erfolgt keine automatische Zuordnung. Eine erneute Dateiauswahl setzt diese Zuordnungen zurück.",
+		"files_selected": "{count, plural, one {# Datei ausgewählt} other {# Dateien ausgewählt}}",
+		"not_selected": "Keine Ersatzdatei ausgewählt",
+		"apply_selected": "Ausgewählte neu verknüpfen ({count})",
+		"relinking": "Wird neu verknüpft…",
+		"no_missing": "Alle Projektmedien sind verknüpft.",
+		"batch_success": "{count, plural, one {# ausgewähltes Element} other {# ausgewählte Elemente}} neu verknüpft.",
+		"batch_failed": "{succeeded} neu verknüpft; {failed} fehlgeschlagen. Prüfe die Fehler und versuche es für die fehlgeschlagenen Auswahlen erneut.",
+		"project_changed": "Das aktive Projekt wurde gewechselt. Öffne den Dialog zum Neuverknüpfen erneut.",
+		"import": "Projekt .rimp importieren…",
+		"export": "Projekt .rimp exportieren…",
+		"export_button": "Projekt exportieren",
+		"description": "Timeline, Medien-Metadaten und Provider-Auswahl speichern. Quellmediendateien sind nicht enthalten.",
+		"locators": "Lokale Medienpfade einschließen (lokale / CLI-Nutzung)",
+		"privacy": "Zum Teilen standardmäßig deaktiviert. Pfade können private Verzeichnisse oder Benutzernamen offenlegen. Browser-Pool-Referenzen können nicht direkt per CLI gelesen werden.",
+		"save": "Speicherort wählen und exportieren"
+	},
 	"editor_header": {
 		"exit_project": "Projekt verlassen",
 		"shortcuts": "Tastenkürzel",
 		"capability": "Fähigkeiten",
-		"acknowledgement": "Danksagung"
+		"acknowledgement": "Danksagung",
+		"menu": "Menü"
 	},
 	"errors": {
 		"runtime_error_title": "Laufzeitfehler",
 		"no_stack": "(kein Stack)"
+	},
+	"theme": {
+		"dark": "Dunkel",
+		"light": "Hell"
+	},
+	"ui": {
+		"font_picker": {
+			"tabs": {
+				"all": "Alle Schriften",
+				"my_fonts": "Meine Schriften",
+				"favorites": "Favoriten"
+			},
+			"select_placeholder": "Schriftart auswählen",
+			"search_all": "Alle Schriften durchsuchen…",
+			"search_my_fonts": "Meine Schriften durchsuchen…",
+			"search_favorites": "Favoriten durchsuchen…",
+			"loading": "Schriften werden geladen…",
+			"load_failed": "Schriftvorschauen konnten nicht geladen werden.",
+			"empty": "Keine Schriften gefunden."
+		},
+		"color_picker": {
+			"open": "Farbwähler öffnen",
+			"select_mode": "Modus auswählen",
+			"mode_custom": "Benutzerdefiniert",
+			"mode_saved": "Gespeichert",
+			"eyedropper": "Farbe vom Bildschirm aufnehmen",
+			"saturation_brightness": "Sättigung und Helligkeit",
+			"hue": "Farbton",
+			"opacity": "Deckkraft",
+			"format": "Farbformat",
+			"value": "Farbwert"
+		},
+		"angle_wheel": {
+			"subtract_turn": "Eine Umdrehung abziehen (−{degrees}°)",
+			"angle": "Winkel",
+			"add_turn": "Eine Umdrehung hinzufügen (+{degrees}°)"
+		},
+		"number_field": {
+			"scrub": "Ziehen, um den Wert anzupassen",
+			"reset": "Auf Standard zurücksetzen"
+		},
+		"timecode": {
+			"click_to_edit": "Klicken, um die Zeit zu bearbeiten"
+		}
 	}
 }

@@ -4,6 +4,14 @@
 	"field.fixed_view": "Optimiser à champ fixe",
 	"field.retained_view": "Largeur et hauteur conservées",
 	"field.optimize_view": "Optimiser la stabilisation",
+	"auto_fov.cancel": "Annuler l’analyse",
+	"auto_fov.label": "FOV auto",
+	"auto_fov.scanning": "Vérification des images sources…",
+	"auto_fov.missing_timing": "Les horodatages des images sources sont indisponibles.",
+	"auto_fov.no_fit": "Aucun champ de vision ne couvre toutes les images.",
+	"auto_fov.no_smoothing": "Aucun champ de vision testé n’offre à la fois une couverture complète et un lissage actif.",
+	"auto_fov.applied": "Champ de vision vérifié sur toutes les images sources.",
+	"auto_fov.failed": "Impossible de calculer le champ de vision.",
 	"tab.label": "Stabilisateur",
 	"section.fusion": "Fusion de capteurs",
 	"section.smoothing": "Lissage",
@@ -13,6 +21,10 @@
 	"section.lens": "Objectif et obturateur",
 	"section.debug": "Débogage",
 	"field.enable": "Activer",
+	"field.mode": "Mode",
+	"mode.offline": "Hors ligne",
+	"mode.online": "En ligne",
+	"mode.semi_online": "Semi-en ligne",
 	"field.method": "Méthode",
 	"field.per_axis": "Par axe",
 	"field.pitch": "Tangage",
@@ -78,10 +90,18 @@
 	"sync.cost_summary": "coût={cost} · amélioration={improvement}% · marge={margin}%",
 	"sync.cost_aria": "Coût de synchronisation par correction candidate",
 	"params.sync_offset": "Correction de synchro",
+	"params.sync_drift": "Dérive d’horloge de mouvement (ppm)",
 	"params.dump_debug": "Exporter le CSV de débogage",
 
 	"fusion.gyro": "Gyro seul",
 
 	"smoothing.fixed": "Fixe",
-	"smoothing.frame_iir": "Lissage IIR"
+	"smoothing.frame_iir": "Lissage IIR",
+
+	"section.stabilization": "Stabilisation",
+	"section.fusion_alt": "Fusion",
+	"section.smoothing_alt": "Lissage",
+	"section.lens_alt": "Objectif",
+	"section.advanced": "Avancé",
+	"field.in_camera_hint": "Stabilisation intégrée détectée ({name}) ; la stabilisation logicielle ne peut pas s’y superposer."
 }

@@ -8,6 +8,7 @@ export {
 	LOCALES,
 	LOCALE_LABELS,
 	LOCALE_STORAGE_KEY,
+	PREFERENCES_STORAGE_KEY,
 	CRITICAL_NAMESPACES,
 	isSupportedLocale,
 	resolveLocale,

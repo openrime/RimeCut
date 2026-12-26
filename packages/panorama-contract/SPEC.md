@@ -13,7 +13,7 @@ depends-on: [package-api, package-media-telemetry]
 
 This draft owns `compute.panorama.stitch/v1`, calibration adaptation, shared view bases and calibration cache hashes; it implements no concrete stitching solver, WGSL, compositor or mode UI. See [rimecut-architecture](../../ARCHITECTURE.md) for cross-module GPU and provider-selection rules.
 
-`src/index.ts` is the public entry; `src/contracts.ts` depends on shader/readback types from `@rimecut/api` and dual-lens calibration from `@rimecut/media-telemetry`, not concrete providers.
+`src/index.ts` is the public entry; `src/contracts.ts` depends on shader/readback types from `@rimecut/api` and dual-lens calibration from `@rimecut/media-telemetry`, not concrete providers. `PanoramaStitchProvider` declares `stitchModes` together with optional provider-owned `stitchModeLabels` (mapping each mode literal to the provider's own i18n key) and `settings`, so frameworks render localized mode pickers without owning private provider mode translations.
 
 ## Camera and Calibration Invariants
 

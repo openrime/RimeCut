@@ -1,4 +1,23 @@
 {
+	"updater": {
+		"about": "À propos de RimeCut",
+		"unsupported": "Les mises à jour en ligne ne sont pas disponibles dans cette version.",
+		"idle": "Prêt à vérifier",
+		"checking": "Recherche de mises à jour…",
+		"current": "Votre version est à jour.",
+		"available": "Mise à jour disponible",
+		"error": "Échec de la mise à jour",
+		"check": "Rechercher des mises à jour",
+		"downloading": "Téléchargement de la mise à jour…",
+		"ready": "Mise à jour prête à être installée",
+		"installing": "Préparation de la fermeture et de l’installation…",
+		"download_install": "Télécharger la mise à jour",
+		"install": "Enregistrer, quitter et installer",
+		"install_hint": "RimeCut va enregistrer le projet actuel, se fermer et lancer l’installateur. Terminez les exports en cours avant de continuer.",
+		"download": "Ouvrir la page des téléchargements",
+		"update_failed": "La mise à jour a échoué. Vérifiez votre connexion ou contactez votre administrateur de versions, puis réessayez.",
+		"manual_install": "Téléchargez l’installateur depuis la page des versions, enregistrez votre projet, puis exécutez-le vous-même pour mettre à jour RimeCut."
+	},
 	"_meta": {
 		"namespace": "common",
 		"description": "Actions, libellés et erreurs partagés dans toute l’application."
@@ -10,20 +29,91 @@
 		"retry": "Réessayer",
 		"close": "Fermer",
 		"delete": "Supprimer",
-		"rename": "Renommer"
+		"rename": "Renommer",
+		"play": "Lire",
+		"pause": "Pause",
+		"undo": "Annuler",
+		"redo": "Rétablir"
 	},
 	"language": {
 		"label": "Langue",
 		"switch_hint": "Choisissez la langue des menus, panneaux et boîtes de dialogue."
 	},
+	"project_file": {
+		"relink": "Relier les médias…",
+		"offline": "Les médias manquants n’empêchent pas l’ouverture du projet. Sélectionnez explicitement chaque fichier de remplacement ; le minutage des clips, les effets et les identifiants de médias restent inchangés.",
+		"choose": "Choisir un fichier de remplacement…",
+		"choose_files": "Choisir plusieurs fichiers…",
+		"batch_hint": "Choisissez des fichiers, puis sélectionnez un fichier de remplacement pour chaque élément manquant ci-dessous. Aucune correspondance automatique n’est effectuée. Choisir à nouveau des fichiers efface ces sélections.",
+		"files_selected": "{count, plural, one {# fichier choisi} other {# fichiers choisis}}",
+		"not_selected": "Aucun remplacement sélectionné",
+		"apply_selected": "Relier la sélection ({count})",
+		"relinking": "Reliaison en cours…",
+		"no_missing": "Tous les médias du projet sont liés.",
+		"batch_success": "{count, plural, one {# élément sélectionné relié} other {# éléments sélectionnés reliés}}.",
+		"batch_failed": "{succeeded} relié(s) ; échec de liaison pour {failed}. Consultez les erreurs et réessayez les éléments en échec.",
+		"project_changed": "Le projet actif a changé. Rouvrez la boîte de dialogue de liaison des médias.",
+		"import": "Importer un projet .rimp…",
+		"export": "Exporter le projet .rimp…",
+		"export_button": "Exporter le projet",
+		"description": "Enregistrez la timeline, les métadonnées des médias et les sélections de fournisseurs. Les fichiers médias sources ne sont pas inclus.",
+		"locators": "Inclure les chemins locaux des médias (usage local / CLI)",
+		"privacy": "Désactivé par défaut pour le partage. Les chemins peuvent révéler des répertoires privés ou des noms d’utilisateur. Les références du pool du navigateur ne peuvent pas être lues directement par le CLI.",
+		"save": "Choisir l’emplacement et exporter"
+	},
 	"editor_header": {
 		"exit_project": "Quitter le projet",
 		"shortcuts": "Raccourcis",
 		"capability": "Capacités",
-		"acknowledgement": "Remerciements"
+		"acknowledgement": "Remerciements",
+		"menu": "Menu"
 	},
 	"errors": {
 		"runtime_error_title": "Erreur d’exécution",
 		"no_stack": "(pas de pile)"
+	},
+	"theme": {
+		"dark": "Sombre",
+		"light": "Clair"
+	},
+	"ui": {
+		"font_picker": {
+			"tabs": {
+				"all": "Toutes les polices",
+				"my_fonts": "Mes polices",
+				"favorites": "Favoris"
+			},
+			"select_placeholder": "Sélectionner une police",
+			"search_all": "Rechercher dans toutes les polices…",
+			"search_my_fonts": "Rechercher dans mes polices…",
+			"search_favorites": "Rechercher dans les favoris…",
+			"loading": "Chargement des polices…",
+			"load_failed": "Impossible de charger l’aperçu des polices.",
+			"empty": "Aucune police trouvée."
+		},
+		"color_picker": {
+			"open": "Ouvrir le sélecteur de couleur",
+			"select_mode": "Sélectionner un mode",
+			"mode_custom": "Personnalisé",
+			"mode_saved": "Enregistrées",
+			"eyedropper": "Prélever une couleur à l’écran",
+			"saturation_brightness": "Saturation et luminosité",
+			"hue": "Teinte",
+			"opacity": "Opacité",
+			"format": "Format de couleur",
+			"value": "Valeur de couleur"
+		},
+		"angle_wheel": {
+			"subtract_turn": "Retirer un tour (−{degrees}°)",
+			"angle": "Angle",
+			"add_turn": "Ajouter un tour (+{degrees}°)"
+		},
+		"number_field": {
+			"scrub": "Faire glisser pour ajuster la valeur",
+			"reset": "Rétablir la valeur par défaut"
+		},
+		"timecode": {
+			"click_to_edit": "Cliquer pour modifier le temps"
+		}
 	}
 }

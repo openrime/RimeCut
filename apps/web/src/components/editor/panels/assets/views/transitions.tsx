@@ -281,7 +281,7 @@ function TransitionItem({ transition }: { transition: TransitionDefinition }) {
 		<button
 			type="button"
 			data-testid={`transition-asset-${transition.type}`}
-			aria-label={`Add ${transition.name} transition`}
+			aria-label={t("assets.transitions.add_title", { name: transition.name })}
 			className="group relative flex flex-col items-center gap-1.5 rounded-md p-1.5 hover:bg-accent transition-colors cursor-pointer"
 			onClick={handleAddToTimeline}
 			title={t("assets.transitions.add_title", { name: transition.name })}

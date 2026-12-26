@@ -6,6 +6,7 @@ import type { VideoTrack } from "@/lib/timeline/types";
 import type { ParamValues } from "@/lib/params";
 import { transitionsRegistry } from "@/lib/transitions";
 import { useEditor } from "@/hooks/use-editor";
+import { useT } from "@/lib/i18n";
 import { TICKS_PER_SECOND } from "@/lib/wasm";
 import { toast } from "sonner";
 import type { TransitionEditResult } from "@/core/managers/transition-intent";
@@ -35,6 +36,7 @@ export function TransitionPropertiesPanel({
 }: {
 	transitionRef: TransitionRef;
 }) {
+	const t = useT("editor.panels");
 	const editor = useEditor();
 	const scene = useEditor((e) => e.scenes.getActiveSceneOrNull());
 
@@ -112,12 +114,12 @@ export function TransitionPropertiesPanel({
 			<ScrollArea className="flex-1 scrollbar-hidden">
 				<div className="flex flex-col">
 					<div className="border-b px-3.5 h-11 shrink-0 flex items-center">
-						<SectionTitle>Transition</SectionTitle>
+						<SectionTitle>{t("properties.transition.title")}</SectionTitle>
 					</div>
 
 					<Section showTopBorder={false}>
 						<SectionHeader>
-							<SectionTitle>Type</SectionTitle>
+							<SectionTitle>{t("properties.transition.type")}</SectionTitle>
 						</SectionHeader>
 						<SectionContent className="p-0">
 							<div className="px-4 py-2">
@@ -127,14 +129,14 @@ export function TransitionPropertiesPanel({
 								>
 									<SelectTrigger
 										className="w-full"
-										aria-label="Transition type"
+										aria-label={t("properties.transition.type_aria")}
 									>
 										<SelectValue />
 									</SelectTrigger>
 									<SelectContent>
-										{allTransitions.map((t) => (
-											<SelectItem key={t.type} value={t.type}>
-												{t.name}
+										{allTransitions.map((item) => (
+											<SelectItem key={item.type} value={item.type}>
+												{item.name}
 											</SelectItem>
 										))}
 									</SelectContent>
@@ -147,7 +149,7 @@ export function TransitionPropertiesPanel({
 
 					<Section showTopBorder={false}>
 						<SectionHeader>
-							<SectionTitle>Duration</SectionTitle>
+							<SectionTitle>{t("properties.transition.duration")}</SectionTitle>
 						</SectionHeader>
 						<SectionContent className="p-0">
 							<div className="px-4 py-2">
@@ -175,14 +177,14 @@ export function TransitionPropertiesPanel({
 					<div className="px-4 py-4">
 						<Button
 							variant="destructive"
-							aria-label="Remove transition"
+							aria-label={t("properties.transition.remove_aria")}
 							data-testid="remove-transition"
 							size="sm"
 							className="w-full"
 							onClick={handleRemove}
 						>
 							<HugeiconsIcon icon={Delete02Icon} size={14} />
-							Remove Transition
+							{t("properties.transition.remove")}
 						</Button>
 					</div>
 				</div>
@@ -198,6 +200,7 @@ function DurationField({
 	value: number;
 	onChange: (value: number) => void;
 }) {
+	const t = useT("editor.panels");
 	const [draft, setDraft] = useState<string | null>(null);
 	const displayValue = draft ?? value.toFixed(2);
 
@@ -205,7 +208,7 @@ function DurationField({
 		<div className="flex items-center gap-2">
 			<input
 				type="number"
-				aria-label="Transition duration (seconds)"
+				aria-label={t("properties.transition.duration_aria")}
 				data-testid="transition-duration-field"
 				className="bg-secondary text-foreground w-full rounded-md border px-2.5 py-1.5 text-sm"
 				value={displayValue}
@@ -226,7 +229,9 @@ function DurationField({
 					}
 				}}
 			/>
-			<span className="text-muted-foreground text-xs shrink-0">sec</span>
+			<span className="text-muted-foreground text-xs shrink-0">
+				{t("properties.transition.seconds_unit")}
+			</span>
 		</div>
 	);
 }
@@ -240,6 +245,7 @@ function TransitionParams({
 	params: ParamValues;
 	onCommit: (params: ParamValues) => void;
 }) {
+	const t = useT("editor.panels");
 	const [draft, setDraft] = useState<ParamValues>({});
 
 	const currentParams = { ...params, ...draft };
@@ -258,7 +264,7 @@ function TransitionParams({
 	return (
 		<Section showTopBorder={false}>
 			<SectionHeader>
-				<SectionTitle>Parameters</SectionTitle>
+				<SectionTitle>{t("properties.transition.parameters")}</SectionTitle>
 			</SectionHeader>
 			<SectionContent className="p-0">
 				<SectionFields>

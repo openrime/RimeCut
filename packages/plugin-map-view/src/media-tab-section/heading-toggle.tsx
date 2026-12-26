@@ -1,6 +1,7 @@
 "use client";
 
 import { useMapViewStore } from "../map-view-store";
+import { useMapViewT } from "../use-map-view-t";
 
 /**
  * Compact toggle for the camera-heading overlay. Same rationale as
@@ -9,13 +10,14 @@ import { useMapViewStore } from "../map-view-store";
  * three-word toolbar control.
  */
 export function HeadingToggle() {
+	const t = useMapViewT();
 	const showHeading = useMapViewStore((s) => s.showHeading);
 	const setShowHeading = useMapViewStore((s) => s.setShowHeading);
 
 	return (
 		<label
 			className="text-muted-foreground hover:text-foreground flex select-none items-center gap-1 text-[10px]"
-			title="Show the camera's viewing direction as a cone on the marker."
+			title={t("plugin.map-view.heading.toggle_title")}
 		>
 			<input
 				type="checkbox"
@@ -24,7 +26,7 @@ export function HeadingToggle() {
 				className="h-3 w-3 cursor-pointer"
 				data-testid="map-view-heading-toggle"
 			/>
-			<span>Heading</span>
+			<span>{t("plugin.map-view.heading.label")}</span>
 		</label>
 	);
 }

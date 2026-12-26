@@ -369,7 +369,10 @@ function MovementRangeItem({
 	return (
 		<fieldset
 			data-testid="timeline-movement-range"
-			aria-label={`Movement range: ${label}, duration ${durationSec} seconds`}
+			aria-label={t("timeline.movement.range_aria", {
+				label,
+				duration: durationSec,
+			})}
 			className={cn(
 				"group absolute top-0.5 bottom-0.5 rounded flex items-center justify-between overflow-hidden cursor-grab active:cursor-grabbing text-[10px] font-medium transition-shadow px-1 outline-none",
 				isSelected
@@ -383,7 +386,7 @@ function MovementRangeItem({
 		>
 			<button
 				type="button"
-				aria-label={`Select movement range: ${label}`}
+				aria-label={t("timeline.movement.select_range_aria", { label })}
 				className="absolute inset-0 cursor-grab active:cursor-grabbing"
 				onClick={(e) => {
 					e.stopPropagation();
@@ -421,7 +424,7 @@ function MovementRangeItem({
 			{/* Stop pointer/mouse propagation so actions do NOT start dragging the range */}
 			<div
 				role="toolbar"
-				aria-label="Movement actions"
+				aria-label={t("timeline.movement.actions_aria")}
 				className="flex items-center gap-0.5 shrink-0 ml-1 z-20"
 				onPointerDown={(e) => e.stopPropagation()}
 				onMouseDown={(e) => e.stopPropagation()}

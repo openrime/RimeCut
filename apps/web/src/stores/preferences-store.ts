@@ -1,8 +1,13 @@
 import { create } from "zustand";
-import { persist, createJSONStorage } from "zustand/middleware";
+import {
+	persist,
+	createJSONStorage,
+	type StateStorage,
+} from "zustand/middleware";
 import {
 	DEFAULT_LOCALE,
 	LOCALE_STORAGE_KEY,
+	PREFERENCES_STORAGE_KEY,
 	isSupportedLocale,
 	type Locale,
 } from "@/lib/i18n";
@@ -120,6 +125,27 @@ interface PreferencesState {
 	clearProviderSelections: () => void;
 }
 
+function getPreferencesStateStorage(): StateStorage {
+	if (typeof localStorage === "undefined") {
+		throw new ReferenceError("localStorage is not defined");
+	}
+	return {
+		getItem: (name) => {
+			const direct = localStorage.getItem(name);
+			if (direct !== null) return direct;
+			const legacy = localStorage.getItem(LOCALE_STORAGE_KEY);
+			if (legacy?.startsWith("{")) return legacy;
+			return null;
+		},
+		setItem: (name, value) => {
+			localStorage.setItem(name, value);
+		},
+		removeItem: (name) => {
+			localStorage.removeItem(name);
+		},
+	};
+}
+
 export const usePreferencesStore = create<PreferencesState>()(
 	persist(
 		(set) => ({
@@ -144,9 +170,9 @@ export const usePreferencesStore = create<PreferencesState>()(
 				set({ providerSelections: withDefaultProviderSelections({}) }),
 		}),
 		{
-			name: LOCALE_STORAGE_KEY,
+			name: PREFERENCES_STORAGE_KEY,
 			version: 1,
-			storage: createJSONStorage(() => localStorage),
+			storage: createJSONStorage(getPreferencesStateStorage),
 			// v0 wrote provider ids verbatim. Normalize on upgrade so a
 			// persisted historic pin cannot shadow the canonical identity
 			// after rehydrate; unknown and third-party ids stay untouched.

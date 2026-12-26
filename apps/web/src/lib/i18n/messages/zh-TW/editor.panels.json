@@ -3,6 +3,11 @@
 		"namespace": "editor.panels",
 		"description": "編輯器面板：素材列 + 通用面板結構 + 屬性面板 tab 標籤 + 素材／音效／AI 生成／文字 tab 內容。"
 	},
+	"audioMeter": {
+		"title": "音訊",
+		"label": "主總線音訊電平",
+		"description": "即時左右聲道取樣峰值，範圍 -60 至 0 dBFS。橫線表示無法取得電平資料。"
+	},
 	"mediaInspector": {
 		"sphere": "全景球",
 		"label": "媒體檢查器",
@@ -27,6 +32,7 @@
 			"effects": "特效",
 			"lut": "LUT",
 			"transitions": "轉場",
+			"movement": "運鏡",
 			"captions": "字幕",
 			"settings": "設定"
 		},
@@ -53,6 +59,9 @@
 		},
 		"context_menu": {
 			"export_clips": "匯出片段",
+			"export_saved": "圖片已儲存",
+			"export_failed": "匯出片段失敗",
+			"export_unsupported": "儲存至指定資料夾需要使用支援的瀏覽器或桌面版應用程式",
 			"delete_one": "刪除",
 			"delete_many": "刪除 {count} 個項目"
 		},
@@ -65,8 +74,8 @@
 			"freesound_label": "Freesound",
 			"toast_no_active_project": "目前沒有進行中的專案",
 			"drag": {
-				"processing": "Processing your files ({progress}%)",
-				"hint": "Drag and drop videos, photos, and audio files here"
+				"processing": "正在處理檔案（{progress}%）",
+				"hint": "將影片、相片和音訊檔案拖放到這裡"
 			}
 		},
 		"sounds": {
@@ -83,7 +92,8 @@
 				"empty_search": "找不到符合的音效",
 				"loading": "正在載入音效……",
 				"searching": "搜尋中……",
-				"loading_more": "載入更多音效……"
+				"loading_more": "載入更多音效……",
+				"filter_tooltip": "依授權篩選"
 			},
 			"api_key": {
 				"required_title": "需要 Freesound API 金鑰",
@@ -117,8 +127,13 @@
 				"downloading_tooltip": "下載中……",
 				"add_tooltip": "加入時間軸",
 				"save_tooltip": "收藏音效",
-				"unsave_tooltip": "取消收藏"
-			}
+				"unsave_tooltip": "取消收藏",
+				"play_tooltip": "播放試聽",
+				"pause_tooltip": "暫停試聽",
+				"play_aria": "播放 {name}",
+				"pause_aria": "暫停 {name}"
+			},
+			"load_failed": "載入音效失敗"
 		},
 		"genai": {
 			"header_title": "AI 生成 · Seedance 2.0",
@@ -170,20 +185,20 @@
 				"subtitle": "BYOK — 金鑰只會保留在此裝置，並僅用於呼叫供應商 API。",
 				"ark_label": "Volcengine Ark（Seedance 2.0 · 必填）",
 				"ark_key_placeholder": "Ark API 金鑰",
-				"ark_base_placeholder": "Base URL",
+				"ark_base_placeholder": "基礎 URL",
 				"ark_model_placeholder": "影片模型",
 				"ark_get_prefix": "取得金鑰：",
 				"openai_label": "OpenAI（gpt-image-1 · 選填）",
-				"openai_key_placeholder": "OpenAI API token",
-				"openai_base_placeholder": "OpenAI base URL",
-				"openai_model_placeholder": "Image model",
+				"openai_key_placeholder": "OpenAI API 權杖",
+				"openai_base_placeholder": "OpenAI 基礎 URL",
+				"openai_model_placeholder": "影像模型",
 				"openai_get_prefix": "取得金鑰：",
 				"close": "關閉",
 				"minimax_label": "MiniMax H3",
-				"minimax_key_placeholder": "MiniMax API token",
+				"minimax_key_placeholder": "MiniMax API 權杖",
 				"minimax_base_placeholder": "https://api.minimax.io",
 				"minimax_model_placeholder": "MiniMax-H3",
-				"openai_image_label": "OpenAI image generation"
+				"openai_image_label": "OpenAI 影像生成"
 			},
 			"toast": {
 				"enhance_failed": "優化失敗",
@@ -198,190 +213,287 @@
 				"reinsert_failed": "重新插入失敗",
 				"video_added": "「{name}」已於 {seconds} 秒處加入時間軸。",
 				"seedance_failed": "Seedance 產生失敗"
+			},
+			"duration_seconds": "{seconds} 秒",
+			"status": {
+				"queued": "排隊中",
+				"running": "產生中",
+				"succeeded": "已完成",
+				"failed": "失敗",
+				"cancelled": "已取消"
 			}
 		},
 		"text": {
 			"header_title": "文字",
 			"default_label": "預設文字"
 		},
+		"movement": {
+			"settings": "運鏡設定",
+			"duration_label": "時長（秒）",
+			"fov_label": "起點水平視場角 HFOV（°）",
+			"end_fov_label": "終點水平視場角 HFOV（°）",
+			"transition_curve": "過渡至下一段運鏡",
+			"fov_inherit": "繼承目前視角；輸入即可設定",
+			"fov_hint": "可獨立編輯可見起點與終點，裁剪後的運鏡同樣適用。運鏡之間的鏡頭與朝向會依前一段的過渡曲線平滑銜接。",
+			"apply_settings": "套用",
+			"invalid_duration": "請輸入正數時長。",
+			"invalid_fov": "請輸入此投影允許的有效 FOV。",
+			"title": "運鏡",
+			"search_placeholder": "搜尋運鏡…",
+			"empty_title": "尚無可用的運鏡預設",
+			"empty_desc": "安裝或啟用全景外掛以解鎖運鏡預設。",
+			"category_all": "全部",
+			"duration_seconds": "{seconds} 秒",
+			"applied": "已套用運鏡預設",
+			"no_eligible_clip": "請選取全景影片片段，或將播放頭移至其上方。",
+			"drop_target_ineligible": "請將運鏡預設拖放到全景影片片段上。",
+			"curve_title": "運鏡區段三次緩動曲線",
+			"curve_edit_tooltip": "編輯緩動曲線",
+			"delete_range_tooltip": "刪除運鏡區間",
+			"error_apply": "套用運鏡預設失敗",
+			"error_update": "更新運鏡區間失敗",
+			"error_remove": "移除運鏡區間失敗",
+			"error_easing": "更新運鏡緩動曲線失敗",
+			"badge_fov": "FOV",
+			"badge_pan": "水平",
+			"badge_tilt": "俯仰"
+		},
 		"stickers": {
-			"search_placeholder": "Search stickers...",
-			"categories_label": "Sticker categories",
+			"search_placeholder": "搜尋貼圖…",
+			"categories_label": "貼圖分類",
 			"categories": {
-				"all": "All",
-				"flags": "Flags",
-				"shapes": "Shapes",
-				"gauges": "Gauges"
+				"all": "全部",
+				"flags": "旗幟",
+				"shapes": "形狀",
+				"gauges": "儀表"
 			},
-			"empty_title": "No stickers found",
-			"empty_search": "No stickers found for \"{query}\"",
-			"empty_available": "No stickers available yet.",
-			"empty_category": "No stickers available in {category} yet.",
-			"results_count": "{count} results"
+			"empty_title": "找不到貼圖",
+			"empty_search": "找不到符合「{query}」的貼圖",
+			"empty_available": "目前尚無可用的貼圖。",
+			"empty_category": "{category}分類中尚無可用的貼圖。",
+			"results_count": "{count} 個結果",
+			"section_recent": "最近使用",
+			"clear_recent": "清除",
+			"see_all": "檢視全部",
+			"add_failed": "將貼圖加入時間軸失敗"
 		},
 		"effects": {
-			"title": "Effects",
-			"search_placeholder": "Search...",
-			"category_all": "All",
+			"title": "特效",
+			"search_placeholder": "搜尋…",
+			"category_all": "全部",
 			"categories": {
-				"color": "Color",
-				"filter": "Filter",
-				"stylize": "Stylize",
-				"distort": "Distort",
-				"halftone": "Halftone",
-				"glitch": "Glitch",
-				"film": "Film",
-				"generate": "Generate"
+				"grading": "調色",
+				"color": "色彩",
+				"filter": "濾鏡",
+				"stylize": "風格化",
+				"distort": "扭曲",
+				"halftone": "半色調",
+				"glitch": "故障",
+				"film": "底片",
+				"generate": "產生"
 			},
-			"empty": "No effects found"
+			"empty": "找不到特效"
 		},
 		"luts": {
 			"title": "LUT",
-			"search_placeholder": "Search...",
-			"import": "Import",
-			"category_all": "All",
+			"search_placeholder": "搜尋…",
+			"import": "匯入",
+			"category_all": "全部",
 			"categories": {
 				"apple": "Apple",
-				"uncategorized": "Uncategorized",
-				"custom": "Custom"
+				"uncategorized": "未分類",
+				"custom": "自訂"
 			},
-			"empty": "No LUTs found",
-			"add_title": "Add {name} LUT",
-			"delete_custom": "Delete custom LUT"
+			"empty": "找不到 LUT",
+			"add_title": "新增 {name} LUT",
+			"delete_custom": "刪除自訂 LUT",
+			"import_failed": "匯入 LUT 失敗",
+			"remove_failed": "移除 LUT 失敗"
 		},
 		"transitions": {
-			"title": "Transitions",
-			"search_placeholder": "Search...",
-			"category_all": "All",
+			"title": "轉場",
+			"search_placeholder": "搜尋…",
+			"category_all": "全部",
 			"categories": {
-				"fade": "Fade",
-				"wipe": "Wipe",
-				"slide": "Slide",
-				"zoom": "Zoom",
-				"distort": "Distort",
-				"blur": "Blur",
-				"stylize": "Stylize",
+				"fade": "淡化",
+				"wipe": "擦除",
+				"slide": "滑動",
+				"zoom": "縮放",
+				"distort": "扭曲",
+				"blur": "模糊",
+				"stylize": "風格化",
 				"3d": "3D",
-				"gl-transitions": "GL Transitions"
+				"gl-transitions": "GL 轉場"
 			},
-			"empty": "No transitions found",
-			"no_target": "No adjacent clips found. Place the playhead near a clip cut or select a clip to add a transition.",
-			"add_title": "Add {name} transition"
+			"empty": "找不到轉場",
+			"no_target": "找不到相鄰片段。請將播放頭移至剪輯切點附近，或選取一個片段以加入轉場。",
+			"add_title": "新增 {name} 轉場"
 		},
 		"captions": {
-			"title": "Captions",
-			"import": "Import",
-			"language": "Language",
-			"language_placeholder": "Select a language",
-			"auto_detect": "Auto detect",
-			"generate": "Generate transcript",
-			"loading_model": "Loading model {progress}%",
-			"transcribing": "Transcribing...",
-			"extracting_audio": "Extracting audio...",
-			"preparing_audio": "Preparing audio...",
-			"generating_captions": "Generating captions...",
-			"reading_file": "Reading subtitle file...",
-			"importing": "Importing subtitles...",
-			"no_captions": "No captions were generated",
-			"no_valid_cues": "No valid subtitle cues were found in the subtitle file",
-			"unexpected_error": "An unexpected error occurred",
-			"import_warning": "Imported {count} subtitle cue(s) and skipped {skipped} malformed cue(s)."
+			"title": "字幕",
+			"import": "匯入",
+			"language": "語言",
+			"language_placeholder": "選擇語言",
+			"auto_detect": "自動偵測",
+			"generate": "產生逐字稿字幕",
+			"loading_model": "正在載入模型 {progress}%",
+			"transcribing": "正在轉錄語音…",
+			"extracting_audio": "正在擷取音訊…",
+			"preparing_audio": "正在準備音訊…",
+			"generating_captions": "正在產生字幕…",
+			"reading_file": "正在讀取字幕檔…",
+			"importing": "正在匯入字幕…",
+			"no_captions": "未產生任何字幕",
+			"no_valid_cues": "字幕檔中找不到有效的字幕項目",
+			"unexpected_error": "發生未預期的錯誤",
+			"import_warning": "已匯入 {count} 條字幕，並略過 {skipped} 條格式錯誤的字幕。",
+			"no_audio_detected": "未偵測到音訊。請先將包含音訊的片段加入時間軸。"
 		},
 		"templates": {
-			"title": "Templates",
-			"search_placeholder": "Search...",
-			"import_title": "Import .rimt",
-			"source_all": "All",
-			"source_builtin": "Built-in",
-			"source_user": "My Templates",
-			"category_all": "All",
+			"title": "範本",
+			"search_placeholder": "搜尋…",
+			"import_title": "匯入 .rimt",
+			"source_all": "全部",
+			"source_builtin": "內建",
+			"source_user": "我的範本",
+			"category_all": "全部",
 			"categories": {
-				"intro": "Intro",
-				"outro": "Outro",
-				"lower-third": "Lower Third",
-				"title-card": "Title Card",
-				"text-animation": "Text Animation",
-				"logo-reveal": "Logo Reveal",
-				"photo-slideshow": "Slideshow",
-				"social-story": "Social Story",
-				"social-post": "Social Post",
-				"background": "Background",
-				"overlay": "Overlay"
+				"intro": "片頭",
+				"outro": "片尾",
+				"lower-third": "下三分之一字幕",
+				"title-card": "標題卡",
+				"text-animation": "文字動畫",
+				"logo-reveal": "Logo 展示",
+				"photo-slideshow": "投影片",
+				"social-story": "社群限時動態",
+				"social-post": "社群貼文",
+				"background": "背景",
+				"overlay": "疊加",
+				"end-card": "片尾卡",
+				"bumper": "過場短片"
 			},
-			"empty_user": "No user templates yet. Save a scene as a template or import one.",
-			"empty": "No templates found",
-			"media_missing": "Template media not found: {media}. Re-link these clips manually."
+			"empty_user": "尚無使用者範本。請將場景另存為範本或匯入範本。",
+			"empty": "找不到範本",
+			"media_missing": "找不到範本媒體：{media}。請手動重新連結這些片段。",
+			"badge_my": "我的",
+			"badge_user": "使用者",
+			"more_actions": "範本操作",
+			"back": "返回範本列表",
+			"export": "匯出",
+			"delete": "刪除",
+			"insert_as_scene": "作為場景插入",
+			"insert_as_clip": "作為片段插入",
+			"parameters": "參數",
+			"font_name_placeholder": "字型名稱",
+			"image_url_placeholder": "影像 URL",
+			"video_url_placeholder": "影片 URL"
 		},
 		"settings": {
 			"tabs": {
-				"project_info": "Project info",
-				"background": "Background",
-				"codecs": "Codecs",
-				"providers": "Providers"
+				"project_info": "專案資訊",
+				"background": "背景",
+				"codecs": "編解碼器",
+				"providers": "供應商"
 			},
-			"name": "Name",
-			"frame_rate": "Frame rate",
-			"frame_rate_placeholder": "Select a frame rate",
-			"aspect_ratio": "Aspect ratio",
-			"custom": "Custom",
-			"canvas_width": "Canvas width",
-			"canvas_height": "Canvas height",
+			"name": "名稱",
+			"frame_rate": "影格率",
+			"frame_rate_placeholder": "選擇影格率",
+			"aspect_ratio": "畫面比例",
+			"custom": "自訂",
+			"canvas_width": "畫布寬度",
+			"canvas_height": "畫布高度",
 			"background": {
-				"blur": "Blur",
+				"blur": "模糊",
 				"sections": {
-					"colors": "Colors",
-					"pattern-craft": "Pattern craft",
+					"colors": "顏色",
+					"pattern-craft": "圖紋工藝",
 					"syntax-ui": "Syntax UI"
 				},
-				"blur_select": "Select {label} blur",
-				"select": "Select background {background}",
-				"custom_color": "Pick a custom background color"
+				"blur_select": "選取{label}模糊",
+				"select": "選取背景 {background}",
+				"custom_color": "選擇自訂背景顏色",
+				"blur_light": "輕度",
+				"blur_medium": "中度",
+				"blur_heavy": "重度"
 			},
 			"codecs": {
-				"description": "Backend selection is explicit. If the requested backend is unavailable, the operation stops and reports the terminal error below; it never starts the other backend automatically.",
-				"saved": "Saved to {path}",
-				"active": "Active: {value}",
-				"native": "Native",
+				"description": "後端選擇為明確指定。若所選後端無法使用，操作將會停止並在下方回報終止錯誤，絕不會自動切換至另一後端。",
+				"saved": "已儲存至 {path}",
+				"active": "使用中：{value}",
+				"native": "原生",
 				"web": "WebCodecs",
-				"path": "Path",
-				"unspecified": "Unspecified",
-				"codecs": "Codecs",
-				"none_reported": "None reported",
-				"gpu_interop": "GPU interop",
-				"sources": "Sources",
-				"dual_track": "Dual track",
-				"audio_mux": "Audio mux",
-				"gpu_input": "GPU input",
-				"yes": "yes",
-				"no": "no",
-				"retry": "Retry",
-				"fallback_count": "Automatic fallback count: {count}",
-				"save_diagnostics": "Save sanitized diagnostics",
+				"path": "路徑",
+				"unspecified": "未指定",
+				"codecs": "編解碼器",
+				"none_reported": "無回報項目",
+				"gpu_interop": "GPU 互通",
+				"sources": "來源",
+				"dual_track": "雙軌",
+				"audio_mux": "音訊封裝",
+				"gpu_input": "GPU 輸入",
+				"yes": "是",
+				"no": "否",
+				"retry": "重試",
+				"fallback_count": "自動回退次數：{count}",
+				"save_diagnostics": "儲存去識別化診斷資訊",
+				"operation_decode": "解碼",
+				"operation_encode": "編碼",
+				"selected_none": "無",
 				"prores_web_locked_title": "無法切換至原生解碼",
 				"prores_web_locked_description": "目前專案素材包含 ProRes 影片，此平台原生解碼不支援 ProRes，已保持使用 WebCodecs 解碼。",
 				"prores_native_locked_title": "無法切換至 WebCodecs 解碼",
 				"prores_native_locked_description": "目前專案素材包含 ProRes 影片，Apple 平台需保持統一使用原生解碼管線。"
 			},
 			"providers": {
-				"none": "No capability providers are registered.",
-				"description": "Project locks override profile choices. Auto uses the first official provider registered for the capability.",
-				"reset_profile": "Reset profile",
-				"active": "Active: {value}",
-				"unavailable": "unavailable",
-				"profile": "Profile",
-				"auto": "Auto",
-				"project": "Project",
-				"use_profile": "Use profile"
+				"none": "尚未註冊任何能力供應商。",
+				"description": "專案鎖定會覆蓋設定檔選擇。自動模式會使用該能力第一個註冊的官方供應商。",
+				"reset_profile": "重設設定檔",
+				"active": "使用中：{value}",
+				"unavailable": "無法使用",
+				"profile": "設定檔",
+				"auto": "自動",
+				"project": "專案",
+				"use_profile": "使用設定檔"
 			}
 		},
+		"browser": {
+			"delete": "刪除所選項目",
+			"back": "上一頁",
+			"forward": "下一頁",
+			"up": "上一層資料夾",
+			"search": "搜尋素材",
+			"clear_search": "清除搜尋",
+			"empty": "此資料夾中沒有素材",
+			"loading": "正在載入素材…",
+			"failed": "無法更新素材",
+			"open": "開啟",
+			"cut": "剪下",
+			"paste": "移動至此處",
+			"select_all": "全選",
+			"clear_selection": "取消選取",
+			"options": "選項",
+			"actions": "操作",
+			"folders_first": "資料夾優先",
+			"sort_name": "依名稱排序",
+			"sort_size": "依大小排序",
+			"name": "名稱",
+			"type": "類型",
+			"size": "大小",
+			"date": "修改時間",
+			"items": "{count} 個項目",
+			"items_one": "{count} 個項目",
+			"selected": "已選取 {count} 項",
+			"hidden": "已隱藏 {count} 項",
+			"cancel": "取消"
+		},
 		"folders": {
-			"new": "?????",
-			"delete": "?????",
-			"move": "???",
-			"root": "??",
-			"create_prompt": "?????",
-			"rename": "????",
-			"rename_prompt": "??????",
+			"new": "新增資料夾",
+			"delete": "刪除資料夾",
+			"move": "移動至",
+			"root": "媒體",
+			"create_prompt": "資料夾名稱",
+			"rename": "重新命名",
+			"rename_prompt": "新資料夾名稱",
 			"expand": "展開 {name}",
 			"collapse": "摺疊 {name}"
 		},
@@ -412,6 +524,17 @@
 			"error_host_required": "請輸入伺服器主機或連結",
 			"error_invalid_port": "連接埠必須介於 1 到 65535 之間",
 			"error_streaming_unsupported": "不支援串流播放清單或串流協定"
+		},
+		"common": {
+			"add_or_drag_tooltip": "加入時間軸或拖曳至指定位置",
+			"add_to_timeline": "加入時間軸"
+		},
+		"upload": {
+			"uploading": "正在上傳 {count} 個媒體素材…",
+			"uploaded_named": "已上傳 {label}",
+			"uploaded_count": "已上傳 {count} 個媒體素材",
+			"uploaded_none": "未上傳任何媒體素材",
+			"failed": "{count, plural, one {上傳媒體素材失敗} other {上傳媒體素材失敗}}"
 		}
 	},
 	"properties": {
@@ -421,6 +544,15 @@
 			"group_item": "遮罩{index} - {name}",
 			"single_mask_hint": "目前僅支援一個遮罩。如需使用多個遮罩，請複製片段，並為每個副本套用不同的遮罩。",
 			"toggle_inversion": "切換「{name}」遮罩反轉",
+			"pixelmask_capture": "正在擷取預覽畫面…",
+			"pixelmask_select": "在目前預覽畫面中選取主體",
+			"pixelmask_hint": "依目前影格產生並套用至整個片段，不會追蹤主體移動。",
+			"pixelmask_box": "框選",
+			"pixelmask_point": "單點",
+			"pixelmask_generate": "產生",
+			"pixelmask_generating": "正在產生去背遮罩…",
+			"pixelmask_cancel": "取消",
+			"pixelmask_reselect": "重新選取",
 			"remove": "移除「{name}」遮罩",
 			"types": {
 				"split": "分割",
@@ -431,7 +563,15 @@
 				"diamond": "菱形",
 				"star": "星形",
 				"text": "文字",
-				"freeform": "自由形狀"
+				"freeform": "自由形狀",
+				"pixelmask": "AI 去背"
+			},
+			"errors": {
+				"capture_failed": "預覽畫面擷取失敗",
+				"preview_changed": "預覽畫面已變更，請重新選取主體。",
+				"read_frame_failed": "無法讀取預覽影格",
+				"element_removed": "所選元素已被移除",
+				"generation_failed": "去背遮罩產生失敗"
 			}
 		},
 		"speed": {
@@ -452,7 +592,90 @@
 			"template": "範本",
 			"data": "資料",
 			"motion": "運動姿態"
-		}
+		},
+		"header": {
+			"title": "屬性"
+		},
+		"multi_selected": "已選取 {count} 個元素",
+		"empty": {
+			"title": "這裡還沒有內容",
+			"description": "點選時間軸上的元素以編輯其屬性"
+		},
+		"template": {
+			"scene_title": "範本場景",
+			"scene_description": "自訂範本參數與媒體",
+			"parameters": "範本參數",
+			"editable_text": "可編輯文字",
+			"clip_description": "自訂此範本片段中的文字與媒體",
+			"text": "文字",
+			"media": "媒體",
+			"replaced": "（已替換）",
+			"replace_media": "替換媒體",
+			"select_asset": "選擇素材…",
+			"no_assets": "尚無可用素材，請先新增媒體。",
+			"start_offset": "起始位移",
+			"duration_too_short": "媒體時長（{actual}）短於所需時長（{required}），請選擇較長的片段。"
+		},
+		"transition": {
+			"title": "轉場",
+			"type": "類型",
+			"type_aria": "轉場類型",
+			"duration": "時長",
+			"duration_aria": "轉場時長（秒）",
+			"seconds_unit": "秒",
+			"parameters": "參數",
+			"remove": "移除轉場",
+			"remove_aria": "移除轉場"
+		},
+		"effects": {
+			"standalone_title": "特效",
+			"no_luts": "未套用 LUT",
+			"no_effects": "尚無特效",
+			"empty_hint": "從素材面板為此圖層新增特效。",
+			"open_panel": "開啟面板",
+			"toggle_effect": "切換 {name}",
+			"remove_effect": "移除 {name}"
+		},
+		"graphic": {
+			"stroke": "描邊",
+			"add_stroke": "新增描邊",
+			"remove_stroke": "移除描邊"
+		},
+		"text_animation": {
+			"presets": "預設",
+			"none": "無",
+			"entrance": "進場",
+			"exit": "退場",
+			"type": "類型",
+			"unit": "單位",
+			"duration": "時長",
+			"stagger": "錯開間隔",
+			"unit_character": "字元",
+			"unit_word": "詞",
+			"unit_line": "行"
+		},
+		"media": {
+			"replaced_toast": "媒體已替換",
+			"replace_failed_toast": "替換媒體失敗",
+			"replacing": "正在替換…",
+			"replace": "替換",
+			"type": {
+				"video": "影片",
+				"image": "圖片",
+				"audio": "音訊"
+			},
+			"replace_media": "替換媒體",
+			"select_asset": "選擇素材…",
+			"no_assets": "尚無可用素材，請先新增媒體。",
+			"start_offset": "起始位移",
+			"duration_too_short": "媒體時長（{actual}）短於所需時長（{required}），請選擇較長的片段。"
+		},
+		"gauge": {
+			"unit_metric": "公制",
+			"unit_imperial": "英制"
+		},
+		"param_file_custom": "自訂檔案",
+		"param_file_browse": "瀏覽"
 	},
 	"gauge": {
 		"slot": {
@@ -539,7 +762,11 @@
 		"extract_audio": "擷取音訊",
 		"recover_audio": "復原音訊",
 		"duplicate_element": "複製片段",
-		"freeze_frame_coming_soon": "定格影格（即將推出）",
+		"freeze_frame": "定格影格",
+		"freeze_frame_select_video": "請選取一個可用的影片片段以進行定格",
+		"freeze_frame_outside": "請將播放頭移至所選影片片段內",
+		"freeze_frame_busy": "正在建立定格影格…",
+		"freeze_frame_failed": "建立定格影格失敗",
 		"delete_element": "刪除片段",
 		"add_bookmark": "新增書籤",
 		"remove_bookmark": "移除書籤",
@@ -571,6 +798,98 @@
 			"selected-keyframe-has-no-next-segment": "請選取具有後續區段的關鍵影格。",
 			"selected-segment-is-hold": "保持區段的值固定，緩動在此處無效。",
 			"selected-segment-is-flat": "無法編輯兩個關鍵影格位於相同時間的區段。"
+		},
+		"aria_label": "時間軸",
+		"context_menu": {
+			"paste_elements": "貼上元素",
+			"browse_templates": "瀏覽範本",
+			"delete_track": "刪除軌道"
+		},
+		"element_menu": {
+			"split": "分割",
+			"copy": "複製",
+			"duplicate": "建立副本",
+			"mute": "靜音",
+			"unmute": "取消靜音",
+			"show": "顯示",
+			"hide": "隱藏",
+			"expand_keyframes": "展開關鍵影格",
+			"collapse_keyframes": "收合關鍵影格",
+			"reveal_media": "在素材庫中顯示",
+			"replace_media": "替換媒體",
+			"delete_many": "刪除 {count} 個元素",
+			"delete_text": "刪除文字",
+			"delete_clip": "刪除片段"
+		},
+		"element": {
+			"resize_left": "左側調整控制點",
+			"resize_right": "右側調整控制點",
+			"scene_badge": "場景"
+		},
+		"property_labels": {
+			"transform_position_x": "位置 X",
+			"transform_position_y": "位置 Y",
+			"transform_scale_x": "縮放 X",
+			"transform_scale_y": "縮放 Y",
+			"transform_rotate": "旋轉",
+			"opacity": "不透明度",
+			"volume": "音量",
+			"color": "顏色",
+			"retime_speed": "速度",
+			"background_color": "背景顏色",
+			"background_padding_x": "背景內距 X",
+			"background_padding_y": "背景內距 Y",
+			"background_offset_x": "背景位移 X",
+			"background_offset_y": "背景位移 Y",
+			"background_corner_radius": "圓角半徑",
+			"mask_point": "遮罩控制點 {pointId} {component}",
+			"mask_param": "遮罩 {param}",
+			"mask_centerX": "遮罩位置 X",
+			"mask_centerY": "遮罩位置 Y",
+			"mask_width": "遮罩寬度",
+			"mask_height": "遮罩高度",
+			"mask_rotation": "遮罩旋轉",
+			"mask_scale": "遮罩縮放",
+			"mask_feather": "遮罩羽化",
+			"mask_strokeWidth": "遮罩描邊寬度",
+			"mask_fontSize": "遮罩字級",
+			"mask_letterSpacing": "遮罩字距",
+			"mask_lineHeight": "遮罩行高"
+		},
+		"no_scene": "無場景",
+		"zoom_slider": "時間軸縮放",
+		"select_track": "選取 {name} 軌道",
+		"ruler_aria": "時間軸尺標",
+		"playhead_aria": "時間軸播放頭",
+		"drag_playhead": "拖曳播放頭",
+		"transition_aria": "轉場 {type}",
+		"resize_transition_duration": "調整轉場時長",
+		"adjust_clip_volume": "拖曳以調整片段音量",
+		"movement": {
+			"range_aria": "運鏡區間：{label}，時長 {duration} 秒",
+			"select_range_aria": "選取運鏡區間：{label}",
+			"actions_aria": "運鏡操作"
+		},
+		"bookmarks": {
+			"ruler_aria": "時間軸尺標",
+			"bookmark_at": "位於 {time} 秒的書籤",
+			"note": "備註",
+			"note_placeholder": "新增備註…",
+			"color": "顏色",
+			"duration": "時長",
+			"delete": "刪除",
+			"delete_aria": "刪除書籤"
+		},
+		"graph_editor": {
+			"presets": "預設",
+			"saved": "已儲存",
+			"save": "儲存",
+			"component_value": "數值",
+			"component_curve": "曲線",
+			"edit_graph": "編輯曲線",
+			"edit_graph_many": "編輯 {count} 個屬性的曲線",
+			"preset_preview_title": "曲線預設預覽",
+			"bezier_editor_title": "貝茲曲線編輯器"
 		}
 	},
 	"agent": {
@@ -591,7 +910,9 @@
 		},
 		"header": {
 			"clear": "清除聊天",
-			"settings": "AI 設定"
+			"settings": "AI 設定",
+			"collapse": "收合聊天面板",
+			"expand": "展開聊天面板"
 		},
 		"settings": {
 			"default_configuration": "預設設定",
@@ -607,7 +928,10 @@
 			"provider_placeholder": "https://api.openai.com/v1",
 			"model_placeholder": "gpt-4.1",
 			"show_api_key": "顯示 API 金鑰",
-			"hide_api_key": "隱藏 API 金鑰"
+			"hide_api_key": "隱藏 API 金鑰",
+			"provider_local": "本機",
+			"provider_custom": "自訂",
+			"role_override_toggle": "為「{role}」啟用自訂設定"
 		},
 		"roles": {
 			"general": {
@@ -652,6 +976,46 @@
 			"hint": "上次執行被中斷。繼續執行以完成它。",
 			"resume": "繼續執行",
 			"discard": "放棄並開新會話"
+		}
+	},
+	"preview": {
+		"toolbar": {
+			"scope_monitor": "示波器",
+			"fullscreen": "全螢幕",
+			"fit": "符合視窗",
+			"zoom": "預覽縮放",
+			"play_pause": "播放／暫停",
+			"play": "播放",
+			"pause": "暫停"
+		},
+		"context_menu": {
+			"fit_to_screen": "符合視窗大小",
+			"fullscreen": "全螢幕",
+			"save_snapshot": "儲存快照",
+			"copy_snapshot": "複製快照",
+			"show_bookmark_notes": "顯示書籤備註",
+			"show_stitch_telemetry": "顯示縫合遙測資訊",
+			"debug_line_comparison": "除錯 · 線條對比",
+			"copy_snapshot_failed": "複製快照失敗",
+			"save_snapshot_failed": "儲存快照失敗",
+			"try_again": "請再試一次"
+		},
+		"scopes": {
+			"rgb_parade": "RGB 分量波形",
+			"rgb_overlay": "RGB 疊加波形",
+			"vectorscope": "向量示波器",
+			"canvas_aria": "{kind}檢視"
+		},
+		"guides": {
+			"title": "參考線"
+		},
+		"edit_text": "編輯文字",
+		"ema_telemetry": {
+			"center": "EMA 中心",
+			"edge": "邊緣",
+			"activity": "活動度",
+			"off": "EMA 關閉",
+			"unknown": "未知"
 		}
 	}
 }

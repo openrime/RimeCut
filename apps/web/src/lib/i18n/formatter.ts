@@ -136,7 +136,11 @@ export function formatScoped(
 	values?: Record<string, unknown>,
 ): string {
 	const scoped = `${namespace}.${key}`;
-	if (key.startsWith(`${namespace}.`) || key.startsWith("plugin.")) {
+	if (
+		key.startsWith(`${namespace}.`) ||
+		key.startsWith("plugin.") ||
+		key.startsWith("provider.")
+	) {
 		return formatter.format(key, values);
 	}
 	if (formatter.has(scoped)) return formatter.format(scoped, values);

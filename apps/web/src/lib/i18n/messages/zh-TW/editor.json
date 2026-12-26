@@ -10,6 +10,14 @@
 	},
 	"export": {
 		"button": "匯出",
+		"scene_title": "匯出場景：{name}",
+		"scene_title_active": "正在匯出場景：{name}",
+		"errors": {
+			"main-scene-empty": "主場景為空。請先在主場景中加入內容，或從場景面板單獨匯出其他場景。",
+			"scene-empty": "此場景為空，請加入內容後再匯出。",
+			"main-scene-not-found": "找不到主場景，請先建立主場景後再匯出專案。",
+			"scene-not-found": "此場景已不存在，請關閉此對話方塊並選擇其他場景。"
+		},
 		"popover_title_idle": "匯出專案",
 		"popover_title_active": "正在匯出專案",
 		"cancel": "取消",
@@ -45,9 +53,11 @@
 			"default": "下載資料夾（瀏覽器預設）",
 			"browse": "選擇位置…",
 			"clear": "重設"
-		}
+		},
+		"dialog_description": "設定並監控影片匯出進度。"
 	},
 	"scenes": {
+		"export_scene": "匯出場景：{name}",
 		"sheet_title": "場景",
 		"sheet_title_select_mode": "選擇場景（{count}）",
 		"sheet_description": "拖曳以重新排列場景",
@@ -76,5 +86,33 @@
 		"toast_scene_empty": "場景為空，沒有內容可加入",
 		"toast_added_to_main": "「{name}」已加入主軌道",
 		"toast_add_failed": "加入主軌道失敗"
+	},
+	"banner": {
+		"degraded_renderer": "為獲得最佳體驗，建議使用 Chrome 開啟 RimeCut。",
+		"dismiss": "關閉"
+	},
+	"loading": {
+		"editor": "正在載入編輯器…",
+		"project": "正在載入專案…",
+		"exiting": "正在退出專案…",
+		"untitled_project": "未命名專案",
+		"create_failed": "建立專案失敗",
+		"load_failed": "載入專案失敗",
+		"load_failed_detail": "載入專案失敗：{detail}",
+		"prores_codec_unavailable": "無法啟用 ProRes 媒體所需的編解碼器／GPU 組合"
+	},
+	"status_bar": {
+		"fps": {
+			"raf": "rAF",
+			"preview": "預覽",
+			"decoder": "解碼",
+			"composition": "合成",
+			"onnx": "ONNX",
+			"unit": "fps"
+		},
+		"download": {
+			"active": "正在下載：{label}",
+			"more": "（另有 {count} 項）"
+		}
 	}
 }

@@ -23,12 +23,14 @@ import { MobileHeader } from "./mobile-header";
 import { useOrientation } from "@/hooks/use-orientation";
 import { usePanelStore } from "@/stores/panel-store";
 import { usePasteMedia } from "@/hooks/use-paste-media";
+import { useT } from "@/lib/i18n";
 import { useState } from "react";
 
 export function MobileEditorLayout() {
 	usePasteMedia();
 	const orientation = useOrientation();
 	const { mobileActiveSheet, setMobileActiveSheet } = usePanelStore();
+	const t = useT("editor.panels");
 
 	return (
 		<div className="flex h-full flex-col">
@@ -51,7 +53,9 @@ export function MobileEditorLayout() {
 			>
 				<SheetContent side="bottom" className="h-[85vh] p-0">
 					<SheetHeader className="border-b px-4 py-2">
-						<SheetTitle className="text-sm">Assets</SheetTitle>
+						<SheetTitle className="text-sm">
+							{t("assets.header.title")}
+						</SheetTitle>
 					</SheetHeader>
 					<div className="h-full overflow-hidden">
 						<AssetsPanel />
@@ -67,7 +71,9 @@ export function MobileEditorLayout() {
 			>
 				<SheetContent side="bottom" className="h-[85vh] p-0">
 					<SheetHeader className="border-b px-4 py-2">
-						<SheetTitle className="text-sm">Properties</SheetTitle>
+						<SheetTitle className="text-sm">
+							{t("properties.header.title")}
+						</SheetTitle>
 					</SheetHeader>
 					<div className="h-full overflow-hidden">
 						<PropertiesPanel />

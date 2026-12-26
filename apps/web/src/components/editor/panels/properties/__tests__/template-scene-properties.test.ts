@@ -119,11 +119,13 @@ describe("scene template properties", () => {
 		test(`ordinary ${isMain ? "main" : "secondary"} scene has no template controls`, () => {
 			const ordinary = scene(isMain);
 			const html = renderScene(ordinary);
-			expect(html).toContain(
-				"Click an element on the timeline to edit its properties",
+			expect(html).toContain("editor.panels.properties.empty.description");
+			expect(html).not.toContain(
+				"editor.panels.properties.template.scene_title",
 			);
-			expect(html).not.toContain("Template Scene");
-			expect(html).not.toContain("Customize template parameters and media");
+			expect(html).not.toContain(
+				"editor.panels.properties.template.scene_description",
+			);
 			for (const element of selectableElements) {
 				expect(tabIds(ordinary, element)).not.toContain("media");
 			}
@@ -132,9 +134,11 @@ describe("scene template properties", () => {
 		test(`template ${isMain ? "main" : "secondary"} scene keeps media controls without its definition`, () => {
 			const template = scene(isMain, "unavailable-template");
 			const html = renderScene(template);
-			expect(html).toContain("Template Scene");
-			expect(html).toContain("Customize template parameters and media");
-			expect(html).toContain("Editable Text");
+			expect(html).toContain("editor.panels.properties.template.scene_title");
+			expect(html).toContain(
+				"editor.panels.properties.template.scene_description",
+			);
+			expect(html).toContain("editor.panels.properties.template.editable_text");
 			expect(html).toContain("panorama.mp4");
 			for (const element of selectableElements) {
 				expect(tabIds(template, element)).toContain("media");
@@ -154,7 +158,7 @@ describe("scene template properties", () => {
 				JSON.stringify({ ...scene(false), templateMeta: metadata }),
 			);
 			expect(renderScene(restored)).not.toContain(
-				"Customize template parameters and media",
+				"editor.panels.properties.template.scene_description",
 			);
 			expect(tabIds(restored, text)).not.toContain("media");
 		});
@@ -190,13 +194,13 @@ describe("scene template properties", () => {
 		const html = renderScene(templateScene, definition);
 		expect(html).toContain("Test template");
 		expect(html).toContain("Headline parameter");
-		expect(html).toContain("Editable Text");
+		expect(html).toContain("editor.panels.properties.template.editable_text");
 		expect(html).toContain("panorama.mp4");
 	});
 
 	test("no active scene renders the ordinary empty state", () => {
 		expect(renderScene(null)).toContain(
-			"Click an element on the timeline to edit its properties",
+			"editor.panels.properties.empty.description",
 		);
 	});
 
@@ -221,6 +225,8 @@ describe("scene template properties", () => {
 			mediaOverrides: {},
 		};
 		expect(tabIds(ordinary, clip)).toEqual(["template"]);
-		expect(renderScene(ordinary)).not.toContain("Template Scene");
+		expect(renderScene(ordinary)).not.toContain(
+			"editor.panels.properties.template.scene_title",
+		);
 	});
 });

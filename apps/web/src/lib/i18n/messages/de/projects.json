@@ -20,7 +20,8 @@
 		"sort_ascending": "Aufsteigend sortieren",
 		"sort_descending": "Absteigend sortieren",
 		"project_menu": "Projektmenü",
-		"search_placeholder": "Suchen…"
+		"search_placeholder": "Suchen…",
+		"search": "Suchen"
 	},
 	"sort": {
 		"created": "Erstellt",
@@ -43,7 +44,9 @@
 	},
 	"card": {
 		"created_at": "Erstellt am {date}",
-		"no_duration": "—"
+		"no_duration": "—",
+		"thumbnail_alt": "Projekt-Vorschaubild",
+		"select_project": "Projekt {name} auswählen"
 	},
 	"migration": {
 		"title_single": "Projekt wird aktualisiert",

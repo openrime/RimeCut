@@ -1,4 +1,9 @@
+import { useT } from "@/lib/i18n";
+
 export function EditorRouteLoading() {
+	const t = useT("editor");
+	const label = t("loading.editor");
+
 	return (
 		<div className="bg-background flex h-screen w-screen items-center justify-center">
 			<div
@@ -9,7 +14,9 @@ export function EditorRouteLoading() {
 					aria-hidden="true"
 					className="size-8 animate-spin rounded-full border-2 border-current border-r-transparent"
 				/>
-				<span>Loading editor...</span>
+				<span>
+					{label === "editor.loading.editor" ? "Loading editor..." : label}
+				</span>
 			</div>
 		</div>
 	);

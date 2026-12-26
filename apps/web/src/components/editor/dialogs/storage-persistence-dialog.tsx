@@ -23,7 +23,7 @@ export function StoragePersistenceDialog() {
 				<DialogHeader>
 					<DialogTitle>{t("storage.title")}</DialogTitle>
 					<DialogDescription className="sr-only">
-						Choose whether RimeCut may persist project data locally.
+						{t("storage.description")}
 					</DialogDescription>
 				</DialogHeader>
 				<DialogBody>

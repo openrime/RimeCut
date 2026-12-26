@@ -7,24 +7,27 @@
 		"title": "Rename project",
 		"new_name_label": "New name",
 		"placeholder": "Enter a new name",
-		"confirm": "Rename"
+		"confirm": "Rename",
+		"description": "Enter a new name for this project."
 	},
 	"delete": {
-		"title_single": "Delete '{name}'?",
+		"title_single": "Delete \"{name}\"?",
 		"title_many": "Delete {count} projects?",
 		"warning_heading": "Warning",
 		"warning_body_single": "This will permanently delete \"{name}\" and all associated files.",
 		"warning_body_many": "This will permanently delete {count} projects and all associated files.",
 		"confirm_label": "Type \"DELETE\" to confirm",
 		"confirm_placeholder": "DELETE",
-		"confirm": "Delete project"
+		"confirm": "Delete project",
+		"description": "Review the projects selected for deletion."
 	},
 	"project_info": {
 		"duration": "Duration",
 		"created": "Created",
 		"modified": "Modified",
 		"project_id": "Project ID",
-		"done": "Done"
+		"done": "Done",
+		"description": "Project metadata and timing information."
 	},
 	"open_source": {
 		"title": "Acknowledgement",
@@ -35,7 +38,8 @@
 		"body1": "Your browser can automatically delete your projects when storage runs low.",
 		"body2": "Allow RimeCut to protect them?",
 		"not_now": "Not now",
-		"allow": "Allow"
+		"allow": "Allow",
+		"description": "Choose whether RimeCut may persist project data locally."
 	},
 	"migration": {
 		"title_single": "Updating project",
@@ -65,5 +69,107 @@
 		"converting": "Converting...",
 		"retry": "Retry",
 		"diagnostics": "Diagnostics"
+	},
+	"capability": {
+		"title": "Capability",
+		"description": "Inspect browser, GPU, codec, and plugin capabilities.",
+		"close": "Close",
+		"no_plugins": "No plugins loaded.",
+		"decode": "Decode",
+		"encode": "Encode",
+		"codec_mode": {
+			"web": "Web Codec",
+			"native": "Native Codec",
+			"auto": "Auto"
+		},
+		"codec_mode_split": "{decodeLabel}: {decode} · {encodeLabel}: {encode}",
+		"sections": {
+			"webgpu": "WebGPU",
+			"wasm": "WebAssembly",
+			"webcodecs_decode": "WebCodecs (Preview Decode)",
+			"webcodecs_encode": "WebCodecs (Export Encode)",
+			"canvas": "Canvas",
+			"loaded_plugins": "Loaded Plugins ({count})",
+			"windows_hevc_setup": "Windows HEVC Setup",
+			"windows_webview2_8k_setup": "Windows WebView2 8K Encode Setup",
+			"warnings": "Warnings"
+		},
+		"status": {
+			"supported": "Supported",
+			"not_supported": "Not supported",
+			"likely_supported_gpu": "Likely supported (GPU vendor)",
+			"not_available_gpu": "Not available (GPU vendor)",
+			"unknown": "Unknown",
+			"hw_accelerated": "HW Accelerated",
+			"software_only": "Software Only"
+		}
+	},
+	"save_template": {
+		"title_metadata": "Save as Template",
+		"title_params": "Select Editable Parameters",
+		"dialog_description": "Save the current project as a reusable template.",
+		"default_name": "My Template",
+		"fields": {
+			"name_label": "Name",
+			"name_placeholder": "Template name",
+			"description_label": "Description",
+			"description_placeholder": "Describe your template...",
+			"category_label": "Category",
+			"aspect_ratio_label": "Aspect Ratio",
+			"tags_label": "Tags (comma-separated)",
+			"tags_placeholder": "intro, clean, minimal"
+		},
+		"categories": {
+			"intro": "Intro",
+			"outro": "Outro",
+			"lower-third": "Lower Third",
+			"title-card": "Title Card",
+			"text-animation": "Text Animation",
+			"logo-reveal": "Logo Reveal",
+			"photo-slideshow": "Photo Slideshow",
+			"social-story": "Social Story",
+			"social-post": "Social Post",
+			"background": "Background",
+			"overlay": "Overlay",
+			"end-card": "End Card",
+			"bumper": "Bumper"
+		},
+		"stages": {
+			"collecting": "Collecting assets",
+			"encoding": "Encoding media",
+			"writing": "Writing archive",
+			"finalizing": "Finishing up"
+		},
+		"param_label": "{name} — {kind}",
+		"param_kinds": {
+			"text": "Text",
+			"color": "Color",
+			"font_size": "Font Size",
+			"fill": "Fill"
+		},
+		"param_types": {
+			"text": "text",
+			"color": "color",
+			"number": "number"
+		},
+		"params_hint": "Select which properties users can edit when using this template.",
+		"params_empty": "No bindable properties found in this scene.",
+		"actions": {
+			"cancel": "Cancel",
+			"next": "Next",
+			"back": "Back",
+			"saving": "Saving...",
+			"save": "Save Template"
+		},
+		"toast_export_failed": "Template saved, but the .rimt export failed"
+	},
+	"shortcuts": {
+		"title": "Keyboard shortcuts",
+		"description": "View and customize keyboard shortcuts.",
+		"reset_to_default": "Reset to default",
+		"or": "or",
+		"recording_placeholder": "Press any key combination...",
+		"click_to_edit": "Click to edit shortcut",
+		"conflict_toast": "Key \"{key}\" is already bound to \"{action}\""
 	}
 }

@@ -86,6 +86,7 @@ export function TimelineBookmarksRow({
 	handleRulerTrackingMouseDown,
 	handleRulerMouseDown,
 }: TimelineBookmarksRowProps) {
+	const t = useT("editor.panels");
 	const bookmarks = useEditor((e) => e.scenes.getActiveScene().bookmarks);
 
 	return (
@@ -99,7 +100,7 @@ export function TimelineBookmarksRow({
 					height: TIMELINE_BOOKMARK_ROW_HEIGHT_PX,
 					width: `${dynamicTimelineWidth}px`,
 				}}
-				aria-label="Timeline ruler"
+				aria-label={t("timeline.bookmarks.ruler_aria")}
 				type="button"
 				onWheel={handleWheel}
 				onClick={(event) => {
@@ -140,6 +141,7 @@ function TimelineBookmark({
 		bookmark: Bookmark;
 	}) => void;
 }) {
+	const t = useT("editor.panels");
 	const editor = useEditor();
 	const duration = editor.timeline.getTotalDuration();
 	const [isPopoverOpen, setIsPopoverOpen] = useState(false);
@@ -196,7 +198,12 @@ function TimelineBookmark({
 						left: `${bookmarkLeft}px`,
 						width: `${bookmarkWidth}px`,
 					}}
-					aria-label={`Bookmark at ${formatNumberForDisplay({ value: mediaTimeToSeconds({ time }), fractionDigits: 1 })}s`}
+					aria-label={t("timeline.bookmarks.bookmark_at", {
+						time: formatNumberForDisplay({
+							value: mediaTimeToSeconds({ time }),
+							fractionDigits: 1,
+						}),
+					})}
 					type="button"
 					onMouseDown={handleMouseDown}
 					onClick={handleClick}
@@ -357,16 +364,16 @@ function BookmarkPopoverContent({
 	return (
 		<>
 			<div className="flex flex-col gap-2">
-				<Label className="text-xs">Note</Label>
+				<Label className="text-xs">{t("timeline.bookmarks.note")}</Label>
 				<Input
-					placeholder="Add a note..."
+					placeholder={t("timeline.bookmarks.note_placeholder")}
 					value={bookmark.note ?? ""}
 					onChange={(event) => handleUpdate({ note: event.target.value })}
 					className="h-8 text-sm"
 				/>
 			</div>
 			<div className="flex flex-col gap-2">
-				<Label className="text-xs">Color</Label>
+				<Label className="text-xs">{t("timeline.bookmarks.color")}</Label>
 				<div className="relative">
 					<ColorPicker
 						value={uppercase({ string: draftColorHex })}
@@ -405,7 +412,7 @@ function BookmarkPopoverContent({
 				</div>
 			</div>
 			<div className="flex flex-col gap-2">
-				<Label className="text-xs">Duration</Label>
+				<Label className="text-xs">{t("timeline.bookmarks.duration")}</Label>
 				<div className="flex items-center gap-1.5">
 					<Input
 						type="number"
@@ -441,10 +448,10 @@ function BookmarkPopoverContent({
 						handleRemove();
 					}
 				}}
-				aria-label="delete bookmark"
+				aria-label={t("timeline.bookmarks.delete_aria")}
 			>
 				<HugeiconsIcon icon={Delete02Icon} className="!size-3.5" />
-				Delete
+				{t("timeline.bookmarks.delete")}
 			</Button>
 		</>
 	);

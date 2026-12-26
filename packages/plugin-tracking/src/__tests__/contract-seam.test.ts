@@ -1,7 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { validatePluginManifest } from "@rimecut/api";
+import { createElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+	PluginHostContext,
+	validatePluginManifest,
+	type PluginHost,
+	type PluginUI,
+	type PropertyTabContext,
+} from "@rimecut/api";
 import manifest from "../../package.json";
 import { trackingElementParams } from "../params";
+import { buildTrackingTab } from "../tracking-tab";
+import zhCN from "../i18n/zh-CN.json";
 import type {
 	TrackerProvider,
 	TrackingDetectorProvider,
@@ -37,8 +47,84 @@ describe("tracking plugin manifest", () => {
 		});
 	});
 
-	test("uses tracking capabilities only for region algorithms", () => {
-		expect(["lk", "yolov8n-track", "custom-track"]).toContain("lk");
+	test("derives region mode from registered capability menu options and localizes marker action labels", () => {
+		const passthrough =
+			(tag: string) =>
+			({ children }: { children?: ReactNode }) =>
+				createElement(tag, null, children);
+		const ui = {
+			Section: passthrough("section"),
+			SectionHeader: passthrough("div"),
+			SectionTitle: passthrough("h3"),
+			SectionContent: passthrough("div"),
+			SectionFields: passthrough("div"),
+			SectionField: passthrough("div"),
+			NumberField: () => createElement("input"),
+			Slider: () => createElement("div"),
+			Select: passthrough("div"),
+			SelectTrigger: passthrough("div"),
+			SelectValue: () => createElement("span"),
+			SelectContent: passthrough("div"),
+			SelectItem: passthrough("div"),
+		} as unknown as PluginUI;
+		const messages = zhCN as Record<string, string>;
+		const host = {
+			editor: { timeline: { updateElements: () => {} }, tracking: {} },
+			ui,
+			capabilities: { getAll: () => [] },
+			t: (key: string) => {
+				const prefix = "plugin.tracking.";
+				return key.startsWith(prefix)
+					? (messages[key.slice(prefix.length)] ?? key)
+					: key;
+			},
+			locale: "zh-CN",
+		} as unknown as PluginHost;
+		const tab = buildTrackingTab({
+			elementType: "video",
+			sourceTimeAtTimeline: (time) => time,
+			element: {
+				id: "el-1",
+				startTime: 0,
+				duration: 1_000,
+				trimStart: 0,
+				params: {
+					"tracking.model": "yolov8n-track",
+					"tracking.markersList": JSON.stringify([
+						{
+							id: "Marker 1",
+							position: { x: 0.25, y: 0.5 },
+							searchRadius: 10,
+							patternRadius: 5,
+							referenceFrame: 0,
+							color: "#ff0000",
+							locked: false,
+						},
+						{
+							id: "Marker 2",
+							position: { x: 0.75, y: 0.5 },
+							searchRadius: 10,
+							patternRadius: 5,
+							referenceFrame: 0,
+							color: "#00ff00",
+							locked: true,
+						},
+					]),
+				},
+			},
+		} as PropertyTabContext);
+		const html = renderToStaticMarkup(
+			createElement(
+				PluginHostContext.Provider,
+				{ value: host },
+				tab.content({ trackId: "track-1" }),
+			),
+		);
+		// Without a registered region provider, yolov8n-track must not trigger region mode via hardcoded ID.
+		expect(html).toContain("标记点");
+		expect(html).toContain('aria-label="锁定"');
+		expect(html).toContain('aria-label="解锁"');
+		expect(html).toContain('aria-label="删除"');
 	});
 });
 

@@ -19,6 +19,7 @@ import { usePluginHost, type CameraViewDirection } from "@rimecut/api";
 
 import { useMapViewStore } from "../map-view-store";
 import { resolveBasemapStyle } from "../basemap-catalog";
+import { useMapViewT } from "../use-map-view-t";
 import {
 	projectTrack,
 	filterTrackByDop,
@@ -46,8 +47,18 @@ interface MapLibreViewProps {
 	mediaAssetId: string;
 }
 
+type LoadErrorState =
+	| { readonly kind: "empty" }
+	| { readonly kind: "failed"; readonly error: string };
+
+type BasemapUnavailableState =
+	| { readonly kind: "init_failed"; readonly error: string }
+	| { readonly kind: "unreachable"; readonly error: string }
+	| { readonly kind: "timeout" };
+
 export default function MapLibreView({ ctx, mediaAssetId }: MapLibreViewProps) {
 	const host = usePluginHost();
+	const t = useMapViewT();
 	const panoramic = typeof ctx.element.params["panorama.mode"] === "string";
 	const [outputView, setOutputView] = useState<CameraViewDirection | null>(
 		null,
@@ -61,10 +72,9 @@ export default function MapLibreView({ ctx, mediaAssetId }: MapLibreViewProps) {
 		undefined,
 	);
 	const [heading, setHeading] = useState<ProjectedHeading | null>(null);
-	const [loadError, setLoadError] = useState<string | null>(null);
-	const [basemapUnavailable, setBasemapUnavailable] = useState<string | null>(
-		null,
-	);
+	const [loadError, setLoadError] = useState<LoadErrorState | null>(null);
+	const [basemapUnavailable, setBasemapUnavailable] =
+		useState<BasemapUnavailableState | null>(null);
 
 	const basemapId = useMapViewStore((s) => s.basemapId);
 	const followPlayhead = useMapViewStore((s) => s.followPlayhead);
@@ -88,7 +98,7 @@ export default function MapLibreView({ ctx, mediaAssetId }: MapLibreViewProps) {
 			.then(([points, quats, meta]) => {
 				if (cancelled) return;
 				if (!points || points.length === 0) {
-					setLoadError("No GPS samples stored for this clip.");
+					setLoadError({ kind: "empty" });
 					return;
 				}
 				setRawGps(points);
@@ -107,7 +117,7 @@ export default function MapLibreView({ ctx, mediaAssetId }: MapLibreViewProps) {
 			.catch((err: unknown) => {
 				if (cancelled) return;
 				const msg = err instanceof Error ? err.message : String(err);
-				setLoadError(`Failed to load telemetry: ${msg}`);
+				setLoadError({ kind: "failed", error: msg });
 			});
 		return () => {
 			cancelled = true;
@@ -259,9 +269,10 @@ export default function MapLibreView({ ctx, mediaAssetId }: MapLibreViewProps) {
 			});
 		} catch (err) {
 			console.warn("[map-view] MapLibre construction failed:", err);
-			setBasemapUnavailable(
-				`Map initialization failed: ${err instanceof Error ? err.message : String(err)}`,
-			);
+			setBasemapUnavailable({
+				kind: "init_failed",
+				error: err instanceof Error ? err.message : String(err),
+			});
 			return;
 		}
 		mapRef.current = map;
@@ -322,18 +333,17 @@ export default function MapLibreView({ ctx, mediaAssetId }: MapLibreViewProps) {
 			const raw = evt as unknown as { error?: { message?: string } };
 			const msg = raw.error?.message ?? "";
 			if (/style|source|failed to fetch|network/i.test(msg)) {
-				setBasemapUnavailable(
-					`Basemap unreachable: ${msg.slice(0, 80)}`.trim(),
-				);
+				setBasemapUnavailable({
+					kind: "unreachable",
+					error: msg.slice(0, 80).trim(),
+				});
 			}
 		};
 		map.on("error", onMapError);
 
 		const timeoutId = window.setTimeout(() => {
 			if (!hasLoaded) {
-				setBasemapUnavailable(
-					"Basemap did not load within 8 s — offline or blocked.",
-				);
+				setBasemapUnavailable({ kind: "timeout" });
 			}
 		}, LOAD_TIMEOUT_MS);
 
@@ -517,9 +527,9 @@ export default function MapLibreView({ ctx, mediaAssetId }: MapLibreViewProps) {
 		m.setFovDeg(panoramic ? (outputView?.fovDeg ?? 360) : 122);
 		m.root.title = panoramic
 			? northCalibration.confident
-				? "Rendered view direction; north inferred from initial GPS travel"
-				: "Rendered view direction relative to capture reference; north not calibrated"
-			: "Camera heading";
+				? t("plugin.map-view.heading.tooltip_panoramic_north_inferred")
+				: t("plugin.map-view.heading.tooltip_panoramic_relative")
+			: t("plugin.map-view.heading.tooltip_camera");
 		apply();
 		mapRef.current?.on("rotate", apply);
 		return () => {
@@ -533,6 +543,7 @@ export default function MapLibreView({ ctx, mediaAssetId }: MapLibreViewProps) {
 		panoramic,
 		outputView,
 		northCalibration.confident,
+		t,
 	]);
 	// ── Status line under the map ───────────────────────────────────────
 	const status = useMemo(() => {
@@ -549,12 +560,18 @@ export default function MapLibreView({ ctx, mediaAssetId }: MapLibreViewProps) {
 	}, [currentSample]);
 
 	if (loadError) {
+		const loadErrorMessage =
+			loadError.kind === "empty"
+				? t("plugin.map-view.error.no_gps_samples")
+				: t("plugin.map-view.error.telemetry_load_failed", {
+						error: loadError.error,
+					});
 		return (
 			<div
 				className="text-muted-foreground bg-muted/40 flex h-full w-full items-center justify-center rounded-sm border px-3 text-center text-xs"
 				data-testid="map-view-error"
 			>
-				{loadError}
+				{loadErrorMessage}
 			</div>
 		);
 	}
@@ -565,14 +582,24 @@ export default function MapLibreView({ ctx, mediaAssetId }: MapLibreViewProps) {
 				className="text-muted-foreground bg-muted/40 flex h-full w-full items-center justify-center text-xs"
 				data-testid="map-view-loading-track"
 			>
-				Loading GPS track…
+				{t("plugin.map-view.loading_track")}
 			</div>
 		);
 	}
 
 	if (basemapUnavailable) {
+		const unavailableReason =
+			basemapUnavailable.kind === "init_failed"
+				? t("plugin.map-view.error.map_init_failed", {
+						error: basemapUnavailable.error,
+					})
+				: basemapUnavailable.kind === "unreachable"
+					? t("plugin.map-view.error.basemap_unreachable", {
+							error: basemapUnavailable.error,
+						})
+					: t("plugin.map-view.error.basemap_timeout");
 		return (
-			<CanvasFallback track={fullTrack} ctx={ctx} reason={basemapUnavailable} />
+			<CanvasFallback track={fullTrack} ctx={ctx} reason={unavailableReason} />
 		);
 	}
 
@@ -591,10 +618,10 @@ export default function MapLibreView({ ctx, mediaAssetId }: MapLibreViewProps) {
 					{panoramic && showHeading && (
 						<span data-testid="map-view-heading-reference">
 							{outputView?.headingRad == null
-								? "View direction unavailable"
+								? t("plugin.map-view.heading.status_unavailable")
 								: northCalibration.confident
-									? "North inferred"
-									: "Relative heading"}
+									? t("plugin.map-view.heading.status_north_inferred")
+									: t("plugin.map-view.heading.status_relative")}
 						</span>
 					)}
 				</div>

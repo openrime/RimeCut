@@ -7,7 +7,8 @@
 		"title": "プロジェクト名を変更",
 		"new_name_label": "新しい名前",
 		"placeholder": "新しい名前を入力",
-		"confirm": "変更"
+		"confirm": "変更",
+		"description": "このプロジェクトの新しい名前を入力してください。"
 	},
 	"delete": {
 		"title_single": "「{name}」を削除しますか？",
@@ -17,14 +18,16 @@
 		"warning_body_many": "{count} 個のプロジェクトと関連するすべてのファイルが完全に削除されます。",
 		"confirm_label": "確認のため「DELETE」と入力してください",
 		"confirm_placeholder": "DELETE",
-		"confirm": "プロジェクトを削除"
+		"confirm": "プロジェクトを削除",
+		"description": "削除対象として選択したプロジェクトを確認してください。"
 	},
 	"project_info": {
 		"duration": "長さ",
 		"created": "作成日",
 		"modified": "更新日",
 		"project_id": "プロジェクト ID",
-		"done": "完了"
+		"done": "完了",
+		"description": "プロジェクトのメタデータと時間情報です。"
 	},
 	"open_source": {
 		"title": "謝辞",
@@ -35,12 +38,138 @@
 		"body1": "ストレージが不足すると、ブラウザが自動的にプロジェクトを削除することがあります。",
 		"body2": "RimeCut に保護を許可しますか？",
 		"not_now": "後で",
-		"allow": "許可"
+		"allow": "許可",
+		"description": "プロジェクトデータをローカルに永続保存することを RimeCut に許可するか選択します。"
 	},
 	"migration": {
 		"title_single": "プロジェクトを更新中",
 		"title_many": "プロジェクトを更新中",
 		"description_single": "「{name}」を v{from} から v{to} にアップグレード中",
 		"description_many": "プロジェクトを v{from} から v{to} にアップグレード中"
+	},
+	"media_admission": {
+		"title": "メディア読み込みのための形式変換が必要です",
+		"description": "以下のファイルは直接読み込めません。RimeCut ランタイムは対応形式のメディアのみサポートしています。",
+		"status_transfer_required": "バージョン変換が必要",
+		"status_invalid": "無効または破損した形式",
+		"detected_version_label": "検出バージョン：",
+		"supported_version_label": "対応バージョン：",
+		"unknown_version": "不明",
+		"transfer_command_label": "変換コマンド：",
+		"copy_command": "コマンドをコピー",
+		"copied": "コピーしました",
+		"copy_failed": "クリップボードへのコピーに失敗しました",
+		"web_notice": "ブラウザー環境ではセキュリティ上の理由によりローカルのフルパスを取得できません。ファイルのあるディレクトリでターミナルを開くか（またはファイル名をフルパスに置き換えて）、このコマンドを実行すると再エンコードなしで変換できます。",
+		"native_notice": "ターミナルでこのコマンドを実行すると、再エンコードなしで対応形式に変換できます。",
+		"content_uri_notice": "このファイルは Android のコンテンツプロバイダー内に保存されています。パソコン上の通常のローカルフォルダーへ書き出すかコピーしてから、変換コマンドを実行してください。",
+		"docs_help_button": "変換手順を見る",
+		"conversion_help": "表示されたコマンドをターミナルで実行し、新しく生成された出力ファイルをインポートしてください。変換によってメディアの再エンコードや入力ファイルの変更は行われません。--force を明示的に指定しない限り、既存の出力ファイルは上書きされません。",
+		"close": "閉じる",
+		"convert_and_import": "変換してインポート",
+		"converting": "変換中…",
+		"retry": "再試行",
+		"diagnostics": "診断情報"
+	},
+	"capability": {
+		"title": "機能診断",
+		"description": "ブラウザー、GPU、コーデック、プラグインの対応状況を確認します。",
+		"close": "閉じる",
+		"no_plugins": "読み込まれているプラグインはありません。",
+		"decode": "デコード",
+		"encode": "エンコード",
+		"codec_mode": {
+			"web": "Web コーデック",
+			"native": "ネイティブコーデック",
+			"auto": "自動"
+		},
+		"codec_mode_split": "{decodeLabel}：{decode} · {encodeLabel}：{encode}",
+		"sections": {
+			"webgpu": "WebGPU",
+			"wasm": "WebAssembly",
+			"webcodecs_decode": "WebCodecs（プレビューデコード）",
+			"webcodecs_encode": "WebCodecs（書き出しエンコード）",
+			"canvas": "Canvas",
+			"loaded_plugins": "読み込み済みプラグイン（{count}）",
+			"windows_hevc_setup": "Windows HEVC セットアップ",
+			"windows_webview2_8k_setup": "Windows WebView2 8K エンコード設定",
+			"warnings": "警告"
+		},
+		"status": {
+			"supported": "対応",
+			"not_supported": "非対応",
+			"likely_supported_gpu": "対応見込み（GPU ベンダー判定）",
+			"not_available_gpu": "利用不可（GPU ベンダー判定）",
+			"unknown": "不明",
+			"hw_accelerated": "ハードウェアアクセラレーション",
+			"software_only": "ソフトウェアのみ"
+		}
+	},
+	"save_template": {
+		"title_metadata": "テンプレートとして保存",
+		"title_params": "編集可能なパラメーターを選択",
+		"dialog_description": "現在のプロジェクトを再利用可能なテンプレートとして保存します。",
+		"default_name": "マイテンプレート",
+		"fields": {
+			"name_label": "名前",
+			"name_placeholder": "テンプレート名",
+			"description_label": "説明",
+			"description_placeholder": "テンプレートの説明を入力…",
+			"category_label": "カテゴリー",
+			"aspect_ratio_label": "アスペクト比",
+			"tags_label": "タグ（カンマ区切り）",
+			"tags_placeholder": "イントロ, シンプル, ミニマル"
+		},
+		"categories": {
+			"intro": "イントロ",
+			"outro": "アウトロ",
+			"lower-third": "ローワーサード（テロップ）",
+			"title-card": "タイトルカード",
+			"text-animation": "テキストアニメーション",
+			"logo-reveal": "ロゴアニメーション",
+			"photo-slideshow": "フォトスライドショー",
+			"social-story": "SNS ストーリー",
+			"social-post": "SNS 投稿",
+			"background": "背景",
+			"overlay": "オーバーレイ",
+			"end-card": "エンドカード",
+			"bumper": "バンパー"
+		},
+		"stages": {
+			"collecting": "アセットを収集中",
+			"encoding": "メディアをエンコード中",
+			"writing": "アーカイブを書き込み中",
+			"finalizing": "仕上げ中"
+		},
+		"param_label": "{name} — {kind}",
+		"param_kinds": {
+			"text": "テキスト",
+			"color": "カラー",
+			"font_size": "フォントサイズ",
+			"fill": "塗り"
+		},
+		"param_types": {
+			"text": "テキスト",
+			"color": "カラー",
+			"number": "数値"
+		},
+		"params_hint": "このテンプレートを使用する際にユーザーが編集できるプロパティを選択してください。",
+		"params_empty": "このシーンにはバインド可能なプロパティがありません。",
+		"actions": {
+			"cancel": "キャンセル",
+			"next": "次へ",
+			"back": "戻る",
+			"saving": "保存中…",
+			"save": "テンプレートを保存"
+		},
+		"toast_export_failed": "テンプレートは保存されましたが、.rimt ファイルのエクスポートに失敗しました"
+	},
+	"shortcuts": {
+		"title": "キーボードショートカット",
+		"description": "キーボードショートカットの確認とカスタマイズを行います。",
+		"reset_to_default": "既定値に戻す",
+		"or": "または",
+		"recording_placeholder": "任意のキーの組み合わせを押してください…",
+		"click_to_edit": "クリックしてショートカットを編集",
+		"conflict_toast": "キー「{key}」はすでに「{action}」に割り当てられています"
 	}
 }

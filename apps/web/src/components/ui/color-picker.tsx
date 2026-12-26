@@ -1,3 +1,5 @@
+"use client";
+
 import {
 	type ComponentProps,
 	forwardRef,
@@ -5,6 +7,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { useT } from "@/lib/i18n";
 import { cn } from "@/utils/ui";
 import { Input } from "./input";
 import {
@@ -67,6 +70,7 @@ function ColorPickerContent({
 	side = "left",
 	align = "center",
 }: ColorPickerContentProps) {
+	const t = useT("common");
 	const [isDragging, setIsDragging] = useState<
 		"saturation" | "hue" | "opacity" | null
 	>(null);
@@ -334,11 +338,15 @@ function ColorPickerContent({
 			<header className="border-b flex justify-between items-center pb-2 px-2">
 				<Select defaultValue="custom">
 					<SelectTrigger variant="outline">
-						<SelectValue placeholder="Select a mode" />
+						<SelectValue placeholder={t("ui.color_picker.select_mode")} />
 					</SelectTrigger>
 					<SelectContent position="popper">
-						<SelectItem value="custom">Custom</SelectItem>
-						<SelectItem value="saved">Saved</SelectItem>
+						<SelectItem value="custom">
+							{t("ui.color_picker.mode_custom")}
+						</SelectItem>
+						<SelectItem value="saved">
+							{t("ui.color_picker.mode_saved")}
+						</SelectItem>
 					</SelectContent>
 				</Select>
 				<div>
@@ -347,13 +355,19 @@ function ColorPickerContent({
 							variant="ghost"
 							size="icon"
 							type="button"
+							aria-label={t("ui.color_picker.eyedropper")}
 							onClick={handleEyeDropper}
 						>
 							<HugeiconsIcon icon={ColorPickerIcon} />
 						</Button>
 					)}
 					<PopoverClose asChild>
-						<Button variant="ghost" size="icon" type="button">
+						<Button
+							variant="ghost"
+							size="icon"
+							type="button"
+							aria-label={t("actions.close")}
+						>
 							<HugeiconsIcon icon={Cancel01Icon} />
 						</Button>
 					</PopoverClose>
@@ -365,6 +379,7 @@ function ColorPickerContent({
 					className="relative h-44 aspect-square w-full appearance-none border-0 bg-transparent p-0"
 					style={saturationStyle}
 					type="button"
+					aria-label={t("ui.color_picker.saturation_brightness")}
 					onMouseDown={handleSaturationMouseDown}
 				>
 					<ColorCircle
@@ -379,6 +394,7 @@ function ColorPickerContent({
 					className="relative h-4 w-full rounded-lg appearance-none border-0 bg-transparent p-0"
 					style={hueStyle}
 					type="button"
+					aria-label={t("ui.color_picker.hue")}
 					onMouseDown={handleHueMouseDown}
 				>
 					<ColorCircle
@@ -394,6 +410,7 @@ function ColorPickerContent({
 					ref={opacityRef}
 					className="relative h-4 w-full overflow-hidden rounded-lg appearance-none border-0 p-0"
 					type="button"
+					aria-label={t("ui.color_picker.opacity")}
 					onMouseDown={handleOpacityMouseDown}
 				>
 					<div
@@ -422,7 +439,11 @@ function ColorPickerContent({
 							setColorFormat(selectedFormat as ColorFormat)
 						}
 					>
-						<SelectTrigger variant="outline" className="min-w-18 max-w-18">
+						<SelectTrigger
+							variant="outline"
+							className="min-w-18 max-w-18"
+							aria-label={t("ui.color_picker.format")}
+						>
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
@@ -439,6 +460,7 @@ function ColorPickerContent({
 							colorFormat === "hex" && "uppercase",
 						)}
 						type="text"
+						aria-label={t("ui.color_picker.value")}
 						value={inputValue}
 						onChange={handleInputChange}
 						onBlur={handleInputBlur}
@@ -473,6 +495,7 @@ const ColorPicker = forwardRef<HTMLDivElement, ColorPickerProps>(
 		},
 		ref,
 	) => {
+		const t = useT("common");
 		const { alpha } = parseHexAlpha({ hex: value });
 
 		const [inputValue, setInputValue] = useState(value);
@@ -543,6 +566,7 @@ const ColorPicker = forwardRef<HTMLDivElement, ColorPickerProps>(
 						<button
 							className="size-4.5 relative cursor-pointer overflow-hidden rounded-sm border hover:ring-1 hover:ring-foreground/20"
 							type="button"
+							aria-label={t("ui.color_picker.open")}
 						>
 							<span
 								className="absolute inset-0 dark:invert"
@@ -559,6 +583,7 @@ const ColorPicker = forwardRef<HTMLDivElement, ColorPickerProps>(
 							className="border-0! bg-transparent p-0 ring-0! ring-offset-0! uppercase"
 							size="sm"
 							containerClassName="w-full"
+							aria-label={t("ui.color_picker.value")}
 							value={inputValue}
 							onChange={handleInputChange}
 							onBlur={handleInputBlur}

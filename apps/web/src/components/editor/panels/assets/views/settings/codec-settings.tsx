@@ -187,10 +187,14 @@ export function CodecSettings() {
 					>
 						<div className="flex items-center justify-between gap-3">
 							<div>
-								<h3 className="text-sm font-medium capitalize">{operation}</h3>
+								<h3 className="text-sm font-medium">
+									{t(`assets.settings.codecs.operation_${operation}`)}
+								</h3>
 								<p className="text-muted-foreground text-[11px]">
 									{t("assets.settings.codecs.active", {
-										value: state.selected ?? "none",
+										value:
+											state.selected ??
+											t("assets.settings.codecs.selected_none"),
 									})}
 								</p>
 							</div>
@@ -289,7 +293,7 @@ export function CodecSettings() {
 									disabled={switching !== null}
 									onClick={() => selectBackend(operation, state.configured)}
 								>
-									Retry
+									{t("assets.settings.codecs.retry")}
 								</Button>
 							</div>
 						)}
@@ -297,12 +301,14 @@ export function CodecSettings() {
 				);
 			})}
 			<p className="text-muted-foreground text-[11px]">
-				Automatic fallback count: {snapshot.autoFallbackCount}
+				{t("assets.settings.codecs.fallback_count", {
+					count: snapshot.autoFallbackCount,
+				})}
 			</p>
 			{canPersistCodecDiagnostics && (
 				<div className="flex flex-col items-start gap-1">
 					<Button variant="outline" size="sm" onClick={saveDiagnostics}>
-						Save sanitized diagnostics
+						{t("assets.settings.codecs.save_diagnostics")}
 					</Button>
 					{diagnosticsResult && (
 						<p className="text-muted-foreground text-[11px]">

@@ -1,4 +1,23 @@
 {
+	"updater": {
+		"about": "關於 RimeCut",
+		"unsupported": "此建置版本不支援線上更新。",
+		"idle": "等待檢查更新",
+		"checking": "正在檢查更新…",
+		"current": "目前已是最新版本。",
+		"available": "有可用的更新",
+		"error": "更新失敗",
+		"check": "檢查更新",
+		"downloading": "正在下載更新…",
+		"ready": "更新已準備就緒",
+		"installing": "正在準備結束並安裝…",
+		"download_install": "下載更新",
+		"install": "儲存、結束並安裝",
+		"install_hint": "RimeCut 將儲存目前專案、關閉程式並啟動安裝程式。繼續前請先完成所有進行中的匯出。",
+		"download": "開啟發行版下載頁面",
+		"update_failed": "更新失敗。請檢查網路連線或聯絡發行管理員，然後再試一次。",
+		"manual_install": "請在發行頁面下載安裝程式，儲存專案後自行執行安裝程式以更新 RimeCut。"
+	},
 	"_meta": {
 		"namespace": "common",
 		"description": "跨全站復用的動作、標籤、錯誤字串。"
@@ -10,20 +29,91 @@
 		"retry": "重試",
 		"close": "關閉",
 		"delete": "刪除",
-		"rename": "重新命名"
+		"rename": "重新命名",
+		"play": "播放",
+		"pause": "暫停",
+		"undo": "復原",
+		"redo": "重做"
 	},
 	"language": {
 		"label": "語言",
 		"switch_hint": "選擇選單、面板與對話方塊使用的語言。"
 	},
+	"project_file": {
+		"relink": "重新連結媒體…",
+		"offline": "媒體遺失不會阻止開啟專案。請逐項明確選擇替代檔案；片段時間、特效與媒體 ID 將保持不變。",
+		"choose": "選擇替代檔案…",
+		"choose_files": "選擇多個檔案…",
+		"batch_hint": "選擇檔案後，請在下方為每個遺失項目指定替代檔案。系統不會自動比對；重新選擇檔案將清除現有選擇。",
+		"files_selected": "已選擇 {count} 個檔案",
+		"not_selected": "尚未選擇替代檔案",
+		"apply_selected": "重新連結所選項目（{count}）",
+		"relinking": "正在重新連結…",
+		"no_missing": "所有專案媒體皆已連結。",
+		"batch_success": "已重新連結 {count} 個所選項目。",
+		"batch_failed": "已重新連結 {succeeded} 項，{failed} 項連結失敗。請檢視錯誤並重試失敗的選擇。",
+		"project_changed": "目前專案已切換，請重新開啟重新連結媒體對話方塊。",
+		"import": "匯入專案 .rimp…",
+		"export": "匯出專案 .rimp…",
+		"export_button": "匯出專案",
+		"description": "儲存時間軸、媒體中繼資料與供應商設定。不包含原始媒體檔案本身。",
+		"locators": "包含本機媒體定位資訊（本機 / CLI 用途）",
+		"privacy": "分享時預設關閉。定位資訊可能會揭露私密目錄或使用者名稱。瀏覽器媒體集區參照無法直接供 CLI 讀取。",
+		"save": "選擇位置並匯出"
+	},
 	"editor_header": {
 		"exit_project": "退出專案",
 		"shortcuts": "快捷鍵",
 		"capability": "效能檢測",
-		"acknowledgement": "開源致謝"
+		"acknowledgement": "開源致謝",
+		"menu": "選單"
 	},
 	"errors": {
 		"runtime_error_title": "執行階段錯誤",
 		"no_stack": "（無堆疊資訊）"
+	},
+	"theme": {
+		"dark": "深色",
+		"light": "淺色"
+	},
+	"ui": {
+		"font_picker": {
+			"tabs": {
+				"all": "全部字型",
+				"my_fonts": "我的字型",
+				"favorites": "已收藏"
+			},
+			"select_placeholder": "選擇字型",
+			"search_all": "搜尋全部字型…",
+			"search_my_fonts": "搜尋我的字型…",
+			"search_favorites": "搜尋收藏字型…",
+			"loading": "正在載入字型…",
+			"load_failed": "載入字型預覽失敗。",
+			"empty": "找不到字型。"
+		},
+		"color_picker": {
+			"open": "開啟色彩選擇器",
+			"select_mode": "選擇模式",
+			"mode_custom": "自訂",
+			"mode_saved": "已儲存",
+			"eyedropper": "從螢幕取色",
+			"saturation_brightness": "飽和度與明度",
+			"hue": "色相",
+			"opacity": "不透明度",
+			"format": "色彩格式",
+			"value": "色彩值"
+		},
+		"angle_wheel": {
+			"subtract_turn": "減少一圈（−{degrees}°）",
+			"angle": "角度",
+			"add_turn": "增加一圈（+{degrees}°）"
+		},
+		"number_field": {
+			"scrub": "拖曳以調整數值",
+			"reset": "恢復預設值"
+		},
+		"timecode": {
+			"click_to_edit": "點選以編輯時間碼"
+		}
 	}
 }

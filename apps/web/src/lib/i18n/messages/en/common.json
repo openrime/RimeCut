@@ -29,7 +29,11 @@
 		"retry": "Retry",
 		"close": "Close",
 		"delete": "Delete",
-		"rename": "Rename"
+		"rename": "Rename",
+		"play": "Play",
+		"pause": "Pause",
+		"undo": "Undo",
+		"redo": "Redo"
 	},
 	"language": {
 		"label": "Language",
@@ -61,10 +65,55 @@
 		"exit_project": "Exit project",
 		"shortcuts": "Shortcuts",
 		"capability": "Capability",
-		"acknowledgement": "Acknowledgement"
+		"acknowledgement": "Acknowledgement",
+		"menu": "Menu"
 	},
 	"errors": {
 		"runtime_error_title": "Runtime error",
 		"no_stack": "(no stack)"
+	},
+	"theme": {
+		"dark": "Dark",
+		"light": "Light"
+	},
+	"ui": {
+		"font_picker": {
+			"tabs": {
+				"all": "All fonts",
+				"my_fonts": "My fonts",
+				"favorites": "Favorites"
+			},
+			"select_placeholder": "Select a font",
+			"search_all": "Search all fonts...",
+			"search_my_fonts": "Search my fonts...",
+			"search_favorites": "Search favorites...",
+			"loading": "Loading fonts...",
+			"load_failed": "Failed to load font previews.",
+			"empty": "No fonts found."
+		},
+		"color_picker": {
+			"open": "Open color picker",
+			"select_mode": "Select a mode",
+			"mode_custom": "Custom",
+			"mode_saved": "Saved",
+			"eyedropper": "Pick color from screen",
+			"saturation_brightness": "Saturation and brightness",
+			"hue": "Hue",
+			"opacity": "Opacity",
+			"format": "Color format",
+			"value": "Color value"
+		},
+		"angle_wheel": {
+			"subtract_turn": "Subtract one turn (−{degrees}°)",
+			"angle": "Angle",
+			"add_turn": "Add one turn (+{degrees}°)"
+		},
+		"number_field": {
+			"scrub": "Drag to adjust value",
+			"reset": "Reset to default"
+		},
+		"timecode": {
+			"click_to_edit": "Click to edit time"
+		}
 	}
 }

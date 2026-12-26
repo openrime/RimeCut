@@ -17,6 +17,7 @@ import type {
 	SelectedKeyframeRef,
 } from "@/lib/animation/types";
 import type { SceneTracks, TimelineElement } from "@/lib/timeline";
+import { getT } from "@/lib/i18n";
 
 const GRAPH_LINEAR_CURVE: NormalizedCubicBezier = [0, 0, 1, 1];
 const FLAT_VALUE_EPSILON = 1e-6;
@@ -170,10 +171,37 @@ function groupSelectedKeyframesByProperty({
 	return [...groups.values()];
 }
 
-function getComponentLabel({ componentKey }: { componentKey: string }): string {
+type GraphEditorTranslator = (
+	key: string,
+	values?: Record<string, unknown>,
+) => string;
+
+function translateGraphLabel(
+	t: GraphEditorTranslator | undefined,
+	key: string,
+	fallback: string,
+	values?: Record<string, unknown>,
+): string {
+	const fullKey = `editor.panels.${key}`;
+	const result = t ? t(key, values) : getT()(fullKey, values);
+	if (result === key || result === fullKey) return fallback;
+	return result;
+}
+
+function getComponentLabel({
+	componentKey,
+	t,
+}: {
+	componentKey: string;
+	t?: GraphEditorTranslator;
+}): string {
 	switch (componentKey) {
 		case "value":
-			return "Value";
+			return translateGraphLabel(
+				t,
+				"timeline.graph_editor.component_value",
+				"Value",
+			);
 		default:
 			return componentKey.toUpperCase();
 	}
@@ -220,11 +248,13 @@ interface GraphEditorPropertySelection {
 function resolvePropertySelection({
 	element,
 	propertyKeyframes,
+	t,
 }: {
 	element: TimelineElement;
 	propertyKeyframes: ReturnType<
 		typeof groupSelectedKeyframesByProperty
 	>[number];
+	t?: GraphEditorTranslator;
 }):
 	| GraphEditorPropertySelection
 	| {
@@ -299,7 +329,7 @@ function resolvePropertySelection({
 				context,
 				option: {
 					key: channel.componentKey,
-					label: getComponentLabel({ componentKey: channel.componentKey }),
+					label: getComponentLabel({ componentKey: channel.componentKey, t }),
 				},
 			},
 		];
@@ -320,7 +350,11 @@ function resolvePropertySelection({
 			? [
 					{
 						key: "value",
-						label: "Curve",
+						label: translateGraphLabel(
+							t,
+							"timeline.graph_editor.component_curve",
+							"Curve",
+						),
 						context: contexts[0].context,
 						allContexts: contexts.map(({ context }) => context),
 					},
@@ -434,15 +468,39 @@ export function resolveGraphEditorSelectionState({
 	tracks,
 	selectedKeyframes,
 	preferredComponentKey,
+	t,
 }: {
 	tracks: SceneTracks;
 	selectedKeyframes: SelectedKeyframeRef[];
 	preferredComponentKey?: string | null;
+	t?: GraphEditorTranslator;
 }): GraphEditorSelectionState {
+	const unavailable = ({
+		reason,
+		fallback,
+		componentOptions = [],
+		activeComponentKey = null,
+	}: {
+		reason: GraphEditorUnavailableReason;
+		fallback: string;
+		componentOptions?: GraphEditorComponentOption[];
+		activeComponentKey?: string | null;
+	}) =>
+		createUnavailableState({
+			reason,
+			message: translateGraphLabel(
+				t,
+				`timeline.graph_unavailable.${reason}`,
+				fallback,
+			),
+			componentOptions,
+			activeComponentKey,
+		});
+
 	if (selectedKeyframes.length === 0) {
-		return createUnavailableState({
+		return unavailable({
 			reason: "no-keyframe-selected",
-			message: "Select a keyframe to edit its curve.",
+			fallback: "Select a keyframe to edit its curve.",
 		});
 	}
 
@@ -451,9 +509,9 @@ export function resolveGraphEditorSelectionState({
 	});
 	const primaryKeyframe = propertyKeyframes[0]?.keyframes[0];
 	if (!primaryKeyframe) {
-		return createUnavailableState({
+		return unavailable({
 			reason: "no-keyframe-selected",
-			message: "Select a keyframe to edit its curve.",
+			fallback: "Select a keyframe to edit its curve.",
 		});
 	}
 
@@ -462,9 +520,9 @@ export function resolveGraphEditorSelectionState({
 		keyframe: primaryKeyframe,
 	});
 	if (!selectedElement) {
-		return createUnavailableState({
+		return unavailable({
 			reason: "selected-element-missing",
-			message: "The selected keyframe could not be resolved.",
+			fallback: "The selected keyframe could not be resolved.",
 		});
 	}
 
@@ -474,9 +532,9 @@ export function resolveGraphEditorSelectionState({
 			propertySelection.elementId !== selectedElement.elementId,
 	);
 	if (spansMultipleElements) {
-		return createUnavailableState({
+		return unavailable({
 			reason: "selected-keyframes-span-multiple-elements",
-			message: "Selected keyframes must be on the same element.",
+			fallback: "Selected keyframes must be on the same element.",
 		});
 	}
 
@@ -484,6 +542,7 @@ export function resolveGraphEditorSelectionState({
 		resolvePropertySelection({
 			element: selectedElement.element,
 			propertyKeyframes: propertySelection,
+			t,
 		}),
 	);
 	const unavailablePropertySelection = propertySelections.find(
@@ -493,9 +552,9 @@ export function resolveGraphEditorSelectionState({
 		unavailablePropertySelection &&
 		"reason" in unavailablePropertySelection
 	) {
-		return createUnavailableState({
+		return unavailable({
 			reason: unavailablePropertySelection.reason,
-			message: unavailablePropertySelection.message,
+			fallback: unavailablePropertySelection.message,
 		});
 	}
 
@@ -516,9 +575,9 @@ export function resolveGraphEditorSelectionState({
 		label,
 	}));
 	if (componentOptions.length === 0) {
-		return createUnavailableState({
+		return unavailable({
 			reason: "selected-properties-have-no-shared-component",
-			message: "Selected properties do not share a graph-editable channel.",
+			fallback: "Selected properties do not share a graph-editable channel.",
 		});
 	}
 
@@ -556,9 +615,9 @@ export function resolveGraphEditorSelectionState({
 		(result) => !("segment" in result),
 	);
 	if (unavailableSegment && !("segment" in unavailableSegment)) {
-		return createUnavailableState({
+		return unavailable({
 			reason: unavailableSegment.reason,
-			message: unavailableSegment.message,
+			fallback: unavailableSegment.message,
 			componentOptions,
 			activeComponentKey,
 		});
@@ -569,9 +628,9 @@ export function resolveGraphEditorSelectionState({
 	);
 	const primarySegment = segments[0];
 	if (!primarySegment) {
-		return createUnavailableState({
+		return unavailable({
 			reason: "selected-keyframe-missing-on-channel",
-			message: "The selected keyframe is not editable as a graph segment.",
+			fallback: "The selected keyframe is not editable as a graph segment.",
 			componentOptions,
 			activeComponentKey,
 		});
@@ -581,8 +640,17 @@ export function resolveGraphEditorSelectionState({
 		status: "ready",
 		message:
 			segments.length === 1
-				? "Edit graph"
-				: `Edit graph for ${segments.length} properties`,
+				? translateGraphLabel(
+						t,
+						"timeline.graph_editor.edit_graph",
+						"Edit graph",
+					)
+				: translateGraphLabel(
+						t,
+						"timeline.graph_editor.edit_graph_many",
+						`Edit graph for ${segments.length} properties`,
+						{ count: segments.length },
+					),
 		componentOptions,
 		activeComponentKey,
 		trackId: selectedElement.trackId,

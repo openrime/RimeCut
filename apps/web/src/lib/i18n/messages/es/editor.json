@@ -10,6 +10,14 @@
 	},
 	"export": {
 		"button": "Exportar",
+		"scene_title": "Exportar escena: {name}",
+		"scene_title_active": "Exportando escena: {name}",
+		"errors": {
+			"main-scene-empty": "La escena principal está vacía. Añade contenido a la escena principal o exporta una escena individual desde el panel Escenas.",
+			"scene-empty": "Esta escena está vacía. Añade contenido antes de exportar.",
+			"main-scene-not-found": "Falta la escena principal. Crea una escena principal antes de exportar el proyecto.",
+			"scene-not-found": "Esta escena ya no existe. Cierra este diálogo y elige otra escena."
+		},
 		"popover_title_idle": "Exportar proyecto",
 		"popover_title_active": "Exportando proyecto",
 		"cancel": "Cancelar",
@@ -45,9 +53,11 @@
 			"default": "Carpeta de descargas (predeterminada del navegador)",
 			"browse": "Elegir ubicación…",
 			"clear": "Restablecer"
-		}
+		},
+		"dialog_description": "Configura y supervisa la exportación de vídeo."
 	},
 	"scenes": {
+		"export_scene": "Exportar escena: {name}",
 		"sheet_title": "Escenas",
 		"sheet_title_select_mode": "Seleccionar escenas ({count})",
 		"sheet_description": "Arrastra para reorganizar las escenas",
@@ -76,5 +86,33 @@
 		"toast_scene_empty": "La escena está vacía, nada que añadir",
 		"toast_added_to_main": "«{name}» añadida a la pista principal",
 		"toast_add_failed": "No se pudo añadir a la pista principal"
+	},
+	"banner": {
+		"degraded_renderer": "Para disfrutar de la mejor experiencia, abre RimeCut en Chrome.",
+		"dismiss": "Cerrar"
+	},
+	"loading": {
+		"editor": "Cargando editor…",
+		"project": "Cargando proyecto…",
+		"exiting": "Saliendo del proyecto…",
+		"untitled_project": "Proyecto sin título",
+		"create_failed": "No se pudo crear el proyecto",
+		"load_failed": "No se pudo cargar el proyecto",
+		"load_failed_detail": "No se pudo cargar el proyecto: {detail}",
+		"prores_codec_unavailable": "No se pudo activar la combinación de códec/GPU necesaria para medios ProRes"
+	},
+	"status_bar": {
+		"fps": {
+			"raf": "rAF",
+			"preview": "Vista previa",
+			"decoder": "Decodificador",
+			"composition": "Composición",
+			"onnx": "ONNX",
+			"unit": "fps"
+		},
+		"download": {
+			"active": "Descargando: {label}",
+			"more": "(+{count} más)"
+		}
 	}
 }

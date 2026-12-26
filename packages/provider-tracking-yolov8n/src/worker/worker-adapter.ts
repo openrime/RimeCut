@@ -270,6 +270,13 @@ export function createYoloWorkerTrackerProvider(
 	let stepGeneration = 0;
 	return {
 		supportedAlgorithms: [YOLOV8N_TRACKING_ALGORITHM],
+		menuOptions: [
+			{
+				algorithmId: YOLOV8N_TRACKING_ALGORITHM,
+				label: "provider.tracking-yolov8n.model.yolov8n",
+				targetKind: "region" as const,
+			},
+		],
 		async init(init: TrackerInit): Promise<void> {
 			if (init.algorithm !== YOLOV8N_TRACKING_ALGORITHM) {
 				throw new Error(

@@ -20,7 +20,8 @@
 		"sort_ascending": "遞增排序",
 		"sort_descending": "遞減排序",
 		"project_menu": "專案選單",
-		"search_placeholder": "搜尋…"
+		"search_placeholder": "搜尋…",
+		"search": "搜尋"
 	},
 	"sort": {
 		"created": "建立時間",
@@ -43,7 +44,9 @@
 	},
 	"card": {
 		"created_at": "建立於 {date}",
-		"no_duration": "—"
+		"no_duration": "—",
+		"thumbnail_alt": "專案縮圖",
+		"select_project": "選取專案「{name}」"
 	},
 	"migration": {
 		"title_single": "正在升級專案",

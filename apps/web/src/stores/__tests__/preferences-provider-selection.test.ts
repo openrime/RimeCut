@@ -175,4 +175,68 @@ describe("provider selection preferences", () => {
 		expect(result.persisted).not.toContain("com.rimecut.rimeflow-gyro");
 		expect(result.second).toEqual(expected);
 	});
+
+	test("separates preferences storage from raw locale storage while migrating legacy JSON snapshots", async () => {
+		const source = `
+			const memory = new Map();
+			Object.defineProperty(globalThis, "localStorage", {
+				value: {
+					getItem: (key) => memory.get(key) ?? null,
+					setItem: (key, value) => memory.set(key, value),
+					removeItem: (key) => memory.delete(key),
+				},
+				configurable: true,
+			});
+			Object.defineProperty(globalThis, "window", {
+				value: globalThis,
+				configurable: true,
+			});
+			Object.defineProperty(globalThis, "document", {
+				value: { cookie: "" },
+				configurable: true,
+			});
+			memory.set("rimecut-locale", JSON.stringify({
+				state: {
+					locale: "ja",
+					mediaInspectorTab: "info",
+					providerSelections: {
+						"compute.tracking.track/v1": "org.rimecut.tracking-yolov8n",
+					},
+				},
+				version: 1,
+			}));
+			const { readStoredLocale, LOCALE_STORAGE_KEY, PREFERENCES_STORAGE_KEY } = await import(${JSON.stringify(new URL("../../lib/i18n/index.ts", import.meta.url).href)});
+			const { usePreferencesStore: store } = await import(${JSON.stringify(new URL("../preferences-store.ts", import.meta.url).href)});
+			const legacyLocale = readStoredLocale();
+			await store.persist.rehydrate();
+			store.getState().setMediaInspectorTab("map");
+			memory.set(LOCALE_STORAGE_KEY, "zh-CN");
+			const updatedLocale = readStoredLocale();
+			console.log(JSON.stringify({
+				legacyLocale,
+				updatedLocale,
+				prefsKeyHasJson: Boolean(memory.get(PREFERENCES_STORAGE_KEY)?.startsWith("{")),
+				rawLocaleValue: memory.get(LOCALE_STORAGE_KEY),
+				migratedProvider: store.getState().providerSelections["compute.tracking.track/v1"],
+			}));
+		`;
+		const child = Bun.spawn([process.execPath, "--eval", source], {
+			cwd: import.meta.dir,
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		const [exit, stdout, stderr] = await Promise.all([
+			child.exited,
+			new Response(child.stdout).text(),
+			new Response(child.stderr).text(),
+		]);
+		expect(exit, stderr).toBe(0);
+		expect(JSON.parse(stdout)).toEqual({
+			legacyLocale: "ja",
+			updatedLocale: "zh-CN",
+			prefsKeyHasJson: true,
+			rawLocaleValue: "zh-CN",
+			migratedProvider: "org.rimecut.tracking-yolov8n",
+		});
+	});
 });

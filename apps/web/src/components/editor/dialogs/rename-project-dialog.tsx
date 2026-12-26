@@ -41,7 +41,7 @@ export function RenameProjectDialog({
 				<DialogHeader>
 					<DialogTitle>{t("rename.title")}</DialogTitle>
 					<DialogDescription className="sr-only">
-						Enter a new name for this project.
+						{t("rename.description")}
 					</DialogDescription>
 				</DialogHeader>
 

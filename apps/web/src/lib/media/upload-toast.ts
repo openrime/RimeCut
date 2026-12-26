@@ -1,12 +1,9 @@
 import { toast } from "sonner";
+import { getT } from "@/lib/i18n";
 
 export interface MediaUploadToastResult {
 	uploadedCount: number;
 	assetNames?: string[];
-}
-
-function getAssetLabel({ count }: { count: number }): string {
-	return count === 1 ? "media asset" : "media assets";
 }
 
 function waitForNextPaint(): Promise<void> {
@@ -32,6 +29,7 @@ export async function showMediaUploadToast<T extends MediaUploadToastResult>({
 	filesCount: number;
 	promise: Promise<T> | (() => Promise<T>);
 }) {
+	const t = getT();
 	const run = typeof promise === "function" ? promise : () => promise;
 	const toastPromise = toast.promise(
 		async () => {
@@ -39,22 +37,32 @@ export async function showMediaUploadToast<T extends MediaUploadToastResult>({
 			return run();
 		},
 		{
-			loading: `Uploading ${getAssetLabel({ count: filesCount })}...`,
+			loading: t("editor.panels.assets.upload.uploading", {
+				count: filesCount,
+			}),
 			success: ({ uploadedCount, assetNames }) => {
 				if (uploadedCount === 1) {
 					const assetName = assetNames?.[0];
 					return assetName
-						? `${assetName} has been uploaded`
-						: "1 media asset has been uploaded";
+						? t("editor.panels.assets.upload.uploaded_named", {
+								label: assetName,
+							})
+						: t("editor.panels.assets.upload.uploaded_count", {
+								count: uploadedCount,
+							});
 				}
 
 				if (uploadedCount > 1) {
-					return `${uploadedCount} media assets have been uploaded`;
+					return t("editor.panels.assets.upload.uploaded_count", {
+						count: uploadedCount,
+					});
 				}
 
-				return "No media assets were uploaded";
+				return t("editor.panels.assets.upload.uploaded_none");
 			},
-			error: `Failed to upload ${getAssetLabel({ count: filesCount })}`,
+			error: t("editor.panels.assets.upload.failed", {
+				count: filesCount,
+			}),
 		},
 	);
 

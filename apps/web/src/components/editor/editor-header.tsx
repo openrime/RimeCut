@@ -512,6 +512,7 @@ function EditableProjectName() {
 	const editor = useEditor();
 	const activeProject = useEditor((e) => e.project.getActive());
 	const te = useT("editor");
+	const td = useT("editor.dialogs");
 	const [isEditing, setIsEditing] = useState(false);
 	const inputRef = useRef<HTMLInputElement>(null);
 	const originalNameRef = useRef("");
@@ -572,7 +573,7 @@ function EditableProjectName() {
 		<input
 			ref={inputRef}
 			type="text"
-			aria-label={te("dialogs.rename.new_name_label")}
+			aria-label={td("rename.new_name_label")}
 			title={projectName}
 			defaultValue={projectName}
 			readOnly={!isEditing}

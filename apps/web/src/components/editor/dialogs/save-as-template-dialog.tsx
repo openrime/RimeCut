@@ -24,6 +24,7 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { useEditor } from "@/hooks/use-editor";
+import { useT } from "@/lib/i18n";
 import type { TScene, TimelineElement } from "@/lib/timeline/types";
 import type {
 	TemplateCategory,
@@ -38,27 +39,27 @@ import {
 } from "@/services/template/template-export";
 import { Progress } from "@/components/ui/progress";
 
-const STAGE_LABELS: Record<TemplateExportStage["stage"], string> = {
-	collecting: "Collecting assets",
-	encoding: "Encoding media",
-	writing: "Writing archive",
-	finalizing: "Finishing up",
+const STAGE_LABEL_KEYS: Record<TemplateExportStage["stage"], string> = {
+	collecting: "save_template.stages.collecting",
+	encoding: "save_template.stages.encoding",
+	writing: "save_template.stages.writing",
+	finalizing: "save_template.stages.finalizing",
 };
 
-const CATEGORY_OPTIONS: { label: string; value: TemplateCategory }[] = [
-	{ label: "Intro", value: "intro" },
-	{ label: "Outro", value: "outro" },
-	{ label: "Lower Third", value: "lower-third" },
-	{ label: "Title Card", value: "title-card" },
-	{ label: "Text Animation", value: "text-animation" },
-	{ label: "Logo Reveal", value: "logo-reveal" },
-	{ label: "Photo Slideshow", value: "photo-slideshow" },
-	{ label: "Social Story", value: "social-story" },
-	{ label: "Social Post", value: "social-post" },
-	{ label: "Background", value: "background" },
-	{ label: "Overlay", value: "overlay" },
-	{ label: "End Card", value: "end-card" },
-	{ label: "Bumper", value: "bumper" },
+const CATEGORY_VALUES: readonly TemplateCategory[] = [
+	"intro",
+	"outro",
+	"lower-third",
+	"title-card",
+	"text-animation",
+	"logo-reveal",
+	"photo-slideshow",
+	"social-story",
+	"social-post",
+	"background",
+	"overlay",
+	"end-card",
+	"bumper",
 ];
 
 const ASPECT_RATIO_OPTIONS: { label: string; value: AspectRatio }[] = [
@@ -77,7 +78,10 @@ interface BindableProperty {
 	type: "text" | "color" | "number";
 }
 
-function getBindableProperties(scene: TScene): BindableProperty[] {
+function getBindableProperties(
+	scene: TScene,
+	t: (key: string, values?: Record<string, unknown>) => string,
+): BindableProperty[] {
 	const props: BindableProperty[] = [];
 	const allTracks = [scene.tracks.main, ...scene.tracks.overlay];
 
@@ -94,7 +98,10 @@ function getBindableProperties(scene: TScene): BindableProperty[] {
 						elementId: el.id,
 						elementName: name,
 						paramKey: "text" in params ? "text" : "content",
-						paramLabel: `${name} — Text`,
+						paramLabel: t("save_template.param_label", {
+							name,
+							kind: t("save_template.param_kinds.text"),
+						}),
 						type: "text",
 					});
 				}
@@ -103,7 +110,10 @@ function getBindableProperties(scene: TScene): BindableProperty[] {
 						elementId: el.id,
 						elementName: name,
 						paramKey: "color",
-						paramLabel: `${name} — Color`,
+						paramLabel: t("save_template.param_label", {
+							name,
+							kind: t("save_template.param_kinds.color"),
+						}),
 						type: "color",
 					});
 				}
@@ -112,7 +122,10 @@ function getBindableProperties(scene: TScene): BindableProperty[] {
 						elementId: el.id,
 						elementName: name,
 						paramKey: "fontSize",
-						paramLabel: `${name} — Font Size`,
+						paramLabel: t("save_template.param_label", {
+							name,
+							kind: t("save_template.param_kinds.font_size"),
+						}),
 						type: "number",
 					});
 				}
@@ -125,7 +138,10 @@ function getBindableProperties(scene: TScene): BindableProperty[] {
 						elementId: el.id,
 						elementName: name,
 						paramKey: key,
-						paramLabel: `${name} — Fill`,
+						paramLabel: t("save_template.param_label", {
+							name,
+							kind: t("save_template.param_kinds.fill"),
+						}),
 						type: "color",
 					});
 				}
@@ -148,9 +164,12 @@ export function SaveAsTemplateDialog({
 	scene,
 }: SaveAsTemplateDialogProps) {
 	const editor = useEditor();
+	const t = useT("editor.dialogs");
 
 	const [step, setStep] = useState<"metadata" | "params">("metadata");
-	const [name, setName] = useState(scene.name || "My Template");
+	const [name, setName] = useState(
+		() => scene.name || t("save_template.default_name"),
+	);
 	const [description, setDescription] = useState("");
 	const [category, setCategory] = useState<TemplateCategory>("intro");
 	const [aspectRatio, setAspectRatio] = useState<AspectRatio>("16:9");
@@ -161,7 +180,10 @@ export function SaveAsTemplateDialog({
 	const [saving, setSaving] = useState(false);
 	const [saveStage, setSaveStage] = useState<TemplateExportStage | null>(null);
 
-	const bindableProps = useMemo(() => getBindableProperties(scene), [scene]);
+	const bindableProps = useMemo(
+		() => getBindableProperties(scene, t),
+		[scene, t],
+	);
 
 	const handleOpenChange = useCallback(
 		(open: boolean) => {
@@ -229,7 +251,7 @@ export function SaveAsTemplateDialog({
 
 			const tagList = tags
 				.split(",")
-				.map((t) => t.trim())
+				.map((tag) => tag.trim())
 				.filter(Boolean);
 
 			template = await editor.templates.saveAsTemplate(scene, {
@@ -251,7 +273,7 @@ export function SaveAsTemplateDialog({
 				await exportTemplate(template, setSaveStage);
 			} catch (error) {
 				if (!(error instanceof DOMException && error.name === "AbortError")) {
-					toast.error("Template saved, but the .rimt export failed", {
+					toast.error(t("save_template.toast_export_failed"), {
 						description: error instanceof Error ? error.message : undefined,
 					});
 				}
@@ -279,6 +301,7 @@ export function SaveAsTemplateDialog({
 		bindableProps,
 		selectedBindings,
 		handleOpenChange,
+		t,
 	]);
 
 	return (
@@ -287,39 +310,41 @@ export function SaveAsTemplateDialog({
 				<DialogHeader>
 					<DialogTitle>
 						{step === "metadata"
-							? "Save as Template"
-							: "Select Editable Parameters"}
+							? t("save_template.title_metadata")
+							: t("save_template.title_params")}
 					</DialogTitle>
 				</DialogHeader>
 				<DialogDescription className="sr-only">
-					Save the current project as a reusable template.
+					{t("save_template.dialog_description")}
 				</DialogDescription>
 
 				{step === "metadata" ? (
 					<>
 						<DialogBody className="gap-3">
 							<div className="flex flex-col gap-1.5">
-								<Label>Name</Label>
+								<Label>{t("save_template.fields.name_label")}</Label>
 								<Input
 									value={name}
 									onChange={(e) => setName(e.target.value)}
-									placeholder="Template name"
+									placeholder={t("save_template.fields.name_placeholder")}
 								/>
 							</div>
 
 							<div className="flex flex-col gap-1.5">
-								<Label>Description</Label>
+								<Label>{t("save_template.fields.description_label")}</Label>
 								<Textarea
 									value={description}
 									onChange={(e) => setDescription(e.target.value)}
-									placeholder="Describe your template..."
+									placeholder={t(
+										"save_template.fields.description_placeholder",
+									)}
 									rows={2}
 								/>
 							</div>
 
 							<div className="grid grid-cols-2 gap-3">
 								<div className="flex flex-col gap-1.5">
-									<Label>Category</Label>
+									<Label>{t("save_template.fields.category_label")}</Label>
 									<Select
 										value={category}
 										onValueChange={(v) => setCategory(v as TemplateCategory)}
@@ -328,9 +353,9 @@ export function SaveAsTemplateDialog({
 											<SelectValue />
 										</SelectTrigger>
 										<SelectContent>
-											{CATEGORY_OPTIONS.map((opt) => (
-												<SelectItem key={opt.value} value={opt.value}>
-													{opt.label}
+											{CATEGORY_VALUES.map((cat) => (
+												<SelectItem key={cat} value={cat}>
+													{t(`save_template.categories.${cat}`)}
 												</SelectItem>
 											))}
 										</SelectContent>
@@ -338,7 +363,7 @@ export function SaveAsTemplateDialog({
 								</div>
 
 								<div className="flex flex-col gap-1.5">
-									<Label>Aspect Ratio</Label>
+									<Label>{t("save_template.fields.aspect_ratio_label")}</Label>
 									<Select
 										value={aspectRatio}
 										onValueChange={(v) => setAspectRatio(v as AspectRatio)}
@@ -358,21 +383,21 @@ export function SaveAsTemplateDialog({
 							</div>
 
 							<div className="flex flex-col gap-1.5">
-								<Label>Tags (comma-separated)</Label>
+								<Label>{t("save_template.fields.tags_label")}</Label>
 								<Input
 									value={tags}
 									onChange={(e) => setTags(e.target.value)}
-									placeholder="intro, clean, minimal"
+									placeholder={t("save_template.fields.tags_placeholder")}
 								/>
 							</div>
 						</DialogBody>
 
 						<DialogFooter>
 							<Button variant="outline" onClick={() => handleOpenChange(false)}>
-								Cancel
+								{t("save_template.actions.cancel")}
 							</Button>
 							<Button onClick={handleNextStep} disabled={!name.trim()}>
-								Next
+								{t("save_template.actions.next")}
 							</Button>
 						</DialogFooter>
 					</>
@@ -380,12 +405,12 @@ export function SaveAsTemplateDialog({
 					<>
 						<DialogBody className="gap-2">
 							<p className="text-xs text-muted-foreground">
-								Select which properties users can edit when using this template.
+								{t("save_template.params_hint")}
 							</p>
 
 							{bindableProps.length === 0 ? (
 								<p className="text-xs text-muted-foreground py-4 text-center">
-									No bindable properties found in this scene.
+									{t("save_template.params_empty")}
 								</p>
 							) : (
 								<div className="flex flex-col gap-1.5 max-h-64 overflow-y-auto">
@@ -405,7 +430,7 @@ export function SaveAsTemplateDialog({
 												/>
 												<span className="text-xs">{bp.paramLabel}</span>
 												<span className="ml-auto text-[10px] text-muted-foreground rounded bg-accent px-1">
-													{bp.type}
+													{t(`save_template.param_types.${bp.type}`)}
 												</span>
 											</label>
 										);
@@ -416,17 +441,19 @@ export function SaveAsTemplateDialog({
 
 						<DialogFooter>
 							<Button variant="outline" onClick={() => setStep("metadata")}>
-								Back
+								{t("save_template.actions.back")}
 							</Button>
 							<Button onClick={handleSave} disabled={saving}>
-								{saving ? "Saving..." : "Save Template"}
+								{saving
+									? t("save_template.actions.saving")
+									: t("save_template.actions.save")}
 							</Button>
 						</DialogFooter>
 						{saving && saveStage && (
 							<div className="flex flex-col gap-1.5 px-6 pb-4">
 								<div className="flex items-center justify-between text-xs text-muted-foreground">
 									<span>
-										{STAGE_LABELS[saveStage.stage]}
+										{t(STAGE_LABEL_KEYS[saveStage.stage])}
 										{saveStage.assetName ? `: ${saveStage.assetName}` : ""}
 									</span>
 									<span>{Math.round(saveStage.fraction * 100)}%</span>

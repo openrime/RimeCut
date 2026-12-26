@@ -85,6 +85,20 @@ export function createPanoramaDirectProviderFactory(): RuntimeProviderFactory {
 export const panoramaDirectProviderModule: RimeCutFeatureModule = {
 	id: DIRECT_PANORAMA_PROVIDER_ID,
 	name: "RimeCut Direct Panorama Provider",
+	i18n: {
+		namespace: "provider.panorama-direct",
+		messages: {
+			en: { "stitch_mode.direct": "Direct" },
+			"zh-CN": { "stitch_mode.direct": "直接拼接" },
+			"zh-TW": { "stitch_mode.direct": "直接拼接" },
+			ja: { "stitch_mode.direct": "ダイレクト" },
+			es: { "stitch_mode.direct": "Directo" },
+			de: { "stitch_mode.direct": "Direkt" },
+			fr: { "stitch_mode.direct": "Direct" },
+			it: { "stitch_mode.direct": "Diretto" },
+			nl: { "stitch_mode.direct": "Direct" },
+		},
+	},
 	init: () => initializePanoramaCameraGeometry(),
 	initWorker: () => initializePanoramaCameraGeometry(),
 	getHandlers: () => [],

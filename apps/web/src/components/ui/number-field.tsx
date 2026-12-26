@@ -7,6 +7,7 @@ import { useFocusLock } from "@/hooks/use-focus-lock";
 import { Button } from "@/components/ui/button";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { UndoIcon } from "@hugeicons/core-free-icons";
+import { useT } from "@/lib/i18n";
 
 const SUFFIX_GAP_PX = 6;
 
@@ -134,6 +135,7 @@ function NumberField({
 	ref,
 	...props
 }: NumberFieldProps & { ref?: React.Ref<HTMLInputElement> }) {
+	const t = useT("common");
 	const iconRef = useRef<HTMLButtonElement>(null);
 	const inputRef = useRef<HTMLInputElement>(null);
 	const startValueRef = useRef(0);
@@ -282,7 +284,7 @@ function NumberField({
 					<button
 						ref={iconRef}
 						type="button"
-						aria-label="Drag to adjust value"
+						aria-label={t("ui.number_field.scrub")}
 						disabled={disabled}
 						className="text-muted-foreground [&_svg]:size-3.5! shrink-0 select-none pl-2.5 text-sm leading-none cursor-ew-resize"
 						onMouseDown={(event) => event.preventDefault()}
@@ -320,7 +322,7 @@ function NumberField({
 					<Button
 						variant="text"
 						size="text"
-						aria-label="Reset to default"
+						aria-label={t("ui.number_field.reset")}
 						onClick={onReset}
 					>
 						<HugeiconsIcon icon={UndoIcon} className="size-3.5!" />

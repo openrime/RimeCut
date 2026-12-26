@@ -4,6 +4,14 @@
 	"field.fixed_view": "Optimaliseren voor vast beeldveld",
 	"field.retained_view": "Behouden breedte en hoogte",
 	"field.optimize_view": "Stabilisatie optimaliseren",
+	"auto_fov.cancel": "Scan annuleren",
+	"auto_fov.label": "Auto-FOV",
+	"auto_fov.scanning": "Bronframes controleren…",
+	"auto_fov.missing_timing": "Tijdstempels van bronframes zijn niet beschikbaar.",
+	"auto_fov.no_fit": "Geen enkel FOV dekt elk frame.",
+	"auto_fov.no_smoothing": "Geen enkel getest FOV biedt zowel volledige dekking als actieve smoothing.",
+	"auto_fov.applied": "FOV gecontroleerd over alle bronframes.",
+	"auto_fov.failed": "Kon FOV niet berekenen.",
 	"tab.label": "Stabilisator",
 	"section.fusion": "Sensorfusie",
 	"section.smoothing": "Smoothing",
@@ -13,6 +21,10 @@
 	"section.lens": "Lens en sluiter",
 	"section.debug": "Debug",
 	"field.enable": "Inschakelen",
+	"field.mode": "Modus",
+	"mode.offline": "Offline",
+	"mode.online": "Online",
+	"mode.semi_online": "Semi-online",
 	"field.method": "Methode",
 	"field.per_axis": "Per as",
 	"field.pitch": "Pitch",
@@ -78,10 +90,18 @@
 	"sync.cost_summary": "kosten={cost} · verbetering={improvement}% · marge={margin}%",
 	"sync.cost_aria": "Synchronisatiekosten per correctiekandidaat",
 	"params.sync_offset": "Sync-correctie",
+	"params.sync_drift": "Bewegingsklokdrift (ppm)",
 	"params.dump_debug": "Debug-CSV exporteren",
 
 	"fusion.gyro": "Alleen gyro",
 
 	"smoothing.fixed": "Vast",
-	"smoothing.frame_iir": "IIR-afvlakking"
+	"smoothing.frame_iir": "IIR-afvlakking",
+
+	"section.stabilization": "Stabilisatie",
+	"section.fusion_alt": "Fusie",
+	"section.smoothing_alt": "Smoothing",
+	"section.lens_alt": "Lens",
+	"section.advanced": "Geavanceerd",
+	"field.in_camera_hint": "In-camera stabilisatie gedetecteerd ({name}); softwarestabilisatie kan daar niet bovenop worden toegepast."
 }

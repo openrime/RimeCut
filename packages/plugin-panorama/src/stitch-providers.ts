@@ -73,6 +73,16 @@ export function getStitchProviderForMode(
 	return byMode.get(mode)?.provider ?? null;
 }
 
+export function getStitchModeLabel(mode: string): string {
+	const provider = getStitchProviderForMode(mode);
+	const modeLabel = provider?.stitchModeLabels?.[mode];
+	if (modeLabel) return modeLabel;
+	if (provider && provider.stitchModes.length === 1 && provider.label) {
+		return provider.label;
+	}
+	return `plugin.panorama.stitch_mode.${mode}`;
+}
+
 export function getStitchRuntimeForMode(
 	mode: string,
 ): PanoramaStitchRuntime | null {

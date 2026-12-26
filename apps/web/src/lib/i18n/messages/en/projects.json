@@ -20,7 +20,8 @@
 		"sort_ascending": "Sort ascending",
 		"sort_descending": "Sort descending",
 		"project_menu": "Project menu",
-		"search_placeholder": "Search…"
+		"search_placeholder": "Search…",
+		"search": "Search"
 	},
 	"sort": {
 		"created": "Created",
@@ -43,7 +44,9 @@
 	},
 	"card": {
 		"created_at": "Created {date}",
-		"no_duration": "—"
+		"no_duration": "—",
+		"thumbnail_alt": "Project thumbnail",
+		"select_project": "Select project {name}"
 	},
 	"migration": {
 		"title_single": "Updating project",

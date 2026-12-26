@@ -270,9 +270,12 @@ function MovementPreviewCard({
 	const durationSec = (preset.duration / 120_000).toFixed(1);
 	const channelKeys = Object.keys(preset.channels);
 	const labelBadges: string[] = [];
-	if (channelKeys.some((k) => k.includes("fov"))) labelBadges.push("FOV");
-	if (channelKeys.some((k) => k.includes("pan"))) labelBadges.push("Pan");
-	if (channelKeys.some((k) => k.includes("tilt"))) labelBadges.push("Tilt");
+	if (channelKeys.some((k) => k.includes("fov")))
+		labelBadges.push(t("assets.movement.badge_fov"));
+	if (channelKeys.some((k) => k.includes("pan")))
+		labelBadges.push(t("assets.movement.badge_pan"));
+	if (channelKeys.some((k) => k.includes("tilt")))
+		labelBadges.push(t("assets.movement.badge_tilt"));
 
 	return (
 		<button
@@ -348,7 +351,7 @@ function MovementPreviewCard({
 					<span />
 				)}
 				<span className="bg-black/60 backdrop-blur-xs text-white/80 font-mono px-1 py-0.5 rounded text-[9px]">
-					{durationSec}s
+					{t("assets.movement.duration_seconds", { seconds: durationSec })}
 				</span>
 			</div>
 		</button>

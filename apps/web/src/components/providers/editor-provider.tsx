@@ -37,6 +37,7 @@ import { featureRegistry } from "@/lib/plugins/registry";
 import { projectDecodePreferenceForMedia } from "@/lib/codecs/project-codec-policy";
 import { probeVideoCodec } from "@/lib/media/mediabunny";
 import { PanoramaSphereProvider } from "@/components/editor/panels/preview/panorama-sphere-context";
+import { useT } from "@/lib/i18n";
 import {
 	formatLoadingItemLabel,
 	getLatestProjectLoadingProgress,
@@ -56,7 +57,10 @@ interface EditorProviderProps {
  * object (or a string from a Tauri command), so `instanceof Error` alone
  * reduced every such failure to "Failed to load project" with no cause.
  */
-function describeProjectLoadError(error: unknown): string {
+function describeProjectLoadError(
+	error: unknown,
+	t: (key: string, values?: Record<string, unknown>) => string,
+): string {
 	if (error instanceof Error) return error.message;
 	if (typeof error === "string" && error.length > 0) return error;
 	if (error && typeof error === "object") {
@@ -65,9 +69,9 @@ function describeProjectLoadError(error: unknown): string {
 			(part): part is string => typeof part === "string" && part.length > 0,
 		);
 		if (detail.length > 0)
-			return `Failed to load project: ${detail.join(": ")}`;
+			return t("loading.load_failed_detail", { detail: detail.join(": ") });
 	}
-	return "Failed to load project";
+	return t("loading.load_failed");
 }
 
 export function EditorProvider({ projectId, children }: EditorProviderProps) {
@@ -75,6 +79,9 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 		e.project.getActiveOrNull(),
 		e.project.getIsExiting(),
 	]);
+	const t = useT("editor");
+	const tRef = useRef(t);
+	tRef.current = t;
 	const router = useRouter();
 	const [isLoading, setIsLoading] = useState(true);
 	const loadingDetail = useSyncExternalStore(
@@ -238,9 +245,7 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 							codecPreference,
 						))
 					) {
-						throw new Error(
-							"Unable to activate the codec/GPU pair required for ProRes media",
-						);
+						throw new Error(tRef.current("loading.prores_codec_unavailable"));
 					}
 				}
 				const acquisition = await startupTimer.measure("editor.session", () =>
@@ -280,11 +285,11 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 				if (isNotFound) {
 					try {
 						const newProjectId = await editor.project.createNewProject({
-							name: "Untitled Project",
+							name: tRef.current("loading.untitled_project"),
 						});
 						router.replace(`/editor/${newProjectId}`);
 					} catch (_createErr) {
-						setError("Failed to create project");
+						setError(tRef.current("loading.create_failed"));
 						setIsLoading(false);
 					}
 				} else {
@@ -295,7 +300,7 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 						setError(wasmPanic);
 					} else {
 						console.error("[editor-provider] project load failed:", err);
-						setError(describeProjectLoadError(err));
+						setError(describeProjectLoadError(err, tRef.current));
 					}
 					setIsLoading(false);
 				}
@@ -339,11 +344,16 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 	}
 
 	if (isExiting || !activeProject) {
+		const exitingLabel = t("loading.exiting");
 		return (
 			<div className="bg-background flex h-screen w-screen items-center justify-center">
 				<div className="flex flex-col items-center gap-4">
 					<Loader2 className="text-muted-foreground size-8 animate-spin" />
-					<p className="text-muted-foreground text-sm">Exiting project...</p>
+					<p className="text-muted-foreground text-sm">
+						{exitingLabel === "editor.loading.exiting"
+							? "Exiting project..."
+							: exitingLabel}
+					</p>
 				</div>
 			</div>
 		);
@@ -391,11 +401,17 @@ export function ProjectLoadingScreen({
 }: {
 	readonly detail: string | null;
 }) {
+	const t = useT("editor");
+	const loadingLabel = t("loading.project");
 	return (
 		<div className="bg-background flex h-screen w-screen items-center justify-center">
 			<div className="flex max-w-md flex-col items-center gap-3 px-6 text-center">
 				<Loader2 className="text-muted-foreground size-8 animate-spin" />
-				<p className="text-muted-foreground text-sm">Loading project...</p>
+				<p className="text-muted-foreground text-sm">
+					{loadingLabel === "editor.loading.project"
+						? "Loading project..."
+						: loadingLabel}
+				</p>
 				{detail ? (
 					<p
 						data-testid="project-loading-status"

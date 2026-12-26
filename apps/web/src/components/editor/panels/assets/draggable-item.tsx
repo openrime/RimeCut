@@ -11,6 +11,7 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useEditor } from "@/hooks/use-editor";
+import { useT } from "@/lib/i18n";
 import type { TimelineDragData } from "@/lib/timeline/drag";
 import { cn } from "@/utils/ui";
 import type { MediaTime } from "@/lib/wasm";
@@ -50,6 +51,7 @@ export function DraggableItem({
 	const [dragPosition, setDragPosition] = useState({ x: 0, y: 0 });
 	const dragRef = useRef<HTMLDivElement>(null);
 	const editor = useEditor();
+	const t = useT("editor.panels");
 
 	const handleAddToTimeline = () => {
 		onAddToTimeline?.({ currentTime: editor.playback.getCurrentTime() });
@@ -187,7 +189,7 @@ export function DraggableItem({
 								{shouldShowPlusOnDrag && (
 									<PlusButton
 										onClick={handleAddToTimeline}
-										tooltipText="Add to timeline or drag to position"
+										tooltipText={t("assets.common.add_or_drag_tooltip")}
 									/>
 								)}
 							</AspectRatio>
@@ -208,10 +210,12 @@ function PlusButton({
 	onClick?: () => void;
 	tooltipText?: string;
 }) {
+	const t = useT("editor.panels");
 	const button = (
 		<Button
 			size="icon"
 			data-testid="add-to-timeline"
+			aria-label={t("assets.common.add_to_timeline")}
 			className={cn(
 				"bg-background hover:bg-background text-foreground absolute right-2 bottom-2 size-5",
 				className,

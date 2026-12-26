@@ -20,7 +20,8 @@
 		"sort_ascending": "昇順で並べ替え",
 		"sort_descending": "降順で並べ替え",
 		"project_menu": "プロジェクトメニュー",
-		"search_placeholder": "検索…"
+		"search_placeholder": "検索…",
+		"search": "検索"
 	},
 	"sort": {
 		"created": "作成日",
@@ -43,7 +44,9 @@
 	},
 	"card": {
 		"created_at": "{date} に作成",
-		"no_duration": "—"
+		"no_duration": "—",
+		"thumbnail_alt": "プロジェクトのサムネイル",
+		"select_project": "プロジェクト「{name}」を選択"
 	},
 	"migration": {
 		"title_single": "プロジェクトを更新中",

@@ -1,6 +1,15 @@
 import { Map as MapIcon } from "lucide-react";
 import type { AnyInjectionHandler, RimeCutFeatureModule } from "@rimecut/api";
 import { detectGpsTrack } from "./detection";
+import mapViewMessagesDe from "./i18n/de.json";
+import mapViewMessagesEn from "./i18n/en.json";
+import mapViewMessagesEs from "./i18n/es.json";
+import mapViewMessagesFr from "./i18n/fr.json";
+import mapViewMessagesIt from "./i18n/it.json";
+import mapViewMessagesJa from "./i18n/ja.json";
+import mapViewMessagesNl from "./i18n/nl.json";
+import mapViewMessagesZhCN from "./i18n/zh-CN.json";
+import mapViewMessagesZhTW from "./i18n/zh-TW.json";
 import { getMapBadge } from "./map-badge";
 import { MediaTabSection } from "./media-tab-section";
 import type { GpsMetadata } from "./types";
@@ -11,33 +20,15 @@ const mapViewFeature: RimeCutFeatureModule = {
 	i18n: {
 		namespace: "plugin.map-view",
 		messages: {
-			de: {
-				"tab.label": "Karte",
-			},
-			en: {
-				"tab.label": "Map",
-			},
-			es: {
-				"tab.label": "Mapa",
-			},
-			fr: {
-				"tab.label": "Carte",
-			},
-			it: {
-				"tab.label": "Mappa",
-			},
-			ja: {
-				"tab.label": "マップ",
-			},
-			nl: {
-				"tab.label": "Kaart",
-			},
-			"zh-CN": {
-				"tab.label": "地图",
-			},
-			"zh-TW": {
-				"tab.label": "地圖",
-			},
+			de: mapViewMessagesDe,
+			en: mapViewMessagesEn,
+			es: mapViewMessagesEs,
+			fr: mapViewMessagesFr,
+			it: mapViewMessagesIt,
+			ja: mapViewMessagesJa,
+			nl: mapViewMessagesNl,
+			"zh-CN": mapViewMessagesZhCN,
+			"zh-TW": mapViewMessagesZhTW,
 		},
 	},
 

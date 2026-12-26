@@ -7,7 +7,8 @@
 		"title": "Project hernoemen",
 		"new_name_label": "Nieuwe naam",
 		"placeholder": "Voer een nieuwe naam in",
-		"confirm": "Hernoemen"
+		"confirm": "Hernoemen",
+		"description": "Voer een nieuwe naam in voor dit project."
 	},
 	"delete": {
 		"title_single": "„{name}” verwijderen?",
@@ -17,14 +18,16 @@
 		"warning_body_many": "Hiermee worden {count} projecten en alle bijbehorende bestanden permanent verwijderd.",
 		"confirm_label": "Typ „DELETE” om te bevestigen",
 		"confirm_placeholder": "DELETE",
-		"confirm": "Project verwijderen"
+		"confirm": "Project verwijderen",
+		"description": "Controleer de projecten die zijn geselecteerd om te verwijderen."
 	},
 	"project_info": {
 		"duration": "Duur",
 		"created": "Aangemaakt",
 		"modified": "Gewijzigd",
 		"project_id": "Project-ID",
-		"done": "Klaar"
+		"done": "Klaar",
+		"description": "Projectmetadata en tijdsinformatie."
 	},
 	"open_source": {
 		"title": "Dankbetuiging",
@@ -35,12 +38,138 @@
 		"body1": "Je browser kan je projecten automatisch verwijderen als de opslag bijna vol raakt.",
 		"body2": "RimeCut toestaan ze te beschermen?",
 		"not_now": "Niet nu",
-		"allow": "Toestaan"
+		"allow": "Toestaan",
+		"description": "Kies of RimeCut projectgegevens lokaal permanent mag bewaren."
 	},
 	"migration": {
 		"title_single": "Project wordt bijgewerkt",
 		"title_many": "Projecten worden bijgewerkt",
 		"description_single": "„{name}” wordt bijgewerkt van v{from} naar v{to}",
 		"description_many": "Projecten worden bijgewerkt van v{from} naar v{to}"
+	},
+	"media_admission": {
+		"title": "Formaatconversie vereist voor media-import",
+		"description": "De volgende bestanden kunnen niet rechtstreeks worden geïmporteerd. De RimeCut-runtime vereist ondersteunde mediaformaten.",
+		"status_transfer_required": "Conversie vereist",
+		"status_invalid": "Ongeldig formaat",
+		"detected_version_label": "Gedetecteerde versie:",
+		"supported_version_label": "Ondersteunde versie:",
+		"unknown_version": "Onbekend",
+		"transfer_command_label": "Conversieopdracht:",
+		"copy_command": "Opdracht kopiëren",
+		"copied": "Gekopieerd",
+		"copy_failed": "Kopiëren naar klembord mislukt",
+		"web_notice": "In browseromgevingen is het volledige lokale bestandspad om veiligheidsredenen niet toegankelijk. Open je terminal in de map met het bestand (of vervang de bestandsnaam door het volledige pad) en voer deze opdracht uit om zonder hercodering te converteren.",
+		"native_notice": "Voer deze opdracht uit in je terminal om het bestand zonder hercodering te converteren.",
+		"content_uri_notice": "Dit bestand staat in een Android-contentprovider. Exporteer of kopieer het bestand naar een gewone lokale map op je computer om de conversieopdracht uit te voeren.",
+		"docs_help_button": "Conversie-instructies",
+		"conversion_help": "Voer de getoonde opdracht uit in je terminal en importeer daarna het nieuwe uitvoerbestand. De conversie codeert media niet opnieuw en wijzigt het bronbestand niet. Bestaande uitvoerbestanden worden geweigerd tenzij je expliciet --force meegeeft.",
+		"close": "Sluiten",
+		"convert_and_import": "Converteren en importeren",
+		"converting": "Converteren…",
+		"retry": "Opnieuw proberen",
+		"diagnostics": "Diagnostiek"
+	},
+	"capability": {
+		"title": "Mogelijkheden",
+		"description": "Bekijk browser-, GPU-, codec- en plug-inmogelijkheden.",
+		"close": "Sluiten",
+		"no_plugins": "Geen plug-ins geladen.",
+		"decode": "Decoderen",
+		"encode": "Coderen",
+		"codec_mode": {
+			"web": "Web-codec",
+			"native": "Native codec",
+			"auto": "Automatisch"
+		},
+		"codec_mode_split": "{decodeLabel}: {decode} · {encodeLabel}: {encode}",
+		"sections": {
+			"webgpu": "WebGPU",
+			"wasm": "WebAssembly",
+			"webcodecs_decode": "WebCodecs (voorbeeld-decodering)",
+			"webcodecs_encode": "WebCodecs (export-codering)",
+			"canvas": "Canvas",
+			"loaded_plugins": "Geladen plug-ins ({count})",
+			"windows_hevc_setup": "Windows HEVC-configuratie",
+			"windows_webview2_8k_setup": "Windows WebView2 8K-coderingsconfiguratie",
+			"warnings": "Waarschuwingen"
+		},
+		"status": {
+			"supported": "Ondersteund",
+			"not_supported": "Niet ondersteund",
+			"likely_supported_gpu": "Waarschijnlijk ondersteund (GPU-fabrikant)",
+			"not_available_gpu": "Niet beschikbaar (GPU-fabrikant)",
+			"unknown": "Onbekend",
+			"hw_accelerated": "Hardwareversneld",
+			"software_only": "Alleen software"
+		}
+	},
+	"save_template": {
+		"title_metadata": "Opslaan als sjabloon",
+		"title_params": "Bewerkbare parameters selecteren",
+		"dialog_description": "Sla het huidige project op als een herbruikbaar sjabloon.",
+		"default_name": "Mijn sjabloon",
+		"fields": {
+			"name_label": "Naam",
+			"name_placeholder": "Naam van sjabloon",
+			"description_label": "Beschrijving",
+			"description_placeholder": "Beschrijf je sjabloon…",
+			"category_label": "Categorie",
+			"aspect_ratio_label": "Beeldverhouding",
+			"tags_label": "Tags (kommagescheiden)",
+			"tags_placeholder": "intro, strak, minimalistisch"
+		},
+		"categories": {
+			"intro": "Intro",
+			"outro": "Outro",
+			"lower-third": "Lower third",
+			"title-card": "Titelkaart",
+			"text-animation": "Tekstanimatie",
+			"logo-reveal": "Logo-animatie",
+			"photo-slideshow": "Fotodiavoorstelling",
+			"social-story": "Social story",
+			"social-post": "Social post",
+			"background": "Achtergrond",
+			"overlay": "Overlay",
+			"end-card": "Eindkaart",
+			"bumper": "Bumper"
+		},
+		"stages": {
+			"collecting": "Assets verzamelen",
+			"encoding": "Media coderen",
+			"writing": "Archief schrijven",
+			"finalizing": "Afronden"
+		},
+		"param_label": "{name} — {kind}",
+		"param_kinds": {
+			"text": "Tekst",
+			"color": "Kleur",
+			"font_size": "Tekengrootte",
+			"fill": "Vulling"
+		},
+		"param_types": {
+			"text": "tekst",
+			"color": "kleur",
+			"number": "getal"
+		},
+		"params_hint": "Kies welke eigenschappen gebruikers kunnen aanpassen bij gebruik van dit sjabloon.",
+		"params_empty": "Geen koppelbare eigenschappen gevonden in deze scène.",
+		"actions": {
+			"cancel": "Annuleren",
+			"next": "Volgende",
+			"back": "Terug",
+			"saving": "Opslaan…",
+			"save": "Sjabloon opslaan"
+		},
+		"toast_export_failed": "Sjabloon opgeslagen, maar de .rimt-export is mislukt"
+	},
+	"shortcuts": {
+		"title": "Sneltoetsen",
+		"description": "Sneltoetsen bekijken en aanpassen.",
+		"reset_to_default": "Standaardwaarden herstellen",
+		"or": "of",
+		"recording_placeholder": "Druk op een toetsencombinatie…",
+		"click_to_edit": "Klik om sneltoets te wijzigen",
+		"conflict_toast": "Toets „{key}” is al gekoppeld aan „{action}”"
 	}
 }

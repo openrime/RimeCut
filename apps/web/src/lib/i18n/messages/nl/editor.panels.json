@@ -3,6 +3,11 @@
 		"namespace": "editor.panels",
 		"description": "Editorpanelen: assets-tabbalk + gedeeld panelframe + eigenschappenpaneel-tabs + assets/sounds/genai/text-tabinhoud."
 	},
+	"audioMeter": {
+		"title": "Audio",
+		"label": "Master-audioniveaus",
+		"description": "Live samplepieken links en rechts, -60 tot 0 dBFS. Streepjes geven aan dat meting niet beschikbaar is."
+	},
 	"mediaInspector": {
 		"sphere": "Panoramabol",
 		"label": "Media-inspector",
@@ -27,6 +32,7 @@
 			"effects": "Effecten",
 			"lut": "LUT",
 			"transitions": "Overgangen",
+			"movement": "Beweging",
 			"captions": "Ondertitels",
 			"settings": "Instellingen"
 		},
@@ -53,6 +59,9 @@
 		},
 		"context_menu": {
 			"export_clips": "Clips exporteren",
+			"export_saved": "Afbeelding opgeslagen",
+			"export_failed": "Clip exporteren mislukt",
+			"export_unsupported": "Opslaan naar een gekozen map vereist een ondersteunde browser of de desktop-app",
 			"delete_one": "Verwijderen",
 			"delete_many": "{count} items verwijderen"
 		},
@@ -83,7 +92,8 @@
 				"empty_search": "Geen geluiden gevonden",
 				"loading": "Geluiden laden...",
 				"searching": "Zoeken...",
-				"loading_more": "Meer geluiden laden..."
+				"loading_more": "Meer geluiden laden...",
+				"filter_tooltip": "Filteren op licentie"
 			},
 			"api_key": {
 				"required_title": "Freesound API-sleutel vereist",
@@ -117,8 +127,13 @@
 				"downloading_tooltip": "Downloaden…",
 				"add_tooltip": "Toevoegen aan tijdlijn",
 				"save_tooltip": "Geluid opslaan",
-				"unsave_tooltip": "Verwijderen uit opgeslagen"
-			}
+				"unsave_tooltip": "Verwijderen uit opgeslagen",
+				"play_tooltip": "Voorbeeld afspelen",
+				"pause_tooltip": "Voorbeeld pauzeren",
+				"play_aria": "{name} afspelen",
+				"pause_aria": "{name} pauzeren"
+			},
+			"load_failed": "Geluiden laden mislukt"
 		},
 		"genai": {
 			"header_title": "GenAI · Seedance 2.0",
@@ -198,11 +213,50 @@
 				"reinsert_failed": "Opnieuw invoegen mislukt",
 				"video_added": "\"{name}\" toegevoegd aan tijdlijn op {seconds}s.",
 				"seedance_failed": "Seedance-generatie mislukt"
+			},
+			"duration_seconds": "{seconds}s",
+			"status": {
+				"queued": "In wachtrij",
+				"running": "Bezig",
+				"succeeded": "Voltooid",
+				"failed": "Mislukt",
+				"cancelled": "Geannuleerd"
 			}
 		},
 		"text": {
 			"header_title": "Tekst",
 			"default_label": "Standaardtekst"
+		},
+		"movement": {
+			"settings": "Bewegingsinstellingen",
+			"duration_label": "Duur (seconden)",
+			"fov_label": "Horizontale start-FOV (°)",
+			"end_fov_label": "Horizontale eind-FOV (°)",
+			"transition_curve": "Overgang naar volgende beweging",
+			"fov_inherit": "Overgenomen; voer een waarde in om in te stellen",
+			"fov_hint": "Bewerk het zichtbare begin en einde onafhankelijk van elkaar, ook bij ingekorte bewegingen. Tussen bewegingen vloeien lens en kijkrichting in elkaar over via de uitgaande overgangscurve.",
+			"apply_settings": "Toepassen",
+			"invalid_duration": "Voer een positieve duur in.",
+			"invalid_fov": "Voer een geldige FOV voor deze projectie in.",
+			"title": "Beweging",
+			"search_placeholder": "Bewegingen zoeken…",
+			"empty_title": "Geen bewegingspresets beschikbaar",
+			"empty_desc": "Installeer of activeer een panoramaplug-in om bewegingspresets te ontgrendelen.",
+			"category_all": "Alle",
+			"duration_seconds": "{seconds}s",
+			"applied": "Bewegingspreset toegepast",
+			"no_eligible_clip": "Selecteer een geschikte panoramavideoclip of plaats de afspeelkop erboven.",
+			"drop_target_ineligible": "Sleep de bewegingspreset naar een geschikte panoramavideoclip.",
+			"curve_title": "Kubische easing van bewegingssegment",
+			"curve_edit_tooltip": "Easingcurve bewerken",
+			"delete_range_tooltip": "Bewegingsbereik verwijderen",
+			"error_apply": "Toepassen van bewegingspreset mislukt",
+			"error_update": "Bijwerken van bewegingsbereik mislukt",
+			"error_remove": "Verwijderen van bewegingsbereik mislukt",
+			"error_easing": "Bijwerken van easingcurve voor beweging mislukt",
+			"badge_fov": "FOV",
+			"badge_pan": "Pan",
+			"badge_tilt": "Kanteling"
 		},
 		"stickers": {
 			"search_placeholder": "Search stickers...",
@@ -217,13 +271,18 @@
 			"empty_search": "No stickers found for \"{query}\"",
 			"empty_available": "No stickers available yet.",
 			"empty_category": "No stickers available in {category} yet.",
-			"results_count": "{count} results"
+			"results_count": "{count} results",
+			"section_recent": "Recent gebruikt",
+			"clear_recent": "Wissen",
+			"see_all": "Alles bekijken",
+			"add_failed": "Sticker toevoegen aan tijdlijn mislukt"
 		},
 		"effects": {
 			"title": "Effects",
 			"search_placeholder": "Search...",
 			"category_all": "All",
 			"categories": {
+				"grading": "Kleurcorrectie",
 				"color": "Color",
 				"filter": "Filter",
 				"stylize": "Stylize",
@@ -247,7 +306,9 @@
 			},
 			"empty": "No LUTs found",
 			"add_title": "Add {name} LUT",
-			"delete_custom": "Delete custom LUT"
+			"delete_custom": "Delete custom LUT",
+			"import_failed": "LUT importeren mislukt",
+			"remove_failed": "LUT verwijderen mislukt"
 		},
 		"transitions": {
 			"title": "Transitions",
@@ -285,7 +346,8 @@
 			"no_captions": "No captions were generated",
 			"no_valid_cues": "No valid subtitle cues were found in the subtitle file",
 			"unexpected_error": "An unexpected error occurred",
-			"import_warning": "Imported {count} subtitle cue(s) and skipped {skipped} malformed cue(s)."
+			"import_warning": "Imported {count} subtitle cue(s) and skipped {skipped} malformed cue(s).",
+			"no_audio_detected": "Geen audio gedetecteerd. Voeg eerst een clip met audio toe aan de tijdlijn."
 		},
 		"templates": {
 			"title": "Templates",
@@ -306,11 +368,25 @@
 				"social-story": "Social Story",
 				"social-post": "Social Post",
 				"background": "Background",
-				"overlay": "Overlay"
+				"overlay": "Overlay",
+				"end-card": "Eindkaart",
+				"bumper": "Bumper"
 			},
 			"empty_user": "No user templates yet. Save a scene as a template or import one.",
 			"empty": "No templates found",
-			"media_missing": "Template media not found: {media}. Re-link these clips manually."
+			"media_missing": "Template media not found: {media}. Re-link these clips manually.",
+			"badge_my": "Mijn",
+			"badge_user": "Gebruiker",
+			"more_actions": "Sjabloonacties",
+			"back": "Terug naar sjablonen",
+			"export": "Exporteren",
+			"delete": "Verwijderen",
+			"insert_as_scene": "Invoegen als scène",
+			"insert_as_clip": "Invoegen als clip",
+			"parameters": "Parameters",
+			"font_name_placeholder": "Naam lettertype",
+			"image_url_placeholder": "Afbeeldings-URL",
+			"video_url_placeholder": "Video-URL"
 		},
 		"settings": {
 			"tabs": {
@@ -335,7 +411,10 @@
 				},
 				"blur_select": "Select {label} blur",
 				"select": "Select background {background}",
-				"custom_color": "Pick a custom background color"
+				"custom_color": "Pick a custom background color",
+				"blur_light": "Licht",
+				"blur_medium": "Gemiddeld",
+				"blur_heavy": "Sterk"
 			},
 			"codecs": {
 				"description": "Backend selection is explicit. If the requested backend is unavailable, the operation stops and reports the terminal error below; it never starts the other backend automatically.",
@@ -357,6 +436,9 @@
 				"retry": "Retry",
 				"fallback_count": "Automatic fallback count: {count}",
 				"save_diagnostics": "Save sanitized diagnostics",
+				"operation_decode": "Decoderen",
+				"operation_encode": "Coderen",
+				"selected_none": "geen",
 				"prores_web_locked_title": "Kan decodering niet naar Native schakelen",
 				"prores_web_locked_description": "Projectmedia bevat ProRes-video die op dit platform niet door native decodering wordt ondersteund. WebCodecs blijft actief.",
 				"prores_native_locked_title": "Kan decodering niet naar WebCodecs schakelen",
@@ -373,6 +455,36 @@
 				"project": "Project",
 				"use_profile": "Use profile"
 			}
+		},
+		"browser": {
+			"delete": "Selectie verwijderen",
+			"back": "Terug",
+			"forward": "Vooruit",
+			"up": "Eén map omhoog",
+			"search": "Assets zoeken",
+			"clear_search": "Zoekopdracht wissen",
+			"empty": "Geen assets in deze map",
+			"loading": "Assets laden…",
+			"failed": "Assets bijwerken mislukt",
+			"open": "Openen",
+			"cut": "Knippen",
+			"paste": "Hierheen verplaatsen",
+			"select_all": "Alles selecteren",
+			"clear_selection": "Selectie wissen",
+			"options": "Opties",
+			"actions": "Acties",
+			"folders_first": "Mappen eerst",
+			"sort_name": "Sorteren op naam",
+			"sort_size": "Sorteren op grootte",
+			"name": "Naam",
+			"type": "Type",
+			"size": "Grootte",
+			"date": "Gewijzigd",
+			"items": "{count} items",
+			"items_one": "{count} item",
+			"selected": "{count} geselecteerd",
+			"hidden": "{count} verborgen",
+			"cancel": "Annuleren"
 		},
 		"folders": {
 			"new": "Nieuwe map",
@@ -412,6 +524,17 @@
 			"error_host_required": "Voer een serverhost of URL in",
 			"error_invalid_port": "Poort moet tussen 1 en 65535 liggen",
 			"error_streaming_unsupported": "Streamingafspeellijsten en -protocollen worden niet ondersteund"
+		},
+		"common": {
+			"add_or_drag_tooltip": "Toevoegen aan tijdlijn of naar positie slepen",
+			"add_to_timeline": "Toevoegen aan tijdlijn"
+		},
+		"upload": {
+			"uploading": "{count, plural, one {Media-asset wordt geüpload…} other {# media-assets worden geüpload…}}",
+			"uploaded_named": "{label} is geüpload",
+			"uploaded_count": "{count, plural, one {# media-asset is geüpload} other {# media-assets zijn geüpload}}",
+			"uploaded_none": "Er zijn geen media-assets geüpload",
+			"failed": "{count, plural, one {Media-asset kon niet worden geüpload} other {Media-assets konden niet worden geüpload}}"
 		}
 	},
 	"properties": {
@@ -421,6 +544,15 @@
 			"group_item": "Masker {index} - {name}",
 			"single_mask_hint": "Momenteel wordt slechts één masker ondersteund. Als je er meer nodig hebt, dupliceer dan de clip en pas op elke kopie een ander masker toe.",
 			"toggle_inversion": "Inversie van masker „{name}” in-/uitschakelen",
+			"pixelmask_capture": "Voorbeeld vastleggen…",
+			"pixelmask_select": "Selecteer het onderwerp in het huidige voorbeeld",
+			"pixelmask_hint": "Gegenereerd uit dit frame en hergebruikt voor de clip. Beweging wordt niet gevolgd.",
+			"pixelmask_box": "Kader",
+			"pixelmask_point": "Punt",
+			"pixelmask_generate": "Genereren",
+			"pixelmask_generating": "Uitsnede genereren…",
+			"pixelmask_cancel": "Annuleren",
+			"pixelmask_reselect": "Opnieuw selecteren",
 			"remove": "Masker „{name}” verwijderen",
 			"types": {
 				"split": "Splitsing",
@@ -431,7 +563,15 @@
 				"diamond": "Ruit",
 				"star": "Ster",
 				"text": "Tekst",
-				"freeform": "Vrije vorm"
+				"freeform": "Vrije vorm",
+				"pixelmask": "AI-uitsnede"
+			},
+			"errors": {
+				"capture_failed": "Voorbeeld vastleggen mislukt",
+				"preview_changed": "Het voorbeeld is gewijzigd. Selecteer het onderwerp opnieuw.",
+				"read_frame_failed": "Kan het voorbeeldframe niet lezen",
+				"element_removed": "Het geselecteerde element is verwijderd",
+				"generation_failed": "Genereren van uitsnede mislukt"
 			}
 		},
 		"speed": {
@@ -450,8 +590,92 @@
 			"media": "Media",
 			"graphic": "Grafisch",
 			"template": "Sjabloon",
+			"data": "Gegevens",
 			"motion": "Bewegingshouding"
-		}
+		},
+		"header": {
+			"title": "Eigenschappen"
+		},
+		"multi_selected": "{count, plural, one {# element geselecteerd} other {# elementen geselecteerd}}",
+		"empty": {
+			"title": "Het is hier nog leeg",
+			"description": "Klik op een element op de tijdlijn om de eigenschappen te bewerken"
+		},
+		"template": {
+			"scene_title": "Sjabloonscène",
+			"scene_description": "Sjabloonparameters en media aanpassen",
+			"parameters": "Sjabloonparameters",
+			"editable_text": "Bewerkbare tekst",
+			"clip_description": "Tekst en media in deze sjabloonclip aanpassen",
+			"text": "Tekst",
+			"media": "Media",
+			"replaced": "(vervangen)",
+			"replace_media": "Media vervangen",
+			"select_asset": "Asset selecteren…",
+			"no_assets": "Geen assets beschikbaar. Voeg eerst media toe.",
+			"start_offset": "Startverschuiving",
+			"duration_too_short": "De mediaduur ({actual}) is korter dan vereist ({required}). Kies een langere clip."
+		},
+		"transition": {
+			"title": "Overgang",
+			"type": "Type",
+			"type_aria": "Overgangstype",
+			"duration": "Duur",
+			"duration_aria": "Overgangsduur (seconden)",
+			"seconds_unit": "sec",
+			"parameters": "Parameters",
+			"remove": "Overgang verwijderen",
+			"remove_aria": "Overgang verwijderen"
+		},
+		"effects": {
+			"standalone_title": "Effect",
+			"no_luts": "Geen LUT’s toegepast",
+			"no_effects": "Geen effecten",
+			"empty_hint": "Voeg vanuit het paneel Assets effecten toe aan deze laag.",
+			"open_panel": "Paneel openen",
+			"toggle_effect": "{name} in-/uitschakelen",
+			"remove_effect": "{name} verwijderen"
+		},
+		"graphic": {
+			"stroke": "Lijn",
+			"add_stroke": "Lijn toevoegen",
+			"remove_stroke": "Lijn verwijderen"
+		},
+		"text_animation": {
+			"presets": "Presets",
+			"none": "Geen",
+			"entrance": "Intrede",
+			"exit": "Uittrede",
+			"type": "Type",
+			"unit": "Eenheid",
+			"duration": "Duur",
+			"stagger": "Verspringing",
+			"unit_character": "Teken",
+			"unit_word": "Woord",
+			"unit_line": "Regel"
+		},
+		"media": {
+			"replaced_toast": "Media vervangen",
+			"replace_failed_toast": "Media vervangen mislukt",
+			"replacing": "Vervangen…",
+			"replace": "Vervangen",
+			"type": {
+				"video": "Video",
+				"image": "Afbeelding",
+				"audio": "Audio"
+			},
+			"replace_media": "Media vervangen",
+			"select_asset": "Asset selecteren…",
+			"no_assets": "Geen assets beschikbaar. Voeg eerst media toe.",
+			"start_offset": "Startverschuiving",
+			"duration_too_short": "De mediaduur ({actual}) is korter dan vereist ({required}). Kies een langere clip."
+		},
+		"gauge": {
+			"unit_metric": "Metrisch",
+			"unit_imperial": "Imperiaal"
+		},
+		"param_file_custom": "Aangepast bestand",
+		"param_file_browse": "Bladeren"
 	},
 	"gauge": {
 		"slot": {
@@ -538,7 +762,11 @@
 		"extract_audio": "Audio extraheren",
 		"recover_audio": "Audio herstellen",
 		"duplicate_element": "Clip dupliceren",
-		"freeze_frame_coming_soon": "Stilstaand beeld (binnenkort)",
+		"freeze_frame": "Stilstaand beeld",
+		"freeze_frame_select_video": "Selecteer één beschikbare videoclip om te bevriezen",
+		"freeze_frame_outside": "Verplaats de afspeelkop naar een positie binnen de geselecteerde videoclip",
+		"freeze_frame_busy": "Stilstaand beeld maken…",
+		"freeze_frame_failed": "Stilstaand beeld maken mislukt",
 		"delete_element": "Clip verwijderen",
 		"add_bookmark": "Bladwijzer toevoegen",
 		"remove_bookmark": "Bladwijzer verwijderen",
@@ -570,6 +798,98 @@
 			"selected-keyframe-has-no-next-segment": "Selecteer een keyframe met een uitgaand segment.",
 			"selected-segment-is-hold": "Vasthoudsegmenten hebben een vaste waarde; easing heeft hier geen effect.",
 			"selected-segment-is-flat": "Een segment waarvan beide keyframes op hetzelfde tijdstip staan, kan niet worden bewerkt."
+		},
+		"aria_label": "Tijdlijn",
+		"context_menu": {
+			"paste_elements": "Elementen plakken",
+			"browse_templates": "Sjablonen verkennen",
+			"delete_track": "Spoor verwijderen"
+		},
+		"element_menu": {
+			"split": "Splitsen",
+			"copy": "Kopiëren",
+			"duplicate": "Dupliceren",
+			"mute": "Dempen",
+			"unmute": "Dempen opheffen",
+			"show": "Tonen",
+			"hide": "Verbergen",
+			"expand_keyframes": "Keyframes uitvouwen",
+			"collapse_keyframes": "Keyframes samenvouwen",
+			"reveal_media": "Media tonen in project",
+			"replace_media": "Media vervangen",
+			"delete_many": "{count} elementen verwijderen",
+			"delete_text": "Tekst verwijderen",
+			"delete_clip": "Clip verwijderen"
+		},
+		"element": {
+			"resize_left": "Linker trimhendel",
+			"resize_right": "Rechter trimhendel",
+			"scene_badge": "Scène"
+		},
+		"property_labels": {
+			"transform_position_x": "Positie X",
+			"transform_position_y": "Positie Y",
+			"transform_scale_x": "Schaal X",
+			"transform_scale_y": "Schaal Y",
+			"transform_rotate": "Rotatie",
+			"opacity": "Dekking",
+			"volume": "Volume",
+			"color": "Kleur",
+			"retime_speed": "Snelheid",
+			"background_color": "AG-kleur",
+			"background_padding_x": "AG-padding X",
+			"background_padding_y": "AG-padding Y",
+			"background_offset_x": "AG-verschuiving X",
+			"background_offset_y": "AG-verschuiving Y",
+			"background_corner_radius": "Hoekradius",
+			"mask_point": "Maskerpunt {pointId} {component}",
+			"mask_param": "Masker {param}",
+			"mask_centerX": "Maskerpositie X",
+			"mask_centerY": "Maskerpositie Y",
+			"mask_width": "Maskerbreedte",
+			"mask_height": "Maskerhoogte",
+			"mask_rotation": "Maskerrotatie",
+			"mask_scale": "Maskerschaal",
+			"mask_feather": "Zachte maskerrand",
+			"mask_strokeWidth": "Maskerlijndikte",
+			"mask_fontSize": "Maskertekengrootte",
+			"mask_letterSpacing": "Maskerletterspatiëring",
+			"mask_lineHeight": "Maskerregelhoogte"
+		},
+		"no_scene": "Geen scène",
+		"zoom_slider": "Tijdlijnzoom",
+		"select_track": "Spoor {name} selecteren",
+		"ruler_aria": "Tijdlijnliniaal",
+		"playhead_aria": "Afspeelkop op tijdlijn",
+		"drag_playhead": "Afspeelkop slepen",
+		"transition_aria": "Overgang {type}",
+		"resize_transition_duration": "Overgangsduur aanpassen",
+		"adjust_clip_volume": "Sleep om clipvolume aan te passen",
+		"movement": {
+			"range_aria": "Bewegingsbereik: {label}, duur {duration} seconden",
+			"select_range_aria": "Bewegingsbereik selecteren: {label}",
+			"actions_aria": "Bewegingsacties"
+		},
+		"bookmarks": {
+			"ruler_aria": "Tijdlijnliniaal",
+			"bookmark_at": "Bladwijzer op {time}s",
+			"note": "Notitie",
+			"note_placeholder": "Notitie toevoegen…",
+			"color": "Kleur",
+			"duration": "Duur",
+			"delete": "Verwijderen",
+			"delete_aria": "Bladwijzer verwijderen"
+		},
+		"graph_editor": {
+			"presets": "Presets",
+			"saved": "Opgeslagen",
+			"save": "Opslaan",
+			"component_value": "Waarde",
+			"component_curve": "Curve",
+			"edit_graph": "Curve bewerken",
+			"edit_graph_many": "Curve voor {count} eigenschappen bewerken",
+			"preset_preview_title": "Voorbeeld van curvepreset",
+			"bezier_editor_title": "Béziercurve-editor"
 		}
 	},
 	"agent": {
@@ -590,7 +910,9 @@
 		},
 		"header": {
 			"clear": "Chat wissen",
-			"settings": "AI-instellingen"
+			"settings": "AI-instellingen",
+			"collapse": "Chatpaneel samenvouwen",
+			"expand": "Chatpaneel uitvouwen"
 		},
 		"settings": {
 			"default_configuration": "Standaardconfiguratie",
@@ -606,7 +928,10 @@
 			"provider_placeholder": "https://api.openai.com/v1",
 			"model_placeholder": "gpt-4.1",
 			"show_api_key": "API-sleutel tonen",
-			"hide_api_key": "API-sleutel verbergen"
+			"hide_api_key": "API-sleutel verbergen",
+			"provider_local": "Lokaal",
+			"provider_custom": "Aangepast",
+			"role_override_toggle": "Aangepaste configuratie voor {role} inschakelen"
 		},
 		"roles": {
 			"general": {
@@ -651,6 +976,46 @@
 			"hint": "De laatste run is onderbroken. Hervat hem om af te ronden.",
 			"resume": "Run hervatten",
 			"discard": "Verwijder en start nieuw"
+		}
+	},
+	"preview": {
+		"toolbar": {
+			"scope_monitor": "Videoscopes",
+			"fullscreen": "Volledig scherm",
+			"fit": "Passend maken",
+			"zoom": "Voorbeeldzoom",
+			"play_pause": "Afspelen/Pauzeren",
+			"play": "Afspelen",
+			"pause": "Pauzeren"
+		},
+		"context_menu": {
+			"fit_to_screen": "Aanpassen aan scherm",
+			"fullscreen": "Volledig scherm",
+			"save_snapshot": "Momentopname opslaan",
+			"copy_snapshot": "Momentopname kopiëren",
+			"show_bookmark_notes": "Bladwijzernotities tonen",
+			"show_stitch_telemetry": "Stitch-telemetrie tonen",
+			"debug_line_comparison": "Debug · Lijnvergelijking",
+			"copy_snapshot_failed": "Momentopname kopiëren mislukt",
+			"save_snapshot_failed": "Momentopname opslaan mislukt",
+			"try_again": "Probeer het opnieuw"
+		},
+		"scopes": {
+			"rgb_parade": "RGB-parade",
+			"rgb_overlay": "RGB-overlay",
+			"vectorscope": "Vectorscoop",
+			"canvas_aria": "{kind}-scope"
+		},
+		"guides": {
+			"title": "Hulplijnen"
+		},
+		"edit_text": "Tekst bewerken",
+		"ema_telemetry": {
+			"center": "EMA midden",
+			"edge": "rand",
+			"activity": "activiteit",
+			"off": "EMA uit",
+			"unknown": "Onbekend"
 		}
 	}
 }

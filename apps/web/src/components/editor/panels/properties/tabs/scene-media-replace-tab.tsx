@@ -5,6 +5,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { Video01Icon, Image02Icon } from "@hugeicons/core-free-icons";
 import { toast } from "sonner";
 import { useEditor } from "@/hooks/use-editor";
+import { useT } from "@/lib/i18n";
 import {
 	Section,
 	SectionContent,
@@ -40,6 +41,7 @@ export function SceneMediaReplaceTab({
 	element: VideoElement | ImageElement;
 	trackId: string;
 }) {
+	const t = useT("editor.panels");
 	const editor = useEditor();
 	const mediaAssets = useEditor((e) => e.media.getAssets());
 	const videoAssets = mediaAssets.filter((a) => a.type === "video");
@@ -58,7 +60,10 @@ export function SceneMediaReplaceTab({
 			const asset = mediaAssets.find((a) => a.id === assetId);
 			if (asset?.duration != null && asset.duration < elementDurationSec) {
 				toast.warning(
-					`Media duration (${formatDuration(asset.duration)}) is shorter than required (${formatDuration(elementDurationSec)}). Please select a longer clip.`,
+					t("properties.template.duration_too_short", {
+						actual: formatDuration(asset.duration),
+						required: formatDuration(elementDurationSec),
+					}),
 				);
 				return;
 			}
@@ -79,7 +84,7 @@ export function SceneMediaReplaceTab({
 				})
 				.catch((error) => console.error("Timeline mutation failed:", error));
 		},
-		[editor, trackId, element, mediaAssets, elementDurationSec],
+		[editor, trackId, element, mediaAssets, elementDurationSec, t],
 	);
 
 	const handleTrimStartChange = useCallback(
@@ -107,7 +112,7 @@ export function SceneMediaReplaceTab({
 		<div className="flex flex-col gap-1 p-3">
 			<Section collapsible defaultOpen sectionKey="scene-media-replace">
 				<SectionHeader>
-					<SectionTitle>Media</SectionTitle>
+					<SectionTitle>{t("properties.template.media")}</SectionTitle>
 				</SectionHeader>
 				<SectionContent>
 					<div className="flex flex-col gap-1">
@@ -121,12 +126,14 @@ export function SceneMediaReplaceTab({
 						</span>
 						<Select value={element.mediaId} onValueChange={handleSelect}>
 							<SelectTrigger className="h-7 w-full text-xs">
-								<SelectValue placeholder="Select asset..." />
+								<SelectValue
+									placeholder={t("properties.template.select_asset")}
+								/>
 							</SelectTrigger>
 							<SelectContent>
 								{assets.length === 0 ? (
 									<div className="px-2 py-1.5 text-xs text-muted-foreground">
-										No assets available. Add media first.
+										{t("properties.template.no_assets")}
 									</div>
 								) : (
 									assets.map((asset) => (
@@ -145,7 +152,7 @@ export function SceneMediaReplaceTab({
 							<div className="flex flex-col gap-1 mt-1">
 								<div className="flex items-center justify-between">
 									<span className="text-[10px] text-muted-foreground">
-										Start offset
+										{t("properties.template.start_offset")}
 									</span>
 									<span className="text-[10px] text-muted-foreground">
 										{formatDuration(trimStartSec)}
@@ -207,6 +214,7 @@ function collectSceneMediaTargets(scene: {
 }
 
 function SceneMediaTargetField({ target }: { target: SceneMediaTarget }) {
+	const t = useT("editor.panels");
 	const editor = useEditor();
 	const mediaAssets = useEditor((e) => e.media.getAssets());
 	const videoAssets = mediaAssets.filter((a) => a.type === "video");
@@ -223,7 +231,10 @@ function SceneMediaTargetField({ target }: { target: SceneMediaTarget }) {
 			const asset = mediaAssets.find((a) => a.id === assetId);
 			if (asset?.duration != null && asset.duration < durationSec) {
 				toast.warning(
-					`Media duration (${formatDuration(asset.duration)}) is shorter than required (${formatDuration(durationSec)}). Please select a longer clip.`,
+					t("properties.template.duration_too_short", {
+						actual: formatDuration(asset.duration),
+						required: formatDuration(durationSec),
+					}),
 				);
 				return;
 			}
@@ -244,7 +255,7 @@ function SceneMediaTargetField({ target }: { target: SceneMediaTarget }) {
 				})
 				.catch((error) => console.error("Timeline mutation failed:", error));
 		},
-		[editor, target, mediaAssets, durationSec],
+		[editor, target, mediaAssets, durationSec, t],
 	);
 
 	return (
@@ -257,17 +268,19 @@ function SceneMediaTargetField({ target }: { target: SceneMediaTarget }) {
 				/>
 				{target.name}
 				{target.mediaId && currentAsset && (
-					<span className="text-[10px] text-primary">(replaced)</span>
+					<span className="text-[10px] text-primary">
+						{t("properties.template.replaced")}
+					</span>
 				)}
 			</span>
 			<Select value={target.mediaId ?? ""} onValueChange={handleSelect}>
 				<SelectTrigger className="h-7 w-full text-xs">
-					<SelectValue placeholder="Select asset..." />
+					<SelectValue placeholder={t("properties.template.select_asset")} />
 				</SelectTrigger>
 				<SelectContent>
 					{assets.length === 0 ? (
 						<div className="px-2 py-1.5 text-xs text-muted-foreground">
-							No assets available. Add media first.
+							{t("properties.template.no_assets")}
 						</div>
 					) : (
 						assets.map((asset) => (
@@ -283,6 +296,7 @@ function SceneMediaTargetField({ target }: { target: SceneMediaTarget }) {
 }
 
 export function TemplateSceneMediaTab() {
+	const t = useT("editor.panels");
 	const activeScene = useEditor((e) => e.scenes.getActiveSceneOrNull());
 
 	const targets = useMemo(() => {
@@ -296,7 +310,7 @@ export function TemplateSceneMediaTab() {
 		<div className="flex flex-col gap-1 p-3">
 			<Section collapsible defaultOpen sectionKey="template-scene-media">
 				<SectionHeader>
-					<SectionTitle>Media</SectionTitle>
+					<SectionTitle>{t("properties.template.media")}</SectionTitle>
 				</SectionHeader>
 				<SectionContent>
 					<div className="flex flex-col gap-2">
