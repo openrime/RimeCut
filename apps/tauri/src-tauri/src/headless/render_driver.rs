@@ -29,9 +29,12 @@ struct RetainedFrame {
 }
 
 /// Per-Session resource ownership. Decoders, image/recipe uploads and the
-/// active texture set live as long as the Session, never per frame.
+/// active texture set live as long as the Session and selected codec identity,
+/// never per frame.
 struct SessionResources {
     media_signature: String,
+    provider_id: Option<String>,
+    plugin_id: String,
     materializer: NativeResourceMaterializer,
     active: Mutex<HashSet<String>>,
 }
@@ -119,14 +122,6 @@ impl NativeSessionRenderDriver {
         media_is_video: HashMap<String, bool>,
         session_id: &str,
     ) -> Result<Arc<SessionResources>, EngineError> {
-        let existing = { self.sessions.lock().get(session_id).cloned() };
-        if let Some(existing) = existing {
-            if existing.media_signature == media_signature {
-                return Ok(existing);
-            }
-            self.sessions.lock().remove(session_id);
-            existing.dispose().await;
-        }
         let render_state = self.render_state()?;
         let registry = self.native_registry()?;
         let provider_id = document
@@ -135,19 +130,53 @@ impl NativeSessionRenderDriver {
             .map(|selection| selection.provider_id.as_str());
         let plugin_id = registry
             .resolve_codec_plugin_id(provider_id)
-            .unwrap_or_else(|| "native-codec".to_owned());
+            .map_err(|reason| EngineError::new(EngineErrorCode::ProviderUnavailable, reason))?;
+        let host = self.host.clone();
+        self.session_resources_with_builder(
+            media_signature,
+            provider_id,
+            &plugin_id,
+            session_id,
+            move |resolved_plugin_id| {
+                NativeResourceMaterializer::new(
+                    MediaSourceCatalog::Live(host),
+                    registry,
+                    resolved_plugin_id,
+                    render_state,
+                    session_id.to_owned(),
+                    media_is_video,
+                    format!("render:{session_id}"),
+                    "render",
+                )
+            },
+        )
+        .await
+    }
+
+    async fn session_resources_with_builder(
+        &self,
+        media_signature: &str,
+        provider_id: Option<&str>,
+        plugin_id: &str,
+        session_id: &str,
+        build_materializer: impl FnOnce(String) -> NativeResourceMaterializer,
+    ) -> Result<Arc<SessionResources>, EngineError> {
+        let existing = { self.sessions.lock().get(session_id).cloned() };
+        if let Some(existing) = existing {
+            if existing.media_signature == media_signature
+                && existing.plugin_id == plugin_id
+                && existing.provider_id.as_deref() == provider_id
+            {
+                return Ok(existing);
+            }
+            self.sessions.lock().remove(session_id);
+            existing.dispose().await;
+        }
         let resources = Arc::new(SessionResources {
             media_signature: media_signature.to_owned(),
-            materializer: NativeResourceMaterializer::new(
-                MediaSourceCatalog::Live(self.host.clone()),
-                registry,
-                plugin_id,
-                render_state,
-                session_id.to_owned(),
-                media_is_video,
-                format!("render:{session_id}"),
-                "render",
-            ),
+            provider_id: provider_id.map(str::to_owned),
+            plugin_id: plugin_id.to_owned(),
+            materializer: build_materializer(plugin_id.to_owned()),
             active: Mutex::new(HashSet::new()),
         });
         self.sessions
@@ -673,5 +702,248 @@ mod tests {
             &serde_json::json!({ "sceneId": "scene-a" })
         ));
         assert!(!is_portable_frame(&serde_json::json!({})));
+    }
+
+    #[tokio::test]
+    async fn same_session_provider_switch_disposes_previous_codec_materializer_and_routes_subsequent_renders_to_new_provider(
+    ) {
+        use super::super::export_driver::NativeCodecClient;
+        use rimecut_headless::{MediaSourceDescriptor, MediaSourceKind};
+
+        let host = Arc::new(NativeExportHost::new());
+        host.remember_media(
+            "session-switch:clip".into(),
+            MediaSourceDescriptor {
+                media_id: "clip".into(),
+                kind: MediaSourceKind::NativePath,
+                locator: "/media/clip.mp4".into(),
+                mime_type: Some("video/mp4".into()),
+                telemetry: None,
+            },
+        );
+        let render_state = RenderState::new();
+        let driver = NativeSessionRenderDriver::new(host.clone());
+        let events: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+
+        let codec_providers = vec![
+            ("com.acme.provider-a".to_owned(), "plugin-a".to_owned()),
+            ("com.acme.provider-b".to_owned(), "plugin-b".to_owned()),
+        ];
+        let load_errors = HashMap::new();
+        let resolve_plugin = |requested: Option<&str>| {
+            crate::native_plugins::resolve_codec_plugin_id_from_catalog(
+                &codec_providers,
+                &load_errors,
+                |plugin_id| matches!(plugin_id, "plugin-a" | "plugin-b"),
+                || Some("plugin-a".to_owned()),
+                "org.rimecut.native-windows",
+                requested,
+            )
+        };
+
+        let make_builder = |events: Arc<Mutex<Vec<String>>>,
+                            host: Arc<NativeExportHost>,
+                            state: RenderState,
+                            media_is_video: HashMap<String, bool>| {
+            move |resolved_plugin_id: String| {
+                let tag = resolved_plugin_id.clone();
+                let log = events.clone();
+                let codec = NativeCodecClient::Test(Arc::new(move |command, payload| {
+                    let media_id = payload["mediaId"].as_str().unwrap_or_default();
+                    log.lock().push(format!("{tag}:{command}:{media_id}"));
+                    match command {
+                        "media_open" => Ok(serde_json::json!({
+                            "width": 640,
+                            "height": 360,
+                            "durationSecs": 2.0,
+                            "frameRate": 30.0,
+                            "videoTrackCount": 1
+                        })),
+                        "media_decode_frame" => Ok(serde_json::json!({
+                            "textureId": format!("video:{tag}:{media_id}:frame:0"),
+                            "timestampSecs": 0.0,
+                            "durationSecs": 0.033333,
+                            "sampleIndex": 0
+                        })),
+                        "media_close" => Ok(Value::Null),
+                        other => Err(format!("unexpected command {other}")),
+                    }
+                }));
+                NativeResourceMaterializer::with_codec(
+                    MediaSourceCatalog::Live(host),
+                    codec,
+                    state,
+                    "session-switch",
+                    media_is_video,
+                    "render:session-switch",
+                    "render",
+                )
+            }
+        };
+
+        let build_video_doc = |provider_id: &str| -> ProjectDocument {
+            let mut raw = serde_json::to_value(document()).expect("serialize base doc");
+            raw["providers"] = serde_json::json!({
+                "runtime.media.codec/v1": {
+                    "providerId": provider_id,
+                    "capabilityVersion": "v1"
+                },
+                "runtime.gpu.device/v1": {
+                    "providerId": provider_id,
+                    "capabilityVersion": "v1"
+                }
+            });
+            serde_json::from_value(raw).expect("deserialize provider-bound video doc")
+        };
+
+        let sample_textures = vec![rimecut_timeline::SceneFrameTexture {
+            id: "source:el-1".into(),
+            kind: "video".into(),
+            occurrence_id: "main/el-1".into(),
+            media_id: Some("clip".into()),
+            source_time: Some(serde_json::json!(0.0)),
+            local_time: 0,
+            width: 640,
+            height: 360,
+            params: serde_json::Map::new(),
+            recipe: None,
+            scene: None,
+        }];
+        let sample_frame = compositor::FrameDescriptor {
+            width: 640,
+            height: 360,
+            clear: compositor::CanvasClearDescriptor {
+                color: [0.0, 0.0, 0.0, 1.0],
+            },
+            items: Vec::new(),
+            time: 0.0,
+            frame_index: 0,
+        };
+
+        // 1. Render frame 0 through Provider A.
+        let doc_a = build_video_doc("com.acme.provider-a");
+        let sig_a = media_signature(&doc_a);
+        let (_, media_is_video_a) = document_scene_media(&doc_a, 640, 360);
+
+        let provider_a = doc_a
+            .providers
+            .get("runtime.media.codec/v1")
+            .map(|s| s.provider_id.as_str());
+        let plugin_a = resolve_plugin(provider_a).expect("resolve provider A");
+        assert_eq!(plugin_a, "plugin-a");
+
+        let resources_a = driver
+            .session_resources_with_builder(
+                &sig_a,
+                provider_a,
+                &plugin_a,
+                "session-switch",
+                make_builder(
+                    events.clone(),
+                    host.clone(),
+                    render_state.clone(),
+                    media_is_video_a.clone(),
+                ),
+            )
+            .await
+            .expect("resources A");
+        let mut frame_a = sample_frame.clone();
+        let mut report_a = MaterializeReport::default();
+        resources_a
+            .materializer
+            .materialize_into(&sample_textures, &mut frame_a, &mut report_a)
+            .await
+            .expect("materialize on A");
+        resources_a.finish_frame(&report_a);
+
+        // Same provider + same media reuses the cached materializer without closing A.
+        let resources_a_reused = driver
+            .session_resources_with_builder(
+                &sig_a,
+                provider_a,
+                &plugin_a,
+                "session-switch",
+                make_builder(
+                    events.clone(),
+                    host.clone(),
+                    render_state.clone(),
+                    media_is_video_a,
+                ),
+            )
+            .await
+            .expect("reuse A");
+        assert!(Arc::ptr_eq(&resources_a, &resources_a_reused));
+        drop(resources_a);
+        drop(resources_a_reused);
+
+        // 2. Switch the SAME session to Provider B without changing `document.media`.
+        let doc_b = build_video_doc("com.acme.provider-b");
+        let sig_b = media_signature(&doc_b);
+        assert_eq!(
+            sig_a, sig_b,
+            "media_signature stays identical across provider switches"
+        );
+        let (_, media_is_video_b) = document_scene_media(&doc_b, 640, 360);
+        let provider_b = doc_b
+            .providers
+            .get("runtime.media.codec/v1")
+            .map(|s| s.provider_id.as_str());
+        let plugin_b = resolve_plugin(provider_b).expect("resolve provider B");
+        assert_eq!(plugin_b, "plugin-b");
+
+        let resources_b = driver
+            .session_resources_with_builder(
+                &sig_b,
+                provider_b,
+                &plugin_b,
+                "session-switch",
+                make_builder(
+                    events.clone(),
+                    host.clone(),
+                    render_state.clone(),
+                    media_is_video_b,
+                ),
+            )
+            .await
+            .expect("resources B");
+        let mut frame_b = sample_frame;
+        let mut report_b = MaterializeReport::default();
+        resources_b
+            .materializer
+            .materialize_into(&sample_textures, &mut frame_b, &mut report_b)
+            .await
+            .expect("materialize on B");
+        resources_b.finish_frame(&report_b);
+
+        let recorded = events.lock().clone();
+        let close_a_idx = recorded
+            .iter()
+            .position(|entry| entry.starts_with("plugin-a:media_close:"))
+            .expect("Provider A's open media must be closed on provider switch");
+        let open_b_idx = recorded
+            .iter()
+            .position(|entry| entry.starts_with("plugin-b:media_open:"))
+            .expect("subsequent render must open media on Provider B");
+        assert!(
+            close_a_idx < open_b_idx,
+            "Provider A must be disposed before Provider B opens media: {recorded:?}"
+        );
+        assert!(
+            recorded
+                .iter()
+                .any(|entry| entry.starts_with("plugin-b:media_decode_frame:")),
+            "subsequent render must decode on Provider B: {recorded:?}"
+        );
+        assert!(
+            recorded[open_b_idx..]
+                .iter()
+                .all(|entry| !entry.starts_with("plugin-a:")),
+            "Provider A must receive zero calls after switching to Provider B: {recorded:?}"
+        );
+
+        driver
+            .dispose_session("session-switch")
+            .await
+            .expect("dispose session");
     }
 }

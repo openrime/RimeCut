@@ -53,7 +53,6 @@ use super::export_frame::{ExportFrameBridge, PendingFrameTicket};
 use crate::native_plugins::NativePluginRegistry;
 use crate::rendering::state::RenderState;
 
-const DEFAULT_NATIVE_CODEC_PLUGIN_ID: &str = "native-codec";
 const TICKS_PER_SECOND: i64 = 120_000;
 /// Capability a native export would need to mix audio itself. The loaded codec
 /// declares no such decode operation today (see the module comment).
@@ -102,9 +101,7 @@ pub(super) async fn decode_native_export_frame(
     time_secs: f64,
     plugin_id: Option<&str>,
 ) -> Result<Value, String> {
-    let resolved_plugin_id = registry
-        .resolve_codec_plugin_id(plugin_id)
-        .unwrap_or_else(|| DEFAULT_NATIVE_CODEC_PLUGIN_ID.to_owned());
+    let resolved_plugin_id = registry.resolve_codec_plugin_id(plugin_id)?;
     let drain = || -> Result<(), String> {
         #[cfg(target_os = "windows")]
         {
@@ -303,9 +300,9 @@ pub(super) fn factory(
                 Some(&config.provider_id),
             ))
         })?;
-        let plugin_id = registry
-            .resolve_codec_plugin_id(Some(&config.provider_id))
-            .unwrap_or_else(|| DEFAULT_NATIVE_CODEC_PLUGIN_ID.to_owned());
+        let plugin_id = resolve_export_codec_plugin_id(&config, strict_native, |requested| {
+            registry.resolve_codec_plugin_id(requested)
+        })?;
         if config.include_audio {
             if let Some(static_caps) = registry.static_capabilities(&plugin_id) {
                 let encode = static_caps.get("encode");
@@ -434,6 +431,19 @@ impl NativeExportConfig {
             self.plan.frame_count as f64 / fps
         }
     }
+}
+
+fn resolve_export_codec_plugin_id(
+    config: &NativeExportConfig,
+    strict_native: bool,
+    resolve_plugin: impl FnOnce(Option<&str>) -> Result<String, String>,
+) -> Result<String, EngineError> {
+    resolve_plugin(Some(&config.provider_id)).map_err(|reason| {
+        enforce_strict_native_policy(
+            provider_unavailable(&reason, "runtime.media.codec/v1", Some(&config.provider_id)),
+            strict_native,
+        )
+    })
 }
 
 /// Parse and validate everything the native sink needs from the immutable
@@ -6157,5 +6167,92 @@ mod tests {
             !disabled_cfg.uses_host_frame_preparation,
             "disabled parameterized transition must not force ExportFrameBridge"
         );
+    }
+
+    #[test]
+    fn explicit_unavailable_codec_provider_fails_closed_without_invoking_installed_plugin() {
+        use std::sync::atomic::AtomicUsize;
+
+        let installed_invocations = Arc::new(AtomicUsize::new(0));
+        let counter_for_client = installed_invocations.clone();
+        let _installed_client = NativeCodecClient::Test(Arc::new(move |_command, _payload| {
+            counter_for_client.fetch_add(1, Ordering::SeqCst);
+            Ok(Value::Null)
+        }));
+
+        let codec_providers = vec![
+            (
+                "org.rimecut.native-windows".to_owned(),
+                "native-codec".to_owned(),
+            ),
+            (
+                "com.acme.installed".to_owned(),
+                "acme-installed-native".to_owned(),
+            ),
+        ];
+        let load_errors = HashMap::new();
+        let resolve_from_installed = |requested: Option<&str>| {
+            crate::native_plugins::resolve_codec_plugin_id_from_catalog(
+                &codec_providers,
+                &load_errors,
+                |plugin_id| matches!(plugin_id, "native-codec" | "acme-installed-native"),
+                || Some("native-codec".to_owned()),
+                "org.rimecut.native-windows",
+                requested,
+            )
+        };
+
+        let mut unavailable_req =
+            request_at(MediaSourceKind::NativePath, Some("/tmp/out.mp4".to_owned()));
+        unavailable_req.encoder_config = Some(json!({
+            "backend": "com.acme.unavailable",
+            "includeAudio": false,
+        }));
+        let snapshot = document_json("unused", false);
+        let config = resolve_native_export_config(
+            &unavailable_req,
+            &plan(2),
+            &snapshot,
+            "org.rimecut.native-windows",
+            Some(&test_stage_root()),
+        )
+        .expect("explicit backend config parses before plugin resolution");
+        assert_eq!(config.provider_id, "com.acme.unavailable");
+
+        let err = resolve_export_codec_plugin_id(&config, true, resolve_from_installed)
+            .expect_err("unavailable explicit provider must fail closed");
+        assert_eq!(err.code, EngineErrorCode::ProviderUnavailable);
+        assert_eq!(
+            err.detail.get("selectedProvider").and_then(Value::as_str),
+            Some("com.acme.unavailable")
+        );
+        assert_eq!(
+            err.detail.get("fallback"),
+            None,
+            "strict explicit native provider failure must not silently fall back"
+        );
+        assert_eq!(
+            installed_invocations.load(Ordering::SeqCst),
+            0,
+            "installed codec plugins must never be invoked when requested provider is unavailable"
+        );
+
+        let mut installed_req = unavailable_req;
+        installed_req.encoder_config = Some(json!({
+            "backend": "com.acme.installed",
+            "includeAudio": false,
+        }));
+        let installed_cfg = resolve_native_export_config(
+            &installed_req,
+            &plan(2),
+            &snapshot,
+            "org.rimecut.native-windows",
+            Some(&test_stage_root()),
+        )
+        .expect("installed provider config");
+        let resolved_plugin =
+            resolve_export_codec_plugin_id(&installed_cfg, true, resolve_from_installed)
+                .expect("installed explicit provider resolves its declared plugin");
+        assert_eq!(resolved_plugin, "acme-installed-native");
     }
 }

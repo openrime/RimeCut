@@ -785,32 +785,26 @@ impl NativePluginRegistry {
             .collect()
     }
 
-    pub fn resolve_codec_plugin_id(&self, provider_or_plugin: Option<&str>) -> Option<String> {
-        if let Some(target) = provider_or_plugin.filter(|s| !s.is_empty()) {
-            if let Some((_, plugin_id)) = self
-                .codec_providers
-                .iter()
-                .find(|(provider_id, _)| provider_id == target)
-            {
-                return Some(plugin_id.clone());
-            }
-            if self.plugins.contains_key(target) && self.is_codec_plugin(target) {
-                return Some(target.to_owned());
-            }
-        }
-        if let Some((_, plugin_id)) = self.codec_providers.first() {
-            return Some(plugin_id.clone());
-        }
-        if self.plugins.contains_key("native-codec") {
-            return Some("native-codec".to_owned());
-        }
-        self.plugins
-            .iter()
-            .find(|(_, plugin)| {
-                plugin.capabilities.get("decode").is_some()
-                    || plugin.capabilities.get("encode").is_some()
-            })
-            .map(|(plugin_id, _)| plugin_id.clone())
+    pub fn resolve_codec_plugin_id(
+        &self,
+        provider_or_plugin: Option<&str>,
+    ) -> Result<String, String> {
+        resolve_codec_plugin_id_from_catalog(
+            &self.codec_providers,
+            &self.load_errors,
+            |plugin_id| self.plugins.contains_key(plugin_id) && self.is_codec_plugin(plugin_id),
+            || {
+                self.plugins
+                    .iter()
+                    .find(|(_, plugin)| {
+                        plugin.capabilities.get("decode").is_some()
+                            || plugin.capabilities.get("encode").is_some()
+                    })
+                    .map(|(plugin_id, _)| plugin_id.clone())
+            },
+            default_platform_native_codec_provider_id(),
+            provider_or_plugin,
+        )
     }
 
     #[cfg(target_os = "android")]
@@ -3442,6 +3436,57 @@ mod telemetry_capability_tests {
         assert!(candidate.provides_codec);
         let _ = std::fs::remove_dir_all(root);
     }
+
+    #[test]
+    fn resolve_codec_plugin_id_fails_closed_on_unresolved_explicit_identity_and_reserves_defaults_for_absent_identity(
+    ) {
+        let codec_providers = vec![(
+            "com.acme.vaapi-codec".to_owned(),
+            "acme-vaapi-native".to_owned(),
+        )];
+        let mut load_errors = HashMap::new();
+        load_errors.insert(
+            "com.acme.broken-codec".to_owned(),
+            "missing dependent shared library".to_owned(),
+        );
+        let resolve = |requested: Option<&str>| {
+            resolve_codec_plugin_id_from_catalog(
+                &codec_providers,
+                &load_errors,
+                |plugin_id| plugin_id == "acme-vaapi-native",
+                || Some("acme-vaapi-native".to_owned()),
+                "org.rimecut.native-windows",
+                requested,
+            )
+        };
+
+        assert_eq!(resolve(None).as_deref(), Ok("acme-vaapi-native"));
+        assert_eq!(resolve(Some("")).as_deref(), Ok("acme-vaapi-native"));
+        assert_eq!(resolve(Some("native")).as_deref(), Ok("acme-vaapi-native"));
+        assert_eq!(
+            resolve(Some("com.acme.vaapi-codec")).as_deref(),
+            Ok("acme-vaapi-native")
+        );
+        assert_eq!(
+            resolve(Some("acme-vaapi-native")).as_deref(),
+            Ok("acme-vaapi-native")
+        );
+
+        let missing_err = resolve(Some("com.acme.unavailable"))
+            .expect_err("explicit unavailable provider must fail closed");
+        assert!(
+            missing_err.contains("com.acme.unavailable") && missing_err.contains("not loaded"),
+            "unexpected diagnostic: {missing_err}"
+        );
+
+        let broken_err = resolve(Some("com.acme.broken-codec"))
+            .expect_err("explicit failed-load provider must surface load error");
+        assert!(
+            broken_err.contains("com.acme.broken-codec")
+                && broken_err.contains("missing dependent shared library"),
+            "unexpected load diagnostic: {broken_err}"
+        );
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -3454,4 +3499,65 @@ fn native_sync_export_enabled() -> bool {
 fn should_clear_export_targets(command: &str, call_succeeded: bool) -> bool {
     matches!(command, "export_finish" | "export_cancel")
         || (command == "export_feed_frame" && !call_succeeded)
+}
+
+fn default_platform_native_codec_provider_id() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "org.rimecut.native-windows"
+    } else if cfg!(target_vendor = "apple") {
+        "org.rimecut.native-apple"
+    } else if cfg!(target_os = "android") {
+        "org.rimecut.native-android"
+    } else {
+        "native-codec"
+    }
+}
+
+pub(crate) fn resolve_codec_plugin_id_from_catalog(
+    codec_providers: &[(String, String)],
+    load_errors: &HashMap<String, String>,
+    has_codec_plugin: impl Fn(&str) -> bool,
+    first_fallback_codec_plugin: impl FnOnce() -> Option<String>,
+    fallback_provider_id: &str,
+    provider_or_plugin: Option<&str>,
+) -> Result<String, String> {
+    let explicit = provider_or_plugin
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && *value != "native");
+    if let Some(target) = explicit {
+        if let Some((_, plugin_id)) = codec_providers
+            .iter()
+            .find(|(provider_id, _)| provider_id == target)
+        {
+            return Ok(plugin_id.clone());
+        }
+        if has_codec_plugin(target) {
+            return Ok(target.to_owned());
+        }
+        if codec_providers.is_empty()
+            && target == fallback_provider_id
+            && has_codec_plugin("native-codec")
+        {
+            return Ok("native-codec".to_owned());
+        }
+        if let Some(load_error) = load_errors.get(target) {
+            return Err(format!(
+                "requested native codec provider '{target}' failed to load: {load_error}"
+            ));
+        }
+        return Err(format!(
+            "requested native codec provider '{target}' is not loaded"
+        ));
+    }
+
+    if let Some((_, plugin_id)) = codec_providers.first() {
+        return Ok(plugin_id.clone());
+    }
+    if has_codec_plugin("native-codec") {
+        return Ok("native-codec".to_owned());
+    }
+    if let Some(plugin_id) = first_fallback_codec_plugin() {
+        return Ok(plugin_id);
+    }
+    Err("no native codec plugin is loaded".to_owned())
 }

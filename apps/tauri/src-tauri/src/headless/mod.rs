@@ -1798,7 +1798,12 @@ impl HeadlessRuntime {
                 let registry = self.native_registry()?;
                 let plugin_id = registry
                     .resolve_codec_plugin_id(provider_id.as_deref())
-                    .unwrap_or_else(|| "native-codec".to_owned());
+                    .map_err(|reason| {
+                        rimecut_headless::EngineError::new(
+                            rimecut_headless::EngineErrorCode::ProviderUnavailable,
+                            reason,
+                        )
+                    })?;
                 let result = registry.invoke(&plugin_id, "media_open", payload).await;
                 Ok((plugin_id, result))
             },
