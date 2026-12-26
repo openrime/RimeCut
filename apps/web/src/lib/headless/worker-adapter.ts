@@ -84,10 +84,10 @@ import {
 	setNativeVideoInvokeExecutor,
 } from "../../services/video-cache/native-producer";
 import { setWorkerNativeBinaryInvoke } from "./worker-native-binary";
-import { videoCache } from "../../services/video-cache/service";
 import {
 	decodeBackendForCodecProvider,
-	setVideoCacheDecodeBackend,
+	syncVideoCacheDecodeProvider,
+	videoCache,
 } from "../../services/video-cache/service";
 import {
 	setWorkerExportMediaAssets,
@@ -851,10 +851,8 @@ export function createHeadlessWorkerHandler(
 					// The provider set that actually activated is the authority
 					// for the preview pipeline; a fallback must not leave the
 					// preview on the authored (unavailable) codec.
-					setVideoCacheDecodeBackend(
-						decodeBackendForCodecProvider(
-							descriptor.providers["runtime.media.codec/v1"]?.providerId,
-						),
+					syncVideoCacheDecodeProvider(
+						descriptor.providers["runtime.media.codec/v1"]?.providerId,
 					);
 					const sessionId = descriptor.sessionId;
 					sessions.set(sessionId, session);
@@ -1218,12 +1216,10 @@ export function createHeadlessWorkerHandler(
 					).selectProvider(payload.request);
 					cacheAppliedSnapshot(payload.sessionId, selectResult);
 					value = selectResult;
-					setVideoCacheDecodeBackend(
-						decodeBackendForCodecProvider(
-							requireSession(sessions, payload.sessionId).describe().providers[
-								"runtime.media.codec/v1"
-							]?.providerId,
-						),
+					syncVideoCacheDecodeProvider(
+						requireSession(sessions, payload.sessionId).describe().providers[
+							"runtime.media.codec/v1"
+						]?.providerId,
 					);
 					break;
 				}
@@ -1352,12 +1348,10 @@ export function createHeadlessWorkerHandler(
 					).apply(payload.command);
 					cacheAppliedSnapshot(payload.sessionId, applyResult);
 					value = applyResult;
-					setVideoCacheDecodeBackend(
-						decodeBackendForCodecProvider(
-							requireSession(sessions, payload.sessionId).describe().providers[
-								"runtime.media.codec/v1"
-							]?.providerId,
-						),
+					syncVideoCacheDecodeProvider(
+						requireSession(sessions, payload.sessionId).describe().providers[
+							"runtime.media.codec/v1"
+						]?.providerId,
 					);
 					break;
 				}

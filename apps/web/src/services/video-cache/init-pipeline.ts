@@ -31,12 +31,14 @@ export interface Pipeline {
 export function initNativePipeline(options: {
 	mediaId: string;
 	path: string;
+	pluginId?: string;
 	onFrameAvailable?: () => void;
 	initialTime?: number;
 }): { pipeline: Pipeline; ready: Promise<void> } | null {
 	const producer = new NativeProducer({
 		mediaId: options.mediaId,
 		path: options.path,
+		pluginId: options.pluginId,
 		onFrameAvailable: options.onFrameAvailable,
 	});
 	return {

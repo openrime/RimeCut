@@ -616,6 +616,7 @@ class TauriHeadlessSession implements HeadlessSession {
 								sessionId,
 								jobId: request.jobId,
 								sceneId: request.sceneId,
+								backend: request.encoderConfig?.backend,
 								document: doc,
 								mediaSources,
 							});

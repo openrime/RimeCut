@@ -412,4 +412,285 @@ describe("Tauri export frame bridge", () => {
 			await router.unregister("com.acme.vaapi-codec");
 		}
 	});
+
+	test("honors per-job encoderConfig.backend override over a different globally selected codec provider and rejects missing cache services diagnostically", async () => {
+		const providerALifecycle: string[] = [];
+		const providerBLifecycle: string[] = [];
+		const listeners = new Map<string, (payload: unknown) => void>();
+		const rawCalls: Array<{
+			cmd: string;
+			args?: InvokeArgs;
+		}> = [];
+		const exportResult = Promise.withResolvers<ExportResult>();
+		let startArgs: Record<string, unknown> | undefined;
+		let exportActive = false;
+
+		const fakeNativeCompositor = {
+			nativeGpu: true as const,
+			async ensurePluginShadersRegistered() {},
+			isFallbackActive() {
+				return false;
+			},
+			isExportActive() {
+				return exportActive;
+			},
+			async beginExport() {
+				exportActive = true;
+			},
+			endExport() {
+				exportActive = false;
+			},
+			async runProgramPasses() {
+				return [];
+			},
+			async resetProgramResources() {},
+			async releaseProgramResources() {},
+			async renderIndependent() {
+				return null;
+			},
+			async renderIndependentBitmap() {
+				return null;
+			},
+			releaseIndependentNamespace() {},
+		};
+
+		const capabilities = () => ({
+			protocolVersion: NATIVE_CODEC_PROTOCOL_MAJOR,
+			protocol: { major: NATIVE_CODEC_PROTOCOL_MAJOR, minor: 2 },
+			platform: "windows" as const,
+			decode: {
+				available: true,
+				codecs: ["h264", "hevc"],
+				sourceKinds: ["native-path" as const],
+				gpuInterop: "d3d11" as const,
+				dualTrack: true,
+			},
+			encode: {
+				available: true,
+				codecs: ["h264", "hevc"],
+				containers: ["mp4" as const],
+				audioMux: true,
+				gpuInput: true,
+			},
+		});
+
+		const router = featureRegistry.getCodecBackendRouter();
+		const providerA: CodecBackendExtension = {
+			id: "org.rimecut.native-windows",
+			providerId: "org.rimecut.native-windows",
+			binding: "native",
+			apiVersion: CODEC_BACKEND_API_VERSION,
+			capabilities,
+			services: {
+				media: {} as never,
+				texture: {} as never,
+				compositor: fakeNativeCompositor as never,
+				createExportVideoCache: ({ jobId }) => {
+					providerALifecycle.push(`A:create:${jobId}`);
+					return createStubExportVideoCache(providerALifecycle);
+				},
+			},
+		};
+		const providerB: CodecBackendExtension = {
+			id: "com.acme.vaapi-codec",
+			providerId: "com.acme.vaapi-codec",
+			binding: "native",
+			apiVersion: CODEC_BACKEND_API_VERSION,
+			capabilities,
+			services: {
+				media: {} as never,
+				texture: {} as never,
+				compositor: fakeNativeCompositor as never,
+				createExportVideoCache: ({ jobId }) => {
+					providerBLifecycle.push(`B:create:${jobId}`);
+					return createStubExportVideoCache(providerBLifecycle);
+				},
+			},
+		};
+		const providerWithoutExportCache: CodecBackendExtension = {
+			id: "com.acme.incomplete-codec",
+			providerId: "com.acme.incomplete-codec",
+			binding: "native",
+			apiVersion: CODEC_BACKEND_API_VERSION,
+			capabilities,
+			services: {
+				media: {} as never,
+				texture: {} as never,
+				compositor: fakeNativeCompositor as never,
+			},
+		};
+
+		router.register(providerA);
+		router.register(providerB);
+		router.register(providerWithoutExportCache);
+		await router.selectDecode("org.rimecut.native-windows");
+		await router.selectEncode("org.rimecut.native-windows");
+
+		try {
+			const bridge = createTauriExportFrameBridge({
+				invokeRaw: async <T>(cmd: string, args?: InvokeArgs): Promise<T> => {
+					rawCalls.push({ cmd, args });
+					return undefined as T;
+				},
+				listen: async (event, handler) => {
+					listeners.set(event, (payload) => handler(payload as never));
+					return () => {
+						listeners.delete(event);
+					};
+				},
+				nativeCompositor: fakeNativeCompositor,
+				prepareFrame: async (request) => ({
+					frame: {
+						width: request.width,
+						height: request.height,
+						background: { r: 0, g: 0, b: 0, a: 1 },
+						items: [],
+					},
+					textures: [],
+					diagnostics: [],
+					audio: [],
+					release: () => {},
+				}),
+			});
+
+			// Requesting a provider that omits createExportVideoCache or an
+			// unregistered provider must fail diagnostically instead of silently
+			// falling back to globally selected Provider A.
+			await expect(
+				bridge.open({
+					sessionId: sessionDescriptor.sessionId,
+					jobId: "job-missing-service",
+					sceneId: "scene-main",
+					backend: "com.acme.incomplete-codec",
+					document: documentFixture,
+					mediaSources: [],
+				}),
+			).rejects.toThrow(
+				/com\.acme\.incomplete-codec.*does not supply an export video cache session/,
+			);
+			await expect(
+				bridge.open({
+					sessionId: sessionDescriptor.sessionId,
+					jobId: "job-unregistered",
+					sceneId: "scene-main",
+					backend: "com.acme.unregistered-codec",
+					document: documentFixture,
+					mediaSources: [],
+				}),
+			).rejects.toThrow(
+				/Requested native export codec provider "com\.acme\.unregistered-codec" is not registered/,
+			);
+			expect(providerALifecycle).toEqual([]);
+
+			const invoke: TauriInvoke = async <T>(
+				cmd: string,
+				args?: Record<string, unknown>,
+			): Promise<T> => {
+				if (cmd === "headless_open_session") return sessionDescriptor as T;
+				if (cmd === "headless_open_media") return { mediaId: "osv-1" } as T;
+				if (cmd === "headless_snapshot") return documentFixture as T;
+				if (cmd === "headless_export_start") {
+					startArgs = args;
+					return "running" as T;
+				}
+				if (cmd === "headless_export_progress") {
+					return {
+						jobId: "job-override-b",
+						status: "running",
+						completedMicroseconds: 500_000,
+						totalMicroseconds: 1_000_000,
+					} as T;
+				}
+				if (cmd === "headless_export_result") return exportResult.promise as T;
+				if (cmd === "headless_dispose") return undefined as T;
+				throw new Error(`unexpected command ${cmd}`);
+			};
+
+			const engine = new TauriHeadlessEngine({
+				invoke,
+				capabilities: [],
+				listen: async () => () => {},
+				exportFrameBridge: bridge,
+			});
+			const session = await engine.openSession({ document: documentFixture });
+			await session.openMedia({
+				mediaId: "osv-1",
+				kind: "native-path",
+				locator: "D:/clips/pano.osv",
+				telemetry: { name: "pano.osv", type: "video" },
+			});
+
+			const request: ExportJobRequest = {
+				sessionId: sessionDescriptor.sessionId,
+				jobId: "job-override-b",
+				sceneId: "scene-main",
+				destination: {
+					mediaId: "out",
+					kind: "pool",
+					locator: "exports/out.mp4",
+				},
+				startMicroseconds: 0,
+				endMicroseconds: 1_000_000,
+				encoderConfig: {
+					backend: "com.acme.vaapi-codec",
+					resolutionHeight: 2160,
+				},
+			};
+
+			const job = session.export(request);
+			const pending = job.result();
+			for (let i = 0; i < 20 && !startArgs; i += 1) {
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			}
+
+			const handler = listeners.get(
+				"rimecut:headless:export-frame:job-override-b",
+			);
+			expect(handler).toBeDefined();
+			handler?.({
+				requestId: "frame-req-b",
+				sessionId: sessionDescriptor.sessionId,
+				jobId: "job-override-b",
+				frameIndex: 0,
+				ticks: 0,
+				ptsUs: 0,
+				width: 3840,
+				height: 1920,
+				positionScale: 1,
+			} satisfies ExportFrameEvent);
+
+			for (
+				let i = 0;
+				i < 30 &&
+				!rawCalls.some((call) => call.cmd === "headless_complete_export_frame");
+				i += 1
+			) {
+				await new Promise((resolve) => setTimeout(resolve, 5));
+			}
+
+			exportResult.resolve({
+				jobId: "job-override-b",
+				status: "succeeded",
+				output: {
+					destination: request.destination,
+					mimeType: "video/mp4",
+					byteLength: 4096,
+					providerId: "com.acme.vaapi-codec",
+				},
+			});
+			expect((await pending).status).toBe("succeeded");
+			expect(providerALifecycle).toEqual([]);
+			expect(providerBLifecycle).toEqual([
+				"B:create:job-override-b",
+				"beginFrame",
+				"retireUnusedAfterFrame",
+				"dispose",
+			]);
+			await session.dispose();
+		} finally {
+			await router.unregister("com.acme.incomplete-codec");
+			await router.unregister("com.acme.vaapi-codec");
+			await router.unregister("org.rimecut.native-windows");
+		}
+	});
 });

@@ -392,6 +392,12 @@ impl NativePluginRegistry {
         command: &str,
         payload: Vec<u8>,
     ) -> Result<PluginCallOutput, String> {
+        let plugin_id = self
+            .codec_providers
+            .iter()
+            .find(|(provider_id, _)| provider_id == plugin_id)
+            .map(|(_, id)| id.as_str())
+            .unwrap_or(plugin_id);
         let (invoke, invoke_async, free_buffer) = {
             let plugin = self
                 .plugins

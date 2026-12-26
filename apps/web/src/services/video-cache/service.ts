@@ -17,7 +17,10 @@ import {
 	selectPairedVideoFrame,
 } from "./paired-producer";
 import type { NativeProducer } from "./native-producer";
-import { hasNativeVideoInvoke } from "./native-producer";
+import {
+	hasNativeVideoInvoke,
+	setActiveNativeVideoPluginId,
+} from "./native-producer";
 import { mediaInputSourceAdapter } from "@/lib/media/input-source";
 import { syncProducerPlaybackState } from "./playback-state";
 import {
@@ -28,10 +31,18 @@ import {
 } from "./preview-diagnostics";
 import {
 	assignVideoCacheDecodeBackend,
+	decodeBackendForCodecProvider,
+	resolveNativePluginIdForCodecProvider,
 	shouldRebuildPipelines,
 	videoCacheDecodeBackend,
+	videoCacheNativePluginId,
 } from "./decode-backend";
-export { decodeBackendForCodecProvider } from "./decode-backend";
+export {
+	decodeBackendForCodecProvider,
+	registerCodecProviderPluginId,
+	resolveNativePluginIdForCodecProvider,
+	videoCacheNativePluginId,
+} from "./decode-backend";
 
 /**
  * Apply a codec selection. A change between two known backends invalidates the
@@ -42,11 +53,37 @@ export { decodeBackendForCodecProvider } from "./decode-backend";
  */
 export function setVideoCacheDecodeBackend(
 	preference: "web" | "native" | null,
+	nativePluginId?: string | null,
 ): void {
 	const previous = videoCacheDecodeBackend();
-	if (!assignVideoCacheDecodeBackend(preference)) return;
-	if (!shouldRebuildPipelines(previous, preference)) return;
+	const previousPluginId =
+		previous === "native" ? videoCacheNativePluginId() : null;
+	if (!assignVideoCacheDecodeBackend(preference, nativePluginId)) return;
+	const nextPluginId =
+		preference === "native" ? videoCacheNativePluginId() : null;
+	if (nextPluginId) {
+		setActiveNativeVideoPluginId(nextPluginId);
+	}
+	if (
+		!shouldRebuildPipelines(
+			previous,
+			preference,
+			previousPluginId,
+			nextPluginId,
+		)
+	) {
+		return;
+	}
 	videoCache.clearAll();
+}
+
+export function syncVideoCacheDecodeProvider(
+	providerId: string | null | undefined,
+): void {
+	setVideoCacheDecodeBackend(
+		decodeBackendForCodecProvider(providerId),
+		resolveNativePluginIdForCodecProvider(providerId),
+	);
 }
 
 // Seed mediabunny's decoder-config probe with `prefer-hardware`, but degrade
@@ -1229,6 +1266,7 @@ export class VideoCache {
 			const native = initNativePipeline({
 				mediaId: key,
 				path: source.kind === "content-uri" ? source.uri : source.path,
+				pluginId: videoCacheNativePluginId(),
 				onFrameAvailable,
 				initialTime,
 			});

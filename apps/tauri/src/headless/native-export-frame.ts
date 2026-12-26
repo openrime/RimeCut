@@ -1,4 +1,7 @@
-import type { CodecExportVideoCacheSession } from "@rimecut/api";
+import type {
+	CodecBackendExtension,
+	CodecExportVideoCacheSession,
+} from "@rimecut/api";
 import type {
 	ExportJobRequest,
 	MediaSourceDescriptor,
@@ -43,6 +46,7 @@ export interface TauriExportFrameOpenInput {
 	readonly sessionId: string;
 	readonly jobId: string;
 	readonly sceneId: string;
+	readonly backend?: string;
 	readonly document: ProjectDocument;
 	readonly mediaSources: readonly MediaSourceDescriptor[];
 }
@@ -106,7 +110,10 @@ export interface CreateTauriExportFrameBridgeOptions {
 		| "renderIndependentBitmap"
 		| "releaseIndependentNamespace"
 	>;
-	readonly createVideoCache?: (jobId: string) => CodecExportVideoCacheSession;
+	readonly createVideoCache?: (
+		jobId: string,
+		backend?: string,
+	) => CodecExportVideoCacheSession;
 	readonly resolveAssets?: (
 		sources: readonly MediaSourceDescriptor[],
 		document?: ProjectDocument,
@@ -124,26 +131,86 @@ export interface CreateTauriExportFrameBridgeOptions {
 	) => Promise<PortablePreparedFrame>;
 }
 
-function resolveActiveExportVideoCacheFactory() {
+const WEB_CODEC_PROVIDER_ID = "org.rimecut.web-codec";
+
+function resolveExportCodecBackend(
+	requestedBackend: string | undefined,
+	document?: ProjectDocument,
+): CodecBackendExtension {
 	const router = featureRegistry.getCodecBackendRouter();
-	const selectedEncode = router.getSelected("encode");
-	if (selectedEncode?.services?.createExportVideoCache) {
-		return selectedEncode.services.createExportVideoCache.bind(
-			selectedEncode.services,
+	if (requestedBackend === "web") {
+		throw new Error(
+			"Web export backend does not use the native host export frame bridge",
 		);
 	}
-	const selectedDecode = router.getSelected("decode");
-	if (selectedDecode?.services?.createExportVideoCache) {
-		return selectedDecode.services.createExportVideoCache.bind(
-			selectedDecode.services,
-		);
+	if (requestedBackend && requestedBackend !== "native") {
+		const explicit =
+			router.findByProviderId(requestedBackend) ?? router.get(requestedBackend);
+		if (!explicit || explicit.binding === "web") {
+			throw new Error(
+				`Requested native export codec provider "${requestedBackend}" is not registered`,
+			);
+		}
+		return explicit;
 	}
-	for (const backend of router.list()) {
-		if (backend.services?.createExportVideoCache) {
-			return backend.services.createExportVideoCache.bind(backend.services);
+
+	const docCodecId =
+		document?.providers?.["runtime.media.codec/v1"]?.providerId;
+	const docGpuId = document?.providers?.["runtime.gpu.device/v1"]?.providerId;
+	if (requestedBackend === "native") {
+		if (docCodecId && docCodecId !== WEB_CODEC_PROVIDER_ID) {
+			const fromDoc =
+				router.findByProviderId(docCodecId) ?? router.get(docCodecId);
+			if (fromDoc && fromDoc.binding === "native") {
+				return fromDoc;
+			}
+		}
+		const selectedEncode = router.getSelected("encode");
+		if (selectedEncode && selectedEncode.binding === "native") {
+			return selectedEncode;
+		}
+		const selectedDecode = router.getSelected("decode");
+		if (selectedDecode && selectedDecode.binding === "native") {
+			return selectedDecode;
+		}
+		const defaultNative = router.get("native");
+		if (defaultNative && defaultNative.binding === "native") {
+			return defaultNative;
+		}
+	} else {
+		if (
+			docCodecId &&
+			docCodecId !== WEB_CODEC_PROVIDER_ID &&
+			(!docGpuId || docGpuId === docCodecId)
+		) {
+			const fromDoc =
+				router.findByProviderId(docCodecId) ?? router.get(docCodecId);
+			if (fromDoc && fromDoc.binding === "native") {
+				return fromDoc;
+			}
+		}
+		const selectedEncode = router.getSelected("encode");
+		if (selectedEncode && selectedEncode.binding === "native") {
+			return selectedEncode;
 		}
 	}
-	return null;
+
+	throw new Error(
+		"No active native codec provider is selected for native export",
+	);
+}
+
+function createExportVideoCacheForJob(
+	input: Pick<TauriExportFrameOpenInput, "jobId" | "backend" | "document">,
+): CodecExportVideoCacheSession {
+	const backend = resolveExportCodecBackend(input.backend, input.document);
+	const factory = backend.services?.createExportVideoCache;
+	if (!factory) {
+		throw new Error(
+			`Native codec provider "${backend.providerId ?? backend.id}" does not supply an export video cache session`,
+		);
+	}
+	return factory.call(backend.services, { jobId: input.jobId });
 }
 
 export function createTauriExportFrameBridge({
@@ -160,10 +227,14 @@ export function createTauriExportFrameBridge({
 		shouldBind(request) {
 			const explicit = request?.encoderConfig?.backend;
 			if (explicit === "web") return false;
-			const encodeState = featureRegistry
-				.getCodecBackendRouter()
-				.getSnapshot().encode;
-			if (explicit && explicit !== "web") {
+			const router = featureRegistry.getCodecBackendRouter();
+			if (explicit && explicit !== "native") {
+				const target =
+					router.findByProviderId(explicit) ?? router.get(explicit);
+				return target ? target.binding === "native" : true;
+			}
+			const encodeState = router.getSnapshot().encode;
+			if (explicit === "native") {
 				return encodeState.capabilities?.encode.available !== false;
 			}
 			return (
@@ -182,13 +253,8 @@ export function createTauriExportFrameBridge({
 				);
 			}
 			const videoCache = createVideoCache
-				? createVideoCache(input.jobId)
-				: resolveActiveExportVideoCacheFactory()?.({ jobId: input.jobId });
-			if (!videoCache) {
-				throw new Error(
-					"Active native codec provider does not supply an export video cache session",
-				);
-			}
+				? createVideoCache(input.jobId, input.backend)
+				: createExportVideoCacheForJob(input);
 			await nativeCompositor.ensurePluginShadersRegistered();
 			if (nativeCompositor.isFallbackActive()) {
 				await videoCache.dispose().catch(() => undefined);

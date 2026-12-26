@@ -1,14 +1,17 @@
-import { nativeCodecProviderId } from "../../../web/src/lib/project/provider-migration";
+import type { RimeCutPlatform } from "@rimecut/api";
 import type { CapabilityDescriptor } from "@rimecut/api/headless";
 import type { RuntimeProviderFactory } from "@rimecut/api/headless/host";
-import type { RimeCutPlatform } from "@rimecut/api";
+import { nativeCodecProviderId } from "../../../web/src/lib/project/provider-migration";
 import {
 	releaseNativeProducers,
 	resumeNativeProducers,
+	setActiveNativeVideoPluginId,
 } from "../../../web/src/services/video-cache/native-producer";
 import {
-	videoCache,
+	registerCodecProviderPluginId,
+	resolveNativePluginIdForCodecProvider,
 	setVideoCacheDecodeBackend,
+	videoCache,
 } from "../../../web/src/services/video-cache/service";
 
 const WEB_CODEC_ID = "org.rimecut.web-codec";
@@ -18,6 +21,7 @@ const WEB_GPU_ID = "org.rimecut.web-gpu";
 export function createRuntimeProviderFactories(
 	platform: RimeCutPlatform,
 	capabilities?: readonly CapabilityDescriptor[],
+	nativeCodecPlugins?: Readonly<Record<string, string>>,
 ): RuntimeProviderFactory[] {
 	const advertisedCodecProviders =
 		capabilities
@@ -38,16 +42,34 @@ export function createRuntimeProviderFactories(
 		readonly binding: "web" | "native";
 		readonly codecId: string;
 		readonly gpuId: string;
+		readonly nativePluginId: string | null;
 	}> = [
-		{ binding: "web", codecId: WEB_CODEC_ID, gpuId: WEB_GPU_ID },
-		...nativeProviderIds.map((id) => ({
-			binding: "native" as const,
-			codecId: id,
-			gpuId: id,
-		})),
+		{
+			binding: "web",
+			codecId: WEB_CODEC_ID,
+			gpuId: WEB_GPU_ID,
+			nativePluginId: null,
+		},
+		...nativeProviderIds.map((id) => {
+			const explicitPluginId = nativeCodecPlugins?.[id];
+			if (explicitPluginId) {
+				registerCodecProviderPluginId(id, explicitPluginId);
+			}
+			const resolvedPluginId =
+				explicitPluginId ??
+				resolveNativePluginIdForCodecProvider(id) ??
+				"native-codec";
+			registerCodecProviderPluginId(id, resolvedPluginId);
+			return {
+				binding: "native" as const,
+				codecId: id,
+				gpuId: id,
+				nativePluginId: resolvedPluginId,
+			};
+		}),
 	];
 
-	return entries.flatMap(({ binding, codecId, gpuId }) =>
+	return entries.flatMap(({ binding, codecId, gpuId, nativePluginId }) =>
 		(["runtime.media.codec/v1", "runtime.gpu.device/v1"] as const).map(
 			(capability) => ({
 				descriptor: {
@@ -89,7 +111,12 @@ export function createRuntimeProviderFactories(
 							owner = sessionId;
 							current.set(capability, token);
 							if (capability === "runtime.media.codec/v1") {
-								setVideoCacheDecodeBackend(binding);
+								if (binding === "native" && nativePluginId) {
+									setActiveNativeVideoPluginId(nativePluginId);
+									setVideoCacheDecodeBackend("native", nativePluginId);
+								} else {
+									setVideoCacheDecodeBackend("web");
+								}
 								resumeNativeProducers();
 							}
 						},

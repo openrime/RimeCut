@@ -91,6 +91,7 @@ function isNativeDecodedFrame(value: unknown): value is NativeDecodedFrame {
 interface Options {
 	readonly mediaId: string;
 	readonly path: string;
+	readonly pluginId?: string;
 	readonly onFrameAvailable?: () => void;
 }
 
@@ -103,6 +104,15 @@ type NativeInvokeExecutor = <T>(
 ) => Promise<T>;
 
 let nativeInvokeExecutor: NativeInvokeExecutor | null = null;
+let activeNativeVideoPluginId = "native-codec";
+
+export function setActiveNativeVideoPluginId(pluginId: string): void {
+	activeNativeVideoPluginId = pluginId || "native-codec";
+}
+
+export function getActiveNativeVideoPluginId(): string {
+	return activeNativeVideoPluginId;
+}
 
 /** The worker handler owns the bridge lifetime; installing null on teardown
  * keeps a disposed worker from answering with a dead scope. */
@@ -138,11 +148,12 @@ export class NativeProducer {
 	private textureBridge: WorkerNativeBinaryInvoke | null = null;
 	private readonly textureIds = new Set<string>();
 	private readonly executor: NativeInvokeExecutor | null = nativeInvokeExecutor;
+	private readonly pluginId: string;
 	private invokeCodec<T>(command: string, payload: unknown): Promise<T> {
 		if (!this.executor)
 			return Promise.reject(new Error("native plugin bridge is unavailable"));
 		const executor = this.executor;
-		return executor<T>("native-codec", command, payload);
+		return executor<T>(this.pluginId, command, payload);
 	}
 	private readonly pending = new Set<Promise<unknown>>();
 	private decodeTail: Promise<unknown> = Promise.resolve();
@@ -204,6 +215,7 @@ export class NativeProducer {
 		nativeProducers.add(this);
 		this.mediaId = options.mediaId;
 		this.path = options.path;
+		this.pluginId = options.pluginId ?? activeNativeVideoPluginId;
 		this.onFrameAvailable = options.onFrameAvailable;
 	}
 

@@ -283,12 +283,23 @@ export async function createRuntimeEngine(): Promise<RuntimeEngineLease> {
 					console.error("[headless-relay] response delivery failed", error);
 				});
 		};
+		const nativeCodecPlugins: Record<string, string> = {};
+		for (const backend of featureRegistry.getCodecBackendRouter().list()) {
+			if (
+				backend.binding === "native" &&
+				backend.providerId &&
+				backend.nativePluginId
+			) {
+				nativeCodecPlugins[backend.providerId] = backend.nativePluginId;
+			}
+		}
 		channel.port1.start();
 		worker.postMessage(
 			{
 				kind: "tauri-headless-relay",
 				capabilities: nativeEngine.listCapabilities(),
 				platform: getCurrentPlatform(),
+				nativeCodecPlugins,
 				port: channel.port2,
 			},
 			[channel.port2],
@@ -303,6 +314,9 @@ export async function createRuntimeEngine(): Promise<RuntimeEngineLease> {
 						if (pluginId === "host-media-source") {
 							return invokeWorkerMediaSource(command, payload);
 						}
+						const targetPluginId =
+							featureRegistry.getCodecBackendRouter().findByProviderId(pluginId)
+								?.nativePluginId ?? pluginId;
 						if (
 							command === "media_open" &&
 							typeof payload === "object" &&
@@ -312,20 +326,20 @@ export async function createRuntimeEngine(): Promise<RuntimeEngineLease> {
 						) {
 							if (payload.path.startsWith("content://")) {
 								return invokeNative(
-									pluginId,
+									targetPluginId,
 									"media_open",
 									payload as Readonly<Record<string, unknown>>,
 								);
 							}
 							const path = nativeMediaPath(payload.path);
 							await invokeCommand("media_allow_path", { path });
-							return invokeNative(pluginId, "media_open", {
+							return invokeNative(targetPluginId, "media_open", {
 								...(payload as Readonly<Record<string, unknown>>),
 								path,
 							});
 						}
 						return invokeNative(
-							pluginId,
+							targetPluginId,
 							command,
 							payload as Readonly<Record<string, unknown>> | undefined,
 						);
