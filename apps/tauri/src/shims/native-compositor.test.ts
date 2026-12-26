@@ -7,7 +7,6 @@ import type {
 } from "@/services/renderer/compositor/types";
 import { createPromiseResolvers } from "@/utils/promise";
 import { NativeCompositor } from "./native-compositor";
-import { videoCache } from "./native-video-cache";
 import { PreviewRenderGate } from "@/services/renderer/preview-render-gate";
 
 const cleanups: Array<() => void> = [];
@@ -231,25 +230,23 @@ test("native submission hands off preparation before its browser delivery settle
 
 test("drains pending native publications, suspends preview video cache, and trims transient pools across export ownership", async () => {
 	const harness = await createHarness();
-	const originalReleaseAll = videoCache.releaseAll.bind(videoCache);
-	const originalResume = videoCache.resumeSessions.bind(videoCache);
-	const originalIsSuspended = videoCache.isSuspended.bind(videoCache);
 	let suspended = false;
 	const releaseCalls: Array<{ suspend?: boolean } | undefined> = [];
 	let resumeCalls = 0;
-	videoCache.isSuspended = () => suspended;
-	videoCache.releaseAll = async (options) => {
-		releaseCalls.push(options);
-		if (options?.suspend) suspended = true;
-	};
-	videoCache.resumeSessions = () => {
-		resumeCalls += 1;
-		suspended = false;
-	};
+	harness.compositor.bindPreviewVideoCache({
+		hasPendingSeek: () => false,
+		isSuspended: () => suspended,
+		async releaseAll(options) {
+			releaseCalls.push(options);
+			if (options?.suspend) suspended = true;
+		},
+		resumeSessions() {
+			resumeCalls += 1;
+			suspended = false;
+		},
+	});
 	cleanups.push(() => {
-		videoCache.releaseAll = originalReleaseAll;
-		videoCache.resumeSessions = originalResume;
-		videoCache.isSuspended = originalIsSuspended;
+		harness.compositor.bindPreviewVideoCache(null);
 	});
 
 	await harness.compositor.beginExport({ width: 1, height: 1 });
@@ -529,7 +526,6 @@ test("session release drains in-flight program passes before dropping host resou
 	passGate.resolve();
 	await passes;
 	await release;
-	videoCache.resumeSessions();
 
 	expect(released).toBe(true);
 	expect(harness.state.commands).toContain("gpu_release_session_resources");

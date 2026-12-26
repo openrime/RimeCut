@@ -14,6 +14,7 @@ import type {
 	FrameDescriptor,
 	TextureUploadDescriptor,
 } from "@/services/renderer/compositor/types";
+import { videoCacheNativePluginId } from "../video-cache/decode-backend";
 import { reserveThumbnailPixels } from "./pixel-budget";
 
 export type ThumbnailNativeInvoke = <T>(
@@ -27,6 +28,7 @@ export interface WorkerThumbnailContextOptions {
 	readonly namespace: string;
 	readonly waitForIdle: () => Promise<void>;
 	readonly backend?: "web" | "native";
+	readonly nativePluginId?: string;
 	readonly nativeSource?: MediaSource;
 	readonly nativeInvoke?: ThumbnailNativeInvoke;
 }
@@ -171,18 +173,15 @@ async function openNativeSource(
 		);
 	}
 	const invoke = options.nativeInvoke;
+	const pluginId = options.nativePluginId ?? videoCacheNativePluginId();
 	const mediaId = `${options.namespace}decode`;
-	const close = () => invoke<void>("native-codec", "media_close", { mediaId });
+	const close = () => invoke<void>(pluginId, "media_close", { mediaId });
 	await checkpoint();
 	try {
-		const info = await invoke<NativeThumbnailInfo>(
-			"native-codec",
-			"media_open",
-			{
-				mediaId,
-				path: source.kind === "content-uri" ? source.uri : source.path,
-			},
-		);
+		const info = await invoke<NativeThumbnailInfo>(pluginId, "media_open", {
+			mediaId,
+			path: source.kind === "content-uri" ? source.uri : source.path,
+		});
 		await checkpoint();
 		if (
 			!Number.isFinite(info.durationSecs) ||
@@ -212,7 +211,7 @@ async function openNativeSource(
 				const release = reservePixelBytes(3 * 400 * 400 * 4 + 16);
 				try {
 					const response = await invoke<Uint8Array | number[] | ArrayBuffer>(
-						"native-codec",
+						pluginId,
 						"media_thumbnail",
 						{
 							mediaId: trackIndex === 0 ? mediaId : `${mediaId}:rear`,

@@ -498,12 +498,12 @@ describe("VideoCache two-pass overlap replay", () => {
 		}
 	});
 
-	test("Tauri surface disposal closes owned frames, preserves siblings, and awaits native teardown", async () => {
+	test("Tauri surface disposal closes owned frames, preserves siblings, and awaits registered provider teardown", async () => {
+		const { CODEC_BACKEND_API_VERSION, NATIVE_CODEC_PROTOCOL_MAJOR } =
+			await import("@rimecut/api");
+		const { featureRegistry } = await import("@/lib/plugins/registry");
 		const { videoCache: routed } = await import(
 			"../../../../../tauri/src/shims/runtime-video-cache"
-		);
-		const { videoCache: native } = await import(
-			"../../../../../tauri/src/shims/native-video-cache"
 		);
 		liveCaches.push(sharedWebCache);
 		const source: MediaSource = {
@@ -535,13 +535,55 @@ describe("VideoCache two-pass overlap replay", () => {
 		)
 			throw new Error("expected independently owned decoded frames");
 		const closeGate = Promise.withResolvers<void>();
-		const originalRelease = native.releaseSourceOwner.bind(native);
-		const nativeRelease = spyOn(
-			native,
-			"releaseSourceOwner",
-		).mockImplementation(async (value) => {
-			await closeGate.promise;
-			await originalRelease(value);
+		const providerReleaseOwners: string[] = [];
+		const router = featureRegistry.getCodecBackendRouter();
+		router.register({
+			id: "com.acme.test-codec",
+			providerId: "com.acme.test-codec",
+			binding: "native",
+			apiVersion: CODEC_BACKEND_API_VERSION,
+			capabilities: () => ({
+				protocolVersion: NATIVE_CODEC_PROTOCOL_MAJOR,
+				platform: "windows",
+				decode: {
+					available: true,
+					codecs: ["h264"],
+					sourceKinds: ["native-path"],
+					gpuInterop: "d3d11",
+					dualTrack: false,
+				},
+				encode: {
+					available: false,
+					codecs: [],
+					containers: ["mp4"],
+					audioMux: false,
+					gpuInput: false,
+				},
+			}),
+			services: {
+				media: {} as never,
+				texture: {} as never,
+				compositor: {} as never,
+				videoCache: {
+					attach() {},
+					clearAll() {},
+					clearVideo() {},
+					cancelPendingSeeks() {},
+					setPlaybackActive() {},
+					setScrubbing() {},
+					subscribe: () => () => {},
+					async releaseSourceOwner(value: string) {
+						providerReleaseOwners.push(value);
+						await closeGate.promise;
+					},
+					hasPendingSeek: () => false,
+					getFrameAt: async () => null,
+					getExactFrameAt: async () => null,
+					getCurrentFrame: () => null,
+					getDualFrameAtSync: () => null,
+					hasSecondaryTrack: () => false,
+				},
+			},
 		});
 		try {
 			let released = false;
@@ -554,6 +596,7 @@ describe("VideoCache two-pass overlap replay", () => {
 			expect(owned.source.closed).toBe(true);
 			expect(sibling.source.closed).toBe(false);
 			expect(released).toBe(false);
+			expect(providerReleaseOwners).toEqual([owner]);
 			closeGate.resolve();
 			await release;
 			expect(released).toBe(true);
@@ -572,7 +615,7 @@ describe("VideoCache two-pass overlap replay", () => {
 			).toBe(sibling.source);
 		} finally {
 			closeGate.resolve();
-			nativeRelease.mockRestore();
+			await router.unregister("com.acme.test-codec");
 		}
 	});
 

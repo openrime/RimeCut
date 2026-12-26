@@ -276,10 +276,14 @@ class FeatureRegistry {
 
 		const codecBackends = providers
 			.filter((entry) => entry.capability === "runtime.media.codec/v1")
-			.map((entry) => entry.implementation as CodecBackendExtension);
-		for (const backend of codecBackends) {
+			.map((entry) => ({
+				providerId: entry.providerId,
+				backend: entry.implementation as CodecBackendExtension,
+			}));
+		for (const { providerId, backend } of codecBackends) {
 			const ownedBackend: CodecBackendExtension = {
 				...backend,
+				providerId: backend.providerId ?? providerId,
 				async deactivate(context) {
 					// Decode can still publish host textures while it drains. Close
 					// its sessions first, then release the compositor that owned them.

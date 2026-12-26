@@ -19,7 +19,10 @@ import type {
 	RimeCutFeatureModule,
 	RimeCutPlatform,
 } from "@rimecut/api";
-import { CODEC_BACKEND_API_VERSION } from "@rimecut/api/plugin";
+import {
+	CODEC_BACKEND_API_VERSION,
+	NATIVE_CODEC_PROTOCOL_MAJOR,
+} from "@rimecut/api/plugin";
 import type { RuntimeProviderFactory } from "@rimecut/api/headless/host";
 
 export const WEB_CODEC_PROVIDER_ID = "org.rimecut.web-codec";
@@ -31,9 +34,17 @@ export function buildWebCodecBackend(
 ): CodecBackendExtension {
 	return {
 		id: "web",
+		providerId: WEB_CODEC_PROVIDER_ID,
+		gpuProviderId: WEB_GPU_PROVIDER_ID,
+		binding: "web",
 		apiVersion: CODEC_BACKEND_API_VERSION,
 		capabilities: () => ({
-			protocolVersion: 4,
+			protocolVersion: NATIVE_CODEC_PROTOCOL_MAJOR,
+			protocol: {
+				major: NATIVE_CODEC_PROTOCOL_MAJOR,
+				minor: 1,
+				capabilities: ["exact-decode", "sequential-decode"],
+			},
 			platform,
 			decode: {
 				available: true,

@@ -31,6 +31,8 @@ type InitMessage = {
 	readonly capabilities: readonly CapabilityDescriptor[];
 	/** Host platform; forwarded so providers gate on the real target. */
 	readonly platform?: RimeCutPlatform;
+	/** Maps registered native codec provider IDs to their native plugin IDs. */
+	readonly nativeCodecPlugins?: Readonly<Record<string, string>>;
 };
 let initialization: Promise<void> | null = null;
 let handler: ((event: MessageEvent) => void) | null = null;
@@ -106,7 +108,11 @@ const dispatch = async (
 			const providerHost = createWorkerProviderHost(
 				[
 					...createWorkerTrackingProviderFactories(),
-					...createRuntimeProviderFactories(data.platform ?? "web"),
+					...createRuntimeProviderFactories(
+						data.platform ?? "web",
+						data.capabilities,
+						data.nativeCodecPlugins,
+					),
 				],
 				data.platform ?? "web",
 			);

@@ -1,8 +1,10 @@
-import { CodecBackendFailure } from "@rimecut/api/plugin";
+import {
+	CodecBackendFailure,
+	type CodecVideoCacheService,
+} from "@rimecut/api/plugin";
 import { featureRegistry } from "@/lib/plugins/registry";
 import { videoCache as webVideoCache } from "../../../web/src/services/video-cache/service";
 import type { VideoCacheSource } from "../../../web/src/services/video-cache/service";
-import { videoCache as nativeVideoCache } from "./native-video-cache";
 
 const MIRRORED_METHOD_NAMES = [
 	"clearAll",
@@ -13,9 +15,6 @@ const MIRRORED_METHOD_NAMES = [
 	"subscribe",
 	"releaseSourceOwner",
 ] as const;
-type MirroredMethod = (typeof MIRRORED_METHOD_NAMES)[number];
-type MirroredCache = Pick<typeof webVideoCache, MirroredMethod>;
-const nativeMirroredCache: MirroredCache = nativeVideoCache;
 const MIRRORED_METHODS = new Set<PropertyKey>(MIRRORED_METHOD_NAMES);
 
 const TERMINAL_READ_METHODS = new Set<PropertyKey>([
@@ -26,7 +25,7 @@ const TERMINAL_READ_METHODS = new Set<PropertyKey>([
 	"hasSecondaryTrack",
 ]);
 
-type RoutedVideoCache = typeof webVideoCache | typeof nativeVideoCache;
+type RoutedVideoCache = typeof webVideoCache | CodecVideoCacheService;
 
 const EMPTY_SOURCE: VideoCacheSource = {
 	getTimelineVideos: () => [],
@@ -36,6 +35,26 @@ const EMPTY_SOURCE: VideoCacheSource = {
 let attachedSource: VideoCacheSource | null = null;
 let activeCache: RoutedVideoCache | null = null;
 let routerSubscribed = false;
+
+function registeredCaches(): RoutedVideoCache[] {
+	const unique = new Set<RoutedVideoCache>([webVideoCache]);
+	for (const backend of featureRegistry.getCodecBackendRouter().list()) {
+		if (backend.services?.videoCache) {
+			unique.add(backend.services.videoCache);
+		}
+	}
+	return [...unique];
+}
+
+function resolveCacheForBackendId(
+	backendId: string | null,
+): RoutedVideoCache | null {
+	if (!backendId) return null;
+	if (backendId === "web") return webVideoCache;
+	const backend = featureRegistry.getCodecBackendRouter().get(backendId);
+	if (!backend) return null;
+	return backend.services?.videoCache ?? webVideoCache;
+}
 
 function attachSource(source: VideoCacheSource): void {
 	attachedSource = source;
@@ -52,12 +71,7 @@ function syncSelectedCache(force: boolean): void {
 	const state = featureRegistry.getCodecBackendRouter().getSnapshot().decode;
 	if (!force && state.selected === null && state.terminalError && activeCache)
 		return;
-	const next =
-		state.selected === "native"
-			? nativeVideoCache
-			: state.selected === "web"
-				? webVideoCache
-				: null;
+	const next = resolveCacheForBackendId(state.selected);
 	if (!force && next === activeCache) return;
 	if (activeCache && activeCache !== next) {
 		activeCache.attach(EMPTY_SOURCE);
@@ -69,12 +83,10 @@ function syncSelectedCache(force: boolean): void {
 
 function selectedCache(allowTerminalFrame = false): RoutedVideoCache {
 	const state = featureRegistry.getCodecBackendRouter().getSnapshot().decode;
-	if (state.selected === "native") {
-		return nativeVideoCache;
-	}
+	const resolved = resolveCacheForBackendId(state.selected);
+	if (resolved) return resolved;
 	if (allowTerminalFrame && state.terminalError && activeCache)
 		return activeCache;
-	if (state.selected === "web") return webVideoCache;
 	throw new CodecBackendFailure(
 		state.terminalError ?? {
 			code: "runtime-initialization-failed",
@@ -85,63 +97,64 @@ function selectedCache(allowTerminalFrame = false): RoutedVideoCache {
 }
 
 /**
- * Stable video-cache identity for Tauri. Session reads route to the explicitly
- * selected decoder; a backend switch detaches and clears the previous cache
- * before attaching the new one to the same timeline source.
+ * Dynamic provider-routed video-cache facade for Tauri.
+ *
+ * Routes decode reads to the `CodecVideoCacheService` owned by the currently
+ * selected `runtime.media.codec/v1` provider (defaulting to `webVideoCache`
+ * for the Public WebCodecs baseline) without importing any concrete native
+ * codec implementation.
  */
 export const videoCache = new Proxy(webVideoCache, {
-	get(webTarget, property) {
+	get(_webTarget, property) {
 		if (property === "setDecodeBackendEpoch") {
 			return (epoch: number) => {
-				webVideoCache.setDecodeBackendEpoch(epoch);
-				const nativeSetter = Reflect.get(
-					nativeVideoCache,
-					"setDecodeBackendEpoch",
-				);
-				if (typeof nativeSetter === "function") {
-					Reflect.apply(nativeSetter, nativeVideoCache, [epoch]);
+				for (const cache of registeredCaches()) {
+					const setter = Reflect.get(cache, "setDecodeBackendEpoch");
+					if (typeof setter === "function") {
+						Reflect.apply(setter, cache, [epoch]);
+					}
 				}
 			};
 		}
 		if (property === "attach") return attachSource;
 		if (MIRRORED_METHODS.has(property)) {
 			return (...args: unknown[]) => {
-				const webMethod = Reflect.get(webTarget, property);
-				const nativeMethod = Reflect.get(nativeMirroredCache, property);
+				const caches = registeredCaches();
 				if (property === "subscribe") {
-					const unsubscribeWeb = Reflect.apply(
-						webMethod,
-						webTarget,
-						args,
-					) as () => void;
-					const unsubscribeNative = Reflect.apply(
-						nativeMethod,
-						nativeVideoCache,
-						args,
-					) as () => void;
+					const unsubscribers = caches.flatMap((cache) => {
+						const fn = Reflect.get(cache, property);
+						return typeof fn === "function"
+							? [Reflect.apply(fn, cache, args) as () => void]
+							: [];
+					});
 					return () => {
-						unsubscribeWeb();
-						unsubscribeNative();
+						for (const unsub of unsubscribers) unsub();
 					};
 				}
 				if (property === "releaseSourceOwner") {
-					// Surface teardown awaits this before deleting its GPU
-					// namespaces, and both backends may hold sessions for the owner.
-					return Promise.allSettled([
-						Promise.resolve().then(() =>
-							Reflect.apply(webMethod, webTarget, args),
+					return Promise.allSettled(
+						caches.map((cache) =>
+							Promise.resolve().then(() => {
+								const fn = Reflect.get(cache, property);
+								if (typeof fn === "function") {
+									return Reflect.apply(fn, cache, args);
+								}
+							}),
 						),
-						Promise.resolve().then(() =>
-							Reflect.apply(nativeMethod, nativeVideoCache, args),
-						),
-					]).then((results) => {
+					).then((results) => {
 						for (const result of results) {
 							if (result.status === "rejected") throw result.reason;
 						}
 					});
 				}
-				Reflect.apply(webMethod, webTarget, args);
-				return Reflect.apply(nativeMethod, nativeVideoCache, args);
+				let lastResult: unknown;
+				for (const cache of caches) {
+					const fn = Reflect.get(cache, property);
+					if (typeof fn === "function") {
+						lastResult = Reflect.apply(fn, cache, args);
+					}
+				}
+				return lastResult;
 			};
 		}
 

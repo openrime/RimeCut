@@ -1,5 +1,16 @@
 {
 	"protocolVersion": 4,
+	"protocol": {
+		"major": 4,
+		"minor": 1,
+		"capabilities": [
+			"exact-decode",
+			"sequential-decode",
+			"keyframes-only-thumbnail",
+			"audio-mux-binary-v1",
+			"external-texture-import-v1"
+		]
+	},
 	"types": {
 		"NativeCodecDimensions": {
 			"width": "u32",
@@ -16,19 +27,6 @@
 			"frameRate": "f64",
 			"videoTrackCount": "u32",
 			"thumbnailKeyframes": { "type": "boolean", "optional": true }
-		},
-		"WindowsFrameRequest": {
-			"mediaId": "string",
-			"timeSecs": "f64",
-			"playing": "boolean",
-			"seekGeneration": "u64"
-		},
-		"WindowsFrameResponse": {
-			"textureId": "string",
-			"timestampSecs": "f64",
-			"durationSecs": "f64",
-			"sampleIndex": "u32",
-			"generation": "u64"
 		},
 		"NativeDecodedFrame": {
 			"textureId": "string",
@@ -65,16 +63,6 @@
 	"commands": {
 		"codec_capabilities": { "output": "CodecCapabilities" },
 		"codec_diagnostics": { "output": "json" },
-		"windows_request_frame": {
-			"platform": "windows",
-			"payload": {
-				"mediaId": "string",
-				"timeSecs": "f64",
-				"playing": "boolean",
-				"seekGeneration": "u64"
-			},
-			"output": { "type": "WindowsFrameResponse", "nullable": true }
-		},
 		"media_open": {
 			"payload": {
 				"mediaId": "string",
@@ -122,7 +110,7 @@
 				],
 				"pixels": "Tightly packed RGBA8 at offset 16; exact total length is 16 + width * height * 4. Dimensions are positive and at most 400.",
 				"timestamp": "Finite presentation timestamp in seconds of the picture actually decoded, never the requested time. Signed preroll timestamps are preserved.",
-				"compatibility": "Protocol 4 replaces the protocol 3 eight-byte header. Old headers are rejected; host and plugin must upgrade together."
+				"compatibility": "Protocol major 4 uses the 16-byte header; minor versions and capability flags negotiate additive features without breaking major compatibility."
 			}
 		},
 		"export_begin": {

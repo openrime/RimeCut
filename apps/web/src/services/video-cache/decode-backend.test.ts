@@ -1,9 +1,13 @@
 import { expect, test } from "bun:test";
 import {
 	assignVideoCacheDecodeBackend,
+	clearCodecProviderPluginIds,
 	decodeBackendForCodecProvider,
+	registerCodecProviderPluginId,
+	resolveNativePluginIdForCodecProvider,
 	shouldRebuildPipelines,
 	videoCacheDecodeBackend,
+	videoCacheNativePluginId,
 } from "./decode-backend";
 
 test("maps the WebCodecs provider to the web pipeline", () => {
@@ -44,4 +48,50 @@ test("rebuilds pipelines only when the backend actually changes", () => {
 	expect(shouldRebuildPipelines("native", "web")).toBe(true);
 	// Losing the selection must not leave pipelines on a retired backend.
 	expect(shouldRebuildPipelines("web", null)).toBe(true);
+	// Switching between two distinct native codec plugins rebuilds pipelines,
+	// while re-projecting the same native plugin preserves live producers.
+	expect(
+		shouldRebuildPipelines(
+			"native",
+			"native",
+			"native-codec",
+			"acme-vaapi-native",
+		),
+	).toBe(true);
+	expect(
+		shouldRebuildPipelines(
+			"native",
+			"native",
+			"acme-vaapi-native",
+			"acme-vaapi-native",
+		),
+	).toBe(false);
+});
+
+test("resolves third-party codec provider plugin IDs and tracks native plugin transitions", () => {
+	clearCodecProviderPluginIds();
+	assignVideoCacheDecodeBackend(null);
+	try {
+		registerCodecProviderPluginId("com.acme.vaapi-codec", "acme-vaapi-native");
+		expect(resolveNativePluginIdForCodecProvider("org.rimecut.web-codec")).toBe(
+			null,
+		);
+		expect(
+			resolveNativePluginIdForCodecProvider("org.rimecut.native-windows"),
+		).toBe("native-codec");
+		expect(resolveNativePluginIdForCodecProvider("com.acme.vaapi-codec")).toBe(
+			"acme-vaapi-native",
+		);
+
+		expect(assignVideoCacheDecodeBackend("native", "native-codec")).toBe(true);
+		expect(videoCacheNativePluginId()).toBe("native-codec");
+		expect(assignVideoCacheDecodeBackend("native", "native-codec")).toBe(false);
+		expect(assignVideoCacheDecodeBackend("native", "acme-vaapi-native")).toBe(
+			true,
+		);
+		expect(videoCacheNativePluginId()).toBe("acme-vaapi-native");
+	} finally {
+		clearCodecProviderPluginIds();
+		assignVideoCacheDecodeBackend(null);
+	}
 });

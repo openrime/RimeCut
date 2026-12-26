@@ -3,7 +3,11 @@ import {
 	CODEC_BACKEND_API_VERSION,
 	CodecBackendFailure,
 	CodecBackendRouter,
+	isCompatibleCodecProtocol,
+	NATIVE_CODEC_PROTOCOL_MAJOR,
+	resolveCodecProtocol,
 	type CodecBackendExtension,
+	type CodecBackendId,
 	type CodecCapabilities,
 } from "../codec-backend";
 
@@ -29,16 +33,18 @@ function capabilities(decode = true, encode = true): CodecCapabilities {
 }
 
 function backend(
-	id: "native" | "web",
+	id: CodecBackendId,
 	events: string[],
 	options: {
 		decode?: boolean;
 		encode?: boolean;
 		fail?: boolean;
+		providerId?: string;
 	} = {},
 ): CodecBackendExtension {
 	return {
 		id,
+		providerId: options.providerId ?? id,
 		apiVersion: CODEC_BACKEND_API_VERSION,
 		capabilities: () => capabilities(options.decode, options.encode),
 		activate({ operation, epoch }) {
@@ -206,5 +212,60 @@ describe("CodecBackendRouter", () => {
 		releaseNative?.();
 		expect(await stale).toBe(false);
 		expect(router.getSnapshot().decode.selected).toBe("web");
+	});
+
+	test("registers and routes third-party codec providers by arbitrary vendor id and negotiates major/minor protocol capabilities", async () => {
+		const events: string[] = [];
+		const router = new CodecBackendRouter({ decode: "web", encode: "web" });
+		router.register(
+			backend("web", events, { providerId: "org.rimecut.web-codec" }),
+		);
+		router.register(
+			backend("com.acme.vaapi-codec", events, {
+				providerId: "com.acme.vaapi-codec",
+			}),
+		);
+
+		expect(router.list().map((entry) => entry.id)).toEqual([
+			"web",
+			"com.acme.vaapi-codec",
+		]);
+		expect(router.findByProviderId("com.acme.vaapi-codec")?.id).toBe(
+			"com.acme.vaapi-codec",
+		);
+		expect(await router.selectDecode("com.acme.vaapi-codec")).toBe(true);
+		expect(router.getSnapshot().decode.selected).toBe("com.acme.vaapi-codec");
+		expect(events).toContain("com.acme.vaapi-codec:activate:decode:1");
+
+		const capsWithMinor = {
+			...capabilities(),
+			protocolVersion: NATIVE_CODEC_PROTOCOL_MAJOR,
+			protocol: {
+				major: NATIVE_CODEC_PROTOCOL_MAJOR,
+				minor: 5,
+				capabilities: ["exact-decode", "dmabuf-v1"],
+			},
+		};
+		expect(resolveCodecProtocol(capsWithMinor)).toEqual({
+			major: NATIVE_CODEC_PROTOCOL_MAJOR,
+			minor: 5,
+			capabilities: ["exact-decode", "dmabuf-v1"],
+		});
+		expect(
+			isCompatibleCodecProtocol(capsWithMinor, NATIVE_CODEC_PROTOCOL_MAJOR, [
+				"dmabuf-v1",
+			]),
+		).toBe(true);
+		expect(
+			isCompatibleCodecProtocol(capsWithMinor, NATIVE_CODEC_PROTOCOL_MAJOR, [
+				"missing-cap",
+			]),
+		).toBe(false);
+		expect(
+			isCompatibleCodecProtocol(
+				{ ...capsWithMinor, protocol: { major: 3, minor: 9 } },
+				NATIVE_CODEC_PROTOCOL_MAJOR,
+			),
+		).toBe(false);
 	});
 });

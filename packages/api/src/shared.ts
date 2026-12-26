@@ -4,6 +4,7 @@ export * from "./plugin-manifest";
 export * from "./project-provider";
 export * from "./default-provider-set";
 export * from "./movement";
+export * from "./playback-scheduler";
 export {
 	normalizeProviderDocument,
 	normalizeProviderId,

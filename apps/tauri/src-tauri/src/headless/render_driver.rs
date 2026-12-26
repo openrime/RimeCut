@@ -114,7 +114,7 @@ impl NativeSessionRenderDriver {
 
     async fn session_resources(
         &self,
-        _document: &ProjectDocument,
+        document: &ProjectDocument,
         media_signature: &str,
         media_is_video: HashMap<String, bool>,
         session_id: &str,
@@ -129,11 +129,19 @@ impl NativeSessionRenderDriver {
         }
         let render_state = self.render_state()?;
         let registry = self.native_registry()?;
+        let provider_id = document
+            .providers
+            .get("runtime.media.codec/v1")
+            .map(|selection| selection.provider_id.as_str());
+        let plugin_id = registry
+            .resolve_codec_plugin_id(provider_id)
+            .unwrap_or_else(|| "native-codec".to_owned());
         let resources = Arc::new(SessionResources {
             media_signature: media_signature.to_owned(),
             materializer: NativeResourceMaterializer::new(
                 MediaSourceCatalog::Live(self.host.clone()),
                 registry,
+                plugin_id,
                 render_state,
                 session_id.to_owned(),
                 media_is_video,

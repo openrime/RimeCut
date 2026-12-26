@@ -53,7 +53,7 @@ use super::export_frame::{ExportFrameBridge, PendingFrameTicket};
 use crate::native_plugins::NativePluginRegistry;
 use crate::rendering::state::RenderState;
 
-const NATIVE_CODEC_PLUGIN_ID: &str = "native-codec";
+const DEFAULT_NATIVE_CODEC_PLUGIN_ID: &str = "native-codec";
 const TICKS_PER_SECOND: i64 = 120_000;
 /// Capability a native export would need to mix audio itself. The loaded codec
 /// declares no such decode operation today (see the module comment).
@@ -100,7 +100,11 @@ pub(super) async fn decode_native_export_frame(
     render_state: &RenderState,
     media_id: &str,
     time_secs: f64,
+    plugin_id: Option<&str>,
 ) -> Result<Value, String> {
+    let resolved_plugin_id = registry
+        .resolve_codec_plugin_id(plugin_id)
+        .unwrap_or_else(|| DEFAULT_NATIVE_CODEC_PLUGIN_ID.to_owned());
     let drain = || -> Result<(), String> {
         #[cfg(target_os = "windows")]
         {
@@ -117,7 +121,7 @@ pub(super) async fn decode_native_export_frame(
         || async {
             let result = registry
                 .invoke(
-                    NATIVE_CODEC_PLUGIN_ID,
+                    &resolved_plugin_id,
                     "media_decode_frame",
                     json!({
                         "mediaId": media_id,
@@ -266,12 +270,12 @@ pub(super) fn factory(
     native_provider_id: &'static str,
 ) -> rimecut_headless::ExportJobDriverFactory {
     Arc::new(move |request, plan, snapshot| {
-        let strict_native = request
+        let requested_backend = request
             .encoder_config
             .as_ref()
             .and_then(|config| config.get("backend"))
-            .and_then(Value::as_str)
-            == Some("native");
+            .and_then(Value::as_str);
+        let strict_native = requested_backend.is_some_and(|backend| backend != "web");
         let enforce_backend_policy = |error: EngineError| -> EngineError {
             enforce_strict_native_policy(error, strict_native)
         };
@@ -294,13 +298,16 @@ pub(super) fn factory(
         let sources = host.capture_session_sources(&request.session_id);
         let registry = host.registry().ok_or_else(|| {
             enforce_backend_policy(provider_unavailable(
-                "native export requires the loaded native-codec plugin registry",
+                "native export requires the loaded native codec plugin registry",
                 "runtime.media.codec/v1",
-                Some(native_provider_id),
+                Some(&config.provider_id),
             ))
         })?;
+        let plugin_id = registry
+            .resolve_codec_plugin_id(Some(&config.provider_id))
+            .unwrap_or_else(|| DEFAULT_NATIVE_CODEC_PLUGIN_ID.to_owned());
         if config.include_audio {
-            if let Some(static_caps) = registry.static_capabilities(NATIVE_CODEC_PLUGIN_ID) {
+            if let Some(static_caps) = registry.static_capabilities(&plugin_id) {
                 let encode = static_caps.get("encode");
                 // Only reject static `audioMux: false` when the static descriptor
                 // already advertises encode as available (e.g. Android). Platforms
@@ -319,7 +326,7 @@ pub(super) fn factory(
                     return Err(enforce_backend_policy(provider_unavailable(
                         "native codec does not support audio muxing",
                         "runtime.media.codec/v1",
-                        Some(native_provider_id),
+                        Some(&config.provider_id),
                     )));
                 }
             }
@@ -328,20 +335,21 @@ pub(super) fn factory(
             enforce_backend_policy(provider_unavailable(
                 "native export requires the shell RenderState to be attached",
                 "runtime.gpu.device/v1",
-                Some(native_provider_id),
+                Some(&config.provider_id),
             ))
         })?;
         if render_state.gpu.lock().is_none() {
             return Err(enforce_backend_policy(provider_unavailable(
                 "native export GPU has not been initialized",
                 "runtime.gpu.device/v1",
-                Some(native_provider_id),
+                Some(&config.provider_id),
             )));
         }
         let io = Arc::new(NativeExportIo::new(
             config.clone(),
             sources,
             registry,
+            plugin_id,
             render_state,
             host.audio_bridge(),
             host.frame_bridge(),
@@ -500,33 +508,44 @@ pub(super) fn resolve_native_export_config_with_options(
         )
         .with_detail("preserveSessionProviders", true));
     }
-    if requested_backend != Some("native") {
-        let codec_provider =
-            selected_provider(&document, "runtime.media.codec/v1").ok_or_else(|| {
-                provider_unavailable(
-                    "export codec provider is not selected",
+    let resolved_provider_id = match requested_backend {
+        Some("native") => selected_provider(&document, "runtime.media.codec/v1")
+            .filter(|id| *id != super::providers::WEB_CODEC_PROVIDER_ID)
+            .unwrap_or(native_provider_id),
+        Some(explicit_provider) => explicit_provider,
+        None => {
+            let codec_provider =
+                selected_provider(&document, "runtime.media.codec/v1").ok_or_else(|| {
+                    provider_unavailable(
+                        "export codec provider is not selected",
+                        "runtime.media.codec/v1",
+                        None,
+                    )
+                })?;
+            let gpu_provider =
+                selected_provider(&document, "runtime.gpu.device/v1").ok_or_else(|| {
+                    provider_unavailable(
+                        "export GPU provider is not selected",
+                        "runtime.gpu.device/v1",
+                        None,
+                    )
+                })?;
+            if codec_provider == super::providers::WEB_CODEC_PROVIDER_ID
+                || gpu_provider == super::providers::WEB_GPU_PROVIDER_ID
+                || codec_provider != gpu_provider
+            {
+                return Err(provider_unavailable(
+                    "the selected codec/GPU provider pair is not a native runtime; the native driver cannot encode this request",
                     "runtime.media.codec/v1",
-                    None,
+                    Some(native_provider_id),
                 )
-            })?;
-        let gpu_provider =
-            selected_provider(&document, "runtime.gpu.device/v1").ok_or_else(|| {
-                provider_unavailable(
-                    "export GPU provider is not selected",
-                    "runtime.gpu.device/v1",
-                    None,
-                )
-            })?;
-        if codec_provider != native_provider_id || gpu_provider != native_provider_id {
-            return Err(provider_unavailable(
-                "the selected codec/GPU provider pair is not the native runtime; the native driver cannot encode this request",
-                "runtime.media.codec/v1",
-                Some(native_provider_id),
-            )
-            .with_detail("codecProvider", codec_provider)
-            .with_detail("gpuProvider", gpu_provider));
+                .with_detail("codecProvider", codec_provider)
+                .with_detail("gpuProvider", gpu_provider));
+            }
+            codec_provider
         }
     }
+    .to_owned();
     let render_width = document
         .render_settings
         .as_ref()
@@ -780,13 +799,13 @@ pub(super) fn resolve_native_export_config_with_options(
     Ok(NativeExportConfig {
         request: request.clone(),
         plan: plan.clone(),
-        provider_id: native_provider_id.to_owned(),
+        provider_id: resolved_provider_id,
         scene_payload: scene.payload.clone(),
         background,
         media,
         media_is_video,
         panoramic_media_ids,
-        strict_native_backend: requested_backend == Some("native"),
+        strict_native_backend: requested_backend.is_some_and(|backend| backend != "web"),
         uses_host_frame_preparation,
         width,
         height,
@@ -1097,7 +1116,10 @@ pub(super) struct MaterializeReport {
 
 #[derive(Clone)]
 pub(super) enum NativeCodecClient {
-    Registry(Arc<NativePluginRegistry>),
+    Registry {
+        registry: Arc<NativePluginRegistry>,
+        plugin_id: String,
+    },
     #[cfg(test)]
     Test(Arc<dyn Fn(&str, Value) -> Result<Value, String> + Send + Sync>),
 }
@@ -1105,11 +1127,10 @@ pub(super) enum NativeCodecClient {
 impl NativeCodecClient {
     async fn invoke(&self, command: &str, payload: Value) -> Result<Value, String> {
         match self {
-            Self::Registry(registry) => {
-                registry
-                    .invoke(NATIVE_CODEC_PLUGIN_ID, command, payload)
-                    .await
-            }
+            Self::Registry {
+                registry,
+                plugin_id,
+            } => registry.invoke(plugin_id, command, payload).await,
             #[cfg(test)]
             Self::Test(handler) => handler(command, payload),
         }
@@ -1121,9 +1142,12 @@ impl NativeCodecClient {
         timestamp_secs: f64,
     ) -> Result<(), String> {
         match self {
-            Self::Registry(registry) => {
+            Self::Registry {
+                registry,
+                plugin_id,
+            } => {
                 registry
-                    .invoke_export_feed_frame(NATIVE_CODEC_PLUGIN_ID, frame, timestamp_secs)
+                    .invoke_export_feed_frame(plugin_id, frame, timestamp_secs)
                     .await
             }
             #[cfg(test)]
@@ -1140,10 +1164,13 @@ impl NativeCodecClient {
 
     async fn invoke_binary(&self, command: &str, payload: &[u8]) -> Result<Vec<u8>, String> {
         match self {
-            Self::Registry(registry) => {
+            Self::Registry {
+                registry,
+                plugin_id,
+            } => {
                 registry
                     .invoke_binary(
-                        NATIVE_CODEC_PLUGIN_ID,
+                        plugin_id,
                         command,
                         rimecut_plugin_api::NATIVE_BINARY_PAYLOAD_ABI_VERSION,
                         payload,
@@ -1205,6 +1232,7 @@ impl NativeResourceMaterializer {
     pub(super) fn new(
         sources: MediaSourceCatalog,
         registry: Arc<NativePluginRegistry>,
+        plugin_id: String,
         render_state: RenderState,
         session_id: impl Into<String>,
         media_is_video: HashMap<String, bool>,
@@ -1213,7 +1241,10 @@ impl NativeResourceMaterializer {
     ) -> Self {
         Self::with_codec(
             sources,
-            NativeCodecClient::Registry(registry),
+            NativeCodecClient::Registry {
+                registry,
+                plugin_id,
+            },
             render_state,
             session_id,
             media_is_video,
@@ -1982,6 +2013,7 @@ impl NativeExportIo {
         config: Arc<NativeExportConfig>,
         sources: HashMap<String, MediaSourceDescriptor>,
         registry: Arc<NativePluginRegistry>,
+        plugin_id: String,
         render_state: RenderState,
         audio_bridge: Arc<ExportAudioBridge>,
         frame_bridge: Arc<ExportFrameBridge>,
@@ -1989,7 +2021,10 @@ impl NativeExportIo {
         Self::with_codec_and_bridges(
             config,
             sources,
-            NativeCodecClient::Registry(registry),
+            NativeCodecClient::Registry {
+                registry,
+                plugin_id,
+            },
             render_state,
             Some(audio_bridge),
             Some(frame_bridge),
@@ -4860,10 +4895,40 @@ mod tests {
     async fn windows_planar_publications_drain_across_multi_video_frames_nested_scenes_and_session_render(
     ) -> Result<(), String> {
         use gpu::{wgpu, GpuContext};
-        use rimecut_plugin_api::D3d12PlanarTextureLease;
+        use rimecut_plugin_api::{
+            ExternalTextureImportV1, EXTERNAL_COLOR_SPACE_BT709_LIMITED,
+            EXTERNAL_PIXEL_FORMAT_NV12, EXTERNAL_TEXTURE_HANDLE_D3D12_RESOURCE,
+            EXTERNAL_TEXTURE_IMPORT_ABI_VERSION,
+        };
+        use std::ffi::c_void;
         use std::sync::atomic::AtomicU64;
         use windows::core::Interface;
-        use windows::Win32::Graphics::Direct3D12::{ID3D12Fence, D3D12_FENCE_FLAG_NONE};
+        use windows::Win32::Graphics::Direct3D12::{
+            ID3D12CommandQueue, ID3D12Fence, D3D12_FENCE_FLAG_NONE,
+        };
+
+        struct DrainTestRelease {
+            submitted: ID3D12Fence,
+            consumer: ID3D12Fence,
+            value: u64,
+        }
+
+        unsafe extern "C" fn drain_test_release_cb(
+            ctx: *mut c_void,
+            host_queue: *mut c_void,
+            _status: u32,
+        ) {
+            // SAFETY: allocated with `Box::into_raw` on enqueue.
+            let state = unsafe { Box::from_raw(ctx.cast::<DrainTestRelease>()) };
+            unsafe {
+                if !host_queue.is_null() {
+                    if let Some(queue) = ID3D12CommandQueue::from_raw_borrowed(&host_queue) {
+                        let _ = queue.Signal(&state.consumer, state.value);
+                    }
+                }
+                let _ = state.submitted.Signal(state.value);
+            }
+        }
 
         let Ok(context) = pollster::block_on(async {
             let instance = GpuContext::create_instance().await;
@@ -4952,16 +5017,27 @@ mod tests {
                 let id = payload["mediaId"].as_str().unwrap_or_default();
                 let tex_id = format!("video:{id}:frame:0");
                 let generation = gen_for_codec.fetch_add(1, Ordering::Relaxed);
-                state_for_codec.windows_publications.enqueue_planar(
+                let release_ctx = Box::into_raw(Box::new(DrainTestRelease {
+                    submitted: submitted_for_codec.clone(),
+                    consumer: consumer_for_codec.clone(),
+                    value: generation,
+                }));
+                state_for_codec.windows_publications.enqueue_external(
                     tex_id.clone(),
-                    D3d12PlanarTextureLease {
-                        resource: resource_for_codec.as_raw() as usize as u64,
-                        submitted_fence: submitted_for_codec.as_raw() as usize as u64,
-                        consumer_fence: consumer_for_codec.as_raw() as usize as u64,
-                        fence_value: generation,
+                    ExternalTextureImportV1 {
+                        abi_version: EXTERNAL_TEXTURE_IMPORT_ABI_VERSION,
+                        handle_kind: EXTERNAL_TEXTURE_HANDLE_D3D12_RESOURCE,
+                        pixel_format: EXTERNAL_PIXEL_FORMAT_NV12,
+                        color_space: EXTERNAL_COLOR_SPACE_BT709_LIMITED,
                         generation,
+                        primary_handle: resource_for_codec.as_raw() as usize as u64,
+                        secondary_handle: 0,
                         array_layer: 0,
-                        reserved: 0,
+                        flags: 0,
+                        optional_gpu_wait_fence: 0,
+                        gpu_wait_fence_value: 0,
+                        release_ctx: release_ctx.cast::<c_void>(),
+                        release_fn: Some(drain_test_release_cb),
                     },
                     64,
                     64,
@@ -5089,16 +5165,27 @@ mod tests {
         // enqueued planar publication before calling render_frame_to_texture.
         let direct_tex_id = "video:render:session:direct@vid-0:frame:0";
         let direct_gen = next_gen.fetch_add(1, Ordering::Relaxed);
-        render_state.windows_publications.enqueue_planar(
+        let direct_ctx = Box::into_raw(Box::new(DrainTestRelease {
+            submitted: submitted.clone(),
+            consumer: consumer.clone(),
+            value: direct_gen,
+        }));
+        render_state.windows_publications.enqueue_external(
             direct_tex_id.into(),
-            D3d12PlanarTextureLease {
-                resource: resource.as_raw() as usize as u64,
-                submitted_fence: submitted.as_raw() as usize as u64,
-                consumer_fence: consumer.as_raw() as usize as u64,
-                fence_value: direct_gen,
+            ExternalTextureImportV1 {
+                abi_version: EXTERNAL_TEXTURE_IMPORT_ABI_VERSION,
+                handle_kind: EXTERNAL_TEXTURE_HANDLE_D3D12_RESOURCE,
+                pixel_format: EXTERNAL_PIXEL_FORMAT_NV12,
+                color_space: EXTERNAL_COLOR_SPACE_BT709_LIMITED,
                 generation: direct_gen,
+                primary_handle: resource.as_raw() as usize as u64,
+                secondary_handle: 0,
                 array_layer: 0,
-                reserved: 0,
+                flags: 0,
+                optional_gpu_wait_fence: 0,
+                gpu_wait_fence_value: 0,
+                release_ctx: direct_ctx.cast::<c_void>(),
+                release_fn: Some(drain_test_release_cb),
             },
             64,
             64,

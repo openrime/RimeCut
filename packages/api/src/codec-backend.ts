@@ -1,5 +1,6 @@
 import type {
 	CompositorService,
+	DecodedFrame,
 	MediaPipelineService,
 	MediaSource,
 	TexturePipelineService,
@@ -7,12 +8,57 @@ import type {
 import type { RimeCutPlatform } from "./plugin-manifest";
 
 export const CODEC_BACKEND_API_VERSION = 1;
+export const NATIVE_CODEC_PROTOCOL_MAJOR = 4;
 
-export type CodecBackendPreference = "native" | "web";
+export type CodecBackendId = "native" | "web" | (string & {});
+export type CodecBackendPreference = CodecBackendId;
+export type CodecExecutionBinding = "web" | "native";
 export type CodecBackendOperation = "decode" | "encode";
 export type CodecName = "h264" | "hevc";
 export type DecodeCodecName = CodecName | "prores";
 export type NativeGpuInterop = "metal" | "d3d11" | "ahardwarebuffer" | "none";
+
+export interface CodecProtocolDescriptor {
+	readonly major: number;
+	readonly minor: number;
+	readonly capabilities?: readonly string[];
+}
+
+export function resolveCodecProtocol(
+	capabilities: Pick<CodecCapabilities, "protocolVersion"> & {
+		readonly protocol?: CodecProtocolDescriptor;
+	},
+): {
+	readonly major: number;
+	readonly minor: number;
+	readonly capabilities: readonly string[];
+} {
+	const major = capabilities.protocol?.major ?? capabilities.protocolVersion;
+	const minor = capabilities.protocol?.minor ?? 0;
+	const features = capabilities.protocol?.capabilities ?? [];
+	return { major, minor, capabilities: features };
+}
+
+export function isCompatibleCodecProtocol(
+	capabilities: Pick<CodecCapabilities, "protocolVersion"> & {
+		readonly protocol?: CodecProtocolDescriptor;
+	},
+	expectedMajor = NATIVE_CODEC_PROTOCOL_MAJOR,
+	requiredCapabilities: readonly string[] = [],
+): boolean {
+	const resolved = resolveCodecProtocol(capabilities);
+	if (
+		!Number.isInteger(resolved.major) ||
+		resolved.major !== expectedMajor ||
+		!Number.isInteger(resolved.minor) ||
+		resolved.minor < 0
+	) {
+		return false;
+	}
+	if (requiredCapabilities.length === 0) return true;
+	const declared = new Set(resolved.capabilities);
+	return requiredCapabilities.every((capability) => declared.has(capability));
+}
 
 export interface CodecDimensions {
 	readonly width: number;
@@ -75,7 +121,8 @@ export interface CodecTerminalError {
 }
 
 export interface CodecCapabilities {
-	readonly protocolVersion: 4;
+	readonly protocolVersion: number;
+	readonly protocol?: CodecProtocolDescriptor;
 	readonly platform: RimeCutPlatform;
 	readonly decode: {
 		readonly available: boolean;
@@ -96,10 +143,175 @@ export interface CodecCapabilities {
 	};
 }
 
+export type CodecFrameAcquireMode =
+	| "playback-non-blocking"
+	| "scrub-latest"
+	| "exact-blocking"
+	| "sequential-export";
+
+export type CodecTrackLayout = "single" | "dual-stereo";
+
+export interface CodecSessionFrameLease {
+	readonly primary: DecodedFrame;
+	readonly secondary?: DecodedFrame | null;
+	readonly actualPtsUs: number;
+	readonly durationUs?: number | null;
+	release?(): void | Promise<void>;
+}
+
+/**
+ * Backend-neutral semantic codec session primitives.
+ * Prefetch depth, slot rings, dual-track pairing, and GOP stepping remain
+ * private to each provider implementation.
+ */
+export interface CodecSession {
+	openOccurrence(input: {
+		readonly sessionId: string;
+		readonly occurrenceId: string;
+		readonly mediaId: string;
+		readonly source: MediaSource;
+		readonly trackLayout?: CodecTrackLayout;
+	}): Promise<void>;
+	hintPlaybackWindow(input: {
+		readonly occurrenceId: string;
+		readonly playheadPtsUs: number;
+		readonly rate: number;
+		readonly playing: boolean;
+	}): void | Promise<void>;
+	acquireFrame(input: {
+		readonly occurrenceId: string;
+		readonly targetPtsUs: number;
+		readonly mode: CodecFrameAcquireMode;
+	}): Promise<CodecSessionFrameLease | null>;
+	drainAndClose(target: {
+		readonly sessionId?: string;
+		readonly occurrenceId?: string;
+	}): Promise<void>;
+}
+
+export interface CodecVideoCacheTimelineItem {
+	readonly mediaId: string;
+	readonly source: MediaSource;
+	readonly instanceKey?: string;
+}
+
+export interface CodecVideoCacheSource {
+	getTimelineVideos(): CodecVideoCacheTimelineItem[];
+	subscribe(listener: () => void): () => void;
+}
+
+export interface CodecPreviewClock {
+	readonly heldSeconds: number;
+	readonly readySeconds: number;
+	readonly sourceEnded: boolean;
+}
+
+export type CodecRenderableFrame =
+	| DecodedFrame
+	| {
+			readonly kind: "placeholder";
+			readonly source: CanvasImageSource;
+			readonly width: number;
+			readonly height: number;
+			readonly timestamp: number;
+	  };
+
+export interface CodecFrameRequest {
+	readonly mediaId: string;
+	readonly source: MediaSource;
+	readonly time: number;
+	readonly playbackRate?: number;
+	readonly instanceKey?: string;
+	readonly analysisLuma?: boolean;
+}
+
+/** Provider-owned runtime preview/scrub/exact video cache service. */
+export interface CodecVideoCacheService {
+	attach(source: CodecVideoCacheSource): void;
+	clearAll(): void;
+	clearVideo(input: { mediaId: string }): void;
+	cancelPendingSeeks(): void;
+	setPlaybackActive(active: boolean): void;
+	setScrubbing(scrubbing: boolean): void;
+	setCanvas2dPreviewActive?(active: boolean): void;
+	beginScrubbing?(): () => void;
+	subscribe(listener: () => void): () => void;
+	releaseSourceOwner(owner: string): void | Promise<void>;
+	setDecodeBackendEpoch?(epoch: number): void;
+	releaseAll?(options?: { suspend?: boolean }): Promise<void>;
+	resumeSessions?(): void;
+	isSuspended?(): boolean;
+	hasPendingSeek(): boolean;
+	getFrameAt(request: CodecFrameRequest): Promise<CodecRenderableFrame | null>;
+	getNextNativePreviewPair?(
+		mediaId: string,
+		instanceKey: string,
+		frontPtsUs: number,
+		orderedPlayback?: AbortSignal,
+	): Promise<{ front: DecodedFrame; rear: DecodedFrame } | undefined>;
+	getExactFrameAt(
+		request: CodecFrameRequest & { readonly videoTrack?: 0 | 1 },
+	): Promise<DecodedFrame | null>;
+	getCurrentFrame(mediaId: string, instanceKey?: string): DecodedFrame | null;
+	getDualFrameAtSync(input: {
+		mediaId: string;
+		time: number;
+		instanceKey?: string;
+	}): DecodedFrame | null;
+	hasSecondaryTrack(mediaId: string, instanceKey?: string): boolean;
+	getHeldFrameSourceSeconds?(
+		mediaId: string,
+		instanceKey?: string,
+	): number | null;
+	isPipelineEos?(mediaId: string, instanceKey?: string): boolean;
+	getNativePreviewClock?(
+		mediaId: string,
+		instanceKey?: string,
+	): CodecPreviewClock | null;
+	warmUp?(input: {
+		mediaId: string;
+		source: MediaSource;
+		time?: number;
+		instanceKey?: string;
+		analysisLuma?: boolean;
+	}): Promise<boolean>;
+	retainOnly?(
+		targets: readonly { mediaId: string; instanceKey?: string }[],
+	): void;
+	getStats?(): unknown;
+	getSeekDurationStats?(): unknown;
+	resetSeekDurationStats?(): void;
+}
+
+export interface CodecExportVideoCacheRequest extends CodecFrameRequest {
+	readonly exact?: boolean;
+	readonly videoTrack?: 0 | 1;
+}
+
+/** Job-scoped export frame decode session supplied by an active codec provider. */
+export interface CodecExportVideoCacheSession {
+	getFrameAt(
+		request: CodecExportVideoCacheRequest,
+	): Promise<CodecRenderableFrame | null>;
+	getExactFrameAt(
+		request: CodecExportVideoCacheRequest,
+	): Promise<CodecRenderableFrame | null>;
+	hasSecondaryTrack(mediaId: string, instanceKey?: string): boolean;
+	releaseSourceOwner(owner: string): void | Promise<void>;
+	beginFrame?(): void;
+	retireUnusedAfterFrame?(): Promise<void>;
+	dispose(): Promise<void>;
+}
+
 export interface CodecBackendServices {
 	readonly media: MediaPipelineService;
 	readonly texture: TexturePipelineService;
 	readonly compositor: CompositorService;
+	readonly videoCache?: CodecVideoCacheService;
+	readonly session?: CodecSession;
+	createExportVideoCache?(context: {
+		readonly jobId: string;
+	}): CodecExportVideoCacheSession;
 }
 
 export interface CodecBackendActivationContext {
@@ -108,7 +320,12 @@ export interface CodecBackendActivationContext {
 }
 
 export interface CodecBackendExtension {
-	readonly id: CodecBackendPreference;
+	readonly id: CodecBackendId;
+	readonly providerId?: string;
+	readonly gpuProviderId?: string;
+	readonly nativePluginId?: string;
+	readonly binding?: CodecExecutionBinding;
+	readonly label?: string;
 	readonly apiVersion: number;
 	readonly services?: CodecBackendServices;
 	capabilities(): CodecCapabilities | Promise<CodecCapabilities>;
@@ -124,7 +341,7 @@ export interface CodecBackendExtension {
 export interface CodecSessionLease {
 	readonly id: string;
 	readonly operation: CodecBackendOperation;
-	readonly backendId: CodecBackendPreference;
+	readonly backendId: CodecBackendId;
 	readonly epoch: number;
 	readonly generation: number;
 	close(): void | Promise<void>;
@@ -185,10 +402,7 @@ export class CodecBackendFailure extends Error {
 }
 
 export class CodecBackendRouter {
-	private readonly backends = new Map<
-		CodecBackendPreference,
-		CodecBackendExtension
-	>();
+	private readonly backends = new Map<CodecBackendId, CodecBackendExtension>();
 	private readonly listeners = new Set<() => void>();
 	private epoch = 0;
 	private states: Record<CodecBackendOperation, CodecSelectionState>;
@@ -215,7 +429,7 @@ export class CodecBackendRouter {
 		return true;
 	}
 
-	async unregister(id: CodecBackendPreference): Promise<boolean> {
+	async unregister(id: CodecBackendId): Promise<boolean> {
 		const backend = this.backends.get(id);
 		if (!backend) return false;
 		for (const operation of ["decode", "encode"] as const) {
@@ -243,8 +457,21 @@ export class CodecBackendRouter {
 		return true;
 	}
 
-	get(id: CodecBackendPreference): CodecBackendExtension | undefined {
+	get(id: CodecBackendId): CodecBackendExtension | undefined {
 		return this.backends.get(id);
+	}
+
+	list(): readonly CodecBackendExtension[] {
+		return [...this.backends.values()];
+	}
+
+	findByProviderId(providerId: string): CodecBackendExtension | undefined {
+		for (const backend of this.backends.values()) {
+			if (backend.providerId === providerId || backend.id === providerId) {
+				return backend;
+			}
+		}
+		return undefined;
 	}
 
 	getSelected(
@@ -347,9 +574,6 @@ export class CodecBackendRouter {
 		preference: CodecBackendPreference,
 	): Promise<boolean> {
 		const current = this.states[operation];
-		// Re-selecting the active backend must not tear its sessions down and
-		// rebuild them: the settings control reports the selection, and a
-		// rebuild here released decoder and GPU resources for no change.
 		if (current.selected === preference && current.terminalError === null) {
 			return true;
 		}
