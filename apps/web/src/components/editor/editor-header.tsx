@@ -96,9 +96,21 @@ function ProjectDropdown() {
 	);
 	const [relinkMediaId, setRelinkMediaId] = useState<string | null>(null);
 	const assets = useEditor((e) => e.media.getAssets());
-	const missingMedia = (
-		activeProject.headlessDocumentBundle?.document.media ?? []
-	).filter((media) => !assets.some((asset) => asset.id === media.mediaId));
+	const offlineAssets = useEditor((e) => e.media.getOfflineAssets());
+	const canonicalMedia = activeProject.headlessDocumentBundle?.document.media;
+	const missingMedia = canonicalMedia
+		? canonicalMedia.filter(
+				(media) => !assets.some((asset) => asset.id === media.mediaId),
+			)
+		: offlineAssets.map((asset) => ({
+				mediaId: asset.id,
+				descriptorVersion: 1,
+				metadata: {
+					name: asset.name,
+					type: asset.type,
+					size: asset.size,
+				},
+			}));
 	const [hasCheckedImportedProject, setHasCheckedImportedProject] =
 		useState(false);
 	const isMediaLoading = useEditor((e) => e.media.isLoadingMedia());
@@ -265,6 +277,18 @@ function ProjectDropdown() {
 					>
 						{t("project_file.export_button")}
 					</DropdownMenuItem>
+					{missingMedia.length > 0 && (
+						<DropdownMenuItem
+							data-testid="project-relink-menu-item"
+							onClick={() => {
+								setRelinkFiles([]);
+								setRelinkMappings({});
+								dialogs.open("project-relink");
+							}}
+						>
+							{t("project_file.relink")}
+						</DropdownMenuItem>
+					)}
 					<DropdownMenuItem onClick={() => desktopUpdater.setAboutOpen(true)}>
 						{t("updater.about")}
 					</DropdownMenuItem>

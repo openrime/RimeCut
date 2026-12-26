@@ -5,6 +5,7 @@ export interface MediaInputSourceAdapter {
 	create(source: MediaSource): Source;
 	readBlob(source: MediaSource): Promise<Blob>;
 	createDisplayUrl(source: MediaSource): string;
+	isSourceAvailable?(source: MediaSource): Promise<boolean>;
 	prepareWorkerSource?(path: string): Promise<string>;
 	prepareTelemetry?(source: MediaSource, requiredBrand?: string): Promise<void>;
 	prepareNativeSource?(

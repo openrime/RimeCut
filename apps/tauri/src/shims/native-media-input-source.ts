@@ -28,6 +28,7 @@ export interface MediaInputSourceAdapter {
 	create(source: MediaSource): Source;
 	readBlob(source: MediaSource): Promise<Blob>;
 	createDisplayUrl(source: MediaSource): string;
+	isSourceAvailable?(source: MediaSource): Promise<boolean>;
 	prepareWorkerSource?(path: string): Promise<string>;
 	prepareTelemetry?(source: MediaSource, requiredBrand?: string): Promise<void>;
 	prepareNativeSource?(
@@ -112,6 +113,34 @@ export const mediaInputSourceAdapter: MediaInputSourceAdapter = {
 				return source.uri;
 			default:
 				return assertNever(source);
+		}
+	},
+	async isSourceAvailable(source) {
+		try {
+			switch (source.kind) {
+				case "file":
+					return true;
+				case "native-path":
+				case "app-container-path": {
+					if (isPreparedAssetUrl(source.path)) {
+						const head = await fetch(source.path, { method: "HEAD" });
+						return head.ok;
+					}
+					await invokeCommand<number>("media_source_size", {
+						path: source.path,
+					});
+					return true;
+				}
+				case "content-uri":
+					await invokeCommand<number>("android_media_source_size", {
+						uri: source.uri,
+					});
+					return true;
+				default:
+					return assertNever(source);
+			}
+		} catch {
+			return false;
 		}
 	},
 	async prepareWorkerSource(path) {

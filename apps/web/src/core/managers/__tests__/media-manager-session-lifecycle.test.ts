@@ -9,6 +9,7 @@ import { MediaManager } from "../media-manager";
 import { CommandManager } from "../commands";
 import { createHeadlessProjectAdapter } from "../headless-project-adapter";
 import { storageService } from "@/services/storage/service";
+import { mediaInputSourceAdapter } from "@/lib/media/input-source";
 import { markSourceValidated } from "@/lib/media/media-admission";
 import type {
 	ProjectDocument,
@@ -1076,6 +1077,80 @@ test("relink retains its reservation across generations until old storage compen
 		expect(f.manager.getAssets()).toHaveLength(1);
 	} finally {
 		gate.resolve();
+		await f.dispose();
+	}
+});
+
+test("relink reconnects an offline external asset before a headless bundle checkpoint is saved", async () => {
+	const f = await fixture();
+	const originalIsAvailable = Object.getOwnPropertyDescriptor(
+		mediaInputSourceAdapter,
+		"isSourceAvailable",
+	);
+	const createDisplayUrl = spyOn(
+		mediaInputSourceAdapter,
+		"createDisplayUrl",
+	).mockReturnValue("asset://D:/media/missing.mp4");
+	Object.defineProperty(mediaInputSourceAdapter, "isSourceAvailable", {
+		configurable: true,
+		value: async (source: MediaAsset["source"]) => source.kind === "file",
+	});
+	const originalWarn = console.warn;
+	console.warn = () => {};
+	try {
+		const legacyProject = {
+			metadata: { id: "project" },
+			headlessDocumentBundle: undefined,
+		};
+		Object.assign(f.editor.project, {
+			getActive: () => legacyProject,
+			getActiveOrNull: () => legacyProject,
+		});
+		f.stored.set("legacy-offline", {
+			id: "legacy-offline",
+			name: "missing.mp4",
+			type: "video",
+			size: 512,
+			lastModified: 1000,
+			width: 1920,
+			height: 1080,
+			duration: 5,
+			fps: 30,
+			source: { kind: "app-container-path", path: "D:/media/missing.mp4" },
+		});
+
+		await f.manager.loadProjectMedia({ projectId: "project" });
+		expect(f.manager.getAssets()).toEqual([]);
+		expect(f.manager.getOfflineAssets().map((item) => item.id)).toEqual([
+			"legacy-offline",
+		]);
+
+		f.manager.attachHeadlessSession(f.adapter);
+		f.adapter.openMedia = async () => undefined;
+		f.adapter.closeMedia = async () => undefined;
+
+		const replacement = asset("legacy-offline");
+		if (replacement.source.kind !== "file") throw new Error("test source");
+		await f.manager.relinkProjectMedia(
+			"legacy-offline",
+			replacement.source.file,
+		);
+		expect(f.manager.getOfflineAssets()).toEqual([]);
+		expect(f.manager.getAssets().map((item) => item.id)).toEqual([
+			"legacy-offline",
+		]);
+	} finally {
+		console.warn = originalWarn;
+		createDisplayUrl.mockRestore();
+		if (originalIsAvailable) {
+			Object.defineProperty(
+				mediaInputSourceAdapter,
+				"isSourceAvailable",
+				originalIsAvailable,
+			);
+		} else {
+			delete mediaInputSourceAdapter.isSourceAvailable;
+		}
 		await f.dispose();
 	}
 });

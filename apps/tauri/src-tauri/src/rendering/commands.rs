@@ -220,9 +220,12 @@ pub fn media_source_size(app: tauri::AppHandle, path: String) -> Result<u64, Str
     app.fs_scope()
         .allow_file(&path)
         .map_err(|error| error.to_string())?;
-    std::fs::metadata(&path)
-        .map(|metadata| metadata.len())
-        .map_err(|error| format!("stat media source: {error}"))
+    let metadata =
+        std::fs::metadata(&path).map_err(|error| format!("stat media source: {error}"))?;
+    if !metadata.is_file() {
+        return Err("stat media source: path is not a regular file".to_owned());
+    }
+    Ok(metadata.len())
 }
 
 #[tauri::command]
