@@ -1,7 +1,11 @@
 import * as ApiRuntime from "@rimecut/api";
+import * as ApiPluginRuntime from "@rimecut/api/plugin";
+import * as ApiSharedRuntime from "@rimecut/api/shared";
 
 export const API_RUNTIME_MODULES = {
 	"@rimecut/api": ApiRuntime,
+	"@rimecut/api/plugin": ApiPluginRuntime,
+	"@rimecut/api/shared": ApiSharedRuntime,
 	"@rimecut/api/react": ApiRuntime,
 };
 

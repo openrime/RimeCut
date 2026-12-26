@@ -106,7 +106,10 @@ const dispatch = async (
 			const providerHost = createWorkerProviderHost(
 				[
 					...createWorkerTrackingProviderFactories(),
-					...createRuntimeProviderFactories(data.platform ?? "web"),
+					...createRuntimeProviderFactories(
+						data.platform ?? "web",
+						data.capabilities,
+					),
 				],
 				data.platform ?? "web",
 			);

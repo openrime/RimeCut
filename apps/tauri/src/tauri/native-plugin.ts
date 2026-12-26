@@ -43,18 +43,19 @@ export interface NativePluginCommandMap {
 	tracking: TrackingCommandMap;
 }
 
-export type NativePluginId = keyof NativePluginCommandMap;
+export type KnownNativePluginId = keyof NativePluginCommandMap;
+export type NativePluginId = KnownNativePluginId | (string & {});
 
-export type NativePluginCommand<PluginId extends NativePluginId> =
+export type NativePluginCommand<PluginId extends KnownNativePluginId> =
 	keyof NativePluginCommandMap[PluginId] & string;
 
 type NativeCommandDefinition<
-	PluginId extends NativePluginId,
+	PluginId extends KnownNativePluginId,
 	Command extends NativePluginCommand<PluginId>,
 > = NativePluginCommandMap[PluginId][Command];
 
 type NativeCommandArgs<
-	PluginId extends NativePluginId,
+	PluginId extends KnownNativePluginId,
 	Command extends NativePluginCommand<PluginId>,
 > =
 	NativeCommandDefinition<PluginId, Command> extends {
@@ -64,7 +65,7 @@ type NativeCommandArgs<
 		: [];
 
 type NativeCommandOutput<
-	PluginId extends NativePluginId,
+	PluginId extends KnownNativePluginId,
 	Command extends NativePluginCommand<PluginId>,
 > =
 	NativeCommandDefinition<PluginId, Command> extends {
@@ -87,16 +88,26 @@ export function getNativePluginStatus(
 }
 
 export function invokeNative<
-	const PluginId extends NativePluginId,
+	const PluginId extends KnownNativePluginId,
 	const Command extends NativePluginCommand<PluginId>,
 >(
 	pluginId: PluginId,
 	command: Command,
 	...args: NativeCommandArgs<PluginId, Command>
-): Promise<NativeCommandOutput<PluginId, Command>> {
-	let payload = args[0] ?? {};
+): Promise<NativeCommandOutput<PluginId, Command>>;
+export function invokeNative<Output = unknown>(
+	pluginId: string,
+	command: string,
+	payload?: Readonly<Record<string, unknown>>,
+): Promise<Output>;
+export function invokeNative(
+	pluginId: string,
+	command: string,
+	...args: readonly [Readonly<Record<string, unknown>>?]
+): Promise<unknown> {
+	let payload: Record<string, unknown> =
+		(args[0] as Record<string, unknown>) ?? {};
 	if (
-		pluginId === "native-codec" &&
 		command === "media_open" &&
 		typeof payload === "object" &&
 		payload !== null &&
@@ -105,21 +116,26 @@ export function invokeNative<
 	) {
 		payload = { ...payload, path: nativeMediaPath(payload.path) };
 	}
-	const invocation = invokeCommand<NativeCommandOutput<PluginId, Command>>(
-		"native_plugin_invoke",
-		{
-			pluginId,
-			command,
-			payload,
-		},
-	);
-	if (pluginId !== "native-codec") return invocation;
+	const invocation = invokeCommand<unknown>("native_plugin_invoke", {
+		pluginId,
+		command,
+		payload,
+	});
 	return invocation.catch((error) => {
-		throw new CodecBackendFailure(parseNativeCodecError(error));
+		if (pluginId === "native-codec") {
+			throw new CodecBackendFailure(parseNativeCodecError(error));
+		}
+		const structured = tryParseStructuredCodecError(error);
+		if (structured) {
+			throw new CodecBackendFailure(structured);
+		}
+		throw error;
 	});
 }
 
-function parseNativeCodecError(error: unknown): CodecTerminalError {
+function tryParseStructuredCodecError(
+	error: unknown,
+): CodecTerminalError | null {
 	if (error instanceof CodecBackendFailure) return error.terminal;
 	const detail = error instanceof Error ? error.message : String(error);
 	const start = detail.indexOf("{");
@@ -141,9 +157,16 @@ function parseNativeCodecError(error: unknown): CodecTerminalError {
 				};
 			}
 		} catch {
-			// Keep the complete host error below when it is not structured JSON.
+			return null;
 		}
 	}
+	return null;
+}
+
+function parseNativeCodecError(error: unknown): CodecTerminalError {
+	const structured = tryParseStructuredCodecError(error);
+	if (structured) return structured;
+	const detail = error instanceof Error ? error.message : String(error);
 	return {
 		code: detail.includes("not loaded")
 			? "plugin-not-loaded"

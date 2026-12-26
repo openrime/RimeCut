@@ -43,13 +43,13 @@ Extension results distinguish success, unclaimed, corrupt and IO; only unclaimed
 
 ## GPU Resource Boundary
 
-The additive D3D11-on-12 device resource identifies the host video wrapper, its D3D12 queue and runtime epoch. Plugins clone live COM references during the invocation, validate device compatibility and never reinterpret adapter LUIDs as pointers. Original planar publication descriptors carry a resource, array layer, generation and reusable submission/consumer fences. The consumer queues its COMMON return and GPU completion signal before CPU-signaling submission readiness; the producer then returns the checkout with that GPU dependency, without a CPU completion wait. Rejection or unsubmitted discard retires only that descriptor, and never permits a live GPU reader's memory to be overwritten. The C host layout and descriptor ABI remain unchanged; new resource kinds must fail explicitly on hosts that do not implement them.
+The additive D3D11-on-12 device resource (`GPU_RESOURCE_D3D11_ON12_DEVICE`) identifies the host video wrapper, its D3D12 queue and runtime epoch. Plugins clone live COM references during the invocation, validate device compatibility and never reinterpret adapter LUIDs as pointers. Cross-ABI decoded GPU texture imports use platform-neutral `GPU_RESOURCE_EXTERNAL_TEXTURE_IMPORT_V1` (`13`, `EXTERNAL_TEXTURE_IMPORT_ABI_VERSION = 1`) carrying a borrowed `repr(C)` `ExternalTextureImportV1` descriptor (`handle_kind` for `METAL_TEXTURE`, `AHARDWARE_BUFFER`, `D3D12_RESOURCE`, or `D3D12_SHARED_PLANES`; `pixel_format` for `RGBA8_UNORM`, `BGRA8_UNORM`, `NV12`, or `P010`; `color_space`; `generation`; `primary_handle`/`secondary_handle`; `array_layer`; optional GPU wait fence/value; and `release_ctx` + `ExternalTextureReleaseFn`). The former Windows-specific `D3d12TextureLease` (`10`) and `D3d12PlanarTextureLease` (`12`) structs are removed without changing `NATIVE_PLUGIN_ABI_VERSION = 4` or `NativeHostV2` layout.
 
 `GpuResourceHandle` kind, generation and payload jointly determine interpretation; arbitrary integers are not valid cross-device textures.
 Resource kinds describe platform interop forms, not current-platform support for all listed resources.
-D3D12 texture-lease descriptors are borrowed only during upsert callbacks.
-Before returning success, hosts must copy plane NT handles and release events, and signal after the GPU stops reading or publication is abandoned.
-On failure, producers retain signaling responsibility; they must await the signal before overwriting slots.
+`ExternalTextureImportV1` descriptors are borrowed only for the duration of `UpsertGpuTextureFn`.
+Ownership of `release_ctx` transfers to the host **only** when `UpsertGpuTextureFn` returns `HOST_CALL_OK`: once accepted, the host invokes `release_fn(release_ctx, host_queue, retire_status)` (`SUBMITTED`, `COMPLETED`, or `DISCARDED`) **exactly once**, passing the borrowed host GPU queue pointer (such as `ID3D12CommandQueue*` on Windows so plugins queue monotonic consumer fence signals behind older GPU reads even on discard) or null when not applicable.
+On non-zero return from `UpsertGpuTextureFn`, the host has not taken ownership and must not call `release_fn`; the calling plugin reclaims `release_ctx` and retires its own duplicated NT handles, Win32 events, fence pairs, or slot pools locally.
 
 ## Errors and Host Responsibilities
 

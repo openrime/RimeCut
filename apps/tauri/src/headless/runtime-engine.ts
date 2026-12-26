@@ -1,5 +1,4 @@
 import { nativeMediaPath } from "../tauri/native-media-path";
-import { videoCache as nativeVideoCache } from "../shims/native-video-cache";
 import type { HeadlessEngine } from "@rimecut/api/headless";
 import { createWorkerHeadlessEngine } from "@/lib/headless/worker-adapter";
 import { featureRegistry } from "@/lib/plugins/registry";
@@ -96,11 +95,7 @@ export async function createRuntimeEngine(): Promise<RuntimeEngineLease> {
 				);
 				return new Uint8Array(bytes);
 			}
-			return invokeNativeBinary(
-				pluginId as "native-codec",
-				command as Parameters<typeof invokeNativeBinary>[1],
-				payload,
-			);
+			return invokeNativeBinary(pluginId, command, payload);
 		},
 	};
 	const createPublicRuntime = () =>
@@ -165,14 +160,8 @@ export async function createRuntimeEngine(): Promise<RuntimeEngineLease> {
 					}),
 					exportFrameBridge: createTauriExportFrameBridge({
 						invokeRaw: invokeCommand,
-						invokeNative,
 						listen,
 						nativeCompositor,
-						decodeExactFrame: (mediaId, timeSecs) =>
-							invokeCommand("headless_export_decode_frame", {
-								mediaId,
-								timeSecs,
-							}),
 					}),
 				}),
 		);
@@ -236,13 +225,14 @@ export async function createRuntimeEngine(): Promise<RuntimeEngineLease> {
 					}
 					if (request.operation === "dispose")
 						runtimeReservations.delete(request.leaseId);
-					const preference =
-						request.descriptor.compatibility?.gpuBinding === "native"
-							? "native"
-							: "web";
-					const backend = featureRegistry
-						.getCodecBackendRouter()
-						.get(preference);
+					const router = featureRegistry.getCodecBackendRouter();
+					const backend =
+						router.findByProviderId(request.descriptor.providerId) ??
+						router.get(
+							request.descriptor.compatibility?.gpuBinding === "native"
+								? "native"
+								: "web",
+						);
 					const context = { operation: "decode" as const, epoch: 0 };
 					if (request.operation === "activate") {
 						if (runtimeOwner !== null && runtimeOwner !== request.sessionId)
@@ -260,7 +250,9 @@ export async function createRuntimeEngine(): Promise<RuntimeEngineLease> {
 							request.operation === "drain" &&
 							capability === "runtime.media.codec/v1"
 						)
-							await nativeVideoCache.releaseAll({ suspend: true });
+							await backend?.services?.videoCache?.releaseAll?.({
+								suspend: true,
+							});
 						if (
 							request.operation === "deactivate" ||
 							request.operation === "dispose"
@@ -312,7 +304,6 @@ export async function createRuntimeEngine(): Promise<RuntimeEngineLease> {
 							return invokeWorkerMediaSource(command, payload);
 						}
 						if (
-							pluginId === "native-codec" &&
 							command === "media_open" &&
 							typeof payload === "object" &&
 							payload !== null &&
@@ -321,22 +312,22 @@ export async function createRuntimeEngine(): Promise<RuntimeEngineLease> {
 						) {
 							if (payload.path.startsWith("content://")) {
 								return invokeNative(
-									"native-codec",
+									pluginId,
 									"media_open",
-									payload as never,
+									payload as Readonly<Record<string, unknown>>,
 								);
 							}
 							const path = nativeMediaPath(payload.path);
 							await invokeCommand("media_allow_path", { path });
-							return invokeNative("native-codec", "media_open", {
-								...payload,
+							return invokeNative(pluginId, "media_open", {
+								...(payload as Readonly<Record<string, unknown>>),
 								path,
-							} as never);
+							});
 						}
 						return invokeNative(
-							pluginId as "native-codec",
-							command as Parameters<typeof invokeNative>[1],
-							payload as never,
+							pluginId,
+							command,
+							payload as Readonly<Record<string, unknown>> | undefined,
 						);
 					},
 					// Providers with a native solver (Adaptive panorama) use the binary

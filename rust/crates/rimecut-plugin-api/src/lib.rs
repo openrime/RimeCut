@@ -22,14 +22,38 @@ pub const GPU_RESOURCE_VULKAN_IMAGE: u32 = 6;
 pub const GPU_RESOURCE_GL_TEXTURE: u32 = 7;
 pub const GPU_RESOURCE_D3D12_DEVICE: u32 = 8;
 pub const GPU_RESOURCE_D3D12_TEXTURE: u32 = 9;
-/// A borrowed `D3d12TextureLease` in `primary`, valid for the upsert callback.
-pub const GPU_RESOURCE_D3D12_TEXTURE_LEASE: u32 = 10;
 /// Borrowed ID3D11Device / ID3D12CommandQueue on the host's D3D12 device.
 /// primary/secondary are COM pointers, generation is the host runtime epoch.
 /// Plugins clone both references during the invocation; no integer IPC handles.
 pub const GPU_RESOURCE_D3D11_ON12_DEVICE: u32 = 11;
-/// A borrowed D3d12PlanarTextureLease in primary, valid for the upsert callback.
-pub const GPU_RESOURCE_D3D12_PLANAR_TEXTURE_LEASE: u32 = 12;
+/// A borrowed [`ExternalTextureImportV1`] descriptor in `primary`, valid for
+/// the duration of `UpsertGpuTextureFn`.
+pub const GPU_RESOURCE_EXTERNAL_TEXTURE_IMPORT_V1: u32 = 13;
+
+pub const EXTERNAL_TEXTURE_IMPORT_ABI_VERSION: u32 = 1;
+
+pub const EXTERNAL_TEXTURE_HANDLE_METAL_TEXTURE: u32 = 1;
+pub const EXTERNAL_TEXTURE_HANDLE_AHARDWARE_BUFFER: u32 = 2;
+pub const EXTERNAL_TEXTURE_HANDLE_D3D12_RESOURCE: u32 = 3;
+pub const EXTERNAL_TEXTURE_HANDLE_D3D12_SHARED_PLANES: u32 = 4;
+
+pub const EXTERNAL_PIXEL_FORMAT_RGBA8_UNORM: u32 = 1;
+pub const EXTERNAL_PIXEL_FORMAT_BGRA8_UNORM: u32 = 2;
+pub const EXTERNAL_PIXEL_FORMAT_NV12: u32 = 3;
+pub const EXTERNAL_PIXEL_FORMAT_P010: u32 = 4;
+
+pub const EXTERNAL_COLOR_SPACE_BT709_LIMITED: u32 = 0;
+pub const EXTERNAL_COLOR_SPACE_BT709_FULL: u32 = 1;
+pub const EXTERNAL_COLOR_SPACE_SRGB: u32 = 2;
+pub const EXTERNAL_COLOR_SPACE_BT601_LIMITED: u32 = 3;
+pub const EXTERNAL_COLOR_SPACE_BT601_FULL: u32 = 4;
+
+/// Host submitted its read/conversion and return-barrier commands on `host_queue`.
+pub const EXTERNAL_IMPORT_RETIRED_SUBMITTED: u32 = 0;
+/// Host GPU execution reading the external handles has completed.
+pub const EXTERNAL_IMPORT_RETIRED_COMPLETED: u32 = 1;
+/// Host discarded or superseded the import without submitting GPU reads.
+pub const EXTERNAL_IMPORT_RETIRED_DISCARDED: u32 = 2;
 
 pub const fn supports_native_plugin_abi(version: u32) -> bool {
     version == NATIVE_PLUGIN_ABI_VERSION
@@ -37,6 +61,10 @@ pub const fn supports_native_plugin_abi(version: u32) -> bool {
 
 pub const fn supports_native_binary_payload_abi(version: u32) -> bool {
     version == NATIVE_BINARY_PAYLOAD_ABI_VERSION
+}
+
+pub const fn supports_external_texture_import_abi(version: u32) -> bool {
+    version == EXTERNAL_TEXTURE_IMPORT_ABI_VERSION
 }
 
 #[repr(C)]
@@ -189,39 +217,42 @@ pub struct GpuResourceHandle {
     pub secondary: u64,
 }
 
-/// Windows output lease transferred through `UpsertGpuTextureFn` without pixel IPC.
+/// Plugin-owned retirement callback for [`ExternalTextureImportV1`].
 ///
-/// The host must duplicate the plane NT handles and the manual-reset release
-/// event before returning `HOST_CALL_OK`. Success transfers responsibility for
-/// signaling the event after the GPU has stopped reading the planes, or after
-/// abandoning the publication. Failure leaves that responsibility with the
-/// producer. A producer may overwrite a slot only after its event is signaled.
-/// This extends the resource-kind contract, not the layout of `NativeHostV2`.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct D3d12TextureLease {
-    pub planes: GpuResourceHandle,
-    pub release_event: u64,
-}
+/// Ownership of `release_ctx` transfers to the host **only** when
+/// `UpsertGpuTextureFn` returns [`HOST_CALL_OK`]. On non-zero return, the host
+/// has not taken ownership and the calling plugin must release its own context.
+/// Once accepted, the host invokes `release_fn` **exactly once** with:
+/// - `host_queue`: borrowed host GPU queue pointer when applicable (for example
+///   `ID3D12CommandQueue*` on Windows so the plugin can order GPU fence signals
+///   behind prior queue submissions), or null when unavailable;
+/// - `retire_status`: one of `EXTERNAL_IMPORT_RETIRED_*`.
+pub type ExternalTextureReleaseFn =
+    unsafe extern "C" fn(release_ctx: *mut c_void, host_queue: *mut c_void, retire_status: u32);
 
-/// Original decoder array plus two producer-owned ID3D12Fence COM references.
-/// Host AddRefs all three. After COMMON return commands and queue.Signal of
-/// consumer_fence(value) are submitted, the host CPU-signals submitted_fence(value).
-/// The producer polls only submission readiness (never GPU completion) then
-/// returns its checkout with the consumer GPU fence dependency. Discard signals
-/// both fences because no GPU reader owns the rejected descriptor. All callbacks
-/// must retain resource/fences until that handshake completes.
+/// Platform-neutral external texture import descriptor borrowed through
+/// `UpsertGpuTextureFn` (`kind == GPU_RESOURCE_EXTERNAL_TEXTURE_IMPORT_V1`).
+///
+/// Plugins own all platform synchronization primitives (events, duplicated
+/// handles, fence pools, slot rings) behind `release_ctx` and `release_fn`;
+/// the host imports the external handle into `wgpu::Texture` and notifies
+/// `release_fn` when its GPU submission, completion, or discard finishes.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
-pub struct D3d12PlanarTextureLease {
-    pub resource: u64,
-    pub submitted_fence: u64,
-    pub consumer_fence: u64,
-    pub fence_value: u64,
+pub struct ExternalTextureImportV1 {
+    pub abi_version: u32,
+    pub handle_kind: u32,
+    pub pixel_format: u32,
+    pub color_space: u32,
     pub generation: u64,
+    pub primary_handle: u64,
+    pub secondary_handle: u64,
     pub array_layer: u32,
-    /// Bit 0 declares full range for the planar picture. Zero means limited range.
-    pub reserved: u32,
+    pub flags: u32,
+    pub optional_gpu_wait_fence: u64,
+    pub gpu_wait_fence_value: u64,
+    pub release_ctx: *mut c_void,
+    pub release_fn: Option<ExternalTextureReleaseFn>,
 }
 
 impl GpuResourceHandle {
@@ -365,20 +396,16 @@ mod tests {
 
     #[test]
     fn rejects_malformed_byte_slice() {
-        assert!(
-            !ByteSlice {
-                ptr: std::ptr::null(),
-                len: 1,
-            }
-            .is_valid()
-        );
-        assert!(
-            ByteSlice {
-                ptr: std::ptr::null(),
-                len: 0,
-            }
-            .is_valid()
-        );
+        assert!(!ByteSlice {
+            ptr: std::ptr::null(),
+            len: 1,
+        }
+        .is_valid());
+        assert!(ByteSlice {
+            ptr: std::ptr::null(),
+            len: 0,
+        }
+        .is_valid());
     }
 
     #[test]
@@ -388,13 +415,11 @@ mod tests {
         assert!(payload.is_compatible());
         // SAFETY: the source array outlives this borrowed view.
         assert_eq!(unsafe { payload.bytes.as_slice() }, bytes);
-        assert!(
-            !BinaryPayloadV2 {
-                abi_version: 99,
-                bytes: payload.bytes
-            }
-            .is_compatible()
-        );
+        assert!(!BinaryPayloadV2 {
+            abi_version: 99,
+            bytes: payload.bytes
+        }
+        .is_compatible());
     }
 
     #[test]
@@ -460,5 +485,58 @@ mod tests {
         assert_eq!(NATIVE_PLUGIN_ENTRY_SYMBOL, b"rimecut_native_plugin_v4\0");
         assert!(supports_native_plugin_abi(4));
         assert!(!supports_native_plugin_abi(3));
+    }
+
+    #[test]
+    fn external_texture_import_v1_validates_abi_and_invokes_release_callback() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+
+        unsafe extern "C" fn record_release(
+            ctx: *mut c_void,
+            _host_queue: *mut c_void,
+            status: u32,
+        ) {
+            // SAFETY: test passes a valid pointer to `observed` on stack.
+            unsafe {
+                (*(ctx.cast::<AtomicU32>())).store(status + 100, Ordering::Release);
+            }
+        }
+
+        let observed = AtomicU32::new(0);
+        let desc = ExternalTextureImportV1 {
+            abi_version: EXTERNAL_TEXTURE_IMPORT_ABI_VERSION,
+            handle_kind: EXTERNAL_TEXTURE_HANDLE_D3D12_RESOURCE,
+            pixel_format: EXTERNAL_PIXEL_FORMAT_NV12,
+            color_space: EXTERNAL_COLOR_SPACE_BT709_LIMITED,
+            generation: 7,
+            primary_handle: 0x1234,
+            secondary_handle: 0,
+            array_layer: 2,
+            flags: 0,
+            optional_gpu_wait_fence: 0,
+            gpu_wait_fence_value: 0,
+            release_ctx: std::ptr::from_ref(&observed) as *mut c_void,
+            release_fn: Some(record_release),
+        };
+        assert!(supports_external_texture_import_abi(desc.abi_version));
+        assert!(!supports_external_texture_import_abi(desc.abi_version + 1));
+        let handle = GpuResourceHandle::from_ptr(
+            GPU_RESOURCE_EXTERNAL_TEXTURE_IMPORT_V1,
+            std::ptr::from_ref(&desc) as *mut c_void,
+            desc.generation,
+        );
+        assert_eq!(handle.kind, GPU_RESOURCE_EXTERNAL_TEXTURE_IMPORT_V1);
+        assert_eq!(handle.generation, 7);
+        if let Some(release) = desc.release_fn {
+            // SAFETY: `desc.release_ctx` borrows `observed` for this synchronous call.
+            unsafe {
+                release(
+                    desc.release_ctx,
+                    std::ptr::null_mut(),
+                    EXTERNAL_IMPORT_RETIRED_SUBMITTED,
+                );
+            }
+        }
+        assert_eq!(observed.load(Ordering::Acquire), 100);
     }
 }

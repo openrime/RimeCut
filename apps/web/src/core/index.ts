@@ -266,9 +266,18 @@ export class EditorCore {
 		featureRegistry.setProviderLockSink(
 			adapter
 				? async ({ preference }) => {
+						const backend = preference
+							? featureRegistry.getCodecBackendRouter().get(preference)
+							: undefined;
 						const locks = codecPreferenceProviderLocks(
 							preference,
 							getCurrentPlatform(),
+							backend
+								? {
+										providerId: backend.providerId,
+										gpuProviderId: backend.gpuProviderId,
+									}
+								: undefined,
 						);
 						const result = await adapter.setProviders(locks);
 						if (result.status === "failed") throw result.error;

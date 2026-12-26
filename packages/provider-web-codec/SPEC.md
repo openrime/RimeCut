@@ -21,8 +21,8 @@ depends-on: [package-api]
 
 ## Declaration Contracts and Compatibility
 
-- `buildWebCodecBackend(platform)` returns CodecBackendExtension with id web, using the public codec API version.
-- capabilities returns protocolVersion 4, the supplied platform, and identifies WebCodecs plus TurboRes CPU/WASM for the public ProRes fallback.
+- `buildWebCodecBackend(platform)` returns `CodecBackendExtension` with `id: "web"`, `providerId: "org.rimecut.web-codec"`, `gpuProviderId: "org.rimecut.web-gpu"`, and `binding: "web"`, using the public codec API version.
+- `capabilities` returns `protocolVersion: 4` plus `protocol: { major: 4, minor: 1, capabilities: [...] }`, the supplied platform, and identifies WebCodecs plus TurboRes CPU/WASM for the public ProRes fallback.
 - decode declares h264/hevc/ProRes only on the Public Web fallback capability descriptor, dual tracks and gpuInterop none; it must not be described as native GPU decode-handle interoperability. Premium platform-native capability descriptors retain their platform-specific hardware set.
 - Web sources are file only; other hosts also declare native-path, app-container-path and content-uri, with actual reading dependent on host adaptation.
 - encode declares h264/hevc, mp4, audioMux and gpuInput; no codec-support probe runs here.

@@ -39,12 +39,12 @@ export function getInitialCodecPreferences(
 export function isCodecBackendPreference(
 	value: unknown,
 ): value is CodecBackendPreference {
-	return value === "native" || value === "web";
+	return (
+		typeof value === "string" && value.trim().length > 0 && !value.includes("/")
+	);
 }
 
-export function formatCodecMode(
-	mode: CodecBackendPreference | "auto",
-): "Web Codec" | "Native Codec" | "Auto" {
+export function formatCodecMode(mode: CodecBackendPreference | "auto"): string {
 	switch (mode) {
 		case "web":
 			return "Web Codec";
@@ -53,7 +53,7 @@ export function formatCodecMode(
 		case "auto":
 			return "Auto";
 		default:
-			return assertNever(mode);
+			return mode;
 	}
 }
 

@@ -14,13 +14,15 @@ use libloading::Library;
 #[cfg(target_os = "android")]
 use rimecut_plugin_api::AndroidContext;
 use rimecut_plugin_api::{
-    supports_native_binary_payload_abi, supports_native_plugin_abi, BinaryPayloadV2, ByteSlice,
-    D3d12PlanarTextureLease, D3d12TextureLease, GpuResourceHandle, NativeCallResult, NativeHostV2,
-    NativePluginDescriptorV4, NativePluginEntryFn, NativePluginFreeFn, NativePluginInvokeAsyncFn,
-    NativePluginInvokeFn, GPU_RESOURCE_AHARDWARE_BUFFER, GPU_RESOURCE_D3D11_DEVICE,
-    GPU_RESOURCE_D3D11_ON12_DEVICE, GPU_RESOURCE_D3D11_TEXTURE, GPU_RESOURCE_D3D12_DEVICE,
-    GPU_RESOURCE_D3D12_PLANAR_TEXTURE_LEASE, GPU_RESOURCE_D3D12_TEXTURE,
-    GPU_RESOURCE_D3D12_TEXTURE_LEASE, GPU_RESOURCE_GL_TEXTURE, GPU_RESOURCE_METAL_DEVICE,
+    supports_external_texture_import_abi, supports_native_binary_payload_abi,
+    supports_native_plugin_abi, BinaryPayloadV2, ByteSlice, ExternalTextureImportV1,
+    GpuResourceHandle, NativeCallResult, NativeHostV2, NativePluginDescriptorV4,
+    NativePluginEntryFn, NativePluginFreeFn, NativePluginInvokeAsyncFn, NativePluginInvokeFn,
+    EXTERNAL_IMPORT_RETIRED_COMPLETED, EXTERNAL_IMPORT_RETIRED_SUBMITTED,
+    EXTERNAL_TEXTURE_HANDLE_AHARDWARE_BUFFER, EXTERNAL_TEXTURE_HANDLE_METAL_TEXTURE,
+    GPU_RESOURCE_AHARDWARE_BUFFER, GPU_RESOURCE_D3D11_DEVICE, GPU_RESOURCE_D3D11_ON12_DEVICE,
+    GPU_RESOURCE_D3D11_TEXTURE, GPU_RESOURCE_D3D12_DEVICE, GPU_RESOURCE_D3D12_TEXTURE,
+    GPU_RESOURCE_EXTERNAL_TEXTURE_IMPORT_V1, GPU_RESOURCE_GL_TEXTURE, GPU_RESOURCE_METAL_DEVICE,
     GPU_RESOURCE_METAL_TEXTURE, GPU_RESOURCE_NONE, GPU_RESOURCE_VULKAN_IMAGE, HOST_CALL_OK,
     NATIVE_BINARY_PAYLOAD_ABI_VERSION, NATIVE_CALL_OK, NATIVE_CALL_PENDING,
     NATIVE_PLUGIN_ABI_VERSION, NATIVE_PLUGIN_ENTRY_SYMBOL,
@@ -155,6 +157,7 @@ pub struct NativePluginRegistry {
     host_api: NativeHostV2,
     plugins: HashMap<String, LoadedNativePlugin>,
     load_errors: HashMap<String, String>,
+    codec_providers: Vec<(String, String)>,
 }
 
 // SAFETY: `host_api.context` points to `host_context`, whose Box allocation is
@@ -197,6 +200,7 @@ impl NativePluginRegistry {
             host_api,
             plugins: HashMap::new(),
             load_errors: HashMap::new(),
+            codec_providers: Vec::new(),
         };
         let e2e_diagnostics = std::env::var_os("RIMECUT_E2E_WEBDRIVER").is_some();
         let current_exe = std::env::current_exe().ok();
@@ -211,10 +215,32 @@ impl NativePluginRegistry {
             }
             for candidate in candidates {
                 let library_path = candidate.library_path;
-                let plugin_key = candidate
+                let manifest_id = candidate
                     .manifest_id
-                    .or_else(|| native_plugin_manifest_id(&library_path))
+                    .or_else(|| native_plugin_manifest_id(&library_path));
+                let declared_plugin_id = candidate.declared_plugin_id;
+                let provides_codec = candidate.provides_codec;
+                let plugin_key = manifest_id
+                    .clone()
                     .unwrap_or_else(|| library_path.display().to_string());
+                let record_load_error = |registry: &mut Self,
+                                         key: &str,
+                                         declared: Option<&str>,
+                                         codec: bool,
+                                         err: &str| {
+                    registry.load_errors.insert(key.to_owned(), err.to_owned());
+                    if let Some(plugin_id) = declared {
+                        registry
+                            .load_errors
+                            .entry(plugin_id.to_owned())
+                            .or_insert_with(|| err.to_owned());
+                    } else if codec {
+                        registry
+                            .load_errors
+                            .entry("native-codec".to_owned())
+                            .or_insert_with(|| err.to_owned());
+                    }
+                };
                 #[cfg(target_os = "android")]
                 let plugin_root = candidate
                     .plugin_root
@@ -224,9 +250,13 @@ impl NativePluginRegistry {
                 let plugin_root = match plugin_root {
                     Ok(root) => root,
                     Err(error) => {
-                        registry
-                            .load_errors
-                            .insert(plugin_key.clone(), error.clone());
+                        record_load_error(
+                            &mut registry,
+                            &plugin_key,
+                            declared_plugin_id.as_deref(),
+                            provides_codec,
+                            &error,
+                        );
                         eprintln!("[native-plugins] could not resolve plugin root: {error}");
                         continue;
                     }
@@ -235,23 +265,50 @@ impl NativePluginRegistry {
                 let library_path = match prepare_android_native_library(app, &library_path) {
                     Ok(path) => path,
                     Err(error) => {
-                        registry
-                            .load_errors
-                            .insert(plugin_key.clone(), error.clone());
+                        record_load_error(
+                            &mut registry,
+                            &plugin_key,
+                            declared_plugin_id.as_deref(),
+                            provides_codec,
+                            &error,
+                        );
                         eprintln!("[native-plugins] could not prepare Android library: {error}");
                         continue;
                     }
                 };
-                if let Err(error) = registry.load(
+                match registry.load(
                     &library_path,
                     #[cfg(target_os = "android")]
                     Some(plugin_root),
                 ) {
-                    registry.load_errors.insert(plugin_key, error.clone());
-                    eprintln!(
-                        "[native-plugins] could not load {}: {error}",
-                        library_path.display()
-                    );
+                    Ok(loaded_plugin_id) => {
+                        if provides_codec {
+                            let provider_id =
+                                manifest_id.unwrap_or_else(|| loaded_plugin_id.clone());
+                            if !registry
+                                .codec_providers
+                                .iter()
+                                .any(|(existing, _)| existing == &provider_id)
+                            {
+                                registry
+                                    .codec_providers
+                                    .push((provider_id, loaded_plugin_id));
+                            }
+                        }
+                    }
+                    Err(error) => {
+                        record_load_error(
+                            &mut registry,
+                            &plugin_key,
+                            declared_plugin_id.as_deref(),
+                            provides_codec,
+                            &error,
+                        );
+                        eprintln!(
+                            "[native-plugins] could not load {}: {error}",
+                            library_path.display()
+                        );
+                    }
                 }
             }
         }
@@ -365,12 +422,12 @@ impl NativePluginRegistry {
         #[cfg(target_os = "android")]
         let mut payload = android_payload.unwrap_or(payload);
         #[cfg(target_os = "android")]
-        if plugin_id == "tracking" && matches!(command, "tracker_initialize_v2" | "tracker_init") {
+        if self.should_inject_plugin_root(plugin_id, command) {
             let mut value: Value = serde_json::from_slice(&payload).map_err(|error| {
-                format!("invalid Android tracking initialization payload: {error}")
+                format!("invalid Android plugin initialization payload: {error}")
             })?;
             let object = value.as_object_mut().ok_or_else(|| {
-                "Android tracking initialization payload must be an object".to_owned()
+                "Android plugin initialization payload must be an object".to_owned()
             })?;
             let plugin = self
                 .plugins
@@ -539,7 +596,7 @@ impl NativePluginRegistry {
         &mut self,
         path: &Path,
         #[cfg(target_os = "android")] plugin_root: Option<PathBuf>,
-    ) -> Result<(), String> {
+    ) -> Result<String, String> {
         #[cfg(target_os = "android")]
         let plugin_root = plugin_root.ok_or_else(|| "Android plugin root is missing".to_owned())?;
         #[cfg(target_os = "android")]
@@ -591,7 +648,12 @@ impl NativePluginRegistry {
             return Err(format!("native plugin {id} capabilities must be an object"));
         }
         if self.plugins.contains_key(&id) {
-            return Ok(());
+            let err = format!(
+                "duplicate native plugin ID \"{id}\" declared by {}",
+                path.display()
+            );
+            self.load_errors.entry(id).or_insert_with(|| err.clone());
+            return Err(err);
         }
         // SAFETY: the optional symbol is a separate versioned C descriptor; no
         // existing native/GPU descriptor layout is extended or reinterpreted.
@@ -671,7 +733,78 @@ impl NativePluginRegistry {
             },
         );
         println!("[native-plugins] loaded {id} from {}", path.display());
-        Ok(())
+        Ok(id)
+    }
+
+    fn is_codec_plugin(&self, plugin_id: &str) -> bool {
+        if plugin_id == "native-codec"
+            || self
+                .codec_providers
+                .iter()
+                .any(|(_, registered_plugin)| registered_plugin == plugin_id)
+        {
+            return true;
+        }
+        self.plugins.get(plugin_id).is_some_and(|plugin| {
+            plugin.capabilities.get("decode").is_some()
+                || plugin.capabilities.get("encode").is_some()
+                || plugin.capabilities.get("androidContentFd") == Some(&Value::Bool(true))
+        })
+    }
+
+    #[cfg(target_os = "android")]
+    fn should_inject_plugin_root(&self, plugin_id: &str, command: &str) -> bool {
+        if plugin_id == "tracking" && matches!(command, "tracker_initialize_v2" | "tracker_init") {
+            return true;
+        }
+        self.plugins.get(plugin_id).is_some_and(|plugin| {
+            plugin.capabilities.get("injectPluginRoot") == Some(&Value::Bool(true))
+        })
+    }
+
+    pub fn codec_providers(&self, fallback_provider_id: &str) -> Vec<(String, String)> {
+        if !self.codec_providers.is_empty() {
+            return self.codec_providers.clone();
+        }
+        if self.plugins.contains_key("native-codec") {
+            return vec![(fallback_provider_id.to_owned(), "native-codec".to_owned())];
+        }
+        self.plugins
+            .iter()
+            .filter(|(_, plugin)| {
+                plugin.capabilities.get("decode").is_some()
+                    || plugin.capabilities.get("encode").is_some()
+            })
+            .map(|(plugin_id, _)| (plugin_id.clone(), plugin_id.clone()))
+            .collect()
+    }
+
+    pub fn resolve_codec_plugin_id(&self, provider_or_plugin: Option<&str>) -> Option<String> {
+        if let Some(target) = provider_or_plugin.filter(|s| !s.is_empty()) {
+            if let Some((_, plugin_id)) = self
+                .codec_providers
+                .iter()
+                .find(|(provider_id, _)| provider_id == target)
+            {
+                return Some(plugin_id.clone());
+            }
+            if self.plugins.contains_key(target) && self.is_codec_plugin(target) {
+                return Some(target.to_owned());
+            }
+        }
+        if let Some((_, plugin_id)) = self.codec_providers.first() {
+            return Some(plugin_id.clone());
+        }
+        if self.plugins.contains_key("native-codec") {
+            return Some("native-codec".to_owned());
+        }
+        self.plugins
+            .iter()
+            .find(|(_, plugin)| {
+                plugin.capabilities.get("decode").is_some()
+                    || plugin.capabilities.get("encode").is_some()
+            })
+            .map(|(plugin_id, _)| plugin_id.clone())
     }
 
     #[cfg(target_os = "android")]
@@ -681,7 +814,7 @@ impl NativePluginRegistry {
         command: &str,
         payload: &[u8],
     ) -> Result<(Option<Vec<u8>>, Option<OwnedFd>, Option<String>), String> {
-        if plugin_id != "native-codec" {
+        if !self.is_codec_plugin(plugin_id) {
             return Ok((None, None, None));
         }
         if !matches!(command, "media_open" | "export_begin") {
@@ -838,7 +971,13 @@ impl NativePluginRegistry {
     }
 
     pub fn status(&self, plugin_id: &str) -> NativePluginStatus {
-        if self.plugins.contains_key(plugin_id) {
+        let resolved_id = self
+            .codec_providers
+            .iter()
+            .find(|(provider_id, _)| provider_id == plugin_id)
+            .map(|(_, id)| id.as_str())
+            .unwrap_or(plugin_id);
+        if self.plugins.contains_key(resolved_id) {
             NativePluginStatus {
                 loaded: true,
                 error: None,
@@ -849,6 +988,7 @@ impl NativePluginRegistry {
                 error: self
                     .load_errors
                     .get(plugin_id)
+                    .or_else(|| self.load_errors.get(resolved_id))
                     .map(|error| sanitize_status_detail(error)),
             }
         }
@@ -1448,6 +1588,8 @@ fn validate_binary_payload_abi(abi_version: u32) -> Result<(), String> {
 struct DiscoveredNativeCandidate {
     library_path: PathBuf,
     manifest_id: Option<String>,
+    declared_plugin_id: Option<String>,
+    provides_codec: bool,
     #[cfg(target_os = "android")]
     plugin_root: Option<PathBuf>,
 }
@@ -1488,13 +1630,25 @@ fn resolve_native_plugin_candidate(
 ) -> Option<DiscoveredNativeCandidate> {
     let package = std::fs::read(plugin_directory.join("package.json")).ok()?;
     let package: Value = serde_json::from_slice(&package).ok()?;
-    let manifest_id = package
-        .get("rimecut-plugin")
+    let plugin_manifest = package.get("rimecut-plugin");
+    let manifest_id = plugin_manifest
         .and_then(|manifest| manifest.get("id"))
         .and_then(Value::as_str)
         .map(str::to_owned);
-    let artifact = package
-        .get("rimecut-native")?
+    let provides_codec = plugin_manifest
+        .and_then(|manifest| manifest.get("provides"))
+        .and_then(Value::as_array)
+        .is_some_and(|entries| {
+            entries.iter().any(|entry| {
+                entry.get("capability").and_then(Value::as_str) == Some("runtime.media.codec/v1")
+            })
+        });
+    let native_section = package.get("rimecut-native")?;
+    let declared_plugin_id = native_section
+        .get("pluginId")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let artifact = native_section
         .get("artifact")?
         .as_str()
         .map(expand_native_artifact)?;
@@ -1514,6 +1668,8 @@ fn resolve_native_plugin_candidate(
                 return Some(DiscoveredNativeCandidate {
                     library_path: framework_binary,
                     manifest_id,
+                    declared_plugin_id,
+                    provides_codec,
                     #[cfg(target_os = "android")]
                     plugin_root: Some(plugin_directory.to_path_buf()),
                 });
@@ -1524,6 +1680,8 @@ fn resolve_native_plugin_candidate(
     (path.is_file() && is_native_library(&path)).then(|| DiscoveredNativeCandidate {
         library_path: path,
         manifest_id,
+        declared_plugin_id,
+        provides_codec,
         #[cfg(target_os = "android")]
         plugin_root: Some(plugin_directory.to_path_buf()),
     })
@@ -2001,53 +2159,119 @@ unsafe extern "C" fn host_upsert_gpu_texture(
                 Err("Metal texture import is unavailable".to_owned())
             }
         }
-        GPU_RESOURCE_D3D12_PLANAR_TEXTURE_LEASE => {
-            #[cfg(target_os = "windows")]
-            {
-                if resource.primary == 0 {
-                    return Err("planar lease payload missing".into());
+        GPU_RESOURCE_EXTERNAL_TEXTURE_IMPORT_V1 => {
+            if resource.primary == 0 {
+                return Err("external texture import descriptor is missing".into());
+            }
+            // SAFETY: plugin borrows its repr(C) `ExternalTextureImportV1` for the duration
+            // of this synchronous callback. Ownership of `release_ctx` transfers only on `Ok(())`.
+            let desc = unsafe { *(resource.primary as usize as *const ExternalTextureImportV1) };
+            if !supports_external_texture_import_abi(desc.abi_version) {
+                return Err(format!(
+                    "unsupported external texture import ABI {}",
+                    desc.abi_version
+                ));
+            }
+            match desc.handle_kind {
+                EXTERNAL_TEXTURE_HANDLE_METAL_TEXTURE => {
+                    #[cfg(target_vendor = "apple")]
+                    {
+                        if desc.primary_handle == 0 {
+                            return Err(
+                                "Metal external texture import is missing texture pointer".into()
+                            );
+                        }
+                        let context = unsafe { &*(context.cast::<HostContext>()) };
+                        let texture_id = std::str::from_utf8(unsafe { texture_id.as_slice() })
+                            .map_err(|error| error.to_string())?;
+                        let state = context.handle.state::<RenderState>();
+                        let mut guard = state.gpu.lock();
+                        let runtime = guard
+                            .as_mut()
+                            .ok_or_else(|| "GPU not initialized".to_owned())?;
+                        // SAFETY: plugin created this MTLTexture on `host_gpu_device`; `import_metal_texture` retains it.
+                        let texture = unsafe {
+                            runtime.context.import_metal_texture(
+                                desc.primary_handle as usize as *mut c_void,
+                                width,
+                                height,
+                            )
+                        };
+                        runtime.compositor.upsert_texture(
+                            texture_id.to_owned(),
+                            texture,
+                            width,
+                            height,
+                        );
+                        if let Some(release) = desc.release_fn {
+                            // SAFETY: Metal texture retention is complete; notify plugin callback once.
+                            unsafe {
+                                release(
+                                    desc.release_ctx,
+                                    std::ptr::null_mut(),
+                                    EXTERNAL_IMPORT_RETIRED_SUBMITTED,
+                                );
+                            }
+                        }
+                        Ok(())
+                    }
+                    #[cfg(not(target_vendor = "apple"))]
+                    {
+                        Err("Metal external texture import is unavailable on this platform".into())
+                    }
                 }
-                // SAFETY: plugin borrows its repr(C) descriptor for this call;
-                // enqueue_planar clones COM ownership and the event before return.
-                let lease =
-                    unsafe { *(resource.primary as usize as *const D3d12PlanarTextureLease) };
-                // SAFETY: this callback borrows the live plugin HostContext.
-                let context = unsafe { &*(context.cast::<HostContext>()) };
-                // SAFETY: texture_id is borrowed for this synchronous ABI call.
-                let texture_id = std::str::from_utf8(unsafe { texture_id.as_slice() })
-                    .map_err(|e| e.to_string())?;
-                context
-                    .handle
-                    .state::<RenderState>()
-                    .windows_publications
-                    .enqueue_planar(texture_id.to_owned(), lease, width, height)
-            }
-            #[cfg(not(target_os = "windows"))]
-            {
-                Err("planar D3D12 leases are unavailable on this platform".into())
-            }
-        }
-        GPU_RESOURCE_D3D12_TEXTURE_LEASE => {
-            #[cfg(target_os = "windows")]
-            {
-                // `primary` is a borrowed ABI pointer that expires when this callback
-                // returns.  Copy the lease and duplicate its kernel handles into the
-                // independent publication queue; never acquire the GPU mutex here.
-                if resource.primary == 0 {
-                    return Err("D3D12 texture lease is missing its payload".into());
+                EXTERNAL_TEXTURE_HANDLE_AHARDWARE_BUFFER => {
+                    #[cfg(target_os = "android")]
+                    {
+                        let ahb_handle = GpuResourceHandle {
+                            kind: GPU_RESOURCE_AHARDWARE_BUFFER,
+                            reserved: 0,
+                            generation: desc.generation,
+                            primary: desc.primary_handle,
+                            secondary: desc.secondary_handle,
+                        };
+                        upsert_gpu_texture_inner(context, texture_id, ahb_handle, width, height)?;
+                        if let Some(release) = desc.release_fn {
+                            // SAFETY: host acquired its own AHardwareBuffer reference above.
+                            unsafe {
+                                release(
+                                    desc.release_ctx,
+                                    std::ptr::null_mut(),
+                                    EXTERNAL_IMPORT_RETIRED_COMPLETED,
+                                );
+                            }
+                        }
+                        Ok(())
+                    }
+                    #[cfg(not(target_os = "android"))]
+                    {
+                        let _ = EXTERNAL_IMPORT_RETIRED_COMPLETED;
+                        let _ = EXTERNAL_IMPORT_RETIRED_SUBMITTED;
+                        Err("Android AHardwareBuffer external import is unavailable on this platform".into())
+                    }
                 }
-                let context = unsafe { &*(context.cast::<HostContext>()) };
-                let texture_id = std::str::from_utf8(unsafe { texture_id.as_slice() })
-                    .map_err(|error| error.to_string())?;
-                let lease = unsafe { *(resource.primary as usize as *const D3d12TextureLease) };
-                let state = context.handle.state::<RenderState>();
-                state
-                    .windows_publications
-                    .enqueue(texture_id.to_owned(), lease, width, height)
-            }
-            #[cfg(not(target_os = "windows"))]
-            {
-                Err("D3D12 texture lease import is unavailable".to_owned())
+                _ => {
+                    #[cfg(target_os = "windows")]
+                    {
+                        let _ = EXTERNAL_IMPORT_RETIRED_COMPLETED;
+                        let _ = EXTERNAL_IMPORT_RETIRED_SUBMITTED;
+                        // SAFETY: callback borrows live `HostContext` and `texture_id` slice.
+                        let context = unsafe { &*(context.cast::<HostContext>()) };
+                        let texture_id = std::str::from_utf8(unsafe { texture_id.as_slice() })
+                            .map_err(|e| e.to_string())?;
+                        context
+                            .handle
+                            .state::<RenderState>()
+                            .windows_publications
+                            .enqueue_external(texture_id.to_owned(), desc, width, height)
+                    }
+                    #[cfg(not(target_os = "windows"))]
+                    {
+                        let _ = EXTERNAL_IMPORT_RETIRED_COMPLETED;
+                        let _ = EXTERNAL_IMPORT_RETIRED_SUBMITTED;
+                        Err("D3D12 external texture import is unavailable on this platform".into())
+                    }
+                }
             }
         }
         GPU_RESOURCE_D3D12_TEXTURE => {
@@ -3161,6 +3385,56 @@ mod telemetry_capability_tests {
         let parsed = take_matching_in_flight_frame(&slot, reordered).expect("fallback parse");
         assert_eq!(parsed.frame_index, 99);
         assert_eq!(parsed.width, 1280);
+    }
+
+    #[test]
+    fn resolves_third_party_codec_provider_manifest_and_declared_plugin_id() {
+        let root = std::env::temp_dir().join(format!(
+            "rimecut-third-party-codec-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let plugin = root.join("provider-acme-vaapi");
+        let native = plugin.join("dist").join("native");
+        std::fs::create_dir_all(&native).expect("create native dir");
+        std::fs::write(
+            plugin.join("package.json"),
+            r#"{
+                "rimecut-plugin": {
+                    "id": "com.acme.vaapi-codec",
+                    "provides": [{ "capability": "runtime.media.codec/v1", "priority": "primary" }]
+                },
+                "rimecut-native": {
+                    "pluginId": "acme-vaapi-native",
+                    "artifact": "./dist/native/{prefix}plugin.{ext}"
+                }
+            }"#,
+        )
+        .expect("write package.json");
+        let library_name = if cfg!(target_os = "windows") {
+            "plugin.dll"
+        } else if cfg!(target_vendor = "apple") {
+            "libplugin.dylib"
+        } else {
+            "libplugin.so"
+        };
+        std::fs::write(native.join(library_name), b"stub").expect("write stub");
+
+        let candidate =
+            resolve_native_plugin_candidate(&plugin, None, false).expect("resolve candidate");
+        assert_eq!(
+            candidate.manifest_id.as_deref(),
+            Some("com.acme.vaapi-codec")
+        );
+        assert_eq!(
+            candidate.declared_plugin_id.as_deref(),
+            Some("acme-vaapi-native")
+        );
+        assert!(candidate.provides_codec);
+        let _ = std::fs::remove_dir_all(root);
     }
 }
 

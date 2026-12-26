@@ -215,6 +215,17 @@ export function CodecSettings() {
 									<SelectItem value="web">
 										{t("assets.settings.codecs.web")}
 									</SelectItem>
+									{router
+										.list()
+										.filter(
+											(backend) =>
+												backend.id !== "native" && backend.id !== "web",
+										)
+										.map((backend) => (
+											<SelectItem key={backend.id} value={backend.id}>
+												{backend.label ?? backend.id}
+											</SelectItem>
+										))}
 								</SelectContent>
 							</Select>
 						</div>

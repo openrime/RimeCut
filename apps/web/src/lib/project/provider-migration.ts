@@ -67,12 +67,35 @@ export function nativeCodecProviderId(
 export function codecPreferenceProviderLocks(
 	preference: CodecBackendPreference | null,
 	platform: RimeCutPlatform,
+	resolvedIds?: {
+		readonly providerId?: string;
+		readonly gpuProviderId?: string;
+	},
 ): {
 	"runtime.media.codec/v1": { providerId: string; capabilityVersion: "v1" };
 	"runtime.gpu.device/v1": { providerId: string; capabilityVersion: "v1" };
 } {
-	const native =
-		preference === "native" ? nativeCodecProviderId(platform) : undefined;
+	if (preference === null || preference === "web") {
+		return {
+			"runtime.media.codec/v1": lock("org.rimecut.web-codec"),
+			"runtime.gpu.device/v1": lock("org.rimecut.web-gpu"),
+		};
+	}
+	if (resolvedIds?.providerId) {
+		const codecId = resolvedIds.providerId;
+		const gpuId = resolvedIds.gpuProviderId ?? codecId;
+		return {
+			"runtime.media.codec/v1": lock(codecId),
+			"runtime.gpu.device/v1": lock(gpuId),
+		};
+	}
+	if (preference !== "native") {
+		return {
+			"runtime.media.codec/v1": lock(preference),
+			"runtime.gpu.device/v1": lock(preference),
+		};
+	}
+	const native = nativeCodecProviderId(platform);
 	const codecId = native ?? "org.rimecut.web-codec";
 	const gpuId = native ?? "org.rimecut.web-gpu";
 	return {

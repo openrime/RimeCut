@@ -105,7 +105,11 @@ function LoadedPluginsSection({
 										{plugin.id}
 									</code>
 									<div className="flex shrink-0 items-center gap-2">
-										{plugin.id === "native-codec" && (
+										{(plugin.id === "native-codec" ||
+											plugin.manifest.provides?.some(
+												(entry) =>
+													entry.capability === "runtime.media.codec/v1",
+											)) && (
 											<Badge variant="secondary" className="font-normal">
 												{codecModeLabel(codecSnapshot, t)}
 											</Badge>
@@ -125,9 +129,12 @@ function LoadedPluginsSection({
 }
 
 function translateCodecMode(
-	mode: "web" | "native" | "auto",
+	mode: string,
 	t?: (key: string, values?: Record<string, unknown>) => string,
 ): string {
+	if (mode !== "web" && mode !== "native" && mode !== "auto") {
+		return mode;
+	}
 	const fallback = formatCodecMode(mode);
 	if (!t) return fallback;
 	const key = `capability.codec_mode.${mode}`;

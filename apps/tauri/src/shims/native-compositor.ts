@@ -1,6 +1,7 @@
 declare const __TAURI_PLATFORM__: string;
 import { invoke } from "@tauri-apps/api/core";
 import type {
+	CodecVideoCacheService,
 	FrameReadback,
 	ProgramPassSubmission,
 	ShaderRegistration,
@@ -24,7 +25,6 @@ import { namespaceIndependentFrame } from "@/services/renderer/compositor/indepe
 import { WasmCompositor } from "../../../web/src/services/renderer/compositor/wasm-compositor";
 import { invokeNative } from "../tauri/native-plugin";
 import { compositionSampler } from "@/lib/status-bar/raf-sampler";
-import { videoCache } from "./native-video-cache";
 import { decodeFrameReadbacks } from "./native-readback-transport";
 import { decodeNativeTextureSnapshot } from "./native-compositor-diagnostics";
 import { NativeGpuFramePresenter } from "./native-gpu-frame-presenter";
@@ -224,11 +224,24 @@ export class NativeCompositor {
 	// reads it to invoke `tracker_detect` on the same scene the preview just saw.
 	// Set inside `doRender`; reset when compositor tears down.
 	private lastRenderedFrame: FrameDescriptor | null = null;
+	private previewCache: Pick<
+		CodecVideoCacheService,
+		"hasPendingSeek" | "isSuspended" | "releaseAll" | "resumeSessions"
+	> | null = null;
+
+	bindPreviewVideoCache(
+		cache: Pick<
+			CodecVideoCacheService,
+			"hasPendingSeek" | "isSuspended" | "releaseAll" | "resumeSessions"
+		> | null,
+	): void {
+		this.previewCache = cache;
+	}
 
 	constructor({
 		fallback = new WasmCompositor(),
 		invokeCommand = invoke,
-		hasPendingNativeFrames = () => videoCache.hasPendingSeek(),
+		hasPendingNativeFrames,
 		gpuPresentation = getCurrentPlatform() === "windows",
 		onPreviewFailure = async (error) => {
 			const { featureRegistry } = await import("@/lib/plugins/registry");
@@ -245,9 +258,12 @@ export class NativeCompositor {
 			} catch {
 				// Non-UI/test environments may not mount toast consumers.
 			}
+			const selectedDecode = featureRegistry
+				.getCodecBackendRouter()
+				.getSnapshot().decode.selected;
 			if (
-				featureRegistry.getCodecBackendRouter().getSnapshot().decode
-					.selected === "native" &&
+				selectedDecode !== null &&
+				selectedDecode !== "web" &&
 				!(await featureRegistry.selectCodecBackend("decode", "web"))
 			)
 				throw new Error("Public codec/GPU pair activation failed");
@@ -259,6 +275,9 @@ export class NativeCompositor {
 		gpuPresentation?: boolean;
 		onPreviewFailure?: (error: unknown) => Promise<void>;
 	} = {}) {
+		const effectiveHasPendingNativeFrames =
+			hasPendingNativeFrames ??
+			(() => this.previewCache?.hasPendingSeek() ?? false);
 		this.fallback = fallback;
 		this.gpuPresentation = gpuPresentation;
 		this.onPreviewFailure = onPreviewFailure;
@@ -283,7 +302,7 @@ export class NativeCompositor {
 				throw error;
 			}
 		};
-		this.hasPendingNativeFrames = hasPendingNativeFrames;
+		this.hasPendingNativeFrames = effectiveHasPendingNativeFrames;
 	}
 
 	/** Explicit development diagnostic; Rust enforces the build gate as well.
@@ -1377,9 +1396,9 @@ export class NativeCompositor {
 			// Release idle preview decoder sessions and textures before export
 			// opens its own full-resolution decoders and target rings so 4 GB
 			// GPUs do not keep duplicate 8K DPB pools resident concurrently.
-			if (!videoCache.isSuspended()) {
+			if (this.previewCache && !this.previewCache.isSuspended?.()) {
 				this.previewSuspendedForExport = true;
-				await videoCache.releaseAll({ suspend: true });
+				await this.previewCache.releaseAll?.({ suspend: true });
 			}
 			if (this.gpuReady) {
 				await this.invokeCommand("gpu_trim_transient_pools");
@@ -1387,7 +1406,7 @@ export class NativeCompositor {
 		} catch (error) {
 			if (this.previewSuspendedForExport) {
 				this.previewSuspendedForExport = false;
-				videoCache.resumeSessions();
+				this.previewCache?.resumeSessions?.();
 			}
 			this.exportActive = false;
 			throw error;
@@ -1411,7 +1430,7 @@ export class NativeCompositor {
 		}
 		if (this.previewSuspendedForExport) {
 			this.previewSuspendedForExport = false;
-			videoCache.resumeSessions();
+			this.previewCache?.resumeSessions?.();
 		}
 	}
 
@@ -1565,7 +1584,7 @@ export class NativeCompositor {
 		// A decoder that is still publishing into the host store would recreate
 		// textures after the release below; close and drain it first.
 		try {
-			await videoCache.releaseAll();
+			await this.previewCache?.releaseAll?.();
 		} catch (error) {
 			failures.push(error);
 		}

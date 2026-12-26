@@ -1105,7 +1105,7 @@ pub struct HeadlessRuntime {
     sessions: Mutex<HashMap<String, Arc<dyn HeadlessSession>>>,
     webview_sessions: Mutex<HashMap<String, WebviewSessions>>,
     subscriptions: Mutex<HashMap<String, SubscriptionHandle>>,
-    media_owners: Mutex<HashMap<String, String>>,
+    media_owners: Mutex<HashMap<String, (String, String)>>,
     export_jobs: Mutex<HashMap<String, Arc<dyn ExportJob>>>,
     /// Job ids claimed by an in-flight `export_start`. A reservation is taken
     /// before the session factory runs, so two concurrent starts of one id can
@@ -1182,8 +1182,10 @@ impl HeadlessRuntime {
         ));
         let native_registry = export_host.registry_handle();
         let render_state = export_host.render_state_handle();
-        let export_driver_factory = (native_provider_id() != providers::WEB_CODEC_PROVIDER_ID)
-            .then(|| export_driver::factory(export_host.clone(), native_provider_id()));
+        let export_driver_factory = Some(export_driver::factory(
+            export_host.clone(),
+            native_provider_id(),
+        ));
         Ok(Self {
             engine: create_timeline_engine(InMemoryEngineOptions {
                 capabilities,
@@ -1230,16 +1232,16 @@ impl HeadlessRuntime {
         &self,
         registry: Arc<NativePluginRegistry>,
     ) -> Result<(), rimecut_headless::EngineError> {
-        if registry.status("native-codec").loaded
-            && native_provider_id() != providers::WEB_CODEC_PROVIDER_ID
-        {
-            providers::register_host_runtime_providers(
-                &self.provider_catalog,
-                self.worker_bridge.clone(),
-                native_provider_id(),
-                current_platform(),
-                "native",
-            )?;
+        for (provider_id, _) in registry.codec_providers(native_provider_id()) {
+            if provider_id != providers::WEB_CODEC_PROVIDER_ID {
+                providers::register_host_runtime_providers(
+                    &self.provider_catalog,
+                    self.worker_bridge.clone(),
+                    &provider_id,
+                    current_platform(),
+                    "native",
+                )?;
+            }
         }
         *self.native_registry.lock() = Some(registry.clone());
         self.export_host.attach_registry(registry);
@@ -1370,11 +1372,19 @@ impl HeadlessRuntime {
         })
     }
 
-    fn native_codec_loaded(&self) -> bool {
+    fn discovered_native_codec_providers(&self) -> Vec<String> {
         self.native_registry
             .lock()
             .as_ref()
-            .is_some_and(|registry| registry.status("native-codec").loaded)
+            .map(|registry| {
+                registry
+                    .codec_providers(native_provider_id())
+                    .into_iter()
+                    .map(|(provider_id, _)| provider_id)
+                    .filter(|id| id != providers::WEB_CODEC_PROVIDER_ID)
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     fn selected_codec_provider(session: &dyn HeadlessSession) -> Option<String> {
@@ -1390,12 +1400,11 @@ impl HeadlessRuntime {
     }
     pub fn list_capabilities(&self) -> Vec<CapabilityDescriptor> {
         let mut capabilities = self.engine.list_capabilities();
-        let mut codec_providers = vec![providers::WEB_CODEC_PROVIDER_ID.to_string()];
-        let mut gpu_providers = vec![providers::WEB_GPU_PROVIDER_ID.to_string()];
-        if self.native_codec_loaded() {
-            codec_providers.insert(0, native_provider_id().to_string());
-            gpu_providers.insert(0, native_provider_id().to_string());
-        }
+        let discovered = self.discovered_native_codec_providers();
+        let mut codec_providers = discovered.clone();
+        codec_providers.push(providers::WEB_CODEC_PROVIDER_ID.to_string());
+        let mut gpu_providers = discovered.clone();
+        gpu_providers.push(providers::WEB_GPU_PROVIDER_ID.to_string());
         capabilities.extend([
             CapabilityDescriptor {
                 capability: providers::PUBLIC_CODEC_CAPABILITY_ID.into(),
@@ -1406,25 +1415,29 @@ impl HeadlessRuntime {
                 providers: gpu_providers,
             },
         ]);
-        if self.native_codec_loaded() && cfg!(target_os = "windows") {
+        if !discovered.is_empty() && cfg!(target_os = "windows") {
             capabilities.push(CapabilityDescriptor {
                 capability: "host.render.native-surface/v1".into(),
-                providers: vec![native_provider_id().into()],
+                providers: discovered.clone(),
             });
         }
+        let primary_native_id = discovered
+            .first()
+            .map(String::as_str)
+            .unwrap_or_else(|| native_provider_id());
         let native_encode = self.resolver.native_encode_availability(
-            self.native_codec_loaded(),
+            !discovered.is_empty(),
             cfg!(any(
                 target_vendor = "apple",
                 target_os = "windows",
                 target_os = "android"
-            )),
-            native_provider_id(),
+            )) || !discovered.is_empty(),
+            primary_native_id,
         );
         if native_encode.available {
             capabilities.push(CapabilityDescriptor {
                 capability: providers::NATIVE_ENCODE_CAPABILITY_ID.into(),
-                providers: vec![native_encode.provider_id],
+                providers: discovered,
             });
         }
         capabilities
@@ -1777,10 +1790,19 @@ impl HeadlessRuntime {
         session_id: &str,
         source: MediaSourceDescriptor,
     ) -> Result<MediaHandle, rimecut_headless::EngineError> {
-        self.open_media_with_preopener(session_id, source, false, |payload| async move {
-            let registry = self.native_registry()?;
-            Ok(registry.invoke("native-codec", "media_open", payload).await)
-        })
+        self.open_media_with_preopener(
+            session_id,
+            source,
+            false,
+            |provider_id, payload| async move {
+                let registry = self.native_registry()?;
+                let plugin_id = registry
+                    .resolve_codec_plugin_id(provider_id.as_deref())
+                    .unwrap_or_else(|| "native-codec".to_owned());
+                let result = registry.invoke(&plugin_id, "media_open", payload).await;
+                Ok((plugin_id, result))
+            },
+        )
         .await
     }
 
@@ -1792,9 +1814,12 @@ impl HeadlessRuntime {
         preopen: F,
     ) -> Result<MediaHandle, rimecut_headless::EngineError>
     where
-        F: FnOnce(serde_json::Value) -> Fut,
+        F: FnOnce(Option<String>, serde_json::Value) -> Fut,
         Fut: std::future::Future<
-            Output = Result<Result<serde_json::Value, String>, rimecut_headless::EngineError>,
+            Output = Result<
+                (String, Result<serde_json::Value, String>),
+                rimecut_headless::EngineError,
+            >,
         >,
     {
         let session = self.session(session_id)?;
@@ -1816,11 +1841,13 @@ impl HeadlessRuntime {
                 "inputOffset": null,
                 "inputLength": null,
             });
-            match preopen(payload).await {
-                Ok(Ok(_)) => {
-                    self.media_owners.lock().insert(media_key, native_media_id);
+            match preopen(provider, payload).await {
+                Ok((plugin_id, Ok(_))) => {
+                    self.media_owners
+                        .lock()
+                        .insert(media_key, (plugin_id, native_media_id));
                 }
-                Ok(Err(error)) => {
+                Ok((_, Err(error))) => {
                     eprintln!(
                         "[headless] native media pre-open skipped for {}: {error}",
                         source.media_id
@@ -1857,14 +1884,10 @@ impl HeadlessRuntime {
     ) -> Result<(), rimecut_headless::EngineError> {
         let key = Self::media_key(session_id, media_id);
         self.export_host.forget_media(&key);
-        let native_media_id = { self.media_owners.lock().get(&key).cloned() };
-        if let Some(native_media_id) = native_media_id {
+        let native_media = { self.media_owners.lock().get(&key).cloned() };
+        if let Some((plugin_id, native_media_id)) = native_media {
             // Retire this media's in-flight DXVA publications BEFORE the
-            // decoder session is dropped: decoder slot release is
-            // lease-event driven (the host signals `ReleaseEvent`), and a
-            // pending publication would otherwise keep its slots marked
-            // in_use forever, so the next `media_open` fails with
-            // "DXVA: no free texture slots in pool" (premium #28).
+            // decoder session is dropped.
             #[cfg(target_os = "windows")]
             if let Some(render_state) = self.export_host.render_state_handle().lock().as_ref() {
                 for alias in [
@@ -1879,7 +1902,7 @@ impl HeadlessRuntime {
             let registry = self.native_registry()?;
             registry
                 .invoke(
-                    "native-codec",
+                    &plugin_id,
                     "media_close",
                     serde_json::json!({ "mediaId": native_media_id }),
                 )
@@ -2010,7 +2033,7 @@ impl HeadlessRuntime {
         }
         let prefix = format!("{session_id}:");
         self.export_host.forget_session_media(session_id);
-        let native_media: Vec<String> = {
+        let native_media: Vec<(String, String)> = {
             let mut owners = self.media_owners.lock();
             let keys: Vec<String> = owners
                 .keys()
@@ -2034,10 +2057,10 @@ impl HeadlessRuntime {
             keys
         };
         if let Ok(registry) = self.native_registry() {
-            for media_id in native_media {
+            for (plugin_id, media_id) in native_media {
                 let _ = registry
                     .invoke(
-                        "native-codec",
+                        &plugin_id,
                         "media_close",
                         serde_json::json!({ "mediaId": media_id }),
                     )
@@ -2382,12 +2405,14 @@ pub async fn headless_export_decode_frame(
     render: State<'_, crate::rendering::state::RenderState>,
     media_id: String,
     time_secs: f64,
+    plugin_id: Option<String>,
 ) -> Result<serde_json::Value, String> {
     export_driver::decode_native_export_frame(
         registry.inner(),
         render.inner(),
         &media_id,
         time_secs,
+        plugin_id.as_deref(),
     )
     .await
 }
@@ -3530,9 +3555,9 @@ mod tests {
                     telemetry: Some(serde_json::json!({ "type": "image", "name": "cover.png" })),
                 },
                 true,
-                move |payload| {
+                move |_provider, payload| {
                     calls.lock().push(payload);
-                    async { Ok(Ok(serde_json::json!({}))) }
+                    async { Ok(("native-codec".to_owned(), Ok(serde_json::json!({})))) }
                 },
             )
             .await
@@ -3555,12 +3580,15 @@ mod tests {
                     telemetry: Some(serde_json::json!({ "type": "video", "name": "deleted.mp4" })),
                 },
                 true,
-                move |payload| {
+                move |_provider, payload| {
                     calls.lock().push(payload);
                     async {
-                        Ok(Err(
-                            r#"{"code":"decoder-open-failed","recoverable":false,"platformDetail":"open: The system cannot find the file specified. (os error 2)"}"#
-                                .to_owned(),
+                        Ok((
+                            "native-codec".to_owned(),
+                            Err(
+                                r#"{"code":"decoder-open-failed","recoverable":false,"platformDetail":"open: The system cannot find the file specified. (os error 2)"}"#
+                                    .to_owned(),
+                            ),
                         ))
                     }
                 },
@@ -3593,9 +3621,14 @@ mod tests {
                     telemetry: Some(serde_json::json!({ "type": "video", "name": "online.mp4" })),
                 },
                 true,
-                move |payload| {
+                move |_provider, payload| {
                     calls.lock().push(payload);
-                    async { Ok(Ok(serde_json::json!({ "width": 1920, "height": 1080 }))) }
+                    async {
+                        Ok((
+                            "com.acme.vaapi-codec".to_owned(),
+                            Ok(serde_json::json!({ "width": 1920, "height": 1080 })),
+                        ))
+                    }
                 },
             )
             .await
@@ -3607,8 +3640,8 @@ mod tests {
                 .media_owners
                 .lock()
                 .get(&online_key)
-                .map(String::as_str),
-            Some(online_key.as_str())
+                .map(|(plugin_id, media_id)| (plugin_id.as_str(), media_id.as_str())),
+            Some(("com.acme.vaapi-codec", online_key.as_str()))
         );
 
         runtime.dispose(&session_id).await.expect("dispose session");

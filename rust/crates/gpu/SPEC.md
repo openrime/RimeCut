@@ -43,13 +43,7 @@ Windows also has a [YUV conversion implementation](src/yuv_converter.rs) whose p
 
 Native descriptor handoff additionally exposes `NativeFrameRing<T>`, a fixed-capacity atomic MPMC ring using crossbeam's `ArrayQueue`. Push/pop neither allocate cells nor acquire a mutex; full-ring refusal returns the owned resource lease instead of overwriting an in-flight slot. Generations, GPU dependencies and RAII retirement remain the resource owner's responsibility; the ring transports descriptors, not pixels, and does not replace the existing slot-state safety contract. `WindowsOn12Device` wraps the context's actual D3D12 device for native video APIs rather than selecting an independent GPU: `WindowsOn12Device::new` attaches to wgpu's primary graphics queue, while `WindowsOn12Device::new_with_dedicated_queue` creates a dedicated `DIRECT` `ID3D12CommandQueue` on that same single host `ID3D12Device` so independent D3D11-on-12 presentation consumers (such as WebView2 `TextureStream`) flush, query, and `UnwrapUnderlyingResource`/`ReturnUnderlyingResource` without contending on wgpu's graphics queue or the decoder D3D11-on-12 wrapper.
 
-`SlotPool` is constructed with fixed capacity and total byte budget, rejecting zero capacity, multiplication overflow and budget excess; exhaustion errors explicitly.
-Normal states progress Available → Acquired → ProducerPending → Ready → ConsumerOwned; generation and lease prevent stale references from operating on new frames.
-Publication requires a matching, signaled producer fence; timeout enters Quarantined rather than reusing a slot that may still be written.
-retire must await producer completion and release of the last snapshot; snapshot Drop participates in return, so cancellation flags alone cannot permit reuse.
-`release_quarantined` is an explicit recovery entry; callers own external safety conditions, as the state machine does not wait for real hardware fences itself.
-`InstrumentedGlobalGpuLock` can detect beginning a blocking phase while holding the global GPU lock; hosts orchestrate waits made outside it.
-Android AHB/Vulkan probing and import are target/feature constrained; successful probing alone does not prove device execution.
+`gpu::native_codec` retains only host-owned `wgpu` interop primitives (`NativeFrameRing<T>`, `WindowsOn12Device`, `WindowsExportFence`, `interop_probe`, and host Vulkan `AndroidImportedImage` import helpers). The former plugin-side `SlotPool` / `SlotLease` / `ReadySlot` / `InstrumentedGlobalGpuLock` state machine and producer NDK `AHardwareBuffer::allocate` counters are removed from Public `gpu` so external native codec plugins manage their own slot pools and platform synchronization without linking Public `gpu` or `wgpu` in production builds. Host Android AHB/Vulkan probing and import remain target/feature constrained; successful probing alone does not prove device execution.
 
 ## Dependencies, Callers and Evidence
 

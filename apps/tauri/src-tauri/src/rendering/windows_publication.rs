@@ -6,16 +6,18 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use parking_lot::{Mutex, RwLock};
 use rimecut_plugin_api::{
-    D3d12PlanarTextureLease, D3d12TextureLease, GpuResourceHandle, GPU_RESOURCE_D3D12_TEXTURE,
+    supports_external_texture_import_abi, ExternalTextureImportV1, ExternalTextureReleaseFn,
+    EXTERNAL_COLOR_SPACE_BT601_FULL, EXTERNAL_COLOR_SPACE_BT709_FULL, EXTERNAL_COLOR_SPACE_SRGB,
+    EXTERNAL_IMPORT_RETIRED_COMPLETED, EXTERNAL_IMPORT_RETIRED_DISCARDED,
+    EXTERNAL_IMPORT_RETIRED_SUBMITTED, EXTERNAL_PIXEL_FORMAT_NV12, EXTERNAL_PIXEL_FORMAT_P010,
+    EXTERNAL_TEXTURE_HANDLE_D3D12_RESOURCE, EXTERNAL_TEXTURE_HANDLE_D3D12_SHARED_PLANES,
 };
 use windows::core::Interface;
 use windows::Win32::Graphics::Direct3D12::{ID3D12CommandQueue, ID3D12Fence, ID3D12Resource};
-use windows_sys::Win32::Foundation::{CloseHandle, DuplicateHandle, DUPLICATE_SAME_ACCESS, HANDLE};
-use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetEvent};
 
 use super::state::RenderRuntime;
 
-/// Keep producer slots flowing without allowing native callbacks to accumulate
+/// Keep producer imports flowing without allowing native callbacks to accumulate
 /// unbounded resources while the UI is idle.
 const MAX_PENDING_PUBLICATIONS: usize = 8;
 const MAX_PLANAR_IMPORTS: usize = 128;
@@ -37,7 +39,7 @@ impl ImportedPlanarTexture {
         owner: String,
         generation: u64,
     ) -> Result<Self, String> {
-        // SAFETY: the accepted lease retains the same-device allocation.
+        // SAFETY: the accepted import retains the same-device allocation until `release_fn`.
         let texture = unsafe { context.import_d3d12_planar_texture(resource) }?;
         if layer >= texture.depth_or_array_layers() {
             return Err("invalid planar import layer".into());
@@ -114,65 +116,56 @@ fn cached_planar_import<'a>(
     Ok(imported)
 }
 
-/// Owns a duplicated Windows handle and closes it at the end of its host lifetime.
-struct OwnedHandle(HANDLE);
+/// RAII guard invoking the plugin's `release_fn` exactly once.
+///
+/// The host never touches Win32 events, `DuplicateHandle`, or producer fence
+/// state machines: it passes its `ID3D12CommandQueue` (when bound) and the
+/// retirement status back to the plugin callback.
+struct PluginReleaseGuard {
+    release_ctx: usize,
+    release_fn: Option<ExternalTextureReleaseFn>,
+    queue: Option<ID3D12CommandQueue>,
+    default_status: u32,
+    retired: bool,
+}
 
-// Windows handles are process-wide kernel object references.  Ownership is exclusive
-// and the only cross-thread operation performed is `SetEvent` on an event handle.
-unsafe impl Send for OwnedHandle {}
-
-impl OwnedHandle {
-    fn duplicate(handle: u64, name: &str) -> Result<Self, String> {
-        if handle == 0 {
-            return Err(format!("D3D12 lease is missing its {name}"));
+impl PluginReleaseGuard {
+    fn new(
+        release_ctx: *mut c_void,
+        release_fn: Option<ExternalTextureReleaseFn>,
+        queue: Option<ID3D12CommandQueue>,
+    ) -> Self {
+        Self {
+            release_ctx: release_ctx as usize,
+            release_fn,
+            queue,
+            default_status: EXTERNAL_IMPORT_RETIRED_DISCARDED,
+            retired: false,
         }
-        let process = unsafe { GetCurrentProcess() };
-        let mut duplicate: HANDLE = std::ptr::null_mut();
-        let succeeded = unsafe {
-            DuplicateHandle(
-                process,
-                handle as HANDLE,
-                process,
-                &mut duplicate,
-                0,
-                0,
-                DUPLICATE_SAME_ACCESS,
-            )
-        };
-        if succeeded == 0 || duplicate.is_null() {
-            return Err(format!("duplicate D3D12 lease {name} failed"));
-        }
-        Ok(Self(duplicate))
     }
 
-    fn raw(&self) -> HANDLE {
-        self.0
+    fn retire(&mut self, status: u32) {
+        if self.retired {
+            return;
+        }
+        self.retired = true;
+        if let Some(release) = self.release_fn {
+            let queue_ptr = self
+                .queue
+                .as_ref()
+                .map_or(std::ptr::null_mut(), |q| q.as_raw());
+            // SAFETY: ownership of `release_ctx` transferred to the host upon
+            // returning `HOST_CALL_OK`, and `retired` guarantees single invocation.
+            unsafe {
+                release(self.release_ctx as *mut c_void, queue_ptr, status);
+            }
+        }
     }
 }
 
-impl Drop for OwnedHandle {
+impl Drop for PluginReleaseGuard {
     fn drop(&mut self) {
-        if !self.0.is_null() {
-            unsafe { CloseHandle(self.0) };
-        }
-    }
-}
-
-/// Signals the producer before closing the duplicated event, including every discard
-/// path.  Re-signaling a manual-reset event is harmless and makes cleanup idempotent.
-struct ReleaseEvent(OwnedHandle);
-
-unsafe impl Send for ReleaseEvent {}
-
-impl ReleaseEvent {
-    fn signal(&self) {
-        unsafe { SetEvent(self.0.raw()) };
-    }
-}
-
-impl Drop for ReleaseEvent {
-    fn drop(&mut self) {
-        self.signal();
+        self.retire(self.default_status);
     }
 }
 
@@ -180,86 +173,41 @@ struct PendingPublication {
     texture_id: String,
     width: u32,
     height: u32,
-    planes: GpuResourceHandle,
+    generation: u64,
+    full_range: bool,
+    is_10bit: bool,
+    wait_fence: Option<(ID3D12Fence, u64)>,
     source: PublicationSource,
-    release_event: Option<ReleaseEvent>,
+    release: PluginReleaseGuard,
 }
 
 enum PublicationSource {
     SharedPlanes {
-        y: OwnedHandle,
-        uv: OwnedHandle,
+        y_handle: usize,
+        uv_handle: usize,
     },
     Planar {
         resource: ID3D12Resource,
         layer: u32,
-        completion: PlanarCompletion,
     },
-}
-
-struct PlanarCompletion {
-    submitted: ID3D12Fence,
-    consumer: ID3D12Fence,
-    value: u64,
-    queued: bool,
-    queue: ID3D12CommandQueue,
-}
-
-impl PlanarCompletion {
-    fn submitted(&mut self) -> Result<(), String> {
-        // SAFETY: references belong to the same validated host device. Signal
-        // the GPU fence before publishing readiness, preventing a queue wait
-        // from being submitted ahead of its own completion signal.
-        unsafe {
-            if self.queued {
-                return Ok(());
-            }
-            self.queue
-                .Signal(&self.consumer, self.value)
-                .map_err(|e| e.to_string())?;
-            self.submitted
-                .Signal(self.value)
-                .map_err(|e| e.to_string())?;
-            self.queued = true;
-        }
-        Ok(())
-    }
-}
-
-impl Drop for PlanarCompletion {
-    fn drop(&mut self) {
-        if let Err(error) = self.submitted() {
-            eprintln!("[gpu] native lease retirement failed: {error}");
-        }
-    }
 }
 
 #[derive(Default)]
 struct QueueState {
     pending: VecDeque<PendingPublication>,
-    /// Newest accepted generation *per texture id*. The producer's counter is
-    /// globally monotonic at decode time, but arrival order is not: a
-    /// dual-track panorama decodes front and rear on separate threads, so the
-    /// rear frame can enter this queue with a higher generation before the
-    /// front frame of the same instant arrives. Comparing against one global
-    /// value rejected that front frame as stale, its texture never reached
-    /// the store, and the capture failed with "Texture ... is not available".
-    /// Staleness is only meaningful between publications of the same texture.
+    /// Newest accepted generation *per texture id* so concurrent front/rear
+    /// stereo imports on different textures never reject each other as stale.
     newest_generations: HashMap<String, u64>,
 }
 
-/// The native callback only enters this queue.  It deliberately has no reference to
-/// `RenderState::gpu`, so a decoder thread can never block on the renderer mutex.
+/// Thin external texture import queue for Windows D3D12.
+///
+/// The native callback only enters this queue without locking `RenderState::gpu`.
 pub struct WindowsPublicationQueue {
     state: Mutex<QueueState>,
     planar: gpu::native_codec::NativeFrameRing<PendingPublication>,
-    /// Consumer-side FIFO buffer preserving non-matching planar entries during
-    /// `discard_texture` and serializing `drain`/`discard_texture`/`release_pending`
-    /// without ever acquiring a mutex on lock-free `enqueue_planar`.
     planar_deferred: Mutex<VecDeque<PendingPublication>>,
-    legacy_pending: AtomicBool,
-    // Updated only when publishing a GPU runtime. Snapshotting this session
-    // metadata never enters the renderer mutex or the legacy admission lock.
+    shared_pending: AtomicBool,
     retirement_queue: RwLock<Option<ID3D12CommandQueue>>,
 }
 
@@ -267,7 +215,7 @@ impl Default for WindowsPublicationQueue {
     fn default() -> Self {
         Self {
             state: Mutex::default(),
-            legacy_pending: AtomicBool::new(false),
+            shared_pending: AtomicBool::new(false),
             retirement_queue: RwLock::new(None),
             planar_deferred: Mutex::new(VecDeque::new()),
             planar: gpu::native_codec::NativeFrameRing::new(
@@ -277,190 +225,200 @@ impl Default for WindowsPublicationQueue {
     }
 }
 
+fn is_full_range_color_space(color_space: u32) -> bool {
+    matches!(
+        color_space,
+        EXTERNAL_COLOR_SPACE_BT709_FULL
+            | EXTERNAL_COLOR_SPACE_BT601_FULL
+            | EXTERNAL_COLOR_SPACE_SRGB
+    )
+}
+
+fn validate_external_import(
+    texture_id: &str,
+    desc: &ExternalTextureImportV1,
+    width: u32,
+    height: u32,
+) -> Result<(bool, bool), String> {
+    if !supports_external_texture_import_abi(desc.abi_version) {
+        return Err(format!(
+            "unsupported external texture import ABI {}",
+            desc.abi_version
+        ));
+    }
+    if texture_id.is_empty() {
+        return Err("external texture import is missing its texture ID".into());
+    }
+    if desc.generation == 0 {
+        return Err("external texture import is missing its generation".into());
+    }
+    if width == 0 || height == 0 || width % 2 != 0 || height % 2 != 0 {
+        return Err("planar external texture dimensions must be positive and even".into());
+    }
+    let is_10bit = match desc.pixel_format {
+        EXTERNAL_PIXEL_FORMAT_NV12 => false,
+        EXTERNAL_PIXEL_FORMAT_P010 => true,
+        other => {
+            return Err(format!(
+                "unsupported Windows external planar pixel format {other}"
+            ));
+        }
+    };
+    Ok((is_10bit, is_full_range_color_space(desc.color_space)))
+}
+
 impl WindowsPublicationQueue {
     pub fn bind_context(&self, context: &gpu::GpuContext) {
-        // SAFETY: clone the queue owned by this runtime, without creating a
-        // second device/queue. Accepted leases retain this exact queue across
-        // runtime replacement and retire after its earlier consumer signals.
+        // SAFETY: clone the queue owned by this runtime without creating a second device/queue.
         *self.retirement_queue.write() =
             unsafe { context.device().as_hal::<gpu::wgpu::hal::dx12::Api>() }
                 .map(|device| device.raw_queue().clone());
     }
 
-    pub fn enqueue_planar(
+    pub fn enqueue_external(
         &self,
         texture_id: String,
-        lease: D3d12PlanarTextureLease,
+        desc: ExternalTextureImportV1,
         width: u32,
         height: u32,
     ) -> Result<(), String> {
-        if texture_id.is_empty()
-            || lease.resource == 0
-            || lease.submitted_fence == 0
-            || lease.consumer_fence == 0
-            || lease.fence_value == 0
-            || lease.generation == 0
-            || width == 0
-            || height == 0
-            || width % 2 != 0
-            || height % 2 != 0
-        {
-            return Err("invalid planar decoder lease".into());
-        }
-        let raw = lease.resource as usize as *mut c_void;
-        // SAFETY: the producer borrows a live ID3D12Resource for this callback.
-        // Clone its COM reference before the producer's descriptor expires.
-        let resource = unsafe { ID3D12Resource::from_raw_borrowed(&raw) }
-            .ok_or("missing planar decoder resource")?
-            .clone();
-        let queue = self
-            .retirement_queue
-            .read()
-            .clone()
-            .ok_or("native publication queue has no GPU session")?;
-        // SAFETY: these owned interfaces retain their parent devices. A late
-        // descriptor from an old runtime cannot signal on the replacement.
-        unsafe {
-            let mut source_device: Option<windows::Win32::Graphics::Direct3D12::ID3D12Device> =
-                None;
-            let mut queue_device: Option<windows::Win32::Graphics::Direct3D12::ID3D12Device> = None;
-            resource
-                .GetDevice(&mut source_device)
-                .map_err(|e| e.to_string())?;
-            queue
-                .GetDevice(&mut queue_device)
-                .map_err(|e| e.to_string())?;
-            if source_device.as_ref().map(Interface::as_raw)
-                != queue_device.as_ref().map(Interface::as_raw)
-            {
-                return Err("planar publication belongs to a retired GPU device".into());
-            }
-        }
-        let submitted = lease.submitted_fence as usize as *mut c_void;
-        let consumer = lease.consumer_fence as usize as *mut c_void;
-        // SAFETY: fences are borrowed COM references valid for this callback;
-        // own them before accepting the descriptor into the fixed ring.
-        let completion = unsafe {
-            PlanarCompletion {
-                submitted: ID3D12Fence::from_raw_borrowed(&submitted)
-                    .ok_or("missing submitted fence")?
-                    .clone(),
-                consumer: ID3D12Fence::from_raw_borrowed(&consumer)
-                    .ok_or("missing consumer fence")?
-                    .clone(),
-                value: lease.fence_value,
-                queued: false,
-                queue,
-            }
+        let (is_10bit, full_range) = validate_external_import(&texture_id, &desc, width, height)?;
+        let wait_fence = if desc.optional_gpu_wait_fence != 0 {
+            let raw = desc.optional_gpu_wait_fence as usize as *mut c_void;
+            // SAFETY: borrowed COM fence pointer valid for this synchronous callback; clone AddRefs.
+            let fence = unsafe { ID3D12Fence::from_raw_borrowed(&raw) }
+                .ok_or("invalid optional_gpu_wait_fence")?
+                .clone();
+            Some((fence, desc.gpu_wait_fence_value))
+        } else {
+            None
         };
-        let publication = PendingPublication {
-            texture_id: texture_id.clone(),
-            width,
-            height,
-            planes: GpuResourceHandle {
-                kind: GPU_RESOURCE_D3D12_TEXTURE,
-                reserved: lease.reserved,
-                generation: lease.generation,
-                primary: 0,
-                secondary: 0,
-            },
-            source: PublicationSource::Planar {
-                resource,
-                layer: lease.array_layer,
-                completion,
-            },
-            release_event: None,
-        };
-        // The formal planar path never enters the legacy admission mutex.
-        // Refusal drops only this lease; it never overwrites an occupied slot.
-        self.planar
-            .try_push(publication)
-            .map_err(|_| "native frame ring is full".into())
+
+        match desc.handle_kind {
+            EXTERNAL_TEXTURE_HANDLE_D3D12_RESOURCE => {
+                if desc.primary_handle == 0 {
+                    return Err("external D3D12 planar import is missing resource pointer".into());
+                }
+                let raw = desc.primary_handle as usize as *mut c_void;
+                // SAFETY: borrowed live ID3D12Resource for this callback; clone retains COM ref.
+                let resource = unsafe { ID3D12Resource::from_raw_borrowed(&raw) }
+                    .ok_or("missing external D3D12 resource")?
+                    .clone();
+                let queue = self
+                    .retirement_queue
+                    .read()
+                    .clone()
+                    .ok_or("native publication queue has no GPU session")?;
+                // SAFETY: owned COM interfaces retain their parent devices.
+                unsafe {
+                    let mut source_device: Option<
+                        windows::Win32::Graphics::Direct3D12::ID3D12Device,
+                    > = None;
+                    let mut queue_device: Option<
+                        windows::Win32::Graphics::Direct3D12::ID3D12Device,
+                    > = None;
+                    resource
+                        .GetDevice(&mut source_device)
+                        .map_err(|e| e.to_string())?;
+                    queue
+                        .GetDevice(&mut queue_device)
+                        .map_err(|e| e.to_string())?;
+                    if source_device.as_ref().map(Interface::as_raw)
+                        != queue_device.as_ref().map(Interface::as_raw)
+                    {
+                        return Err("external D3D12 import belongs to a retired GPU device".into());
+                    }
+                }
+                if self.planar.len() >= self.planar.capacity() {
+                    return Err("native frame ring is full".into());
+                }
+                let publication = PendingPublication {
+                    texture_id,
+                    width,
+                    height,
+                    generation: desc.generation,
+                    full_range,
+                    is_10bit,
+                    wait_fence,
+                    source: PublicationSource::Planar {
+                        resource,
+                        layer: desc.array_layer,
+                    },
+                    release: PluginReleaseGuard::new(
+                        desc.release_ctx,
+                        desc.release_fn,
+                        Some(queue),
+                    ),
+                };
+                self.planar.try_push(publication).map_err(|mut rejected| {
+                    // Ownership did not transfer on Err: disarm the guard so the
+                    // caller's single-owner error path releases `release_ctx`.
+                    rejected.release.retired = true;
+                    "native frame ring is full".into()
+                })
+            }
+            EXTERNAL_TEXTURE_HANDLE_D3D12_SHARED_PLANES => {
+                if desc.primary_handle == 0 || desc.secondary_handle == 0 {
+                    return Err(
+                        "external D3D12 shared-plane import is missing plane handles".into(),
+                    );
+                }
+                let queue = self.retirement_queue.read().clone();
+                let mut state = self.state.lock();
+                let newest = state
+                    .newest_generations
+                    .get(&texture_id)
+                    .copied()
+                    .unwrap_or(0);
+                if desc.generation <= newest {
+                    return Err(format!(
+                        "stale external texture generation {}",
+                        desc.generation
+                    ));
+                }
+                if state.pending.len() >= MAX_PENDING_PUBLICATIONS {
+                    if let Some(index) = state
+                        .pending
+                        .iter()
+                        .position(|publication| publication.texture_id == texture_id)
+                    {
+                        // Dropping the superseded publication invokes its plugin release_fn(DISCARDED).
+                        state.pending.remove(index);
+                    } else {
+                        return Err("external shared-plane publication queue is full".into());
+                    }
+                }
+                state
+                    .newest_generations
+                    .insert(texture_id.clone(), desc.generation);
+                state.pending.push_back(PendingPublication {
+                    texture_id,
+                    width,
+                    height,
+                    generation: desc.generation,
+                    full_range,
+                    is_10bit,
+                    wait_fence,
+                    source: PublicationSource::SharedPlanes {
+                        y_handle: desc.primary_handle as usize,
+                        uv_handle: desc.secondary_handle as usize,
+                    },
+                    release: PluginReleaseGuard::new(desc.release_ctx, desc.release_fn, queue),
+                });
+                self.shared_pending.store(true, Ordering::Release);
+                Ok(())
+            }
+            other => Err(format!(
+                "unsupported Windows external texture handle kind {other}"
+            )),
+        }
     }
 
-    pub fn enqueue(
-        &self,
-        texture_id: String,
-        lease: D3d12TextureLease,
-        width: u32,
-        height: u32,
-    ) -> Result<(), String> {
-        let planes = lease.planes;
-        validate_lease(&texture_id, planes, lease.release_event, width, height)?;
-
-        let mut state = self.state.lock();
-        let newest = state
-            .newest_generations
-            .get(&texture_id)
-            .copied()
-            .unwrap_or(0);
-        if planes.generation <= newest {
-            // The producer holds its slot until the lease's release event is
-            // signalled. Rejecting here used to drop the lease without ever
-            // waking it, so every refused publication leaked one DXVA output
-            // slot and the pool drained into "no free texture slots".
-            drop(state);
-            signal_release(lease.release_event);
-            return Err(format!(
-                "stale D3D12 texture generation {}",
-                planes.generation
-            ));
-        }
-        if state.pending.len() >= MAX_PENDING_PUBLICATIONS {
-            // A seek decodes a GOP faster than the renderer drains, and a
-            // dual-track source publishes twice per frame. Refusing the newest
-            // frame failed the whole decode; the queue only has to carry the
-            // newest publication per texture, so an undrained older one for the
-            // same id is superseded. Dropping it signals its release event and
-            // returns the producer slot.
-            if let Some(index) = state
-                .pending
-                .iter()
-                .position(|publication| publication.texture_id == texture_id)
-            {
-                state.pending.remove(index);
-            } else {
-                drop(state);
-                signal_release(lease.release_event);
-                return Err("D3D12 publication queue is full".into());
-            }
-        }
-
-        // Duplicate while still holding the admission lock.  That makes generation
-        // ordering and capacity checks atomic across concurrent producer callbacks.
-        let y_plane = OwnedHandle::duplicate(planes.primary, "Y plane")?;
-        let uv_plane = OwnedHandle::duplicate(planes.secondary, "UV plane")?;
-        let release_event = ReleaseEvent(OwnedHandle::duplicate(
-            lease.release_event,
-            "release event",
-        )?);
-        state
-            .newest_generations
-            .insert(texture_id.clone(), planes.generation);
-        state.pending.push_back(PendingPublication {
-            texture_id,
-            width,
-            height,
-            planes,
-            source: PublicationSource::SharedPlanes {
-                y: y_plane,
-                uv: uv_plane,
-            },
-            release_event: Some(release_event),
-        });
-        self.legacy_pending.store(true, Ordering::Release);
-        Ok(())
-    }
-
-    /// Discard an unpublished texture when its compositor owner releases it.  Dropping
-    /// its event signals the producer and closes every duplicated handle.
+    /// Discard an unpublished texture when its compositor owner releases it.
     pub fn discard_texture(&self, texture_id: &str) {
         {
             let mut deferred = self.planar_deferred.lock();
             deferred.retain(|entry| entry.texture_id != texture_id);
-            // Move all currently buffered planar descriptors into the consumer-side
-            // FIFO so unrelated live entries can never be dropped by a concurrent
-            // `enqueue_planar` filling the ring, and FIFO generation order stays intact.
             for _ in 0..self.planar.capacity() {
                 let Some(entry) = self.planar.try_pop() else {
                     break;
@@ -483,8 +441,7 @@ impl WindowsPublicationQueue {
         self.state.lock().newest_generations.remove(texture_id);
     }
 
-    /// Discard every accepted-but-imported publication. Dropping the leases
-    /// signals each decoder producer so a closed session cannot keep a slot.
+    /// Discard every accepted-but-unimported publication.
     pub fn release_pending(&self) {
         {
             let mut deferred = self.planar_deferred.lock();
@@ -497,8 +454,6 @@ impl WindowsPublicationQueue {
     }
 
     /// Import and convert all publications accepted before this render operation.
-    /// Each output ID is unique to its generation, so it is never overwritten while a
-    /// compositor frame still owns it.
     pub fn drain(&self, runtime: &mut RenderRuntime) -> Result<(), String> {
         let mut batch = {
             let mut deferred = self.planar_deferred.lock();
@@ -513,8 +468,7 @@ impl WindowsPublicationQueue {
             batch
         };
         for publication in batch.drain(..) {
-            let generation = publication.planes.generation;
-            if generation
+            if publication.generation
                 <= runtime
                     .planar_generations
                     .get(&publication.texture_id)
@@ -525,10 +479,10 @@ impl WindowsPublicationQueue {
             }
             runtime
                 .planar_generations
-                .insert(publication.texture_id.clone(), generation);
+                .insert(publication.texture_id.clone(), publication.generation);
             import_and_convert(runtime, publication)?;
         }
-        if !self.legacy_pending.swap(false, Ordering::AcqRel) {
+        if !self.shared_pending.swap(false, Ordering::AcqRel) {
             return Ok(());
         }
         let pending = {
@@ -539,8 +493,6 @@ impl WindowsPublicationQueue {
             return Ok(());
         }
         if runtime.context.backend() != gpu::wgpu::Backend::Dx12 {
-            // Dropping pending signals every producer event after the borrowed planes
-            // are abandoned, rather than allowing a permanently blocked decoder slot.
             return Err("D3D12 shared textures require the D3D12 renderer".into());
         }
 
@@ -548,49 +500,8 @@ impl WindowsPublicationQueue {
         for publication in pending {
             import_and_convert(runtime, publication)?;
         }
-        // Completion callbacks are driven without retaining the GPU mutex.  This is a
-        // non-blocking poll; normal render traffic continues to drive it as well.
         let _ = poll_device.poll(gpu::wgpu::PollType::Poll);
         Ok(())
-    }
-}
-
-fn validate_lease(
-    texture_id: &str,
-    planes: GpuResourceHandle,
-    release_event: u64,
-    width: u32,
-    height: u32,
-) -> Result<(), String> {
-    if texture_id.is_empty() {
-        return Err("D3D12 texture lease is missing its texture ID".into());
-    }
-    if planes.kind != GPU_RESOURCE_D3D12_TEXTURE {
-        return Err("D3D12 texture lease has invalid plane resource kind".into());
-    }
-    if planes.primary == 0 || planes.secondary == 0 || release_event == 0 {
-        return Err("D3D12 texture lease is missing shared handles".into());
-    }
-    if planes.generation == 0 {
-        return Err("D3D12 texture lease is missing its ABI generation".into());
-    }
-    if width == 0 || height == 0 || width % 2 != 0 || height % 2 != 0 {
-        return Err("D3D12 texture lease dimensions must be positive and even".into());
-    }
-    Ok(())
-}
-
-/// Wake a producer slot for a lease this queue refused to take ownership of.
-/// Accepted leases are released by `ReleaseEvent::drop` instead.
-fn signal_release(release_event: u64) {
-    if release_event == 0 {
-        return;
-    }
-    // SAFETY: the producer owns this event for the lifetime of the callback and
-    // `SetEvent` on a manual-reset event is idempotent. Invariant owner: the
-    // native codec plugin, which waits on the same handle before reusing the slot.
-    unsafe {
-        SetEvent(release_event as HANDLE);
     }
 }
 
@@ -602,188 +513,264 @@ fn import_and_convert(
         texture_id,
         width,
         height,
-        planes,
+        generation,
+        full_range,
+        is_10bit,
+        wait_fence,
         source,
-        release_event,
+        mut release,
     } = publication;
-    if let PublicationSource::Planar {
-        resource,
-        layer,
-        completion,
-    } = source
-    {
-        // SAFETY: the accepted producer checkout remains exclusive until its
-        // release event is signaled after the queued conversion completes.
-        let imported = cached_planar_import(
-            &mut runtime.planar_imports,
-            &runtime.context,
-            &resource,
-            layer,
-            &texture_id,
-            planes.generation,
-        )?;
-        let texture = &imported.texture;
-        if texture.width() != width || texture.height() != height {
-            return Err("planar decoder layer or dimensions do not match the lease".into());
-        }
-        let output = runtime
-            .compositor
-            .reusable_texture(&texture_id, width, height)
-            .unwrap_or_else(|| {
-                runtime
-                    .context
-                    .create_render_texture(width, height, "native-planar-yuv-output")
-            });
-        let mut encoder = runtime
-            .context
-            .device()
-            .create_command_encoder(&gpu::wgpu::CommandEncoderDescriptor::default());
-        let nv12 = texture.format() == gpu::wgpu::TextureFormat::NV12;
-        let p010 = texture.format() == gpu::wgpu::TextureFormat::P010;
-        let full_range = planes.reserved & 1 != 0;
-        let keep_luma = (nv12 || p010)
-            && super::state::native_publication_owner(&texture_id)
-                .is_some_and(|owner| runtime.analysis_luma_owners.contains(owner));
-        let luma = keep_luma.then(|| {
-            let format = if nv12 && full_range {
-                gpu::wgpu::TextureFormat::R8Unorm
-            } else {
-                gpu::wgpu::TextureFormat::R16Float
-            };
+
+    if let Some((fence, value)) = wait_fence {
+        if let Some(hal_device) = unsafe {
             runtime
+                .context
+                .device()
+                .as_hal::<gpu::wgpu::hal::dx12::Api>()
+        } {
+            // SAFETY: fence was validated and cloned on enqueue for this DX12 queue.
+            unsafe {
+                hal_device
+                    .raw_queue()
+                    .Wait(&fence, value)
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+    }
+
+    match source {
+        PublicationSource::Planar { resource, layer } => {
+            let imported = cached_planar_import(
+                &mut runtime.planar_imports,
+                &runtime.context,
+                &resource,
+                layer,
+                &texture_id,
+                generation,
+            )?;
+            let texture = &imported.texture;
+            if texture.width() != width || texture.height() != height {
+                return Err(
+                    "planar external texture layer or dimensions do not match descriptor".into(),
+                );
+            }
+            let output = runtime
                 .compositor
-                .reusable_frame_luma(&texture_id, width, height, format)
+                .reusable_texture(&texture_id, width, height)
                 .unwrap_or_else(|| {
                     runtime
                         .context
-                        .device()
-                        .create_texture(&gpu::wgpu::TextureDescriptor {
-                            label: Some("native-frame-analysis-luma"),
-                            size: gpu::wgpu::Extent3d {
-                                width,
-                                height,
-                                depth_or_array_layers: 1,
-                            },
-                            mip_level_count: 1,
-                            sample_count: 1,
-                            dimension: gpu::wgpu::TextureDimension::D2,
-                            format,
-                            usage: gpu::wgpu::TextureUsages::RENDER_ATTACHMENT
-                                | gpu::wgpu::TextureUsages::TEXTURE_BINDING,
-                            view_formats: &[],
-                        })
-                })
-        });
-        runtime.yuv_converter.encode_publication(
-            &runtime.context,
-            &mut encoder,
-            &imported.y,
-            &imported.uv,
-            &output,
-            full_range,
-            p010,
-            luma.as_ref(),
-        );
-        encoder.transition_resources(
-            std::iter::empty(),
-            std::iter::once(gpu::wgpu::TextureTransition {
-                texture,
-                selector: None,
-                state: gpu::wgpu::TextureUses::PRESENT,
-            }),
-        );
-        runtime.context.queue().submit([encoder.finish()]);
-        // Both outputs are owned by the host. No later pass borrows the
-        // decoder allocation. Queue
-        // retirement here so preparing the next stereo pair never waits for
-        // presentation of the current scene (which can itself await capture).
-        drop(completion);
-        runtime
-            .compositor
-            .upsert_texture(texture_id.clone(), output, width, height);
-        if let Some(luma) = luma {
-            runtime.compositor.set_native_frame_luma(&texture_id, luma);
-        }
-        return Ok(());
-    }
-    let PublicationSource::SharedPlanes {
-        y: _y_plane,
-        uv: _uv_plane,
-    } = source
-    else {
-        return Err("invalid native publication source".into());
-    };
-    let (y_format, uv_format) = if planes.reserved & 1 != 0 {
-        (
-            gpu::wgpu::TextureFormat::R16Unorm,
-            gpu::wgpu::TextureFormat::Rg16Unorm,
-        )
-    } else {
-        (
-            gpu::wgpu::TextureFormat::R8Unorm,
-            gpu::wgpu::TextureFormat::Rg8Unorm,
-        )
-    };
-    let y_texture = unsafe {
-        runtime.context.import_d3d12_shared_texture_with_format(
-            _y_plane.raw() as *mut c_void,
-            width,
-            height,
-            y_format,
-        )
-    }?;
-    let uv_texture = unsafe {
-        runtime.context.import_d3d12_shared_texture_with_format(
-            _uv_plane.raw() as *mut c_void,
-            width / 2,
-            height / 2,
-            uv_format,
-        )
-    }?;
-    let output = match runtime
-        .compositor
-        .reusable_texture(&texture_id, width, height)
-    {
-        Some(existing) => {
-            runtime.yuv_converter.convert_into(
+                        .create_render_texture(width, height, "native-planar-yuv-output")
+                });
+            let mut encoder = runtime
+                .context
+                .device()
+                .create_command_encoder(&gpu::wgpu::CommandEncoderDescriptor::default());
+            let nv12 = texture.format() == gpu::wgpu::TextureFormat::NV12;
+            let p010 = texture.format() == gpu::wgpu::TextureFormat::P010;
+            let keep_luma = (nv12 || p010)
+                && super::state::native_publication_owner(&texture_id)
+                    .is_some_and(|owner| runtime.analysis_luma_owners.contains(owner));
+            let luma = keep_luma.then(|| {
+                let format = if nv12 && full_range {
+                    gpu::wgpu::TextureFormat::R8Unorm
+                } else {
+                    gpu::wgpu::TextureFormat::R16Float
+                };
+                runtime
+                    .compositor
+                    .reusable_frame_luma(&texture_id, width, height, format)
+                    .unwrap_or_else(|| {
+                        runtime
+                            .context
+                            .device()
+                            .create_texture(&gpu::wgpu::TextureDescriptor {
+                                label: Some("native-frame-analysis-luma"),
+                                size: gpu::wgpu::Extent3d {
+                                    width,
+                                    height,
+                                    depth_or_array_layers: 1,
+                                },
+                                mip_level_count: 1,
+                                sample_count: 1,
+                                dimension: gpu::wgpu::TextureDimension::D2,
+                                format,
+                                usage: gpu::wgpu::TextureUsages::RENDER_ATTACHMENT
+                                    | gpu::wgpu::TextureUsages::TEXTURE_BINDING,
+                                view_formats: &[],
+                            })
+                    })
+            });
+            runtime.yuv_converter.encode_publication(
                 &runtime.context,
-                &y_texture,
-                &uv_texture,
-                &existing,
+                &mut encoder,
+                &imported.y,
+                &imported.uv,
+                &output,
+                full_range,
+                p010,
+                luma.as_ref(),
             );
-            existing
-        }
-        None => {
+            encoder.transition_resources(
+                std::iter::empty(),
+                std::iter::once(gpu::wgpu::TextureTransition {
+                    texture,
+                    selector: None,
+                    state: gpu::wgpu::TextureUses::PRESENT,
+                }),
+            );
+            runtime.context.queue().submit([encoder.finish()]);
+            // Notify the plugin immediately upon queue submission so it can enqueue
+            // its own GPU retirement fence signal without waiting for scene presentation.
+            release.retire(EXTERNAL_IMPORT_RETIRED_SUBMITTED);
             runtime
-                .yuv_converter
-                .convert(&runtime.context, &y_texture, &uv_texture, width, height)
+                .compositor
+                .upsert_texture(texture_id.clone(), output, width, height);
+            if let Some(luma) = luma {
+                runtime.compositor.set_native_frame_luma(&texture_id, luma);
+            }
+            Ok(())
         }
-    };
-    runtime
-        .compositor
-        .upsert_texture(texture_id, output, width, height);
+        PublicationSource::SharedPlanes {
+            y_handle,
+            uv_handle,
+        } => {
+            let (y_format, uv_format) = if is_10bit {
+                (
+                    gpu::wgpu::TextureFormat::R16Unorm,
+                    gpu::wgpu::TextureFormat::Rg16Unorm,
+                )
+            } else {
+                (
+                    gpu::wgpu::TextureFormat::R8Unorm,
+                    gpu::wgpu::TextureFormat::Rg8Unorm,
+                )
+            };
+            // SAFETY: plugin retains valid NT shared plane handles until `release_fn` runs.
+            let y_texture = unsafe {
+                runtime.context.import_d3d12_shared_texture_with_format(
+                    y_handle as *mut c_void,
+                    width,
+                    height,
+                    y_format,
+                )
+            }?;
+            // SAFETY: same lifetime invariant as `y_texture`.
+            let uv_texture = unsafe {
+                runtime.context.import_d3d12_shared_texture_with_format(
+                    uv_handle as *mut c_void,
+                    width / 2,
+                    height / 2,
+                    uv_format,
+                )
+            }?;
+            let output = match runtime
+                .compositor
+                .reusable_texture(&texture_id, width, height)
+            {
+                Some(existing) => {
+                    runtime.yuv_converter.convert_into(
+                        &runtime.context,
+                        &y_texture,
+                        &uv_texture,
+                        &existing,
+                    );
+                    existing
+                }
+                None => runtime.yuv_converter.convert(
+                    &runtime.context,
+                    &y_texture,
+                    &uv_texture,
+                    width,
+                    height,
+                ),
+            };
+            runtime
+                .compositor
+                .upsert_texture(texture_id, output, width, height);
 
-    // Queue submission has happened in `convert`.  Hold the plane handles until wgpu
-    // reports that submission complete, then wake the producer slot.  No plugin code
-    // is called from this callback.
-    runtime.context.queue().on_submitted_work_done(move || {
-        drop((_y_plane, _uv_plane, release_event));
-    });
-    Ok(())
+            // Hold `y_texture` / `uv_texture` and invoke the plugin's `release_fn`
+            // only after the GPU finishes reading the shared planes.
+            runtime.context.queue().on_submitted_work_done(move || {
+                drop((y_texture, uv_texture));
+                release.retire(EXTERNAL_IMPORT_RETIRED_COMPLETED);
+            });
+            Ok(())
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{validate_lease, WindowsPublicationQueue, MAX_PENDING_PUBLICATIONS};
-    use rimecut_plugin_api::{D3d12TextureLease, GpuResourceHandle, GPU_RESOURCE_D3D12_TEXTURE};
+    use super::{validate_external_import, WindowsPublicationQueue, MAX_PENDING_PUBLICATIONS};
+    use rimecut_plugin_api::{
+        ExternalTextureImportV1, EXTERNAL_COLOR_SPACE_BT709_LIMITED,
+        EXTERNAL_IMPORT_RETIRED_DISCARDED, EXTERNAL_IMPORT_RETIRED_SUBMITTED,
+        EXTERNAL_PIXEL_FORMAT_NV12, EXTERNAL_TEXTURE_HANDLE_D3D12_RESOURCE,
+        EXTERNAL_TEXTURE_HANDLE_D3D12_SHARED_PLANES, EXTERNAL_TEXTURE_IMPORT_ABI_VERSION,
+    };
+    use std::ffi::c_void;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use windows::core::Interface;
+    use windows::Win32::Graphics::Direct3D12::{ID3D12CommandQueue, ID3D12Fence};
+
+    struct TestPlanarReleaseContext {
+        submitted: ID3D12Fence,
+        consumer: ID3D12Fence,
+        value: u64,
+    }
+
+    unsafe extern "C" fn test_planar_release(
+        release_ctx: *mut c_void,
+        host_queue: *mut c_void,
+        _status: u32,
+    ) {
+        // SAFETY: allocated with `Box::into_raw` before `enqueue_external` succeeded.
+        let ctx = unsafe { Box::from_raw(release_ctx.cast::<TestPlanarReleaseContext>()) };
+        unsafe {
+            if !host_queue.is_null() {
+                if let Some(queue) = ID3D12CommandQueue::from_raw_borrowed(&host_queue) {
+                    let _ = queue.Signal(&ctx.consumer, ctx.value);
+                }
+            }
+            let _ = ctx.submitted.Signal(ctx.value);
+        }
+    }
+
+    fn make_planar_desc(
+        resource_raw: u64,
+        submitted: &ID3D12Fence,
+        consumer: &ID3D12Fence,
+        value: u64,
+        generation: u64,
+    ) -> ExternalTextureImportV1 {
+        let ctx = Box::into_raw(Box::new(TestPlanarReleaseContext {
+            submitted: submitted.clone(),
+            consumer: consumer.clone(),
+            value,
+        }));
+        ExternalTextureImportV1 {
+            abi_version: EXTERNAL_TEXTURE_IMPORT_ABI_VERSION,
+            handle_kind: EXTERNAL_TEXTURE_HANDLE_D3D12_RESOURCE,
+            pixel_format: EXTERNAL_PIXEL_FORMAT_NV12,
+            color_space: EXTERNAL_COLOR_SPACE_BT709_LIMITED,
+            generation,
+            primary_handle: resource_raw,
+            secondary_handle: 0,
+            array_layer: 0,
+            flags: 0,
+            optional_gpu_wait_fence: 0,
+            gpu_wait_fence_value: 0,
+            release_ctx: ctx.cast::<c_void>(),
+            release_fn: Some(test_planar_release),
+        }
+    }
 
     #[test]
     fn converted_planar_output_releases_decode_before_any_scene_is_presented() -> Result<(), String>
     {
         use gpu::{wgpu, GpuContext};
-        use rimecut_plugin_api::D3d12PlanarTextureLease;
-        use windows::core::Interface;
-        use windows::Win32::Graphics::Direct3D12::{ID3D12Fence, D3D12_FENCE_FLAG_NONE};
+        use windows::Win32::Graphics::Direct3D12::D3D12_FENCE_FLAG_NONE;
         let context = pollster::block_on(async {
             let instance = GpuContext::create_instance().await;
             GpuContext::new_with_instance_and_surface(instance, None).await
@@ -804,7 +791,6 @@ mod tests {
             view_formats: &[],
         });
         // SAFETY: this isolated test retains the resource and its DX12 device.
-        // The producer has no writes and no decoder owns this allocation.
         let (resource, submitted, consumer) = unsafe {
             let device = context
                 .device()
@@ -827,17 +813,15 @@ mod tests {
         };
         let publications = WindowsPublicationQueue::default();
         publications.bind_context(&context);
-        publications.enqueue_planar(
+        publications.enqueue_external(
             "capture-source".into(),
-            D3d12PlanarTextureLease {
-                resource: resource.as_raw() as usize as u64,
-                submitted_fence: submitted.as_raw() as usize as u64,
-                consumer_fence: consumer.as_raw() as usize as u64,
-                fence_value: 1,
-                generation: 1,
-                array_layer: 0,
-                reserved: 0,
-            },
+            make_planar_desc(
+                resource.as_raw() as usize as u64,
+                &submitted,
+                &consumer,
+                1,
+                1,
+            ),
             64,
             64,
         )?;
@@ -857,13 +841,10 @@ mod tests {
             export_fence: None,
         };
         publications.drain(&mut runtime)?;
-        // Next stereo capture must be admitted before rendering the current
-        // scene: its source is now the owned conversion output, not NV12.
-        // SAFETY: this test retains its own device and fence through observation.
         assert_eq!(
             unsafe { submitted.GetCompletedValue() },
             1,
-            "conversion submission must release decode without a scene-present dependency"
+            "conversion submission must invoke plugin release_fn without a scene-present dependency"
         );
         runtime
             .context
@@ -873,7 +854,6 @@ mod tests {
                 timeout: Some(std::time::Duration::from_secs(5)),
             })
             .map_err(|e| e.to_string())?;
-        // SAFETY: GPU poll completed while this test still owns the fence.
         assert_eq!(unsafe { consumer.GetCompletedValue() }, 1);
         assert!(
             runtime
@@ -907,7 +887,6 @@ mod tests {
             usage: wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
-        // SAFETY: this test owns the texture on this retained DX12 context.
         let resource = unsafe {
             texture
                 .as_hal::<wgpu::hal::dx12::Api>()
@@ -924,10 +903,7 @@ mod tests {
             super::cached_planar_import(&mut imports, &context, &resource, 0, "source-output", 2)?
                 .texture
                 .clone();
-        assert_eq!(
-            first, second,
-            "the same decoded allocation must not recreate GPU views each frame"
-        );
+        assert_eq!(first, second);
         assert_eq!(imports.len(), 1);
         imports.retain(|_, imported| imported.owner != "source-output");
         assert!(imports.is_empty());
@@ -941,10 +917,7 @@ mod tests {
         )?
         .texture
         .clone();
-        assert_ne!(
-            first, next,
-            "a retired owner's wrapper must not survive source close"
-        );
+        assert_ne!(first, next);
         Ok(())
     }
 
@@ -970,7 +943,6 @@ mod tests {
             usage: wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
-        // SAFETY: this test owns the texture on this retained DX12 context.
         let resource = unsafe {
             texture
                 .as_hal::<wgpu::hal::dx12::Api>()
@@ -990,27 +962,20 @@ mod tests {
         )?;
         assert_eq!(reassigned.owner, "video:b:frame:0");
         imports.retain(|_, imported| imported.owner != "video:b:frame:0");
-        assert!(
-            imports.is_empty(),
-            "releasing the latest owner must evict the reused planar import"
-        );
+        assert!(imports.is_empty());
         Ok(())
     }
 
     #[test]
-    fn discarding_a_planar_ring_entry_retires_only_its_owned_fences() {
+    fn discarding_a_planar_ring_entry_invokes_only_its_release_callback() {
         use gpu::{wgpu, GpuContext};
-        use rimecut_plugin_api::D3d12PlanarTextureLease;
-        use windows::core::Interface;
-        use windows::Win32::Graphics::Direct3D12::{ID3D12Fence, D3D12_FENCE_FLAG_NONE};
+        use windows::Win32::Graphics::Direct3D12::D3D12_FENCE_FLAG_NONE;
         let context = pollster::block_on(async {
             let instance = GpuContext::create_instance().await;
             GpuContext::new_with_instance_and_surface(instance, None).await
         })
         .expect("test hardware context");
-        let texture = context.create_render_texture(64, 64, "discarded-planar-lease");
-        // SAFETY: this test owns its device and idle texture. The lease is
-        // discarded before import, so no decoder/GPU consumer can touch it.
+        let texture = context.create_render_texture(64, 64, "discarded-planar-import");
         unsafe {
             let device = context
                 .device()
@@ -1032,17 +997,15 @@ mod tests {
             let queue = WindowsPublicationQueue::default();
             queue.bind_context(&context);
             queue
-                .enqueue_planar(
+                .enqueue_external(
                     "ring-picture".into(),
-                    D3d12PlanarTextureLease {
-                        resource: resource.as_raw() as usize as u64,
-                        submitted_fence: submitted.as_raw() as usize as u64,
-                        consumer_fence: consumer.as_raw() as usize as u64,
-                        fence_value: 1,
-                        generation: 1,
-                        array_layer: 0,
-                        reserved: 0,
-                    },
+                    make_planar_desc(
+                        resource.as_raw() as usize as u64,
+                        &submitted,
+                        &consumer,
+                        1,
+                        1,
+                    ),
                     64,
                     64,
                 )
@@ -1050,11 +1013,7 @@ mod tests {
             assert_eq!(submitted.GetCompletedValue(), 0);
             assert_eq!(consumer.GetCompletedValue(), 0);
             queue.discard_texture("another-picture");
-            assert_eq!(
-                submitted.GetCompletedValue(),
-                0,
-                "unrelated discard must preserve ownership"
-            );
+            assert_eq!(submitted.GetCompletedValue(), 0);
             queue.discard_texture("ring-picture");
             context.queue().submit([]);
             context
@@ -1071,20 +1030,16 @@ mod tests {
     }
 
     #[test]
-    fn discarded_planar_completion_stays_after_an_older_queued_consumer_signal(
+    fn discarded_planar_callback_receives_host_queue_preserving_older_consumer_order(
     ) -> Result<(), String> {
         use gpu::{wgpu, GpuContext};
-        use rimecut_plugin_api::D3d12PlanarTextureLease;
-        use windows::core::Interface;
-        use windows::Win32::Graphics::Direct3D12::{ID3D12Fence, D3D12_FENCE_FLAG_NONE};
+        use windows::Win32::Graphics::Direct3D12::D3D12_FENCE_FLAG_NONE;
         let context = pollster::block_on(async {
             let instance = GpuContext::create_instance().await;
             GpuContext::new_with_instance_and_surface(instance, None).await
         })
         .map_err(|e| e.to_string())?;
         let texture = context.create_render_texture(64, 64, "ordered-planar-discard");
-        // SAFETY: this test owns the device, idle texture and fences. The
-        // explicit gate models an older in-flight consumer without a sleep.
         unsafe {
             let device = context
                 .device()
@@ -1115,23 +1070,20 @@ mod tests {
             queue.Signal(&consumer, 1).map_err(|e| e.to_string())?;
             let publications = WindowsPublicationQueue::default();
             publications.bind_context(&context);
-            publications.enqueue_planar(
+            publications.enqueue_external(
                 "discarded".into(),
-                D3d12PlanarTextureLease {
-                    resource: resource.as_raw() as usize as u64,
-                    submitted_fence: submitted.as_raw() as usize as u64,
-                    consumer_fence: consumer.as_raw() as usize as u64,
-                    fence_value: 2,
-                    generation: 2,
-                    array_layer: 0,
-                    reserved: 0,
-                },
+                make_planar_desc(
+                    resource.as_raw() as usize as u64,
+                    &submitted,
+                    &consumer,
+                    2,
+                    2,
+                ),
                 64,
                 64,
             )?;
             publications.discard_texture("discarded");
             let before_gate = consumer.GetCompletedValue();
-            // Release the test gate even when the following assertions fail.
             gate.Signal(1).map_err(|e| e.to_string())?;
             context.queue().submit([]);
             context
@@ -1141,238 +1093,125 @@ mod tests {
                     timeout: Some(std::time::Duration::from_secs(5)),
                 })
                 .map_err(|e| e.to_string())?;
-            assert_eq!(
-                before_gate, 0,
-                "discard must not CPU-signal ahead of queued GPU consumers"
-            );
-            assert_eq!(
-                consumer.GetCompletedValue(),
-                2,
-                "older GPU signal must not rewind retirement"
-            );
+            assert_eq!(before_gate, 0);
+            assert_eq!(consumer.GetCompletedValue(), 2);
             assert_eq!(submitted.GetCompletedValue(), 2);
         }
         Ok(())
     }
 
-    fn planes(generation: u64) -> GpuResourceHandle {
-        GpuResourceHandle {
-            kind: GPU_RESOURCE_D3D12_TEXTURE,
-            reserved: 0,
+    unsafe extern "C" fn count_shared_release(
+        release_ctx: *mut c_void,
+        _host_queue: *mut c_void,
+        status: u32,
+    ) {
+        assert_eq!(status, EXTERNAL_IMPORT_RETIRED_DISCARDED);
+        // SAFETY: test passes a valid `AtomicU32` pointer outliving `WindowsPublicationQueue`.
+        unsafe {
+            (*(release_ctx.cast::<AtomicU32>())).fetch_add(1, Ordering::AcqRel);
+        }
+    }
+
+    fn shared_desc(generation: u64, counter: &AtomicU32) -> ExternalTextureImportV1 {
+        ExternalTextureImportV1 {
+            abi_version: EXTERNAL_TEXTURE_IMPORT_ABI_VERSION,
+            handle_kind: EXTERNAL_TEXTURE_HANDLE_D3D12_SHARED_PLANES,
+            pixel_format: EXTERNAL_PIXEL_FORMAT_NV12,
+            color_space: EXTERNAL_COLOR_SPACE_BT709_LIMITED,
             generation,
-            primary: 1,
-            secondary: 2,
+            primary_handle: 1,
+            secondary_handle: 2,
+            array_layer: 0,
+            flags: 0,
+            optional_gpu_wait_fence: 0,
+            gpu_wait_fence_value: 0,
+            release_ctx: std::ptr::from_ref(counter) as *mut c_void,
+            release_fn: Some(count_shared_release),
         }
     }
 
     #[test]
-    fn lease_validation_rejects_stale_shapes_before_handle_duplication() {
-        assert!(validate_lease("frame", planes(1), 3, 1920, 1080).is_ok());
-        assert!(validate_lease("frame", planes(0), 3, 1920, 1080).is_err());
-        assert!(validate_lease("frame", planes(1), 3, 1919, 1080).is_err());
+    fn import_validation_rejects_invalid_abi_and_odd_dimensions() {
+        let counter = AtomicU32::new(0);
+        let valid = shared_desc(1, &counter);
+        assert!(validate_external_import("frame", &valid, 1920, 1080).is_ok());
+        assert!(validate_external_import("frame", &shared_desc(0, &counter), 1920, 1080).is_err());
+        assert!(validate_external_import("frame", &valid, 1919, 1080).is_err());
+        let mut bad_abi = valid;
+        bad_abi.abi_version = 99;
+        assert!(validate_external_import("frame", &bad_abi, 1920, 1080).is_err());
+        let _ = EXTERNAL_IMPORT_RETIRED_SUBMITTED;
     }
 
-    /// A seek decodes faster than the renderer drains; an older publication for
-    /// the same texture is superseded instead of failing the newest decode.
     #[test]
-    fn a_full_queue_supersedes_the_same_texture_instead_of_rejecting() {
-        use windows_sys::Win32::Foundation::CloseHandle;
-        use windows_sys::Win32::System::Threading::CreateEventW;
-
-        unsafe {
-            let event = CreateEventW(std::ptr::null(), 1, 0, std::ptr::null());
-            assert!(!event.is_null(), "CreateEventW failed");
-            let handle = event as usize as u64;
-            let lease = |generation: u64| D3d12TextureLease {
-                planes: GpuResourceHandle {
-                    kind: GPU_RESOURCE_D3D12_TEXTURE,
-                    reserved: 0,
-                    generation,
-                    primary: handle,
-                    secondary: handle,
-                },
-                release_event: handle,
-            };
-            let queue = WindowsPublicationQueue::default();
-            for index in 0..MAX_PENDING_PUBLICATIONS {
-                queue
-                    .enqueue(
-                        format!("video:m{index}:frame"),
-                        lease(index as u64 + 1),
-                        64,
-                        64,
-                    )
-                    .expect("initial publication");
-            }
-            // An unrelated texture id has nothing to supersede.
-            assert!(
-                queue
-                    .enqueue("video:other:frame".into(), lease(99), 64, 64)
-                    .is_err(),
-                "a full queue still refuses a texture it is not already holding"
-            );
-            // The newest frame of a resident texture replaces its undrained one.
+    fn shared_queue_supersedes_same_texture_and_retires_superseded_entry_via_callback() {
+        let retired = AtomicU32::new(0);
+        let queue = WindowsPublicationQueue::default();
+        for index in 0..MAX_PENDING_PUBLICATIONS {
             queue
-                .enqueue("video:m0:frame".into(), lease(120), 64, 64)
-                .expect("newest frame supersedes the same texture");
-            // A replayed generation for that texture stays stale.
-            assert!(
-                queue
-                    .enqueue("video:m0:frame".into(), lease(120), 64, 64)
-                    .is_err(),
-                "a repeated generation for one texture stays stale"
-            );
-            let _ = CloseHandle(event);
+                .enqueue_external(
+                    format!("video:m{index}:frame"),
+                    shared_desc(index as u64 + 1, &retired),
+                    64,
+                    64,
+                )
+                .expect("initial publication");
         }
-    }
-
-    /// media close retires unpublished leases by discarding them; the discard
-    /// path must signal the producer's release event so decoder DXVA slots
-    /// return to the pool instead of leaking `in_use` (premium #28).
-    #[test]
-    fn discard_texture_signals_the_producer_release_event() {
-        use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0, WAIT_TIMEOUT};
-        use windows_sys::Win32::System::Threading::{
-            CreateEventW, ResetEvent, WaitForSingleObject,
-        };
-
-        unsafe {
-            let event = CreateEventW(std::ptr::null(), 1, 0, std::ptr::null());
-            assert!(!event.is_null(), "CreateEventW failed");
-            let handle = event as usize as u64;
-            // Only handle validity matters to enqueue duplication; the event
-            // doubles as the plane handles for this test.
-            let lease = D3d12TextureLease {
-                planes: GpuResourceHandle {
-                    kind: GPU_RESOURCE_D3D12_TEXTURE,
-                    reserved: 0,
-                    generation: 1,
-                    primary: handle,
-                    secondary: handle,
-                },
-                release_event: handle,
-            };
-            let queue = WindowsPublicationQueue::default();
+        assert!(
             queue
-                .enqueue("video:m1:frame".into(), lease, 64, 64)
-                .expect("enqueue lease");
-            assert_eq!(
-                WaitForSingleObject(event, 0),
-                WAIT_TIMEOUT,
-                "pending publication must hold the lease unsignaled"
-            );
-            queue.discard_texture("video:m1:frame");
-            assert_eq!(
-                WaitForSingleObject(event, 0),
-                WAIT_OBJECT_0,
-                "discard must signal the producer release event"
-            );
-            let _ = ResetEvent(event);
-            let _ = CloseHandle(event);
-        }
+                .enqueue_external(
+                    "video:other:frame".into(),
+                    shared_desc(99, &retired),
+                    64,
+                    64
+                )
+                .is_err(),
+            "full queue refuses unrelated texture without invoking release_fn on rejected input"
+        );
+        assert_eq!(retired.load(Ordering::Acquire), 0);
+        queue
+            .enqueue_external("video:m0:frame".into(), shared_desc(120, &retired), 64, 64)
+            .expect("newest frame supersedes resident texture");
+        assert_eq!(
+            retired.load(Ordering::Acquire),
+            1,
+            "superseded publication invokes plugin release_fn(DISCARDED)"
+        );
+        assert!(queue
+            .enqueue_external("video:m0:frame".into(), shared_desc(120, &retired), 64, 64)
+            .is_err());
+        queue.discard_texture("video:m1:frame");
+        assert_eq!(retired.load(Ordering::Acquire), 2);
     }
 
-    /// A dual-track panorama decodes front and rear on separate threads, so
-    /// the rear frame can reach the queue with a higher generation before the
-    /// front frame of the same instant. Those publications address different
-    /// textures and neither supersedes the other: rejecting the front frame
-    /// as stale kept its texture out of the compositor store for the whole
-    /// session and every capture failed with "Texture ... is not available".
     #[test]
     fn out_of_order_generations_across_textures_are_both_accepted() {
-        use windows_sys::Win32::Foundation::CloseHandle;
-        use windows_sys::Win32::System::Threading::CreateEventW;
-
-        unsafe {
-            let event = CreateEventW(std::ptr::null(), 1, 0, std::ptr::null());
-            assert!(!event.is_null(), "CreateEventW failed");
-            let handle = event as usize as u64;
-            let lease = |generation: u64| D3d12TextureLease {
-                planes: GpuResourceHandle {
-                    kind: GPU_RESOURCE_D3D12_TEXTURE,
-                    reserved: 0,
-                    generation,
-                    primary: handle,
-                    secondary: handle,
-                },
-                release_event: handle,
-            };
-            let queue = WindowsPublicationQueue::default();
-            // Rear wins the race with the newer generation.
-            queue
-                .enqueue("video:m1:rear:frame".into(), lease(101), 64, 64)
-                .expect("rear publication");
-            // Front carries an older generation but is a different texture.
-            queue
-                .enqueue("video:m1:frame".into(), lease(100), 64, 64)
-                .expect("front publication must not be rejected as stale");
-            // A genuine replay of the same texture is still rejected.
-            assert!(
-                queue
-                    .enqueue("video:m1:frame".into(), lease(100), 64, 64)
-                    .is_err(),
-                "a repeated generation for one texture stays stale"
-            );
-            let _ = CloseHandle(event);
-        }
-    }
-
-    /// A refused publication must still wake the producer's slot. The queue
-    /// never duplicated the release event for it, so nothing else can signal
-    /// it and the decoder would hold that DXVA output slot forever.
-    #[test]
-    fn rejected_stale_publication_releases_the_producer_slot() {
-        use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
-        use windows_sys::Win32::System::Threading::{
-            CreateEventW, ResetEvent, WaitForSingleObject,
-        };
-
-        unsafe {
-            let event = CreateEventW(std::ptr::null(), 1, 0, std::ptr::null());
-            assert!(!event.is_null(), "CreateEventW failed");
-            let _ = ResetEvent(event);
-            let handle = event as usize as u64;
-            let lease = |generation: u64| D3d12TextureLease {
-                planes: GpuResourceHandle {
-                    kind: GPU_RESOURCE_D3D12_TEXTURE,
-                    reserved: 0,
-                    generation,
-                    primary: handle,
-                    secondary: handle,
-                },
-                release_event: handle,
-            };
-            let queue = WindowsPublicationQueue::default();
-            queue
-                .enqueue("video:m1:frame".into(), lease(2), 64, 64)
-                .expect("first publication");
-            // Same texture, older generation: refused as stale.
-            assert!(
-                queue
-                    .enqueue("video:m1:frame".into(), lease(1), 64, 64)
-                    .is_err(),
-                "older generation for the same texture is stale"
-            );
-            assert_eq!(
-                WaitForSingleObject(event, 0),
-                WAIT_OBJECT_0,
-                "the refused lease must wake the producer's slot"
-            );
-            let _ = CloseHandle(event);
-        }
+        let retired = AtomicU32::new(0);
+        let queue = WindowsPublicationQueue::default();
+        queue
+            .enqueue_external(
+                "video:m1:rear:frame".into(),
+                shared_desc(101, &retired),
+                64,
+                64,
+            )
+            .expect("rear publication");
+        queue
+            .enqueue_external("video:m1:frame".into(), shared_desc(100, &retired), 64, 64)
+            .expect("front publication must not be rejected as stale");
+        assert!(queue
+            .enqueue_external("video:m1:frame".into(), shared_desc(100, &retired), 64, 64)
+            .is_err());
     }
 
     #[test]
     fn discard_texture_preserves_unrelated_planar_entries_when_ring_refills() -> Result<(), String>
     {
         use gpu::{wgpu, GpuContext};
-        use rimecut_plugin_api::D3d12PlanarTextureLease;
-        use windows::core::Interface;
-        use windows::Win32::Graphics::Direct3D12::{ID3D12Fence, D3D12_FENCE_FLAG_NONE};
+        use windows::Win32::Graphics::Direct3D12::D3D12_FENCE_FLAG_NONE;
 
         let context = pollster::block_on(GpuContext::new_native()).map_err(|e| e.to_string())?;
         let texture = context.create_render_texture(64, 64, "discard-preserve-planar");
-        // SAFETY: this test owns the device, texture and fences.
         unsafe {
             let device = context
                 .device()
@@ -1398,66 +1237,49 @@ mod tests {
             let queue = WindowsPublicationQueue::default();
             queue.bind_context(&context);
 
-            queue.enqueue_planar(
+            queue.enqueue_external(
                 "keep-a".into(),
-                D3d12PlanarTextureLease {
-                    resource: resource.as_raw() as usize as u64,
-                    submitted_fence: keep_sub.as_raw() as usize as u64,
-                    consumer_fence: keep_con.as_raw() as usize as u64,
-                    fence_value: 1,
-                    generation: 1,
-                    array_layer: 0,
-                    reserved: 0,
-                },
+                make_planar_desc(
+                    resource.as_raw() as usize as u64,
+                    &keep_sub,
+                    &keep_con,
+                    1,
+                    1,
+                ),
                 64,
                 64,
             )?;
-            queue.enqueue_planar(
+            queue.enqueue_external(
                 "drop-me".into(),
-                D3d12PlanarTextureLease {
-                    resource: resource.as_raw() as usize as u64,
-                    submitted_fence: drop_sub.as_raw() as usize as u64,
-                    consumer_fence: drop_con.as_raw() as usize as u64,
-                    fence_value: 1,
-                    generation: 2,
-                    array_layer: 0,
-                    reserved: 0,
-                },
+                make_planar_desc(
+                    resource.as_raw() as usize as u64,
+                    &drop_sub,
+                    &drop_con,
+                    1,
+                    2,
+                ),
                 64,
                 64,
             )?;
             queue.discard_texture("drop-me");
 
-            // Fill the lock-free ring completely after discard: the previously
-            // retained "keep-a" entry must remain unretired in `planar_deferred`
-            // without being dropped or reordered ahead of newer entries.
             for gen in 3..=(2 + MAX_PENDING_PUBLICATIONS as u64) {
-                queue.enqueue_planar(
+                queue.enqueue_external(
                     format!("burst-{gen}"),
-                    D3d12PlanarTextureLease {
-                        resource: resource.as_raw() as usize as u64,
-                        submitted_fence: keep_sub.as_raw() as usize as u64,
-                        consumer_fence: keep_con.as_raw() as usize as u64,
-                        fence_value: gen,
-                        generation: gen,
-                        array_layer: 0,
-                        reserved: 0,
-                    },
+                    make_planar_desc(
+                        resource.as_raw() as usize as u64,
+                        &keep_sub,
+                        &keep_con,
+                        gen,
+                        gen,
+                    ),
                     64,
                     64,
                 )?;
             }
 
-            assert_eq!(
-                drop_sub.GetCompletedValue(),
-                1,
-                "discarded texture must retire immediately"
-            );
-            assert_eq!(
-                keep_sub.GetCompletedValue(),
-                0,
-                "unrelated live publication must not be dropped or prematurely retired"
-            );
+            assert_eq!(drop_sub.GetCompletedValue(), 1);
+            assert_eq!(keep_sub.GetCompletedValue(), 0);
             assert_eq!(queue.planar_deferred.lock().len(), 1);
             assert_eq!(queue.planar.len(), MAX_PENDING_PUBLICATIONS);
 
