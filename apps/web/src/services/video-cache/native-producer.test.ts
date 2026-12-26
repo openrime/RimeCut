@@ -335,3 +335,154 @@ test("producer releases host publications before closing its native decoder", as
 	await producer.release();
 	expect(order).toEqual(["publication", "decoder"]);
 });
+
+test("producer forwards exact/sequential flags, retries native-frame-pending segments, and preempts superseded pending walks", async () => {
+	const calls: Array<{
+		timeSecs: number;
+		exact?: boolean;
+		sequential?: boolean;
+	}> = [];
+	let pendingRemainingForTwo = 3;
+	let holdSlowWalk: PromiseWithResolvers<void> | null = null;
+
+	setNativeVideoInvokeExecutor(
+		async <T>(
+			_plugin: string,
+			command: string,
+			payload?: unknown,
+		): Promise<T> => {
+			if (command === "media_open") return MEDIA_INFO as T;
+			if (command === "media_decode_frame") {
+				const req = payload as {
+					timeSecs: number;
+					exact?: boolean;
+					sequential?: boolean;
+				};
+				calls.push({
+					timeSecs: req.timeSecs,
+					exact: req.exact,
+					sequential: req.sequential,
+				});
+				if (Math.abs(req.timeSecs - 2) < 1e-6 && pendingRemainingForTwo > 0) {
+					pendingRemainingForTwo -= 1;
+					throw new Error(
+						"native-frame-pending: exact seek is filling the packet ring",
+					);
+				}
+				if (Math.abs(req.timeSecs - 5) < 1e-6) {
+					holdSlowWalk = Promise.withResolvers<void>();
+					await holdSlowWalk.promise;
+					throw new Error(
+						"native-frame-pending: exact seek is filling the packet ring",
+					);
+				}
+				return {
+					textureId: `frame:${req.timeSecs.toFixed(3)}`,
+					timestampSecs: req.timeSecs,
+					durationSecs: 1 / 30,
+					sampleIndex: Math.round(req.timeSecs * 30),
+				} as T;
+			}
+			return null as T;
+		},
+	);
+
+	const delivered = Promise.withResolvers<void>();
+	let armDelivered = false;
+	const producer = new NativeProducer({
+		mediaId: "pending-clip",
+		path: "content://com.android.providers.media/video/42",
+		onFrameAvailable: () => {
+			if (armDelivered) delivered.resolve();
+		},
+	});
+	try {
+		await producer.init(null);
+		// Exact sampleAt retries through 3 packet-ring pending segments and succeeds.
+		const sought = await producer.sampleAt(2);
+		expect(sought?.timestamp).toBeCloseTo(2, 6);
+		expect(calls.slice(0, 4)).toEqual([
+			{ timeSecs: 2, exact: true, sequential: undefined },
+			{ timeSecs: 2, exact: true, sequential: undefined },
+			{ timeSecs: 2, exact: true, sequential: undefined },
+			{ timeSecs: 2, exact: true, sequential: undefined },
+		]);
+
+		// Sequential prefetch after a held frame marks sequential: true, exact: undefined.
+		calls.length = 0;
+		armDelivered = true;
+		producer.pump();
+		await delivered.promise;
+		expect(calls).toHaveLength(1);
+		expect(calls[0]?.exact).toBeUndefined();
+		expect(calls[0]?.sequential).toBe(true);
+
+		// A newer scrubSeek preempts an in-flight native-frame-pending walk so the obsolete GOP stops retrying.
+		calls.length = 0;
+		const obsoleteSeek = producer.sampleAt(5);
+		while (!holdSlowWalk) {
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		}
+		const newerSeek = producer.sampleAt(1);
+		(holdSlowWalk as PromiseWithResolvers<void>).resolve();
+		const [obsoleteResult, newerResult] = await Promise.all([
+			obsoleteSeek,
+			newerSeek,
+		]);
+		expect(obsoleteResult).toBeNull();
+		expect(newerResult?.timestamp).toBeCloseTo(1, 6);
+		expect(
+			calls.filter((call) => Math.abs(call.timeSecs - 5) < 1e-6),
+		).toHaveLength(1);
+	} finally {
+		await producer.release();
+	}
+});
+
+test("dual-track partial decode failure records and releases the fulfilled eye's GPU texture", async () => {
+	const dualTrackInfo = { ...MEDIA_INFO, videoTrackCount: 2 };
+	const releasedTextures: string[] = [];
+	setWorkerNativeBinaryInvoke(async (_plugin, command, payload) => {
+		if (command === "release-textures") {
+			releasedTextures.push(
+				...JSON.parse(new TextDecoder().decode(payload)).textureIds,
+			);
+			return new Uint8Array();
+		}
+		const args = JSON.parse(new TextDecoder().decode(payload));
+		return new Uint8Array(args.width * args.height * 4);
+	});
+	setNativeVideoInvokeExecutor(
+		async <T>(
+			_plugin: string,
+			command: string,
+			payload?: unknown,
+		): Promise<T> => {
+			if (command === "media_open") return dualTrackInfo as T;
+			if (command === "media_decode_frame") {
+				const req = payload as { mediaId: string; timeSecs: number };
+				if (req.mediaId.endsWith(":rear")) {
+					throw new Error("rear eye decoder fault");
+				}
+				return {
+					textureId: "video:front-eye:frame",
+					timestampSecs: req.timeSecs,
+					durationSecs: 1 / 30,
+					sampleIndex: 0,
+				} as T;
+			}
+			return null as T;
+		},
+	);
+
+	const producer = new NativeProducer({
+		mediaId: "dual-partial-fail",
+		path: "C:\\media\\dual.insv",
+	});
+	await producer.init(null);
+	await expect(producer.sampleAt(0.5)).rejects.toThrow(
+		"rear eye decoder fault",
+	);
+	await producer.release();
+	expect(releasedTextures).toContain("video:front-eye:frame");
+});

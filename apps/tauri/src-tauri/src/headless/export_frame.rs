@@ -15,7 +15,6 @@
 use parking_lot::Mutex;
 use rimecut_headless::{EngineError, EngineErrorCode};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::{
     collections::HashMap,
     future::Future,
@@ -52,20 +51,44 @@ struct RegisteredFrameJob {
     dispatch: ExportFrameDispatch,
 }
 
-struct PendingExportFrame {
+struct PendingExportFrame<P> {
     session_id: String,
     job_id: String,
-    tx: oneshot::Sender<Result<Value, EngineError>>,
+    tx: oneshot::Sender<Result<P, EngineError>>,
 }
 
-#[derive(Default)]
-pub struct ExportFrameBridge {
+pub struct PendingFrameTicket<P = super::PortablePreparedFrame> {
+    rx: oneshot::Receiver<Result<P, EngineError>>,
+}
+
+impl<P> PendingFrameTicket<P> {
+    pub async fn wait(self) -> Result<P, EngineError> {
+        self.rx.await.map_err(|_| {
+            EngineError::new(
+                EngineErrorCode::ExportCancelled,
+                "export frame completion channel dropped",
+            )
+        })?
+    }
+}
+
+pub struct ExportFrameBridge<P = super::PortablePreparedFrame> {
     next_id: AtomicU64,
     jobs: Mutex<HashMap<String, RegisteredFrameJob>>,
-    pending: Mutex<HashMap<String, PendingExportFrame>>,
+    pending: Mutex<HashMap<String, PendingExportFrame<P>>>,
 }
 
-impl ExportFrameBridge {
+impl<P> Default for ExportFrameBridge<P> {
+    fn default() -> Self {
+        Self {
+            next_id: AtomicU64::new(0),
+            jobs: Mutex::new(HashMap::new()),
+            pending: Mutex::new(HashMap::new()),
+        }
+    }
+}
+
+impl<P: Send + 'static> ExportFrameBridge<P> {
     pub fn bind(
         &self,
         session_id: impl Into<String>,
@@ -133,7 +156,7 @@ impl ExportFrameBridge {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub async fn request_frame(
+    pub async fn dispatch_frame(
         &self,
         session_id: &str,
         job_id: &str,
@@ -143,7 +166,7 @@ impl ExportFrameBridge {
         width: u32,
         height: u32,
         position_scale: f64,
-    ) -> Result<Value, EngineError> {
+    ) -> Result<PendingFrameTicket<P>, EngineError> {
         let dispatch = {
             let jobs = self.jobs.lock();
             let job = jobs.get(job_id).ok_or_else(|| {
@@ -188,12 +211,34 @@ impl ExportFrameBridge {
             self.pending.lock().remove(&id);
             return Err(error);
         }
-        rx.await.map_err(|_| {
-            EngineError::new(
-                EngineErrorCode::ExportCancelled,
-                "export frame completion channel dropped",
-            )
-        })?
+        Ok(PendingFrameTicket { rx })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn request_frame(
+        &self,
+        session_id: &str,
+        job_id: &str,
+        frame_index: i64,
+        ticks: i64,
+        pts_us: i64,
+        width: u32,
+        height: u32,
+        position_scale: f64,
+    ) -> Result<P, EngineError> {
+        self.dispatch_frame(
+            session_id,
+            job_id,
+            frame_index,
+            ticks,
+            pts_us,
+            width,
+            height,
+            position_scale,
+        )
+        .await?
+        .wait()
+        .await
     }
 
     pub fn complete(
@@ -201,7 +246,7 @@ impl ExportFrameBridge {
         session_id: &str,
         job_id: &str,
         request_id: &str,
-        outcome: Result<Value, String>,
+        outcome: Result<P, String>,
     ) -> Result<(), EngineError> {
         let mut pending = self.pending.lock();
         let entry = pending.get(request_id).ok_or_else(|| {
@@ -233,11 +278,11 @@ impl ExportFrameBridge {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use serde_json::{json, Value};
 
     #[tokio::test]
     async fn bridge_delivers_prepared_frames_and_rejects_foreign_completions() {
-        let bridge = Arc::new(ExportFrameBridge::default());
+        let bridge = Arc::new(ExportFrameBridge::<Value>::default());
         let bridge_for_dispatch = bridge.clone();
         bridge
             .bind(
@@ -279,7 +324,7 @@ mod tests {
 
     #[tokio::test]
     async fn unbind_job_cancels_in_flight_frame_request() {
-        let bridge = Arc::new(ExportFrameBridge::default());
+        let bridge = Arc::new(ExportFrameBridge::<Value>::default());
         let bridge_for_dispatch = bridge.clone();
         bridge
             .bind(

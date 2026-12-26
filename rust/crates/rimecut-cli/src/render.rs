@@ -124,19 +124,28 @@ pub fn render_frame_in_session(
             .media
             .iter()
             .filter_map(|reference| {
-                let width = reference.metadata.get("width")?.as_u64()? as u32;
-                let height = reference.metadata.get("height")?.as_u64()? as u32;
+                let width = u32::try_from(reference.metadata.get("width")?.as_u64()?).ok()?;
+                let height = u32::try_from(reference.metadata.get("height")?.as_u64()?).ok()?;
+                if width == 0 || height == 0 {
+                    return None;
+                }
+                let rotation = reference
+                    .metadata
+                    .get("rotation")
+                    .and_then(|value| value.as_f64())
+                    .unwrap_or(0.0);
+                let dimension_space = reference
+                    .metadata
+                    .get("dimensionSpace")
+                    .and_then(|value| value.as_str());
                 Some((
                     reference.media_id.clone(),
-                    rimecut_timeline::scene_frame::SceneFrameMedia {
+                    rimecut_timeline::scene_frame::SceneFrameMedia::from_portable_metadata(
                         width,
                         height,
-                        rotation: reference
-                            .metadata
-                            .get("rotation")
-                            .and_then(|value| value.as_f64())
-                            .unwrap_or(0.0),
-                    },
+                        rotation,
+                        dimension_space,
+                    ),
                 ))
             })
             .collect();

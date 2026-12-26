@@ -886,13 +886,15 @@ fn scene_state_quad(
                 (canvas_width, canvas_height)
             }
         });
-    let source_rotation = if element.kind == "video" {
+    let raw_source_rotation = if element.kind == "video" {
         media_id
             .and_then(|id| source_rotations.and_then(|rotations| rotations.get(id).copied()))
+            .filter(|rotation| rotation.is_finite())
             .unwrap_or(0.0)
     } else {
         0.0
     };
+    let source_rotation = ((raw_source_rotation % 360.0) + 360.0) % 360.0;
     // Fit the displayed source bounds, but keep the quad in coded axes:
     // the renderer applies source rotation through rotation_degrees below.
     let (fit_width, fit_height) = if source_rotation == 90.0 || source_rotation == 270.0 {

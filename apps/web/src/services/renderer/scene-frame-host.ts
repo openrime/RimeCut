@@ -248,7 +248,7 @@ function mediaMapFor(
 		media[asset.id] = {
 			width: Math.round(width),
 			height: Math.round(height),
-			rotation,
+			rotation: normalizedRotation === 0 ? 0 : normalizedRotation,
 		};
 	}
 	if (!requested) return media;

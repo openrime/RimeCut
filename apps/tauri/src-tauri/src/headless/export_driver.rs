@@ -49,7 +49,7 @@ use rimecut_timeline::{
 use serde_json::{json, Map, Value};
 
 use super::export_audio::ExportAudioBridge;
-use super::export_frame::ExportFrameBridge;
+use super::export_frame::{ExportFrameBridge, PendingFrameTicket};
 use crate::native_plugins::NativePluginRegistry;
 use crate::rendering::state::RenderState;
 
@@ -80,15 +80,64 @@ where
                         "native exact decode did not complete within {completion_bound:?}: {error}"
                     ));
                 }
-                tokio::time::sleep_until(
-                    (tokio::time::Instant::now() + std::time::Duration::from_millis(1))
-                        .min(deadline),
-                )
-                .await;
+                if error.contains("filling the packet ring") {
+                    tokio::task::yield_now().await;
+                } else {
+                    tokio::time::sleep_until(
+                        (tokio::time::Instant::now() + std::time::Duration::from_millis(1))
+                            .min(deadline),
+                    )
+                    .await;
+                }
             }
             result => return result,
         }
     }
+}
+
+pub(super) async fn decode_native_export_frame(
+    registry: &Arc<NativePluginRegistry>,
+    render_state: &RenderState,
+    media_id: &str,
+    time_secs: f64,
+) -> Result<Value, String> {
+    let drain = || -> Result<(), String> {
+        #[cfg(target_os = "windows")]
+        {
+            let mut guard = render_state.gpu.lock();
+            if let Some(runtime) = guard.as_mut() {
+                crate::rendering::commands::drain_windows_publications(render_state, runtime)?;
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        let _ = render_state;
+        Ok(())
+    };
+    let decoded = decode_until_ready(
+        || async {
+            let result = registry
+                .invoke(
+                    NATIVE_CODEC_PLUGIN_ID,
+                    "media_decode_frame",
+                    json!({
+                        "mediaId": media_id,
+                        "timeSecs": time_secs,
+                        "exact": true,
+                    }),
+                )
+                .await;
+            if let Err(ref error) = result {
+                if error.contains("native-frame-pending:") {
+                    let _ = drain();
+                }
+            }
+            result
+        },
+        std::time::Duration::from_secs(5),
+    )
+    .await?;
+    drain()?;
+    Ok(decoded)
 }
 
 /// Shared host state captured by the export factory. `native_registry` and
@@ -769,20 +818,27 @@ pub(super) fn document_scene_media(
         let Some(metadata) = reference.metadata.as_object() else {
             continue;
         };
-        let media_width = json_u32(metadata.get("width")).unwrap_or(render_width);
-        let media_height = json_u32(metadata.get("height")).unwrap_or(render_height);
         let rotation = metadata
             .get("rotation")
             .and_then(Value::as_f64)
             .unwrap_or(0.0);
-        media.insert(
-            reference.media_id.clone(),
-            SceneFrameMedia {
-                width: media_width.max(1),
-                height: media_height.max(1),
+        let entry = match (
+            json_u32(metadata.get("width")).filter(|&width| width > 0),
+            json_u32(metadata.get("height")).filter(|&height| height > 0),
+        ) {
+            (Some(media_width), Some(media_height)) => SceneFrameMedia::from_portable_metadata(
+                media_width,
+                media_height,
+                rotation,
+                metadata.get("dimensionSpace").and_then(Value::as_str),
+            ),
+            (maybe_width, maybe_height) => SceneFrameMedia {
+                width: maybe_width.unwrap_or(render_width).max(1),
+                height: maybe_height.unwrap_or(render_height).max(1),
                 rotation,
             },
-        );
+        };
+        media.insert(reference.media_id.clone(), entry);
         media_is_video.insert(
             reference.media_id.clone(),
             metadata.get("type").and_then(Value::as_str) == Some("video"),
@@ -981,7 +1037,7 @@ fn remove_stage_file(path: &Path) {
 /// cancellation/failure/output-length behavior is exercised without a GPU.
 pub(super) trait NativeExportSink: Send + Sync {
     fn begin<'a>(&'a self, config: &'a NativeExportConfig) -> BoxedFuture<'a, ()>;
-    fn feed<'a>(&'a self, frame: Value, timestamp_secs: f64) -> BoxedFuture<'a, ()>;
+    fn feed<'a>(&'a self, frame: &'a FrameDescriptor, timestamp_secs: f64) -> BoxedFuture<'a, ()>;
     fn feed_audio<'a>(
         &'a self,
         _start_sample: u64,
@@ -1003,12 +1059,20 @@ pub(super) trait NativeExportSink: Send + Sync {
     fn supports_host_frame_preparation(&self) -> bool {
         false
     }
+    fn prefetch_host_frame<'a>(
+        &'a self,
+        _index: i64,
+        _ticks: i64,
+        _pts_us: i64,
+    ) -> BoxedFuture<'a, ()> {
+        Box::pin(async move { Ok(()) })
+    }
     fn prepare_host_frame<'a>(
         &'a self,
         _index: i64,
         _ticks: i64,
         _pts_us: i64,
-    ) -> BoxedFuture<'a, Value> {
+    ) -> BoxedFuture<'a, FrameDescriptor> {
         Box::pin(async move {
             Err(EngineError::new(
                 EngineErrorCode::HostUnsupported,
@@ -1048,6 +1112,29 @@ impl NativeCodecClient {
             }
             #[cfg(test)]
             Self::Test(handler) => handler(command, payload),
+        }
+    }
+
+    async fn invoke_export_feed_frame(
+        &self,
+        frame: &FrameDescriptor,
+        timestamp_secs: f64,
+    ) -> Result<(), String> {
+        match self {
+            Self::Registry(registry) => {
+                registry
+                    .invoke_export_feed_frame(NATIVE_CODEC_PLUGIN_ID, frame, timestamp_secs)
+                    .await
+            }
+            #[cfg(test)]
+            Self::Test(handler) => {
+                let frame_value = serde_json::to_value(frame).map_err(|error| error.to_string())?;
+                handler(
+                    "export_feed_frame",
+                    json!({ "frame": frame_value, "timestampSecs": timestamp_secs }),
+                )
+                .map(|_| ())
+            }
         }
     }
 
@@ -1880,6 +1967,14 @@ struct NativeExportIo {
     frame_media_occurrences: Mutex<HashSet<String>>,
     portable_textures: Mutex<HashSet<String>>,
     frame_portable_textures: Mutex<HashSet<String>>,
+    prefetched_host_frame: tokio::sync::Mutex<
+        Option<(
+            i64,
+            i64,
+            i64,
+            PendingFrameTicket<super::PortablePreparedFrame>,
+        )>,
+    >,
 }
 
 impl NativeExportIo {
@@ -1950,6 +2045,7 @@ impl NativeExportIo {
             frame_media_occurrences: Mutex::new(HashSet::new()),
             portable_textures: Mutex::new(HashSet::new()),
             frame_portable_textures: Mutex::new(HashSet::new()),
+            prefetched_host_frame: tokio::sync::Mutex::new(None),
         }
     }
 
@@ -2164,13 +2260,10 @@ impl NativeExportSink for NativeExportIo {
         })
     }
 
-    fn feed<'a>(&'a self, frame: Value, timestamp_secs: f64) -> BoxedFuture<'a, ()> {
+    fn feed<'a>(&'a self, frame: &'a FrameDescriptor, timestamp_secs: f64) -> BoxedFuture<'a, ()> {
         Box::pin(async move {
             self.codec
-                .invoke(
-                    "export_feed_frame",
-                    json!({ "frame": frame, "timestampSecs": timestamp_secs }),
-                )
+                .invoke_export_feed_frame(frame, timestamp_secs)
                 .await
                 .map_err(|error| {
                     EngineError::new(
@@ -2272,6 +2365,7 @@ impl NativeExportSink for NativeExportIo {
             }
             self.frame_textures.lock().clear();
             self.frame_media_occurrences.lock().clear();
+            *self.prefetched_host_frame.lock().await = None;
             self.release_textures();
             self.close_open_media().await;
             Ok(reported_bytes)
@@ -2280,6 +2374,7 @@ impl NativeExportSink for NativeExportIo {
 
     fn cancel<'a>(&'a self) -> BoxedFuture<'a, ()> {
         Box::pin(async move {
+            *self.prefetched_host_frame.lock().await = None;
             let cancellation = if self.encoder_started.swap(false, Ordering::AcqRel) {
                 // The codec removes its partial output on cancel.
                 self.codec
@@ -2333,22 +2428,22 @@ impl NativeExportSink for NativeExportIo {
             .is_some_and(|bridge| bridge.is_bound(&self.config.request.job_id))
     }
 
-    fn prepare_host_frame<'a>(
+    fn prefetch_host_frame<'a>(
         &'a self,
         index: i64,
         ticks: i64,
         pts_us: i64,
-    ) -> BoxedFuture<'a, Value> {
+    ) -> BoxedFuture<'a, ()> {
         Box::pin(async move {
             let Some(bridge) = self.frame_bridge.as_ref() else {
-                return Err(EngineError::new(
-                    EngineErrorCode::HostUnsupported,
-                    "native export host frame bridge is not bound",
-                )
-                .with_detail("fallback", PUBLIC_WEB_FALLBACK));
+                return Ok(());
             };
-            let payload = bridge
-                .request_frame(
+            let mut slot = self.prefetched_host_frame.lock().await;
+            if slot.is_some() {
+                return Ok(());
+            }
+            let ticket = bridge
+                .dispatch_frame(
                     &self.config.request.session_id,
                     &self.config.request.job_id,
                     index,
@@ -2359,25 +2454,70 @@ impl NativeExportSink for NativeExportIo {
                     self.config.position_scale,
                 )
                 .await?;
-            let (frame, uploaded_ids) =
-                super::materialize_portable_frame_tracked(self.resources.render_state(), &payload)?;
+            *slot = Some((index, ticks, pts_us, ticket));
+            Ok(())
+        })
+    }
+
+    fn prepare_host_frame<'a>(
+        &'a self,
+        index: i64,
+        ticks: i64,
+        pts_us: i64,
+    ) -> BoxedFuture<'a, FrameDescriptor> {
+        Box::pin(async move {
+            let Some(bridge) = self.frame_bridge.as_ref() else {
+                return Err(EngineError::new(
+                    EngineErrorCode::HostUnsupported,
+                    "native export host frame bridge is not bound",
+                )
+                .with_detail("fallback", PUBLIC_WEB_FALLBACK));
+            };
+            let prefetched = {
+                let mut slot = self.prefetched_host_frame.lock().await;
+                match slot.take() {
+                    Some((cached_idx, cached_ticks, cached_pts, ticket))
+                        if cached_idx == index && cached_ticks == ticks && cached_pts == pts_us =>
+                    {
+                        Some(ticket)
+                    }
+                    _ => None,
+                }
+            };
+            let prepared = match prefetched {
+                Some(ticket) => ticket.wait().await?,
+                None => {
+                    bridge
+                        .request_frame(
+                            &self.config.request.session_id,
+                            &self.config.request.job_id,
+                            index,
+                            ticks,
+                            pts_us,
+                            self.config.width,
+                            self.config.height,
+                            self.config.position_scale,
+                        )
+                        .await?
+                }
+            };
+            let (frame, uploaded_ids) = super::materialize_portable_frame_from_prepared(
+                self.resources.render_state(),
+                prepared,
+            )?;
             self.resources.drain_pending_publications()?;
             let keep: HashSet<String> = uploaded_ids.into_iter().collect();
             self.portable_textures.lock().extend(keep.iter().cloned());
             *self.frame_portable_textures.lock() = keep;
             self.frame_textures.lock().clear();
             self.frame_media_occurrences.lock().clear();
-            serde_json::to_value(&frame).map_err(|error| {
-                EngineError::new(
-                    EngineErrorCode::ExportFailed,
-                    format!("failed to serialize host-prepared frame {index}: {error}"),
-                )
-            })
+            Ok(frame)
         })
     }
 
     fn release<'a>(&'a self) -> BoxedFuture<'a, ()> {
         Box::pin(async move {
+            *self.prefetched_host_frame.lock().await = None;
             self.release_textures();
             Ok(())
         })
@@ -2495,6 +2635,208 @@ fn textures_need_host_materialization(textures: &[SceneFrameTexture]) -> bool {
     false
 }
 
+fn is_pure_rust_builtin_effect(effect_type: &str) -> bool {
+    // Built-in shader effects evaluate completely in Rust (`crates/effects`),
+    // except `effect-lut` whose 2D PNG LUT asset URL or 3D Cube LUT asset must
+    // be loaded by the WebView host.
+    !effect_type.is_empty()
+        && effect_type != "effect-lut"
+        && effects::is_builtin_effect(effect_type)
+}
+
+fn is_pure_rust_vector_mask(mask: &serde_json::Map<String, Value>) -> bool {
+    let params = mask.get("params").and_then(Value::as_object);
+    if params
+        .and_then(|values| values.get("enabled"))
+        .and_then(Value::as_bool)
+        == Some(false)
+    {
+        return true;
+    }
+    if params
+        .and_then(|values| values.get("matteId"))
+        .and_then(Value::as_str)
+        .is_some_and(|matte_id| !matte_id.is_empty())
+        || params
+            .and_then(|values| values.get("matteTextureId"))
+            .is_some_and(|value| !value.is_null())
+    {
+        return false;
+    }
+    let shape = mask
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or("rectangle");
+    // All 8 geometric/freeform vector shapes rasterize deterministically in
+    // Rust without external font downloads or provider pixel-mask mattes.
+    // `pixelmask` and `text` masks (which may reference remote Google Web
+    // Fonts) stay routed through the host frame bridge.
+    matches!(
+        shape,
+        "rectangle"
+            | "cinematic-bars"
+            | "ellipse"
+            | "diamond"
+            | "star"
+            | "heart"
+            | "split"
+            | "freeform"
+    )
+}
+
+fn element_requires_host_frame_preparation(
+    map: &serde_json::Map<String, Value>,
+    panoramic_media_ids: &HashSet<String>,
+) -> bool {
+    if let Some(kind) = map.get("type").and_then(Value::as_str) {
+        if matches!(kind, "gauge" | "sticker" | "pixelmask" | "scene") {
+            return true;
+        }
+        if kind == "effect" {
+            let Some(effect_type) = map.get("effectType").and_then(Value::as_str) else {
+                return true;
+            };
+            if !is_pure_rust_builtin_effect(effect_type) {
+                return true;
+            }
+        }
+        if matches!(kind, "video" | "image")
+            && map
+                .get("mediaId")
+                .and_then(Value::as_str)
+                .is_some_and(|id| panoramic_media_ids.contains(id))
+        {
+            return true;
+        }
+        if kind == "template-clip" {
+            if let Some(overrides) = map.get("mediaOverrides").and_then(Value::as_object) {
+                if overrides.values().any(|value| {
+                    value
+                        .as_str()
+                        .is_some_and(|id| panoramic_media_ids.contains(id))
+                }) {
+                    return true;
+                }
+            }
+            if let Some(template_scene) = map.get("templateScene") {
+                if scene_elements_require_host_frame_preparation(
+                    template_scene,
+                    panoramic_media_ids,
+                ) {
+                    return true;
+                }
+            }
+        }
+    }
+    if let Some(params) = map.get("params").and_then(Value::as_object) {
+        if params.get("gyro.enabled").and_then(Value::as_bool) == Some(true) {
+            return true;
+        }
+        if matches!(
+            params.get("panorama.mode").and_then(Value::as_str),
+            Some("little-planet" | "erp" | "avm")
+        ) {
+            return true;
+        }
+    }
+    if let Some(effects_list) = map.get("effects").and_then(Value::as_array) {
+        for effect in effects_list {
+            let Some(effect_obj) = effect.as_object() else {
+                return true;
+            };
+            if effect_obj.get("enabled").and_then(Value::as_bool) == Some(false) {
+                continue;
+            }
+            let Some(effect_type) = effect_obj.get("type").and_then(Value::as_str) else {
+                continue;
+            };
+            if effect_type.is_empty() {
+                continue;
+            }
+            if !is_pure_rust_builtin_effect(effect_type) {
+                return true;
+            }
+        }
+    }
+    if map
+        .get("effectGroups")
+        .and_then(Value::as_array)
+        .is_some_and(|arr| !arr.is_empty())
+    {
+        return true;
+    }
+    if let Some(masks) = map.get("masks").and_then(Value::as_array) {
+        for mask in masks {
+            let Some(mask_obj) = mask.as_object() else {
+                return true;
+            };
+            if !is_pure_rust_vector_mask(mask_obj) {
+                return true;
+            }
+        }
+    }
+    if map.get("mask").is_some_and(|mask| !mask.is_null()) {
+        return true;
+    }
+    false
+}
+
+fn is_pure_rust_parameterless_transition(transition: &serde_json::Map<String, Value>) -> bool {
+    if transition.get("enabled").and_then(Value::as_bool) == Some(false) {
+        return true;
+    }
+    if transition
+        .get("params")
+        .and_then(Value::as_object)
+        .is_some_and(|params| !params.is_empty())
+    {
+        return false;
+    }
+    let Some(kind) = transition.get("type").and_then(Value::as_str) else {
+        return false;
+    };
+    // Only the 33 built-in transitions without a TypeScript `buildUniforms`
+    // evaluator run identically with empty `contributions`; the remaining 80
+    // parameterized transitions require `ExportFrameBridge` to populate their
+    // shader uniform slots.
+    matches!(
+        kind,
+        "transition-book-flip"
+            | "transition-bow-tie-horizontal"
+            | "transition-bow-tie-vertical"
+            | "transition-cannabisleaf"
+            | "transition-crosswarp"
+            | "transition-dreamy"
+            | "transition-fade"
+            | "transition-fold"
+            | "transition-fragment"
+            | "transition-glitch-displace"
+            | "transition-glitch-memories"
+            | "transition-heart"
+            | "transition-horizontal-close"
+            | "transition-horizontal-open"
+            | "transition-hs-vfade"
+            | "transition-left-right"
+            | "transition-multiply-blend"
+            | "transition-random-noisex"
+            | "transition-rotate-transition"
+            | "transition-scale-in"
+            | "transition-simple-flip"
+            | "transition-swirl"
+            | "transition-top-bottom"
+            | "transition-vertical-close"
+            | "transition-vertical-open"
+            | "transition-windowblinds"
+            | "transition-wipe-down"
+            | "transition-wipe-left"
+            | "transition-wipe-right"
+            | "transition-wipe-up"
+            | "transition-x-axis-translation"
+            | "transition-zoom-in-circles"
+            | "transition-zoom-in-out"
+    )
+}
+
 fn scene_elements_require_host_frame_preparation(
     value: &Value,
     panoramic_media_ids: &HashSet<String>,
@@ -2504,41 +2846,24 @@ fn scene_elements_require_host_frame_preparation(
             .iter()
             .any(|item| scene_elements_require_host_frame_preparation(item, panoramic_media_ids)),
         Value::Object(map) => {
-            if let Some(kind) = map.get("type").and_then(Value::as_str) {
-                if matches!(kind, "gauge" | "sticker" | "pixelmask" | "scene") {
-                    return true;
-                }
-                if matches!(kind, "video" | "image")
-                    && map
-                        .get("mediaId")
-                        .and_then(Value::as_str)
-                        .is_some_and(|id| panoramic_media_ids.contains(id))
-                {
+            if let Some(transitions) = map.get("transitions").and_then(Value::as_array) {
+                if transitions.iter().any(|item| {
+                    !item
+                        .as_object()
+                        .is_some_and(is_pure_rust_parameterless_transition)
+                }) {
                     return true;
                 }
             }
-            if let Some(params) = map.get("params").and_then(Value::as_object) {
-                if params.get("gyro.enabled").and_then(Value::as_bool) == Some(true) {
-                    return true;
-                }
-                if matches!(
-                    params.get("panorama.mode").and_then(Value::as_str),
-                    Some("little-planet" | "erp" | "avm")
-                ) {
-                    return true;
-                }
-            }
-            for key in ["effects", "effectGroups", "masks"] {
-                if map
-                    .get(key)
-                    .and_then(Value::as_array)
-                    .is_some_and(|arr| !arr.is_empty())
-                {
-                    return true;
-                }
-            }
-            if map.get("mask").is_some_and(|mask| !mask.is_null()) {
-                return true;
+            if map.contains_key("type")
+                && (map.contains_key("startTime")
+                    || map.contains_key("duration")
+                    || map.contains_key("mediaId")
+                    || map.contains_key("effectType")
+                    || map.contains_key("masks")
+                    || map.contains_key("effects"))
+            {
+                return element_requires_host_frame_preparation(map, panoramic_media_ids);
             }
             map.values().any(|child| {
                 matches!(child, Value::Object(_) | Value::Array(_))
@@ -2551,17 +2876,36 @@ fn scene_elements_require_host_frame_preparation(
 
 fn scene_requires_host_frame_preparation(
     scene_payload: &Value,
-    background: Option<&Value>,
+    _background: Option<&Value>,
     panoramic_media_ids: &HashSet<String>,
 ) -> bool {
-    if background
-        .and_then(|bg| bg.get("type"))
-        .and_then(Value::as_str)
-        == Some("blur")
-    {
-        return true;
-    }
+    // Built-in solid/CSS/blur backgrounds evaluate natively in `build_scene_frame`
+    // (`gaussian_blur_passes`), so only host-evaluated scene elements require
+    // `ExportFrameBridge`.
     scene_elements_require_host_frame_preparation(scene_payload, panoramic_media_ids)
+}
+
+fn passes_need_host_assets(groups: &[Vec<effects::EffectPass>]) -> bool {
+    groups.iter().flatten().any(|pass| {
+        pass.lut3d_asset_id.is_some()
+            || pass
+                .aux_texture_id
+                .as_deref()
+                .is_some_and(|id| id.starts_with("aux:"))
+    })
+}
+
+fn frame_items_need_host_assets(items: &[FrameItemDescriptor]) -> bool {
+    items.iter().any(|item| match item {
+        FrameItemDescriptor::Layer(layer) => passes_need_host_assets(&layer.effect_pass_groups),
+        FrameItemDescriptor::Transition(transition) => {
+            passes_need_host_assets(&transition.layer_a.effect_pass_groups)
+                || passes_need_host_assets(&transition.layer_b.effect_pass_groups)
+        }
+        FrameItemDescriptor::SceneEffect {
+            effect_pass_groups, ..
+        } => passes_need_host_assets(effect_pass_groups),
+    })
 }
 
 fn needs_host_frame_preparation(
@@ -2572,6 +2916,7 @@ fn needs_host_frame_preparation(
         || reject_missing_panorama_provider(&output.textures, panoramic_media_ids).is_err()
         || reject_missing_gyro_provider(&output.textures).is_err()
         || textures_need_host_materialization(&output.textures)
+        || frame_items_need_host_assets(&output.frame.items)
 }
 
 fn rewrite_texture_ids(frame: &mut FrameDescriptor, aliases: &HashMap<String, String>) {
@@ -2664,6 +3009,16 @@ impl NativeExportDriver {
             "native export was cancelled",
         )
     }
+
+    fn scheduled_frame(&self, target_index: i64) -> Option<(i64, i64, i64)> {
+        let (local_ticks, pts_us) =
+            rimecut_timeline::export_frame_time(&self.config.plan, target_index).ok()?;
+        let base_ticks = (i128::from(self.config.request.start_us) * i128::from(TICKS_PER_SECOND)
+            + 500_000)
+            / 1_000_000;
+        let ticks = i64::try_from(base_ticks).ok()?.checked_add(local_ticks)?;
+        Some((target_index, ticks, pts_us))
+    }
 }
 
 impl AsyncExportJobDriver for NativeExportDriver {
@@ -2688,6 +3043,17 @@ impl AsyncExportJobDriver for NativeExportDriver {
             self.io.begin(&self.config).await.map_err(|error| {
                 enforce_strict_native_policy(error, self.config.strict_native_backend)
             })?;
+            if self.config.uses_host_frame_preparation && self.io.supports_host_frame_preparation()
+            {
+                if let Some((index, ticks, pts_us)) = self.scheduled_frame(0) {
+                    self.io
+                        .prefetch_host_frame(index, ticks, pts_us)
+                        .await
+                        .map_err(|error| {
+                            enforce_strict_native_policy(error, self.config.strict_native_backend)
+                        })?;
+                }
+            }
             Ok(ExportStepResult::bytes(0))
         })
     }
@@ -2713,8 +3079,22 @@ impl AsyncExportJobDriver for NativeExportDriver {
                     if self.config.uses_host_frame_preparation
                         && self.io.supports_host_frame_preparation()
                     {
-                        let value = self.io.prepare_host_frame(index, ticks, pts_us).await?;
-                        self.io.feed(value, timestamp_secs).await?;
+                        let frame = self.io.prepare_host_frame(index, ticks, pts_us).await?;
+                        self.io.feed(&frame, timestamp_secs).await?;
+                        // Pre-dispatch frame `index + 1` strictly AFTER `feed(index)`
+                        // has submitted its GPU command list and retired prior cut
+                        // textures, overlapping WebView preparation with interleaved
+                        // AudioWindow muxing and async hardware encoding while
+                        // preserving single-frame occurrence texture safety.
+                        if !self.cancel_requested.load(Ordering::Acquire) {
+                            if let Some((next_index, next_ticks, next_pts_us)) =
+                                self.scheduled_frame(index + 1)
+                            {
+                                self.io
+                                    .prefetch_host_frame(next_index, next_ticks, next_pts_us)
+                                    .await?;
+                            }
+                        }
                         Ok(ExportStepResult::bytes(0))
                     } else {
                         let time = ticks;
@@ -2738,8 +3118,8 @@ impl AsyncExportJobDriver for NativeExportDriver {
                         if needs_host_frame_preparation(&output, &self.config.panoramic_media_ids)
                             && self.io.supports_host_frame_preparation()
                         {
-                            let value = self.io.prepare_host_frame(index, ticks, pts_us).await?;
-                            self.io.feed(value, timestamp_secs).await?;
+                            let frame = self.io.prepare_host_frame(index, ticks, pts_us).await?;
+                            self.io.feed(&frame, timestamp_secs).await?;
                             Ok(ExportStepResult::bytes(0))
                         } else {
                             reject_visual_diagnostics(&output.diagnostics)?;
@@ -2748,15 +3128,17 @@ impl AsyncExportJobDriver for NativeExportDriver {
                                 &self.config.panoramic_media_ids,
                             )?;
                             reject_missing_gyro_provider(&output.textures)?;
+                            if frame_items_need_host_assets(&output.frame.items) {
+                                return Err(EngineError::new(
+                                    EngineErrorCode::HostUnsupported,
+                                    "native export requires a host effect asset provider (LUT) for the active clip",
+                                )
+                                .with_detail("diagnosticCode", "missing-effect-provider")
+                                .with_detail("fallback", PUBLIC_WEB_FALLBACK));
+                            }
                             let mut frame = output.frame;
                             self.io.materialize(&output.textures, &mut frame).await?;
-                            let value = serde_json::to_value(&frame).map_err(|error| {
-                                EngineError::new(
-                                    EngineErrorCode::ExportFailed,
-                                    format!("failed to serialize frame {index}: {error}"),
-                                )
-                            })?;
-                            self.io.feed(value, timestamp_secs).await?;
+                            self.io.feed(&frame, timestamp_secs).await?;
                             Ok(ExportStepResult::bytes(0))
                         }
                     }
@@ -3115,11 +3497,18 @@ mod tests {
             })
         }
 
-        fn feed<'a>(&'a self, frame: Value, timestamp_secs: f64) -> BoxedFuture<'a, ()> {
+        fn feed<'a>(
+            &'a self,
+            frame: &'a FrameDescriptor,
+            timestamp_secs: f64,
+        ) -> BoxedFuture<'a, ()> {
             Box::pin(async move {
                 let gate = {
                     let mut frames = self.frames.lock();
-                    frames.push((frame, timestamp_secs));
+                    frames.push((
+                        serde_json::to_value(frame).expect("serialize test frame"),
+                        timestamp_secs,
+                    ));
                     if self
                         .fail_feed_after
                         .is_some_and(|limit| frames.len() > limit)
@@ -4379,9 +4768,7 @@ mod tests {
         io.materialize(&[cut_a], &mut frame0)
             .await
             .expect("materialize frame 0");
-        io.feed(serde_json::to_value(&frame0).expect("json"), 0.0)
-            .await
-            .expect("feed frame 0");
+        io.feed(&frame0, 0.0).await.expect("feed frame 0");
         if has_gpu {
             let mut guard = render_state.gpu.lock();
             assert!(
@@ -4414,9 +4801,7 @@ mod tests {
         io.materialize(&[cut_b], &mut frame1)
             .await
             .expect("materialize frame 1");
-        io.feed(serde_json::to_value(&frame1).expect("json"), 1.0)
-            .await
-            .expect("feed frame 1");
+        io.feed(&frame1, 1.0).await.expect("feed frame 1");
         if has_gpu {
             let mut guard = render_state.gpu.lock();
             let runtime = guard.as_mut().expect("runtime");
@@ -5034,7 +5419,7 @@ mod tests {
                             &req.session_id,
                             &req.job_id,
                             &req.request_id,
-                            Ok(json!({
+                            Ok(serde_json::from_value(json!({
                                 "frame": {
                                     "width": req.width,
                                     "height": req.height,
@@ -5044,7 +5429,8 @@ mod tests {
                                     "frameIndex": req.frame_index
                                 },
                                 "textures": []
-                            })),
+                            }))
+                            .expect("portable prepared frame")),
                         )
                     })
                 }),
@@ -5162,6 +5548,527 @@ mod tests {
             error.message.contains("4096x2304") && error.message.contains("7680x3840"),
             "diagnostic should explain hardware ceiling vs requested dimensions: {}",
             error.message
+        );
+    }
+
+    #[test]
+    fn pure_rust_effects_blur_background_and_vector_masks_avoid_host_frame_bridge_while_lut_and_pixelmask_route_to_bridge(
+    ) {
+        let request = request_at(MediaSourceKind::NativePath, None);
+        let export_plan = plan(1);
+
+        // Built-in non-LUT shader effects, vector geometric masks, standalone builtin
+        // effect track clips, and blur background must stay on pure-Rust export.
+        let mut pure_rust_snapshot = document_json("unused", false);
+        pure_rust_snapshot["renderSettings"]["background"] =
+            json!({ "type": "blur", "blurIntensity": 25 });
+        pure_rust_snapshot["scenes"][0]["payload"]["tracks"]["main"]["elements"] = json!([{
+            "id": "clip-builtin",
+            "type": "video",
+            "mediaId": "clip-1",
+            "startTime": 0,
+            "duration": 120_000,
+            "trimStart": 0,
+            "trimEnd": 0,
+            "effects": [
+                { "id": "fx-1", "type": "effect-brightness", "enabled": true, "params": { "bright": 0.2 } },
+                { "id": "fx-2", "type": "blur", "enabled": true, "params": { "intensity": 12.0 } },
+                { "id": "fx-disabled-lut", "type": "effect-lut", "enabled": false, "params": {} }
+            ],
+            "masks": [
+                { "id": "m-rect", "type": "rectangle", "params": { "width": 0.8, "height": 0.8 } },
+                { "id": "m-free", "type": "freeform", "params": { "closed": true, "points": [] } },
+                { "id": "m-disabled-pixel", "type": "pixelmask", "params": { "enabled": false, "matteId": "matte-1" } }
+            ]
+        }]);
+        pure_rust_snapshot["scenes"][0]["payload"]["tracks"]["overlay"] = json!([{
+            "id": "fx-track",
+            "type": "effect",
+            "elements": [{
+                "id": "fx-clip",
+                "type": "effect",
+                "effectType": "effect-vignette",
+                "startTime": 0,
+                "duration": 120_000,
+                "trimStart": 0,
+                "trimEnd": 0
+            }]
+        }]);
+        let pure_config = resolve_native_export_config(
+            &request,
+            &export_plan,
+            &pure_rust_snapshot,
+            "org.rimecut.native-windows",
+            None,
+        )
+        .expect("resolve pure-Rust builtin effect/mask config");
+        assert!(
+            !pure_config.uses_host_frame_preparation,
+            "builtin shader effects, blur background, and vector masks must stay on pure Rust"
+        );
+
+        // Enabled `effect-lut` (including standalone `type: "effect"` track clips)
+        // requires host LUT asset materialization -> must route to ExportFrameBridge.
+        let mut lut_snapshot = pure_rust_snapshot.clone();
+        lut_snapshot["scenes"][0]["payload"]["tracks"]["overlay"][0]["elements"][0]["effectType"] =
+            json!("effect-lut");
+        let lut_config = resolve_native_export_config(
+            &request,
+            &export_plan,
+            &lut_snapshot,
+            "org.rimecut.native-windows",
+            None,
+        )
+        .expect("resolve LUT config");
+        assert!(
+            lut_config.uses_host_frame_preparation,
+            "enabled effect-lut requires WebView LUT asset upload via ExportFrameBridge"
+        );
+
+        // Enabled `pixelmask` and `text` masks must route to ExportFrameBridge.
+        for host_mask in [
+            json!({ "id": "m-pix", "type": "pixelmask", "params": { "matteId": "m1" } }),
+            json!({ "id": "m-txt", "type": "text", "params": { "content": "HI", "fontFamily": "Pacifico" } }),
+        ] {
+            let mut mask_snapshot = pure_rust_snapshot.clone();
+            mask_snapshot["scenes"][0]["payload"]["tracks"]["main"]["elements"][0]["masks"] =
+                json!([host_mask]);
+            let mask_config = resolve_native_export_config(
+                &request,
+                &export_plan,
+                &mask_snapshot,
+                "org.rimecut.native-windows",
+                None,
+            )
+            .expect("resolve host mask config");
+            assert!(mask_config.uses_host_frame_preparation);
+        }
+    }
+
+    #[test]
+    fn document_scene_media_swaps_quarter_turn_display_dimensions_to_coded_space() {
+        let mut snapshot = document_json("unused", false);
+        snapshot["media"] = json!([
+            {
+                "mediaId": "portrait-display",
+                "descriptorVersion": 1,
+                "metadata": {
+                    "type": "video",
+                    "width": 1080,
+                    "height": 1920,
+                    "rotation": 90,
+                    "dimensionSpace": "display"
+                }
+            },
+            {
+                "mediaId": "portrait-legacy-unmarked",
+                "descriptorVersion": 1,
+                "metadata": {
+                    "type": "video",
+                    "width": 1080,
+                    "height": 1920,
+                    "rotation": -90
+                }
+            },
+            {
+                "mediaId": "portrait-native-coded",
+                "descriptorVersion": 1,
+                "metadata": {
+                    "type": "video",
+                    "width": 1920,
+                    "height": 1080,
+                    "rotation": 270,
+                    "dimensionSpace": "coded"
+                }
+            },
+            {
+                "mediaId": "upside-down-display",
+                "descriptorVersion": 1,
+                "metadata": {
+                    "type": "video",
+                    "width": 1920,
+                    "height": 1080,
+                    "rotation": 180,
+                    "dimensionSpace": "display"
+                }
+            }
+        ]);
+        let doc: ProjectDocument = serde_json::from_value(snapshot).expect("parse document");
+        let (media, _) = document_scene_media(&doc, 1920, 1080);
+
+        assert_eq!(
+            media.get("portrait-display"),
+            Some(&SceneFrameMedia {
+                width: 1920,
+                height: 1080,
+                rotation: 90.0
+            })
+        );
+        assert_eq!(
+            media.get("portrait-legacy-unmarked"),
+            Some(&SceneFrameMedia {
+                width: 1920,
+                height: 1080,
+                rotation: 270.0
+            })
+        );
+        assert_eq!(
+            media.get("portrait-native-coded"),
+            Some(&SceneFrameMedia {
+                width: 1920,
+                height: 1080,
+                rotation: 270.0
+            })
+        );
+        assert_eq!(
+            media.get("upside-down-display"),
+            Some(&SceneFrameMedia {
+                width: 1920,
+                height: 1080,
+                rotation: 180.0
+            })
+        );
+
+        // Verify contain-fit quad parity on a 1920x1080 canvas: all three
+        // portrait clips (90 / -90 / 270) must resolve to a 607.5x1080 vertical
+        // display framing (`coded 1920x1080` rotated 90° inside 1920x1080),
+        // never an unrotated wide landscape quad.
+        for media_id in [
+            "portrait-display",
+            "portrait-legacy-unmarked",
+            "portrait-native-coded",
+        ] {
+            let output = build_scene_frame(&SceneFrameRequest {
+                payload: json!({
+                    "tracks": {
+                        "main": {
+                            "id": "main",
+                            "type": "video",
+                            "elements": [{
+                                "id": "v1",
+                                "type": "video",
+                                "name": "portrait",
+                                "mediaId": media_id,
+                                "startTime": 0,
+                                "duration": 40_000,
+                                "trimStart": 0,
+                                "trimEnd": 0,
+                                "params": {}
+                            }]
+                        },
+                        "overlay": []
+                    }
+                }),
+                time: 0,
+                width: 1920,
+                height: 1080,
+                position_scale: 1.0,
+                background: None,
+                media: media.clone(),
+                contributions: json!({}),
+            })
+            .expect("build portrait scene frame");
+            let Some(FrameItemDescriptor::Layer(layer)) = output.frame.items.first() else {
+                panic!("expected video layer for {media_id}");
+            };
+            // After 90°/270° rotation, coded width maps to vertical canvas height (1080),
+            // and coded height maps to horizontal display width (1080 * 9 / 16 = 607.5).
+            assert!(
+                (layer.transform.width - 1080.0).abs() < 1.0
+                    && (layer.transform.height - 607.5).abs() < 1.0,
+                "unexpected transform for {media_id}: {:?}",
+                layer.transform
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn host_frame_bridge_prefetches_next_frame_strictly_after_feed_and_overlaps_audio_windows(
+    ) {
+        let mut request = request_at(MediaSourceKind::NativePath, None);
+        request.encoder_config = Some(json!({
+            "format": "mp4",
+            "quality": "high",
+            "resolutionHeight": 1080,
+            "backend": "native",
+            "includeAudio": true
+        }));
+        let mut snapshot = document_json("unused", false);
+        snapshot["media"] = json!([{
+            "mediaId": "pano-clip",
+            "descriptorVersion": 1,
+            "metadata": {
+                "type": "video",
+                "width": 3840,
+                "height": 3840,
+                "panoramic": { "projection": "fisheye", "needsStitching": true }
+            }
+        }]);
+        snapshot["scenes"][0]["payload"]["tracks"]["main"]["elements"] = json!([{
+            "id": "el-pano",
+            "type": "video",
+            "mediaId": "pano-clip",
+            "startTime": 0,
+            "duration": 120_000,
+            "trimStart": 0,
+            "trimEnd": 0,
+            "params": { "panorama.mode": "erp" }
+        }]);
+        let interleaved_plan = build_export_plan(&ExportPlanRequest {
+            payload_version: 1,
+            duration_ticks: 8_000,
+            fps: ExportFrameRate {
+                numerator: 30,
+                denominator: 1,
+            },
+            sample_rate: Some(48_000),
+            audio_window_size_ms: Some(250),
+            include_tail_frame: false,
+        })
+        .expect("interleaved plan");
+        let steps = vec![
+            ExportStep::AudioWindow {
+                index: 0,
+                start_us: 0,
+                end_us: 33_333,
+                pts_us: 0,
+                start_sample: 0,
+                sample_count: 1600,
+                sample_rate: 48_000,
+            },
+            ExportStep::Frame {
+                index: 0,
+                ticks: 0,
+                pts_us: 0,
+                duration_us: 33_333,
+            },
+            ExportStep::AudioWindow {
+                index: 1,
+                start_us: 33_333,
+                end_us: 66_667,
+                pts_us: 33_333,
+                start_sample: 1600,
+                sample_count: 1600,
+                sample_rate: 48_000,
+            },
+            ExportStep::Frame {
+                index: 1,
+                ticks: 4_000,
+                pts_us: 33_333,
+                duration_us: 33_333,
+            },
+        ];
+
+        let config = Arc::new(
+            resolve_native_export_config_with_options(
+                &request,
+                &interleaved_plan,
+                &snapshot,
+                "org.rimecut.native-windows",
+                None,
+                Some(2),
+                false,
+            )
+            .expect("resolve interleaved panoramic export config"),
+        );
+        let events = Arc::new(Mutex::new(Vec::<String>::new()));
+        let frame_bridge = Arc::new(ExportFrameBridge::default());
+        let bridge_cb = frame_bridge.clone();
+        let events_frame = events.clone();
+        frame_bridge
+            .bind(
+                config.request.session_id.clone(),
+                config.request.job_id.clone(),
+                Arc::new(move |req| {
+                    let bridge = bridge_cb.clone();
+                    let events = events_frame.clone();
+                    Box::pin(async move {
+                        events
+                            .lock()
+                            .push(format!("dispatch-frame:{}", req.frame_index));
+                        bridge.complete(
+                            &req.session_id,
+                            &req.job_id,
+                            &req.request_id,
+                            Ok(serde_json::from_value(json!({
+                                "frame": {
+                                    "width": req.width,
+                                    "height": req.height,
+                                    "clear": { "color": [0.0, 0.0, 0.0, 1.0] },
+                                    "items": [],
+                                    "time": 0.0,
+                                    "frameIndex": req.frame_index
+                                },
+                                "textures": []
+                            }))
+                            .expect("portable frame")),
+                        )
+                    })
+                }),
+            )
+            .expect("bind frame bridge");
+        let audio_bridge = Arc::new(ExportAudioBridge::default());
+        let audio_cb = audio_bridge.clone();
+        let events_audio = events.clone();
+        audio_bridge
+            .bind(
+                config.request.session_id.clone(),
+                config.request.job_id.clone(),
+                2,
+                Arc::new(move |req| {
+                    let bridge = audio_cb.clone();
+                    let events = events_audio.clone();
+                    Box::pin(async move {
+                        events
+                            .lock()
+                            .push(format!("audio-window:{}", req.start_sample));
+                        let mut packet = Vec::new();
+                        packet.extend_from_slice(b"RCA1");
+                        packet.extend_from_slice(&1u32.to_le_bytes());
+                        packet.extend_from_slice(&req.sample_rate.to_le_bytes());
+                        packet.extend_from_slice(&2u32.to_le_bytes());
+                        packet.extend_from_slice(&(req.sample_count as u32).to_le_bytes());
+                        packet.resize(20 + (req.sample_count as usize) * 2 * 4, 0);
+                        bridge.complete(&req.session_id, &req.job_id, &req.request_id, Ok(packet))
+                    })
+                }),
+            )
+            .expect("bind audio bridge");
+
+        let events_codec = events.clone();
+        let io = Arc::new(NativeExportIo::with_codec_and_bridges(
+            config.clone(),
+            HashMap::new(),
+            NativeCodecClient::Test(Arc::new(move |command, payload| match command {
+                "codec_capabilities" => Ok(json!({
+                    "encode": {
+                        "available": true,
+                        "codecs": ["h264"],
+                        "containers": ["mp4"],
+                        "audioMux": true
+                    }
+                })),
+                "export_begin" | "export_finish" => Ok(Value::Null),
+                "export_feed_frame" => {
+                    let idx = payload["frame"]["frameIndex"].as_i64().unwrap_or(-1);
+                    events_codec.lock().push(format!("feed-frame:{idx}"));
+                    Ok(Value::Null)
+                }
+                "export_feed_audio_binary_v1" => Ok(Value::Null),
+                other => Err(format!("unexpected command {other}")),
+            })),
+            crate::rendering::state::RenderState::new(),
+            Some(audio_bridge),
+            Some(frame_bridge),
+        ));
+        let driver = NativeExportDriver::with_io(config, io);
+        driver.initialize(&snapshot).await.expect("initialize");
+        for step in steps {
+            driver.drive(step, &snapshot).await.expect("drive step");
+        }
+        // Frame 0 is pre-dispatched right after initialize (before audio-window 0),
+        // and Frame 1 is pre-dispatched strictly AFTER feed-frame:0 completes (before audio-window 1600),
+        // never concurrently before feed-frame:0!
+        assert_eq!(
+            *events.lock(),
+            vec![
+                "dispatch-frame:0",
+                "audio-window:0",
+                "feed-frame:0",
+                "dispatch-frame:1",
+                "audio-window:1600",
+                "feed-frame:1",
+            ]
+        );
+    }
+
+    #[test]
+    fn parameterless_transitions_stay_pure_rust_while_parameterized_transitions_route_to_host_bridge(
+    ) {
+        let mut fade_doc = document_json("unused", false);
+        fade_doc["scenes"][0]["payload"]["tracks"]["main"]["transitions"] = json!([{
+            "id": "tr-fade",
+            "type": "transition-fade",
+            "duration": 600,
+            "params": {},
+            "enabled": true,
+            "elementAId": "a",
+            "elementBId": "b"
+        }]);
+        let request = request_at(MediaSourceKind::NativePath, None);
+        let fade_cfg = resolve_native_export_config(
+            &request,
+            &plan(2),
+            &fade_doc,
+            "org.rimecut.native-windows",
+            None,
+        )
+        .expect("resolve fade transition config");
+        assert!(
+            !fade_cfg.uses_host_frame_preparation,
+            "parameterless built-in transition-fade must remain on pure-Rust fast path"
+        );
+
+        let mut wipe_doc = document_json("unused", false);
+        wipe_doc["scenes"][0]["payload"]["tracks"]["main"]["transitions"] = json!([{
+            "id": "tr-dir-wipe",
+            "type": "transition-directional-wipe",
+            "duration": 600,
+            "params": { "directionX": 1.0, "directionY": -1.0, "smoothness": 0.5 },
+            "enabled": true,
+            "elementAId": "a",
+            "elementBId": "b"
+        }]);
+        let wipe_cfg = resolve_native_export_config(
+            &request,
+            &plan(2),
+            &wipe_doc,
+            "org.rimecut.native-windows",
+            None,
+        )
+        .expect("resolve directional-wipe transition config");
+        assert!(
+            wipe_cfg.uses_host_frame_preparation,
+            "parameterized transition-directional-wipe requires host uniform evaluation"
+        );
+
+        // Even with an empty params map, a transition whose defaults come from
+        // TS `buildUniforms` must route to ExportFrameBridge so shaders never
+        // receive zeroed direction vectors.
+        let mut empty_param_wipe_doc = document_json("unused", false);
+        empty_param_wipe_doc["scenes"][0]["payload"]["tracks"]["main"]["transitions"] = json!([{
+            "id": "tr-dir-wipe-empty",
+            "type": "transition-directional-wipe",
+            "duration": 600,
+            "params": {},
+            "enabled": true,
+            "elementAId": "a",
+            "elementBId": "b"
+        }]);
+        let empty_param_wipe_cfg = resolve_native_export_config(
+            &request,
+            &plan(2),
+            &empty_param_wipe_doc,
+            "org.rimecut.native-windows",
+            None,
+        )
+        .expect("resolve empty-params directional-wipe transition config");
+        assert!(empty_param_wipe_cfg.uses_host_frame_preparation);
+
+        let mut disabled_wipe_doc = wipe_doc;
+        disabled_wipe_doc["scenes"][0]["payload"]["tracks"]["main"]["transitions"][0]["enabled"] =
+            json!(false);
+        let disabled_cfg = resolve_native_export_config(
+            &request,
+            &plan(2),
+            &disabled_wipe_doc,
+            "org.rimecut.native-windows",
+            None,
+        )
+        .expect("resolve disabled directional-wipe transition config");
+        assert!(
+            !disabled_cfg.uses_host_frame_preparation,
+            "disabled parameterized transition must not force ExportFrameBridge"
         );
     }
 }

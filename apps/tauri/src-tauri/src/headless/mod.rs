@@ -93,8 +93,8 @@ use providers::PlatformProviderResolver;
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct PortablePreparedFrame {
-    frame: compositor::FrameDescriptor,
+pub struct PortablePreparedFrame {
+    pub(super) frame: compositor::FrameDescriptor,
     textures: Vec<PortableTextureRecipe>,
 }
 
@@ -845,13 +845,6 @@ fn materialize_portable_frame(
     state: &crate::rendering::state::RenderState,
     payload: &serde_json::Value,
 ) -> Result<compositor::FrameDescriptor, rimecut_headless::EngineError> {
-    materialize_portable_frame_tracked(state, payload).map(|(frame, _)| frame)
-}
-
-pub(super) fn materialize_portable_frame_tracked(
-    state: &crate::rendering::state::RenderState,
-    payload: &serde_json::Value,
-) -> Result<(compositor::FrameDescriptor, Vec<String>), rimecut_headless::EngineError> {
     let prepared: PortablePreparedFrame =
         serde::Deserialize::deserialize(payload).map_err(|error| {
             rimecut_headless::EngineError::new(
@@ -859,6 +852,13 @@ pub(super) fn materialize_portable_frame_tracked(
                 format!("invalid portable frame payload: {error}"),
             )
         })?;
+    materialize_portable_frame_from_prepared(state, prepared).map(|(frame, _)| frame)
+}
+
+pub(super) fn materialize_portable_frame_from_prepared(
+    state: &crate::rendering::state::RenderState,
+    prepared: PortablePreparedFrame,
+) -> Result<(compositor::FrameDescriptor, Vec<String>), rimecut_headless::EngineError> {
     let mut uploaded_ids = Vec::new();
     for texture in prepared.textures {
         match texture {
@@ -2346,7 +2346,7 @@ pub fn headless_complete_export_frame<R: Runtime>(
     session_id: String,
     job_id: String,
     request_id: String,
-    frame: Option<serde_json::Value>,
+    frame: Option<PortablePreparedFrame>,
     error: Option<String>,
 ) -> Result<(), rimecut_headless::EngineError> {
     let label = webview.label().to_owned();
@@ -2374,6 +2374,22 @@ pub fn headless_complete_export_frame<R: Runtime>(
     runtime
         .export_frame_bridge
         .complete(&session_id, &job_id, &request_id, outcome)
+}
+
+#[tauri::command]
+pub async fn headless_export_decode_frame(
+    registry: State<'_, Arc<NativePluginRegistry>>,
+    render: State<'_, crate::rendering::state::RenderState>,
+    media_id: String,
+    time_secs: f64,
+) -> Result<serde_json::Value, String> {
+    export_driver::decode_native_export_frame(
+        registry.inner(),
+        render.inner(),
+        &media_id,
+        time_secs,
+    )
+    .await
 }
 
 #[tauri::command]

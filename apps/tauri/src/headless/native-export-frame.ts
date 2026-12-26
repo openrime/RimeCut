@@ -95,13 +95,36 @@ function isPendingDecodeError(error: unknown): boolean {
 	return message.includes("native-frame-pending:");
 }
 
+function yieldPendingDecode(error: unknown): Promise<void> {
+	const message = error instanceof Error ? error.message : String(error);
+	if (
+		message.includes("filling the packet ring") &&
+		typeof MessageChannel !== "undefined"
+	) {
+		return new Promise((resolve) => {
+			const channel = new MessageChannel();
+			channel.port1.onmessage = () => {
+				channel.port1.close();
+				resolve();
+			};
+			channel.port2.postMessage(null);
+			channel.port2.close();
+		});
+	}
+	return new Promise((resolve) => setTimeout(resolve, 1));
+}
+
 async function decodeExactWithRetry(
 	invokeNative: NativeCodecInvoke,
 	nativeMediaId: string,
 	timeSecs: number,
+	isDisposed?: () => boolean,
 ): Promise<NativeDecodedFrame> {
 	const deadline = Date.now() + DECODE_PENDING_DEADLINE_MS;
 	while (true) {
+		if (isDisposed?.()) {
+			throw new Error("NativeExportVideoCache has been disposed");
+		}
 		try {
 			return await invokeNative("native-codec", "media_decode_frame", {
 				mediaId: nativeMediaId,
@@ -109,10 +132,14 @@ async function decodeExactWithRetry(
 				exact: true,
 			});
 		} catch (error) {
-			if (!isPendingDecodeError(error) || Date.now() >= deadline) {
+			if (
+				isDisposed?.() ||
+				!isPendingDecodeError(error) ||
+				Date.now() >= deadline
+			) {
 				throw error;
 			}
-			await new Promise((resolve) => setTimeout(resolve, 1));
+			await yieldPendingDecode(error);
 		}
 	}
 }
@@ -140,7 +167,26 @@ export class NativeExportVideoCache implements RendererVideoCache {
 		private readonly jobId: string,
 		private readonly invokeRaw: RawInvoke,
 		private readonly invokeNative: NativeCodecInvoke,
+		private readonly decodeExactFrame?: (
+			nativeMediaId: string,
+			timeSecs: number,
+		) => Promise<NativeDecodedFrame>,
 	) {}
+
+	private decodeExact(
+		nativeMediaId: string,
+		timeSecs: number,
+	): Promise<NativeDecodedFrame> {
+		if (this.decodeExactFrame) {
+			return this.decodeExactFrame(nativeMediaId, timeSecs);
+		}
+		return decodeExactWithRetry(
+			this.invokeNative,
+			nativeMediaId,
+			timeSecs,
+			() => this.disposed,
+		);
+	}
 
 	private resolveSessionKey(mediaId: string, instanceKey?: string): string {
 		return instanceKey && instanceKey !== mediaId
@@ -318,11 +364,7 @@ export class NativeExportVideoCache implements RendererVideoCache {
 
 		if (request.videoTrack === 1) {
 			if (!info.rearNativeMediaId) return null;
-			const rear = await decodeExactWithRetry(
-				this.invokeNative,
-				info.rearNativeMediaId,
-				targetTime,
-			);
+			const rear = await this.decodeExact(info.rearNativeMediaId, targetTime);
 			this.recordSessionTexture(sessionKey, rear.textureId);
 			return {
 				kind: "native-texture",
@@ -335,13 +377,9 @@ export class NativeExportVideoCache implements RendererVideoCache {
 		}
 
 		const [front, rear] = await Promise.all([
-			decodeExactWithRetry(this.invokeNative, info.nativeMediaId, targetTime),
+			this.decodeExact(info.nativeMediaId, targetTime),
 			info.rearNativeMediaId
-				? decodeExactWithRetry(
-						this.invokeNative,
-						info.rearNativeMediaId,
-						targetTime,
-					)
+				? this.decodeExact(info.rearNativeMediaId, targetTime)
 				: Promise.resolve(null),
 		]);
 		this.recordSessionTexture(sessionKey, front.textureId);
@@ -460,6 +498,10 @@ export interface CreateTauriExportFrameBridgeOptions {
 	readonly invokeRaw: RawInvoke;
 	readonly invokeNative: NativeCodecInvoke;
 	readonly listen: TauriEventListen;
+	readonly decodeExactFrame?: (
+		nativeMediaId: string,
+		timeSecs: number,
+	) => Promise<NativeDecodedFrame>;
 	readonly nativeCompositor: Pick<
 		NativeCompositor,
 		| "nativeGpu"
@@ -496,6 +538,7 @@ export function createTauriExportFrameBridge({
 	invokeRaw,
 	invokeNative,
 	listen,
+	decodeExactFrame,
 	nativeCompositor,
 	resolveAssets = resolveExportMediaAssets,
 	prepareFrame = prepareHostSceneFrame,
@@ -553,6 +596,7 @@ export function createTauriExportFrameBridge({
 				input.jobId,
 				invokeRaw,
 				invokeNative,
+				decodeExactFrame,
 			);
 			const resources = new HostSceneResources({
 				sourceOwner: `${scope}:`,

@@ -242,13 +242,6 @@ export default defineConfig({
 					"src/shims/native-media-processing.ts",
 				),
 			},
-			{
-				find: "@/lib/media/input-source",
-				replacement: path.resolve(
-					__dirname,
-					"src/shims/native-media-input-source.ts",
-				),
-			},
 
 			{
 				find: "@/services/template/template-file-saver",

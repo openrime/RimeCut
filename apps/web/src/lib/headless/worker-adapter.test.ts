@@ -8,7 +8,11 @@ import {
 	type HeadlessWorkerScope,
 	type WorkerSurfaceSession,
 } from "./worker-adapter";
-import type { HeadlessEngine } from "@rimecut/api/headless";
+import type {
+	HeadlessEngine,
+	ProjectCommand,
+	SessionEvent,
+} from "@rimecut/api/headless";
 import {
 	createInMemoryEngine,
 	type ProjectDocument,
@@ -36,6 +40,7 @@ import {
 	type PanoramaStitchProvider,
 	type PanoramaStitchRuntime,
 } from "@rimecut/panorama-contract";
+import { mediaAssetToRenderSourceDescriptor } from "./media-source-adapter";
 import { directPanoramaStitchProvider } from "@rimecut/provider-panorama-direct";
 
 afterEach(() => {
@@ -2797,4 +2802,281 @@ test("stale offscreen preview render and warmUp after switching to native skip W
 		clearAllSpy.mockRestore();
 		await cleanup();
 	}
+});
+
+test("Worker preview render caches ProjectDocument per revision across steady-state frames, applied edits, and async project-patched echoes", async () => {
+	const cachedScene = sceneWithTracks({});
+	const cachedDocument: ProjectDocument = {
+		...document,
+		scenes: [
+			{
+				sceneId: cachedScene.id,
+				ownerFeatureId: "rimecut.timeline",
+				payloadSchemaVersion: 1,
+				payloadHash: "0".repeat(64),
+				payload: JSON.parse(JSON.stringify(cachedScene)),
+			},
+		],
+	};
+	const responses: Array<{ id?: number; ok?: boolean; value?: unknown }> = [];
+	const scope: HeadlessWorkerScope = {
+		onmessage: null,
+		postMessage(message) {
+			responses.push(message as { id?: number; ok?: boolean; value?: unknown });
+		},
+	};
+	let snapshotCalls = 0;
+	const eventHolder: { listener: ((event: SessionEvent) => void) | null } = {
+		listener: null,
+	};
+	let simulatedRevision = cachedDocument.revision;
+	let simulatedDocument = cachedDocument;
+	const baseEngine = createInMemoryEngine();
+	const countingEngine: HeadlessEngine = {
+		...baseEngine,
+		async openSession(options) {
+			const session = await baseEngine.openSession(options);
+			simulatedRevision = session.describe().revision;
+			simulatedDocument = await session.snapshot();
+			return new Proxy(session, {
+				get(target, prop) {
+					if (prop === "describe") {
+						return () => ({
+							...target.describe(),
+							revision: simulatedRevision,
+						});
+					}
+					if (prop === "snapshot") {
+						return async () => {
+							snapshotCalls += 1;
+							return simulatedDocument;
+						};
+					}
+					if (prop === "subscribe") {
+						return (listener: (event: SessionEvent) => void) => {
+							eventHolder.listener = listener;
+							return target.subscribe(listener);
+						};
+					}
+					if (prop === "apply") {
+						return async (command: ProjectCommand) => {
+							const result = await target.apply(command);
+							if (result.status === "applied") {
+								simulatedRevision = result.nextRevision;
+								simulatedDocument = result.document;
+							}
+							return result;
+						};
+					}
+					const value = Reflect.get(target, prop, target);
+					return typeof value === "function" ? value.bind(target) : value;
+				},
+			});
+		},
+	};
+
+	const cleanup = createHeadlessWorkerHandler(scope, countingEngine, {
+		createCompositor: async () => ({
+			initialize: async () => undefined,
+			provider: () => ({}) as never,
+			dispose: async () => undefined,
+			render: async () => true,
+		}),
+	});
+	const send = (id: number, method: string, payload: unknown) =>
+		scope.onmessage?.({ data: { id, method, payload } } as MessageEvent);
+	try {
+		await send(1, "openSession", { document: cachedDocument });
+		const sessionId = (responses[0]?.value as { sessionId: string }).sessionId;
+		await send(2, "attachSurface", {
+			sessionId,
+			surface: {
+				surfaceId: "preview",
+				kind: "offscreen-canvas",
+				width: 640,
+				height: 360,
+				version: 1,
+			},
+			canvas: {} as OffscreenCanvas,
+		});
+		expect(snapshotCalls).toBe(0);
+
+		// First preview frame populates the snapshot cache; steady-state frames make 0 snapshot calls.
+		for (let i = 0; i < 5; i += 1) {
+			await send(10 + i, "render", {
+				sessionId,
+				surfaceId: "preview",
+				sceneId: cachedScene.id,
+				timeMicroseconds: i * 16_667,
+				width: 640,
+				height: 360,
+				sources: [],
+			});
+			expect(responses.find((entry) => entry.id === 10 + i)?.ok).toBe(true);
+		}
+		expect(snapshotCalls).toBe(1);
+
+		// Applying a command caches result.document directly (0 extra snapshot calls),
+		// and a late Tauri async project-patched echo for the same revision does NOT evict it.
+		await send(20, "apply", {
+			sessionId,
+			command: {
+				kind: "project.update-metadata",
+				commandId: "cmd-title",
+				expectedRevision: simulatedRevision.counter,
+				payload: { title: "Updated without snapshot roundtrip" },
+			},
+		});
+		expect(responses.find((entry) => entry.id === 20)?.ok).toBe(true);
+		eventHolder.listener?.({
+			type: "project-patched",
+			revision: simulatedRevision,
+			patch: {
+				ops: [
+					{
+						op: "replace",
+						path: "/metadata/title",
+						value: "Updated without snapshot roundtrip",
+					},
+				],
+			},
+		});
+		await send(21, "render", {
+			sessionId,
+			surfaceId: "preview",
+			sceneId: cachedScene.id,
+			timeMicroseconds: 100_000,
+			width: 640,
+			height: 360,
+			sources: [],
+		});
+		expect(responses.find((entry) => entry.id === 21)?.ok).toBe(true);
+		expect(snapshotCalls).toBe(1);
+
+		// Out-of-band external patch with a newer revision invalidates the cache and refreshes once.
+		const externalRev = {
+			counter: simulatedRevision.counter + 1,
+			hash: "f".repeat(64),
+		};
+		simulatedRevision = externalRev;
+		simulatedDocument = { ...simulatedDocument, revision: externalRev };
+		eventHolder.listener?.({
+			type: "project-patched",
+			revision: externalRev,
+			patch: { ops: [] },
+		});
+		await send(22, "render", {
+			sessionId,
+			surfaceId: "preview",
+			sceneId: cachedScene.id,
+			timeMicroseconds: 133_333,
+			width: 640,
+			height: 360,
+			sources: [],
+		});
+		await send(23, "render", {
+			sessionId,
+			surfaceId: "preview",
+			sceneId: cachedScene.id,
+			timeMicroseconds: 166_667,
+			width: 640,
+			height: 360,
+			sources: [],
+		});
+		expect(snapshotCalls).toBe(2);
+
+		await send(24, "dispose", sessionId);
+	} finally {
+		await cleanup();
+	}
+});
+
+test("native-invoke-response transfers ArrayBuffer and full-buffer typed array views zero-copy and mediaAssetToRenderSourceDescriptor omits telemetry", async () => {
+	const posted: Array<{ message: unknown; transfer?: Transferable[] }> = [];
+	const fakeWorker = {
+		onmessage: null as ((event: MessageEvent) => void) | null,
+		onerror: null as ((event: ErrorEvent) => void) | null,
+		onmessageerror: null as ((event: MessageEvent) => void) | null,
+		terminate() {},
+		postMessage(message: unknown, transfer?: Transferable[]) {
+			posted.push({ message, transfer });
+			const req = message as { id?: number; method?: string };
+			if (req.method === "listCapabilities" && req.id !== undefined) {
+				queueMicrotask(() => {
+					fakeWorker.onmessage?.({
+						data: { kind: "response", id: req.id, ok: true, value: [] },
+					} as MessageEvent);
+				});
+			}
+		},
+	} as unknown as Worker;
+
+	const rangeBuffer = new Uint8Array([10, 20, 30, 40]).buffer;
+	const rgbaPixels = new Uint8Array([255, 0, 128, 255]);
+	const backingPool = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7]);
+	const slicedView = backingPool.subarray(2, 6);
+
+	await createWorkerHeadlessEngine(fakeWorker, {
+		nativeInvoke: async (_pluginId, command) => {
+			if (command === "media_read_range") return rangeBuffer;
+			if (command === "subarray_view") return slicedView;
+			return { size: 4 };
+		},
+		nativeInvokeBinary: async () => rgbaPixels,
+	});
+	posted.length = 0;
+
+	fakeWorker.onmessage?.({
+		data: {
+			kind: "native-invoke-request",
+			id: 101,
+			pluginId: "host-media-source",
+			command: "media_read_range",
+		},
+	} as MessageEvent);
+	fakeWorker.onmessage?.({
+		data: {
+			kind: "native-invoke-request",
+			id: 102,
+			pluginId: "host-preview",
+			command: "read-texture-rgba",
+			binary: true,
+			payload: new Uint8Array([1]),
+		},
+	} as MessageEvent);
+	fakeWorker.onmessage?.({
+		data: {
+			kind: "native-invoke-request",
+			id: 103,
+			pluginId: "host-media-source",
+			command: "subarray_view",
+		},
+	} as MessageEvent);
+	await new Promise((resolve) => setTimeout(resolve, 0));
+
+	expect(posted).toHaveLength(3);
+	const byId = new Map(
+		posted.map((entry) => [(entry.message as { id: number }).id, entry]),
+	);
+	expect(byId.get(101)?.transfer).toEqual([rangeBuffer]);
+	expect(byId.get(102)?.transfer).toEqual([rgbaPixels.buffer]);
+	// Subarray views sharing a larger ArrayBuffer must NOT detach the shared backing buffer.
+	expect(byId.get(103)?.transfer).toEqual([]);
+
+	const renderDescriptor = mediaAssetToRenderSourceDescriptor("proj-1", {
+		id: "asset-gyro",
+		name: "clip.rimv",
+		type: "video",
+		size: 1024,
+		lastModified: 1,
+		source: { kind: "native-path", path: "D:/clips/clip.rimv" },
+		gyro: { hasImu: true } as never,
+		panoramic: { projection: "fisheye" } as never,
+	});
+	expect(renderDescriptor).toEqual({
+		mediaId: "asset-gyro",
+		kind: "native-path",
+		locator: "D:/clips/clip.rimv",
+	});
+	expect("telemetry" in renderDescriptor).toBe(false);
 });

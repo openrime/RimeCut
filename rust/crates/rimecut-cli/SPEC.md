@@ -36,7 +36,7 @@ Saved data is the project document, not active devices/textures; project I/O is 
 ## Media, Render and Export Lifecycle
 
 - [`src/probe.rs`](src/probe.rs) provides media information; recognition does not imply current render paths can decode every recognized format.
-- [`src/render.rs`](src/render.rs) calls public `build_scene_frame`, then the host uploads textures, executes compositor and writes PNG output.
+- [`src/render.rs`](src/render.rs) normalizes portable `ProjectDocument.media` entries into coded-axis `SceneFrameMedia` via `SceneFrameMedia::from_portable_metadata` (swapping quarter-turn `90°`/`270°` display dimensions when `dimensionSpace != Some("coded")` and normalizing `rotation` modulo `360°`), calls public `build_scene_frame`, uploads textures, executes compositor and writes PNG output.
 - Serve creates a renderer on first render and reuses devices/pipelines thereafter; it must not reinitialize the GPU stack per frame.
 - Media registration and reference validation belong to session boundaries; readable paths do not prove provider/decoding capabilities.
 - [`src/export_host.rs`](src/export_host.rs) executes video export through a browser-engine worker in an offscreen WebView.

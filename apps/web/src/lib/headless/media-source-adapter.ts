@@ -9,11 +9,16 @@ export function mediaAssetToProjectSource(
 	projectId: string,
 	asset: MediaAsset,
 ): ProjectMediaSource {
-	const descriptor = mediaAssetToDescriptor(projectId, asset);
+	const descriptor = mediaAssetToRenderSourceDescriptor(projectId, asset);
 	return { version: 1, kind: descriptor.kind, locator: descriptor.locator };
 }
 
-export function mediaAssetToDescriptor(
+/**
+ * Lightweight render-request media source descriptor without cloning large
+ * telemetry blobs (`gyro`, `panoramic`, `gps`), which are already synchronized
+ * to the Session via `openMedia` / `updateMediaMetadata`.
+ */
+export function mediaAssetToRenderSourceDescriptor(
 	projectId: string,
 	asset: MediaAsset,
 	workerLocator?: string,
@@ -25,7 +30,6 @@ export function mediaAssetToDescriptor(
 				kind: "pool",
 				locator: `${projectId}/${asset.id}`,
 				mimeType: asset.source.file.type || undefined,
-				telemetry: portableMediaMetadata(asset),
 			};
 		case "native-path":
 		case "app-container-path":
@@ -33,7 +37,6 @@ export function mediaAssetToDescriptor(
 				mediaId: asset.id,
 				kind: asset.source.kind,
 				locator: workerLocator ?? asset.source.path,
-				telemetry: portableMediaMetadata(asset),
 			};
 		case "content-uri":
 			return {
@@ -41,7 +44,6 @@ export function mediaAssetToDescriptor(
 				kind: "content-uri",
 				locator: asset.source.uri,
 				mimeType: asset.source.mimeType,
-				telemetry: portableMediaMetadata(asset),
 			};
 		default: {
 			const unhandled: never = asset.source;
@@ -50,4 +52,15 @@ export function mediaAssetToDescriptor(
 			);
 		}
 	}
+}
+
+export function mediaAssetToDescriptor(
+	projectId: string,
+	asset: MediaAsset,
+	workerLocator?: string,
+): MediaSourceDescriptor {
+	return {
+		...mediaAssetToRenderSourceDescriptor(projectId, asset, workerLocator),
+		telemetry: portableMediaMetadata(asset),
+	};
 }
