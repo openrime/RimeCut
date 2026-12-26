@@ -50,8 +50,10 @@ import { previewSampler } from "@/lib/status-bar/raf-sampler";
 import { completeHeadlessPreviewPresentation } from "@/services/renderer/headless-preview-presentation";
 import {
 	type PreviewInputRevision,
+	type PreviewScopeSignatureCache,
 	matchesPreviewInputRevision,
 	resolvePreviewRenderTime,
+	resolvePreviewScopeRevision,
 	shouldContinueWorkerPlayback,
 	shouldRenderPreviewDuringExport,
 } from "./preview-render-policy";
@@ -369,14 +371,9 @@ function PreviewCanvas({
 		assets: readonly ReturnType<typeof editor.media.getAssets>[number][];
 		sources: readonly ReturnType<typeof mediaAssetToRenderSourceDescriptor>[];
 	} | null>(null);
-	const previewScopeRevisionCacheRef = useRef<{
-		projectId: string;
-		settings: typeof activeProject.settings;
-		sceneId: string;
-		renderInputVersion: number;
-		overridesKey: string;
-		scopeRevision: number;
-	} | null>(null);
+	const previewScopeSignatureCacheRef = useRef<PreviewScopeSignatureCache<
+		typeof activeProject.settings
+	> | null>(null);
 	/**
 	 * Gate the main-thread render path on the host GPU session. Frames routed
 	 * to the main thread (Adaptive/plugin stitching) decode straight into that
@@ -727,48 +724,26 @@ function PreviewCanvas({
 					scrubbing: editor.playback.getIsScrubbing(),
 					explicitSeek: false,
 				});
-				headlessSession.setPanoramaPreviewOverrides(
-					editor.timeline.getPanoramaPreviewOverrides(),
-				);
+				const panoramaOverrides = editor.timeline.getPanoramaPreviewOverrides();
+				headlessSession.setPanoramaPreviewOverrides(panoramaOverrides);
 				const currentTime = editor.playback.getCurrentTime();
 				const renderTime = resolvePreviewRenderTime(currentTime, lastFrameTime);
 				const activeScene = editor.scenes.getActiveScene();
 				const project = editor.project.getActive();
 				const renderInputVersion =
 					editor.timeline.getVersion() + editor.scenes.getVersion();
-				const panoramaOverrides = editor.timeline.getPanoramaPreviewOverrides();
-				const overridesKey =
-					panoramaOverrides.size === 0
-						? ""
-						: JSON.stringify([...panoramaOverrides]);
-				let scopeCache = previewScopeRevisionCacheRef.current;
-				if (
-					!scopeCache ||
-					scopeCache.projectId !== project.metadata.id ||
-					scopeCache.settings !== project.settings ||
-					scopeCache.sceneId !== activeScene.id ||
-					scopeCache.renderInputVersion !== renderInputVersion ||
-					scopeCache.overridesKey !== overridesKey
-				) {
-					scopeCache = {
+				const { nextCache: nextScopeCache, scopeRevision } =
+					resolvePreviewScopeRevision({
+						cache: previewScopeSignatureCacheRef.current,
 						projectId: project.metadata.id,
 						settings: project.settings,
 						sceneId: activeScene.id,
 						renderInputVersion,
-						overridesKey,
-						scopeRevision: scopeService.sourceRevision(
-							JSON.stringify([
-								project.metadata.id,
-								project.settings,
-								activeScene.id,
-								renderInputVersion,
-								overridesKey,
-							]),
-						),
-					};
-					previewScopeRevisionCacheRef.current = scopeCache;
-				}
-				const scopeRevision = scopeCache.scopeRevision;
+						panoramaOverrides,
+						sourceRevision: (signature) =>
+							scopeService.sourceRevision(signature),
+					});
+				previewScopeSignatureCacheRef.current = nextScopeCache;
 				const renderingPreviewSessionId = previewSessionIdRef.current;
 				const seekRevision = previewSeekRevisionRef.current;
 				const contentRevision = editor.renderer.contentRevision;
