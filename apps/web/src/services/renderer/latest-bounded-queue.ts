@@ -49,7 +49,11 @@ export class LatestBoundedQueue<T> {
 				this.release(value);
 				return Promise.resolve(false);
 			}
-			if (this.lastSettledKey === key) {
+			if (
+				this.active.size === 0 &&
+				this.pending === null &&
+				this.lastSettledKey === key
+			) {
 				this.release(value);
 				return Promise.resolve(true);
 			}
@@ -83,6 +87,10 @@ export class LatestBoundedQueue<T> {
 		return this.waitForIdle();
 	}
 
+	clearLastSettledKey(): void {
+		this.lastSettledKey = null;
+	}
+
 	waitForIdle(): Promise<void> {
 		if (this.active.size === 0) return Promise.resolve();
 		const { promise, resolve } = createPromiseResolvers<void>();
@@ -100,6 +108,8 @@ export class LatestBoundedQueue<T> {
 
 	private start(entry: QueueEntry<T>): void {
 		if (entry.key !== null) this.activeKeys.add(entry.key);
+		let didComplete = false;
+		let settledKey: string | null = null;
 		const operation = Promise.resolve()
 			.then(() =>
 				this.run(entry.value, () => entry.generation === this.generation),
@@ -107,20 +117,23 @@ export class LatestBoundedQueue<T> {
 			.then(
 				(completed) => {
 					const current = entry.generation === this.generation;
-					const didComplete = current && completed !== false;
-					if (didComplete && entry.key !== null) {
+					didComplete = current && completed !== false;
+					if (didComplete) {
 						this.lastSettledKey = entry.key;
+						settledKey = entry.key;
 					}
-					entry.resolve(didComplete);
 				},
-				() => entry.resolve(false),
+				() => {
+					didComplete = false;
+				},
 			);
 		this.active.add(operation);
 		void operation.finally(() => {
 			this.active.delete(operation);
 			if (entry.key !== null) this.activeKeys.delete(entry.key);
-			this.promotePending(entry.key);
+			this.promotePending(settledKey);
 			this.resolveIdleIfSettled();
+			entry.resolve(didComplete);
 		});
 	}
 
@@ -133,7 +146,11 @@ export class LatestBoundedQueue<T> {
 			this.release(pending.value);
 			return;
 		}
-		if (pending.key !== null && pending.key === settledKey) {
+		if (
+			this.active.size === 0 &&
+			pending.key !== null &&
+			pending.key === settledKey
+		) {
 			pending.resolve(true);
 			this.release(pending.value);
 			return;

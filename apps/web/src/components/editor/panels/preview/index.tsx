@@ -54,6 +54,7 @@ import {
 	matchesPreviewInputRevision,
 	resolvePreviewRenderTime,
 	resolvePreviewScopeRevision,
+	shouldContinueNativePreviewPlayback,
 	shouldContinueWorkerPlayback,
 	shouldRenderPreviewDuringExport,
 } from "./preview-render-policy";
@@ -650,6 +651,8 @@ function PreviewCanvas({
 		let previewSettled = false;
 		let didPresent = false;
 		let deliveryHandedOff = false;
+		let renderedTime: number | undefined;
+		let renderSeekRevision: number | undefined;
 		let request: PreviewInputRevision | undefined;
 		const headlessSession = editor.getHeadlessSession();
 		const isCurrentRender = () =>
@@ -907,6 +910,8 @@ function PreviewCanvas({
 
 			const currentTime = editor.playback.getCurrentTime();
 			const renderTime = resolvePreviewRenderTime(currentTime, lastFrameTime);
+			renderedTime = renderTime;
+			renderSeekRevision = previewSeekRevisionRef.current;
 			const ticksPerFrame = Math.round(
 				(TICKS_PER_SECOND * renderer.fps.denominator) / renderer.fps.numerator,
 			);
@@ -1238,16 +1243,26 @@ function PreviewCanvas({
 			} finally {
 				renderGate.release(renderLease);
 				// Native delivery is asynchronous. Resume the existing preview
-				// owner as soon as it drains instead of losing another rAF while
-				// the just-presented frame's next decode is already in flight.
+				// owner as soon as it drains when playback time has already
+				// advanced past the rendered frame (matching Worker playback),
+				// instead of losing another rAF or re-entering at the same time.
 				if (
-					didPresent &&
-					!deliveryHandedOff &&
-					decodeState.selected === "native" &&
 					generation === renderGate.generation &&
+					previewSeekRevisionRef.current === renderSeekRevision &&
 					rendererRef.current === renderer &&
 					editor.getHeadlessSession() === headlessSession &&
-					editor.playback.getIsPlaying()
+					shouldContinueNativePreviewPlayback({
+						presented: didPresent,
+						deliveryHandedOff,
+						isNativeDecode: decodeState.selected === "native",
+						isPlaying: editor.playback.getIsPlaying(),
+						isScrubbing: editor.playback.getIsScrubbing(),
+						renderedTime,
+						nextTime: resolvePreviewRenderTime(
+							editor.playback.getCurrentTime(),
+							lastFrameTime,
+						),
+					})
 				)
 					void renderPreviewRef.current();
 			}

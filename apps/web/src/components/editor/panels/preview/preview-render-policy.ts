@@ -105,3 +105,34 @@ export function shouldContinueWorkerPlayback({
 }): boolean {
 	return presented && isPlaying && !isScrubbing && nextTime > renderedTime;
 }
+
+export function shouldContinueNativePreviewPlayback({
+	presented,
+	deliveryHandedOff,
+	isNativeDecode,
+	isPlaying,
+	isScrubbing,
+	renderedTime,
+	nextTime,
+}: {
+	presented: boolean;
+	deliveryHandedOff: boolean;
+	isNativeDecode: boolean;
+	isPlaying: boolean;
+	isScrubbing: boolean;
+	renderedTime: number | undefined;
+	nextTime: number;
+}): boolean {
+	return (
+		!deliveryHandedOff &&
+		isNativeDecode &&
+		renderedTime !== undefined &&
+		shouldContinueWorkerPlayback({
+			presented,
+			isPlaying,
+			isScrubbing,
+			renderedTime,
+			nextTime,
+		})
+	);
+}

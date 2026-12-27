@@ -7,6 +7,7 @@ import {
 	matchesPreviewInputRevision,
 	resolvePreviewRenderTime,
 	resolvePreviewScopeRevision,
+	shouldContinueNativePreviewPlayback,
 	shouldContinueWorkerPlayback,
 	shouldRenderPreviewDuringExport,
 } from "./preview-render-policy";
@@ -48,6 +49,34 @@ describe("preview render policy", () => {
 			{ isScrubbing: true },
 		]) {
 			expect(shouldContinueWorkerPlayback({ ...ready, ...change })).toBe(false);
+		}
+	});
+
+	test("re-enters non-overlap native preview playback only when playback time advanced past the rendered frame", () => {
+		const ready = {
+			presented: true,
+			deliveryHandedOff: false,
+			isNativeDecode: true,
+			isPlaying: true,
+			isScrubbing: false,
+			renderedTime: 4_000,
+			nextTime: 8_000,
+		};
+		expect(shouldContinueNativePreviewPlayback(ready)).toBe(true);
+		for (const change of [
+			{ nextTime: 4_000 },
+			{ nextTime: 2_000 },
+			{ nextTime: Number.NaN },
+			{ renderedTime: undefined },
+			{ deliveryHandedOff: true },
+			{ isNativeDecode: false },
+			{ presented: false },
+			{ isPlaying: false },
+			{ isScrubbing: true },
+		]) {
+			expect(shouldContinueNativePreviewPlayback({ ...ready, ...change })).toBe(
+				false,
+			);
 		}
 	});
 
