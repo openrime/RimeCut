@@ -693,4 +693,183 @@ describe("Tauri export frame bridge", () => {
 			await router.unregister("org.rimecut.native-windows");
 		}
 	});
+
+	test("resolves generic encoderConfig.backend='native' on a Web-selected document against the installed third-party codec catalog and forwards the resolved providerId to headless_export_start", async () => {
+		const thirdPartyLifecycle: string[] = [];
+		let capturedStartRequest: ExportJobRequest | undefined;
+		const exportResult = Promise.withResolvers<ExportResult>();
+
+		const fakeNativeCompositor = {
+			nativeGpu: true as const,
+			async ensurePluginShadersRegistered() {},
+			isFallbackActive() {
+				return false;
+			},
+			isExportActive() {
+				return false;
+			},
+			async beginExport() {},
+			endExport() {},
+			async runProgramPasses() {
+				return [];
+			},
+			async resetProgramResources() {},
+			async releaseProgramResources() {},
+			async renderIndependent() {
+				return null;
+			},
+			async renderIndependentBitmap() {
+				return null;
+			},
+			releaseIndependentNamespace() {},
+		};
+
+		const router = featureRegistry.getCodecBackendRouter();
+		const webOnlyDoc: ProjectDocument = {
+			...documentFixture,
+			providers: {
+				"runtime.media.codec/v1": {
+					providerId: "org.rimecut.web-codec",
+					capabilityVersion: "v1",
+				},
+				"runtime.gpu.device/v1": {
+					providerId: "org.rimecut.web-gpu",
+					capabilityVersion: "v1",
+				},
+			},
+		};
+		const thirdPartyOnly: CodecBackendExtension = {
+			id: "com.acme.vaapi-codec",
+			providerId: "com.acme.vaapi-codec",
+			binding: "native",
+			apiVersion: CODEC_BACKEND_API_VERSION,
+			capabilities: () => ({
+				protocolVersion: NATIVE_CODEC_PROTOCOL_MAJOR,
+				protocol: { major: NATIVE_CODEC_PROTOCOL_MAJOR, minor: 2 },
+				platform: "linux" as const,
+				decode: {
+					available: true,
+					codecs: ["h264"],
+					sourceKinds: ["native-path" as const],
+					gpuInterop: "none" as const,
+					dualTrack: false,
+				},
+				encode: {
+					available: true,
+					codecs: ["h264"],
+					containers: ["mp4" as const],
+					audioMux: true,
+					gpuInput: true,
+				},
+			}),
+			services: {
+				media: {} as never,
+				texture: {} as never,
+				compositor: fakeNativeCompositor as never,
+				createExportVideoCache: ({ jobId }) => {
+					thirdPartyLifecycle.push(`vaapi:create:${jobId}`);
+					return createStubExportVideoCache(thirdPartyLifecycle);
+				},
+			},
+		};
+
+		router.register(thirdPartyOnly);
+		await router.selectDecode("web");
+		await router.selectEncode("web");
+
+		try {
+			const bridge = createTauriExportFrameBridge({
+				invokeRaw: async <T>(): Promise<T> => undefined as T,
+				listen: async () => () => {},
+				nativeCompositor: fakeNativeCompositor,
+				prepareFrame: async (request) => ({
+					frame: {
+						width: request.width,
+						height: request.height,
+						background: { r: 0, g: 0, b: 0, a: 1 },
+						items: [],
+					},
+					textures: [],
+					diagnostics: [],
+					audio: [],
+					release: () => {},
+				}),
+			});
+
+			const invoke: TauriInvoke = async <T>(
+				cmd: string,
+				args?: Record<string, unknown>,
+			): Promise<T> => {
+				if (cmd === "headless_open_session") return sessionDescriptor as T;
+				if (cmd === "headless_snapshot") return webOnlyDoc as T;
+				if (cmd === "headless_export_start") {
+					capturedStartRequest = args?.request as ExportJobRequest;
+					return "running" as T;
+				}
+				if (cmd === "headless_export_progress") {
+					return {
+						jobId: "job-generic-native-third-party",
+						status: "running",
+						completedMicroseconds: 500_000,
+						totalMicroseconds: 1_000_000,
+					} as T;
+				}
+				if (cmd === "headless_export_result") return exportResult.promise as T;
+				if (cmd === "headless_dispose") return undefined as T;
+				throw new Error(`unexpected command ${cmd}`);
+			};
+
+			const engine = new TauriHeadlessEngine({
+				invoke,
+				capabilities: [],
+				listen: async () => () => {},
+				exportFrameBridge: bridge,
+			});
+			const session = await engine.openSession({ document: webOnlyDoc });
+			const request: ExportJobRequest = {
+				sessionId: sessionDescriptor.sessionId,
+				jobId: "job-generic-native-third-party",
+				sceneId: "scene-main",
+				destination: {
+					mediaId: "out",
+					kind: "pool",
+					locator: "exports/out.mp4",
+				},
+				startMicroseconds: 0,
+				endMicroseconds: 1_000_000,
+				encoderConfig: {
+					backend: "native",
+					resolutionHeight: 1080,
+				},
+			};
+
+			const job = session.export(request);
+			const pending = job.result();
+			for (let i = 0; i < 20 && !capturedStartRequest; i += 1) {
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			}
+
+			expect(capturedStartRequest?.encoderConfig?.backend).toBe(
+				"com.acme.vaapi-codec",
+			);
+			exportResult.resolve({
+				jobId: "job-generic-native-third-party",
+				status: "succeeded",
+				output: {
+					destination: request.destination,
+					mimeType: "video/mp4",
+					byteLength: 2048,
+					providerId: "com.acme.vaapi-codec",
+				},
+			});
+			expect((await pending).status).toBe("succeeded");
+			expect(thirdPartyLifecycle).toEqual([
+				"vaapi:create:job-generic-native-third-party",
+				"dispose",
+			]);
+			await session.dispose();
+		} finally {
+			await router.unregister("com.acme.vaapi-codec");
+		}
+	});
 });

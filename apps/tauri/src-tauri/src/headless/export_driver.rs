@@ -277,18 +277,16 @@ pub(super) fn factory(
             enforce_strict_native_policy(error, strict_native)
         };
         let host_audio_channels = host.audio_bridge.channels_for_job(&request.job_id);
-        let config = Arc::new(
-            resolve_native_export_config_with_options(
-                request,
-                plan,
-                snapshot,
-                native_provider_id,
-                host.stage_root().as_deref(),
-                host_audio_channels,
-                cfg!(target_os = "ios"),
-            )
-            .map_err(enforce_backend_policy)?,
-        );
+        let mut raw_config = resolve_native_export_config_with_options(
+            request,
+            plan,
+            snapshot,
+            native_provider_id,
+            host.stage_root().as_deref(),
+            host_audio_channels,
+            cfg!(target_os = "ios"),
+        )
+        .map_err(enforce_backend_policy)?;
         // Bind the session's media descriptors now. The host map is mutable
         // (`close_media`/`dispose` remove entries) but a submitted job must
         // keep the exact inputs the caller opened.
@@ -297,12 +295,13 @@ pub(super) fn factory(
             enforce_backend_policy(provider_unavailable(
                 "native export requires the loaded native codec plugin registry",
                 "runtime.media.codec/v1",
-                Some(&config.provider_id),
+                Some(&raw_config.provider_id),
             ))
         })?;
-        let plugin_id = resolve_export_codec_plugin_id(&config, strict_native, |requested| {
-            registry.resolve_codec_plugin_id(requested)
+        let plugin_id = resolve_export_codec_target(&mut raw_config, strict_native, |requested| {
+            registry.resolve_codec_target(requested)
         })?;
+        let config = Arc::new(raw_config);
         if config.include_audio {
             if let Some(static_caps) = registry.static_capabilities(&plugin_id) {
                 let encode = static_caps.get("encode");
@@ -396,6 +395,10 @@ pub(super) struct NativeExportConfig {
     /// True when the user explicitly selected `encoderConfig.backend === "native"`;
     /// failures fail closed with diagnostics and never silently emit `public-web`.
     pub strict_native_backend: bool,
+    /// True when the caller submitted the generic `"native"` selector instead of
+    /// a concrete provider ID, allowing catalog resolution when the document is
+    /// Web-selected.
+    pub generic_native_request: bool,
     /// Precomputed once per job from the immutable scene snapshot so scenes that
     /// require host plugin preparation skip redundant Rust `build_scene_frame` work.
     pub uses_host_frame_preparation: bool,
@@ -433,17 +436,42 @@ impl NativeExportConfig {
     }
 }
 
-fn resolve_export_codec_plugin_id(
-    config: &NativeExportConfig,
+fn resolve_export_codec_target(
+    config: &mut NativeExportConfig,
     strict_native: bool,
-    resolve_plugin: impl FnOnce(Option<&str>) -> Result<String, String>,
+    mut resolve_target: impl FnMut(Option<&str>) -> Result<(String, String), String>,
 ) -> Result<String, EngineError> {
-    resolve_plugin(Some(&config.provider_id)).map_err(|reason| {
-        enforce_strict_native_policy(
-            provider_unavailable(&reason, "runtime.media.codec/v1", Some(&config.provider_id)),
-            strict_native,
-        )
-    })
+    if config.generic_native_request {
+        if config.provider_id != "native" {
+            if let Ok((resolved_provider_id, plugin_id)) = resolve_target(Some(&config.provider_id))
+            {
+                config.provider_id = resolved_provider_id;
+                return Ok(plugin_id);
+            }
+        }
+        return match resolve_target(None) {
+            Ok((resolved_provider_id, plugin_id)) => {
+                config.provider_id = resolved_provider_id;
+                Ok(plugin_id)
+            }
+            Err(reason) => Err(enforce_strict_native_policy(
+                provider_unavailable(&reason, "runtime.media.codec/v1", Some(&config.provider_id)),
+                strict_native,
+            )),
+        };
+    }
+
+    resolve_target(Some(&config.provider_id))
+        .map(|(resolved_provider_id, plugin_id)| {
+            config.provider_id = resolved_provider_id;
+            plugin_id
+        })
+        .map_err(|reason| {
+            enforce_strict_native_policy(
+                provider_unavailable(&reason, "runtime.media.codec/v1", Some(&config.provider_id)),
+                strict_native,
+            )
+        })
 }
 
 /// Parse and validate everything the native sink needs from the immutable
@@ -521,7 +549,7 @@ pub(super) fn resolve_native_export_config_with_options(
     let resolved_provider_id = match requested_backend {
         Some("native") => selected_provider(&document, "runtime.media.codec/v1")
             .filter(|id| *id != super::providers::WEB_CODEC_PROVIDER_ID)
-            .unwrap_or(native_provider_id),
+            .unwrap_or("native"),
         Some(explicit_provider) => explicit_provider,
         None => {
             let codec_provider =
@@ -816,6 +844,7 @@ pub(super) fn resolve_native_export_config_with_options(
         media_is_video,
         panoramic_media_ids,
         strict_native_backend: requested_backend.is_some_and(|backend| backend != "web"),
+        generic_native_request: requested_backend == Some("native"),
         uses_host_frame_preparation,
         width,
         height,
@@ -6192,7 +6221,7 @@ mod tests {
         ];
         let load_errors = HashMap::new();
         let resolve_from_installed = |requested: Option<&str>| {
-            crate::native_plugins::resolve_codec_plugin_id_from_catalog(
+            crate::native_plugins::resolve_codec_target_from_catalog(
                 &codec_providers,
                 &load_errors,
                 |plugin_id| matches!(plugin_id, "native-codec" | "acme-installed-native"),
@@ -6209,7 +6238,7 @@ mod tests {
             "includeAudio": false,
         }));
         let snapshot = document_json("unused", false);
-        let config = resolve_native_export_config(
+        let mut config = resolve_native_export_config(
             &unavailable_req,
             &plan(2),
             &snapshot,
@@ -6219,7 +6248,7 @@ mod tests {
         .expect("explicit backend config parses before plugin resolution");
         assert_eq!(config.provider_id, "com.acme.unavailable");
 
-        let err = resolve_export_codec_plugin_id(&config, true, resolve_from_installed)
+        let err = resolve_export_codec_target(&mut config, true, resolve_from_installed)
             .expect_err("unavailable explicit provider must fail closed");
         assert_eq!(err.code, EngineErrorCode::ProviderUnavailable);
         assert_eq!(
@@ -6242,7 +6271,7 @@ mod tests {
             "backend": "com.acme.installed",
             "includeAudio": false,
         }));
-        let installed_cfg = resolve_native_export_config(
+        let mut installed_cfg = resolve_native_export_config(
             &installed_req,
             &plan(2),
             &snapshot,
@@ -6251,8 +6280,108 @@ mod tests {
         )
         .expect("installed provider config");
         let resolved_plugin =
-            resolve_export_codec_plugin_id(&installed_cfg, true, resolve_from_installed)
+            resolve_export_codec_target(&mut installed_cfg, true, resolve_from_installed)
                 .expect("installed explicit provider resolves its declared plugin");
         assert_eq!(resolved_plugin, "acme-installed-native");
+        assert_eq!(installed_cfg.provider_id, "com.acme.installed");
+    }
+
+    #[test]
+    fn generic_native_export_on_web_selected_document_resolves_third_party_catalog_provider() {
+        let codec_providers = vec![(
+            "com.acme.vaapi-codec".to_owned(),
+            "acme-vaapi-native".to_owned(),
+        )];
+        let load_errors = HashMap::new();
+
+        let mut web_doc = document_json("unused", false);
+        web_doc["providers"] = json!({
+            "runtime.media.codec/v1": {
+                "providerId": "org.rimecut.web-codec",
+                "capabilityVersion": "v1"
+            },
+            "runtime.gpu.device/v1": {
+                "providerId": "org.rimecut.web-gpu",
+                "capabilityVersion": "v1"
+            }
+        });
+
+        let mut generic_req =
+            request_at(MediaSourceKind::NativePath, Some("/tmp/out.mp4".to_owned()));
+        generic_req.encoder_config = Some(json!({
+            "backend": "native",
+            "includeAudio": false,
+        }));
+
+        // Verify both Windows (`org.rimecut.native-windows` absent from catalog)
+        // and Linux (`native-codec` / `org.rimecut.web-codec` fallback) with
+        // only a third-party native codec plugin installed.
+        for host_fallback_provider in [
+            "org.rimecut.native-windows",
+            "org.rimecut.web-codec",
+            "native-codec",
+        ] {
+            let mut cfg = resolve_native_export_config(
+                &generic_req,
+                &plan(2),
+                &web_doc,
+                host_fallback_provider,
+                Some(&test_stage_root()),
+            )
+            .expect("generic native export config parses on Web-selected document");
+            assert!(cfg.strict_native_backend);
+            assert!(cfg.generic_native_request);
+            assert_eq!(cfg.provider_id, "native");
+
+            let resolved_plugin = resolve_export_codec_target(&mut cfg, true, |requested| {
+                crate::native_plugins::resolve_codec_target_from_catalog(
+                    &codec_providers,
+                    &load_errors,
+                    |plugin_id| plugin_id == "acme-vaapi-native",
+                    || Some("acme-vaapi-native".to_owned()),
+                    host_fallback_provider,
+                    requested,
+                )
+            })
+            .expect("generic native request must resolve installed third-party provider");
+            assert_eq!(resolved_plugin, "acme-vaapi-native");
+            assert_eq!(cfg.provider_id, "com.acme.vaapi-codec");
+        }
+
+        // An explicit unavailable provider on the same Web-selected document
+        // must still fail closed without selecting `com.acme.vaapi-codec`.
+        let mut explicit_missing_req = generic_req.clone();
+        explicit_missing_req.encoder_config = Some(json!({
+            "backend": "org.rimecut.native-windows",
+            "includeAudio": false,
+        }));
+        let mut missing_cfg = resolve_native_export_config(
+            &explicit_missing_req,
+            &plan(2),
+            &web_doc,
+            "org.rimecut.native-windows",
+            Some(&test_stage_root()),
+        )
+        .expect("explicit missing provider config");
+        let missing_err = resolve_export_codec_target(&mut missing_cfg, true, |requested| {
+            crate::native_plugins::resolve_codec_target_from_catalog(
+                &codec_providers,
+                &load_errors,
+                |plugin_id| plugin_id == "acme-vaapi-native",
+                || Some("acme-vaapi-native".to_owned()),
+                "org.rimecut.native-windows",
+                requested,
+            )
+        })
+        .expect_err("absent explicit provider must fail closed");
+        assert_eq!(missing_err.code, EngineErrorCode::ProviderUnavailable);
+        assert_eq!(
+            missing_err
+                .detail
+                .get("selectedProvider")
+                .and_then(Value::as_str),
+            Some("org.rimecut.native-windows")
+        );
+        assert_eq!(missing_err.detail.get("fallback"), None);
     }
 }

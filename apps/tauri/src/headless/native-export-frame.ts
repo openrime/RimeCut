@@ -52,11 +52,15 @@ export interface TauriExportFrameOpenInput {
 }
 
 export interface TauriExportFrameLease {
+	readonly resolvedBackendId?: string;
 	dispose(): Promise<void>;
 }
 
 export interface TauriExportFrameBridge {
 	shouldBind?(request?: ExportJobRequest): boolean;
+	resolveBackend?(
+		input: Pick<TauriExportFrameOpenInput, "backend" | "document">,
+	): string | undefined;
 	open(input: TauriExportFrameOpenInput): Promise<TauriExportFrameLease>;
 }
 
@@ -177,6 +181,12 @@ function resolveExportCodecBackend(
 		if (defaultNative && defaultNative.binding === "native") {
 			return defaultNative;
 		}
+		const catalogNative = router
+			.list()
+			.find((entry) => entry.binding === "native");
+		if (catalogNative) {
+			return catalogNative;
+		}
 	} else {
 		if (
 			docCodecId &&
@@ -202,15 +212,22 @@ function resolveExportCodecBackend(
 
 function createExportVideoCacheForJob(
 	input: Pick<TauriExportFrameOpenInput, "jobId" | "backend" | "document">,
-): CodecExportVideoCacheSession {
+): {
+	readonly videoCache: CodecExportVideoCacheSession;
+	readonly resolvedBackendId: string;
+} {
 	const backend = resolveExportCodecBackend(input.backend, input.document);
+	const resolvedBackendId = backend.providerId ?? backend.id;
 	const factory = backend.services?.createExportVideoCache;
 	if (!factory) {
 		throw new Error(
-			`Native codec provider "${backend.providerId ?? backend.id}" does not supply an export video cache session`,
+			`Native codec provider "${resolvedBackendId}" does not supply an export video cache session`,
 		);
 	}
-	return factory.call(backend.services, { jobId: input.jobId });
+	return {
+		videoCache: factory.call(backend.services, { jobId: input.jobId }),
+		resolvedBackendId,
+	};
 }
 
 export function createTauriExportFrameBridge({
@@ -235,13 +252,27 @@ export function createTauriExportFrameBridge({
 			}
 			const encodeState = router.getSnapshot().encode;
 			if (explicit === "native") {
-				return encodeState.capabilities?.encode.available !== false;
+				if (encodeState.selected && encodeState.selected !== "web") {
+					return encodeState.capabilities?.encode.available !== false;
+				}
+				return router.list().some((entry) => entry.binding === "native");
 			}
 			return (
 				encodeState.selected !== null &&
 				encodeState.selected !== "web" &&
 				encodeState.capabilities?.encode.available === true
 			);
+		},
+		resolveBackend(input) {
+			try {
+				const resolved = resolveExportCodecBackend(
+					input.backend,
+					input.document,
+				);
+				return resolved.providerId ?? resolved.id;
+			} catch {
+				return undefined;
+			}
 		},
 		async open(input) {
 			const scene = input.document.scenes.find(
@@ -252,9 +283,26 @@ export function createTauriExportFrameBridge({
 					`Export scene unavailable for native host frame bridge: ${input.sceneId}`,
 				);
 			}
-			const videoCache = createVideoCache
-				? createVideoCache(input.jobId, input.backend)
+			const resolvedCache = createVideoCache
+				? {
+						videoCache: createVideoCache(input.jobId, input.backend),
+						resolvedBackendId:
+							input.backend === "native"
+								? (() => {
+										try {
+											const resolved = resolveExportCodecBackend(
+												input.backend,
+												input.document,
+											);
+											return resolved.providerId ?? resolved.id;
+										} catch {
+											return undefined;
+										}
+									})()
+								: input.backend,
+					}
 				: createExportVideoCacheForJob(input);
+			const { videoCache, resolvedBackendId } = resolvedCache;
 			await nativeCompositor.ensurePluginShadersRegistered();
 			if (nativeCompositor.isFallbackActive()) {
 				await videoCache.dispose().catch(() => undefined);
@@ -423,6 +471,7 @@ export function createTauriExportFrameBridge({
 			}
 
 			return {
+				resolvedBackendId,
 				dispose() {
 					if (!disposal) disposal = disposeInternal();
 					return disposal;
