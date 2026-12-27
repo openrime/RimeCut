@@ -242,10 +242,25 @@ impl GpuContext {
     }
 
     #[cfg(not(all(feature = "wasm", target_arch = "wasm32")))]
+    fn native_default_instance_descriptor() -> wgpu::InstanceDescriptor {
+        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+        #[cfg(target_os = "windows")]
+        {
+            // Native Windows hosts have no OpenGL fallback (`try_gl_fallback`
+            // returns `AdapterUnavailable`), and probing WGL (`opengl32.dll`)
+            // triggers AMD `atig6pxx.dll`'s modal `LoadLibrary failed with
+            // error 126` dialog on headless, Remote Desktop, or hybrid-GPU
+            // Windows hosts where no display is attached to the AMD adapter.
+            descriptor.backends = wgpu::Backends::DX12 | wgpu::Backends::VULKAN;
+        }
+        descriptor
+    }
+
+    #[cfg(not(all(feature = "wasm", target_arch = "wasm32")))]
     async fn acquire_device()
     -> Result<(wgpu::Instance, wgpu::Adapter, wgpu::Device, wgpu::Queue), GpuError> {
         let instance = wgpu::util::new_instance_with_webgpu_detection(
-            wgpu::InstanceDescriptor::new_without_display_handle(),
+            Self::native_default_instance_descriptor(),
         )
         .await;
 
@@ -379,20 +394,37 @@ impl GpuContext {
                 return instance;
             }
         }
-        wgpu::util::new_instance_with_webgpu_detection(
-            wgpu::InstanceDescriptor::new_without_display_handle(),
-        )
-        .await
+        wgpu::util::new_instance_with_webgpu_detection(Self::native_default_instance_descriptor())
+            .await
+    }
+
+    #[cfg(target_os = "windows")]
+    async fn create_windows_dx12_instance_with_compiler(
+        shader_compiler: wgpu::Dx12Compiler,
+    ) -> wgpu::Instance {
+        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+        descriptor.backends = wgpu::Backends::DX12;
+        descriptor.backend_options.dx12.shader_compiler = shader_compiler;
+        wgpu::util::new_instance_with_webgpu_detection(descriptor).await
     }
 
     #[cfg(target_os = "windows")]
     async fn create_windows_dx12_instance() -> wgpu::Instance {
-        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
-        descriptor.backends = wgpu::Backends::DX12;
-        // Naga's workgroup-uniform loads in compute kernels require a
-        // compiler that can validate the resulting synchronization.
-        descriptor.backend_options.dx12.shader_compiler = wgpu::Dx12Compiler::Auto;
-        wgpu::util::new_instance_with_webgpu_detection(descriptor).await
+        // Naga's workgroup-uniform loads in compute kernels prefer DXC, but
+        // `wgpu-hal`'s `Auto` mode aborts DX12 backend initialization instead
+        // of falling back to FXC when a dynamic `dxcompiler.dll` on PATH fails
+        // `IDxcCompiler3` creation. Retry with FXC when `Auto` exposes no
+        // DX12 adapters.
+        let auto_instance =
+            Self::create_windows_dx12_instance_with_compiler(wgpu::Dx12Compiler::Auto).await;
+        if !auto_instance
+            .enumerate_adapters(wgpu::Backends::DX12)
+            .await
+            .is_empty()
+        {
+            return auto_instance;
+        }
+        Self::create_windows_dx12_instance_with_compiler(wgpu::Dx12Compiler::Fxc).await
     }
 
     #[cfg(target_os = "windows")]
@@ -437,7 +469,7 @@ impl GpuContext {
             return Ok(Self::build_native(dx12_instance, adapter, device, queue));
         }
         let instance = wgpu::util::new_instance_with_webgpu_detection(
-            wgpu::InstanceDescriptor::new_without_display_handle(),
+            Self::native_default_instance_descriptor(),
         )
         .await;
         Self::new_with_instance_and_surface(instance, None).await
@@ -1804,5 +1836,39 @@ impl GpuContext {
             .map_err(|_| GpuError::AdapterUnavailable)?;
 
         Ok(())
+    }
+}
+
+#[cfg(all(test, not(all(feature = "wasm", target_arch = "wasm32"))))]
+mod native_instance_tests {
+    use super::GpuContext;
+
+    #[test]
+    fn native_default_instance_descriptor_excludes_gl_on_windows() {
+        let descriptor = GpuContext::native_default_instance_descriptor();
+        #[cfg(target_os = "windows")]
+        {
+            assert!(
+                !descriptor.backends.contains(wgpu::Backends::GL),
+                "Windows native wgpu descriptor must exclude OpenGL (WGL) to avoid modal driver LoadLibrary dialogs on headless/RDP/hybrid AMD hosts"
+            );
+            assert!(descriptor.backends.contains(wgpu::Backends::DX12));
+            assert!(descriptor.backends.contains(wgpu::Backends::VULKAN));
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            assert!(!descriptor.backends.is_empty());
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_dx12_instance_exposes_dx12_without_initializing_gl() {
+        let instance = pollster::block_on(GpuContext::create_windows_dx12_instance());
+        let gl_adapters = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::GL));
+        assert!(
+            gl_adapters.is_empty(),
+            "Windows DX12 instance must never initialize WGL adapters"
+        );
     }
 }
