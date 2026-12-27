@@ -162,11 +162,13 @@ export function decodeNativeExportFrame<T = unknown>(
 	mediaId: string,
 	timeSecs: number,
 	pluginId?: string,
+	sequential?: boolean,
 ): Promise<T> {
 	return invokeCommand<T>("headless_export_decode_frame", {
 		mediaId,
 		timeSecs,
 		...(pluginId ? { pluginId } : {}),
+		...(sequential ? { sequential: true } : {}),
 	});
 }
 

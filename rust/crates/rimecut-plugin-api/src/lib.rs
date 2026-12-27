@@ -55,6 +55,14 @@ pub const EXTERNAL_IMPORT_RETIRED_COMPLETED: u32 = 1;
 /// Host discarded or superseded the import without submitting GPU reads.
 pub const EXTERNAL_IMPORT_RETIRED_DISCARDED: u32 = 2;
 
+/// Optional [`GpuResourceHandle::reserved`] bitflag for `render_frame_to_gpu`
+/// targets on Metal and Android: drain any prior deferred export frame's GPU
+/// submission first, then enqueue the current frame without blocking the CPU.
+pub const EXPORT_RENDER_FLAG_ASYNC: u32 = 1 << 0;
+/// Optional [`GpuResourceHandle::reserved`] bitflag for `render_frame_to_gpu`:
+/// drain any pending deferred export GPU submission without rendering a new frame.
+pub const EXPORT_RENDER_FLAG_WAIT_PENDING: u32 = 1 << 1;
+
 pub const fn supports_native_plugin_abi(version: u32) -> bool {
     version == NATIVE_PLUGIN_ABI_VERSION
 }
@@ -396,16 +404,20 @@ mod tests {
 
     #[test]
     fn rejects_malformed_byte_slice() {
-        assert!(!ByteSlice {
-            ptr: std::ptr::null(),
-            len: 1,
-        }
-        .is_valid());
-        assert!(ByteSlice {
-            ptr: std::ptr::null(),
-            len: 0,
-        }
-        .is_valid());
+        assert!(
+            !ByteSlice {
+                ptr: std::ptr::null(),
+                len: 1,
+            }
+            .is_valid()
+        );
+        assert!(
+            ByteSlice {
+                ptr: std::ptr::null(),
+                len: 0,
+            }
+            .is_valid()
+        );
     }
 
     #[test]
@@ -415,11 +427,13 @@ mod tests {
         assert!(payload.is_compatible());
         // SAFETY: the source array outlives this borrowed view.
         assert_eq!(unsafe { payload.bytes.as_slice() }, bytes);
-        assert!(!BinaryPayloadV2 {
-            abi_version: 99,
-            bytes: payload.bytes
-        }
-        .is_compatible());
+        assert!(
+            !BinaryPayloadV2 {
+                abi_version: 99,
+                bytes: payload.bytes
+            }
+            .is_compatible()
+        );
     }
 
     #[test]

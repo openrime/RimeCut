@@ -839,6 +839,7 @@ mod tests {
             planar_imports: Default::default(),
             export_targets: Vec::new(),
             export_fence: None,
+            pending_export_submission: None,
         };
         publications.drain(&mut runtime)?;
         assert_eq!(

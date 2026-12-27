@@ -4,7 +4,7 @@ import type { FrameDescriptor } from "@/services/renderer/compositor/types";
 
 export const NATIVE_CODEC_PROTOCOL_VERSION = 4;
 export const NATIVE_CODEC_PROTOCOL_MAJOR = 4;
-export const NATIVE_CODEC_PROTOCOL_MINOR = 1;
+export const NATIVE_CODEC_PROTOCOL_MINOR = 2;
 export const NATIVE_CODEC_PROTOCOL_CAPABILITIES = [
 	"exact-decode",
 	"sequential-decode",
@@ -37,6 +37,7 @@ export interface NativeVideoInfo {
 	frameRate: number;
 	videoTrackCount: number;
 	thumbnailKeyframes?: boolean;
+	rotation?: number;
 }
 
 export interface NativeDecodedFrame {

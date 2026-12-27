@@ -2411,6 +2411,7 @@ pub async fn headless_export_decode_frame(
     media_id: String,
     time_secs: f64,
     plugin_id: Option<String>,
+    sequential: Option<bool>,
 ) -> Result<serde_json::Value, String> {
     export_driver::decode_native_export_frame(
         registry.inner(),
@@ -2418,6 +2419,7 @@ pub async fn headless_export_decode_frame(
         &media_id,
         time_secs,
         plugin_id.as_deref(),
+        sequential,
     )
     .await
 }

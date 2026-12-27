@@ -409,7 +409,6 @@ impl NativePluginRegistry {
                 plugin.descriptor.free_buffer,
             )
         };
-        #[cfg(target_os = "windows")]
         if command == "export_begin" || command == "export_cancel" {
             let state = self._host_context.handle.state::<RenderState>();
             let mut gpu = state.gpu.lock();
@@ -418,7 +417,7 @@ impl NativePluginRegistry {
                     eprintln!("[gpu] wait for pending export GPU work before {command}: {error}");
                 }
                 if command == "export_begin" {
-                    runtime.export_targets.clear();
+                    runtime.clear_export_targets();
                 }
             }
         }
@@ -481,15 +480,12 @@ impl NativePluginRegistry {
                 let state = self._host_context.handle.state::<RenderState>();
                 let mut gpu = state.gpu.lock();
                 if let Some(runtime) = gpu.as_mut() {
-                    #[cfg(target_os = "windows")]
-                    {
-                        if let Err(error) = runtime.wait_export_completion() {
-                            eprintln!(
-                                "[gpu] wait for pending export GPU work after {invoked_command}: {error}"
-                            );
-                        }
-                        runtime.export_targets.clear();
+                    if let Err(error) = runtime.wait_export_completion() {
+                        eprintln!(
+                            "[gpu] wait for pending export GPU work after {invoked_command}: {error}"
+                        );
                     }
+                    runtime.clear_export_targets();
                     runtime.compositor.trim_transient_pools();
                     runtime.effects.trim_transient_buffers();
                 }
@@ -2508,248 +2504,350 @@ unsafe extern "C" fn host_render_frame_to_gpu(
     _width: u32,
     _height: u32,
 ) -> u32 {
-    host_call(|| match target_resource.kind {
-        GPU_RESOURCE_METAL_TEXTURE => {
-            #[cfg(target_vendor = "apple")]
-            {
-                // SAFETY: context, JSON bytes, and target are valid for this call.
-                let context = unsafe { &*(_context.cast::<HostContext>()) };
-                let frame = decode_host_frame(context, unsafe { _frame_json.as_slice() })?;
-                let state = context.handle.state::<RenderState>();
-                let mut guard = state.gpu.lock();
-                let runtime = guard
-                    .as_mut()
-                    .ok_or_else(|| "GPU not initialized".to_owned())?;
-                let source = runtime
-                    .compositor
-                    .render_frame_to_texture(&runtime.context, &frame)
-                    .map_err(|error| error.to_string())?;
-                // SAFETY: target belongs to the shared Metal device and is
-                // retained by the encoder until this synchronous blit ends.
-                let target = unsafe {
-                    runtime
-                        .context
-                        .import_metal_texture(target_resource.as_ptr(), _width, _height)
-                };
-                texture_bridge::blit_to_texture(
-                    &runtime.context,
-                    &source,
-                    &target,
-                    _width,
-                    _height,
-                )?;
-                Ok(())
+    host_call(|| {
+        if target_resource.reserved & rimecut_plugin_api::EXPORT_RENDER_FLAG_WAIT_PENDING != 0 {
+            // SAFETY: `_context` borrows a live `HostContext` for this callback.
+            let context = unsafe { &*(_context.cast::<HostContext>()) };
+            let state = context.handle.state::<RenderState>();
+            let mut guard = state.gpu.lock();
+            if let Some(runtime) = guard.as_mut() {
+                runtime.wait_export_completion()?;
             }
-            #[cfg(not(target_vendor = "apple"))]
-            {
-                Err("Metal render target is unavailable".to_owned())
-            }
+            return Ok(());
         }
-        GPU_RESOURCE_AHARDWARE_BUFFER => {
-            #[cfg(target_os = "android")]
-            {
-                if target_resource.primary == 0 || target_resource.generation == 0 {
-                    return Err("Android render target is missing its handle generation".into());
-                }
-                let context = unsafe { &*(_context.cast::<HostContext>()) };
-                let frame = decode_host_frame(context, unsafe { _frame_json.as_slice() })?;
-                let state = context.handle.state::<RenderState>();
-                let mut guard = state.gpu.lock();
-                let runtime = guard
-                    .as_mut()
-                    .ok_or_else(|| "GPU not initialized".to_owned())?;
-                let descriptor =
-                    native_gpu::AndroidAhbDescriptor::rgba_sampled_color_output(_width, _height);
-                let buffer = unsafe {
-                    native_gpu::AndroidHardwareBuffer::acquire_from_raw(
-                        target_resource.as_ptr(),
-                        descriptor,
-                    )
-                }
-                .map_err(|error| error.to_string())?;
-                let mut image = native_gpu::AndroidImportedImage::import_render_target(
-                    &runtime.context,
-                    buffer,
-                )
-                .map_err(|error| error.to_string())?;
-                image
-                    .acquire_for_vulkan(&runtime.context)
-                    .map_err(|error| error.to_string())?;
-                let target = image
-                    .create_wgpu_render_target(&runtime.context)
-                    .map_err(|error| error.to_string())?;
-                let source = runtime
-                    .compositor
-                    .render_frame_to_texture(&runtime.context, &frame)
-                    .map_err(|error| error.to_string())?;
-                let blit_result = texture_bridge::blit_to_texture(
-                    &runtime.context,
-                    &source,
-                    &target,
-                    _width,
-                    _height,
-                );
-                drop(target);
-                let release_result = image
-                    .release_to_foreign(&runtime.context)
-                    .map_err(|error| error.to_string());
-                blit_result?;
-                release_result?;
-                Ok(())
-            }
-            #[cfg(not(target_os = "android"))]
-            {
-                Err("Android AHardwareBuffer render target is unavailable".to_owned())
-            }
-        }
-        GPU_RESOURCE_D3D11_TEXTURE => {
-            #[cfg(target_os = "windows")]
-            {
-                if target_resource.primary == 0 {
-                    return Err("D3D11 render target is missing its shared handle".into());
-                }
-                // SAFETY: _context is created from a live HostContext in discover().
-                let context = unsafe { &*(_context.cast::<HostContext>()) };
-                let frame = decode_host_frame(context, unsafe { _frame_json.as_slice() })?;
-                let state = context.handle.state::<RenderState>();
-                let mut guard = state.gpu.lock();
-                let runtime = guard
-                    .as_mut()
-                    .ok_or_else(|| "GPU not initialized".to_owned())?;
-                let timing = native_timing_enabled();
-                let t0 = std::time::Instant::now();
-                crate::rendering::commands::drain_windows_publications(&state, runtime)?;
-                let t_drain = t0.elapsed();
-                // Retain every target in the rotating ring. The cache is cleared
-                // at export boundaries so recycled NT handles cannot alias a
-                // texture imported by an earlier session.
-                let handle = target_resource.primary;
-                let target = match runtime
-                    .export_targets
-                    .iter()
-                    .find(|(cached_handle, texture)| {
-                        *cached_handle == handle
-                            && texture.width() == _width
-                            && texture.height() == _height
-                    }) {
-                    Some((_, texture)) => texture.clone(),
-                    None => {
-                        // SAFETY: primary is an NT shared handle owned by the
-                        // plugin session (`D3D11_BIND_RENDER_TARGET`) and
-                        // remains open until export ends.
-                        let texture = unsafe {
-                            runtime
-                                .context
-                                .import_d3d12_shared_render_target_with_format(
-                                    handle as *mut std::ffi::c_void,
-                                    _width,
-                                    _height,
-                                    gpu::wgpu::TextureFormat::Bgra8Unorm,
-                                )
-                        }?;
+        match target_resource.kind {
+            GPU_RESOURCE_METAL_TEXTURE => {
+                #[cfg(target_vendor = "apple")]
+                {
+                    // SAFETY: context, JSON bytes, and target are valid for this call.
+                    let context = unsafe { &*(_context.cast::<HostContext>()) };
+                    let frame = decode_host_frame(context, unsafe { _frame_json.as_slice() })?;
+                    let state = context.handle.state::<RenderState>();
+                    let mut guard = state.gpu.lock();
+                    let runtime = guard
+                        .as_mut()
+                        .ok_or_else(|| "GPU not initialized".to_owned())?;
+                    runtime.wait_export_completion()?;
+                    let _ = runtime.context.device().poll(gpu::wgpu::PollType::Poll);
+                    // SAFETY: target belongs to the shared Metal device and is
+                    // retained by the encoder session until GPU work completes.
+                    let target = unsafe {
+                        runtime.context.import_metal_texture(
+                            target_resource.as_ptr(),
+                            _width,
+                            _height,
+                        )
+                    };
+                    let submission = if target.format() == runtime.context.texture_format() {
+                        let commands = runtime
+                            .compositor
+                            .encode_frame_into_texture(&runtime.context, &frame, &target)
+                            .map_err(|error| error.to_string())?;
+                        runtime.context.queue().submit([commands])
+                    } else {
+                        let source = runtime
+                            .compositor
+                            .render_frame_to_texture(&runtime.context, &frame)
+                            .map_err(|error| error.to_string())?;
+                        texture_bridge::blit_to_texture_submit(
+                            &runtime.context,
+                            &source,
+                            &target,
+                            _width,
+                            _height,
+                        )?
+                    };
+                    let async_export = (target_resource.reserved
+                        & rimecut_plugin_api::EXPORT_RENDER_FLAG_ASYNC)
+                        != 0
+                        && !native_sync_export_enabled();
+                    if async_export {
+                        runtime.pending_export_submission = Some(submission);
+                    } else {
                         runtime
-                            .export_targets
-                            .retain(|(cached_handle, _)| *cached_handle != handle);
-                        // The native export ring has at most three targets; keep
-                        // the host cache bounded even for a different caller.
-                        if runtime.export_targets.len() == 3 {
-                            runtime.export_targets.clear();
-                        }
-                        runtime.export_targets.push((handle, texture.clone()));
-                        texture
+                            .context
+                            .device()
+                            .poll(gpu::wgpu::PollType::Wait {
+                                submission_index: Some(submission),
+                                timeout: Some(std::time::Duration::from_secs(5)),
+                            })
+                            .map_err(|error| {
+                                format!("wait for Metal export render completion: {error:?}")
+                            })?;
                     }
-                };
-                let t_import = t0.elapsed();
-                // Non-blocking poll recycles completed command allocators from
-                // prior async frames without stalling the CPU.
-                let _ = runtime.context.device().poll(gpu::wgpu::PollType::Poll);
-                // Render directly into the shared D3D11 target and return it to
-                // `COMMON`/`PRESENT` state in the same command encoder before
-                // D3D11 `VideoProcessorBlt` reads it on the sibling queue.
-                let render_commands = runtime
-                    .compositor
-                    .encode_frame_into_present_texture(&runtime.context, &frame, &target)
-                    .map_err(|error| error.to_string())?;
-                let t_encode = t0.elapsed();
-                let submission = runtime.context.queue().submit([render_commands]);
-                let sync_export = native_sync_export_enabled();
-                let signaled_async = if !sync_export && target_resource.secondary != 0 {
-                    if let Some(fence) = runtime.export_fence.as_mut() {
-                        // SAFETY: `target_resource.secondary` is owned by the
-                        // active `WindowsExportSession`, and host boundaries
-                        // (`export_cancel`, `export_finish`, failed feeds) plus
-                        // session teardown wait on the fence before closing it.
-                        unsafe {
-                            fence.signal_and_notify(
-                                target_resource.secondary as usize as *mut std::ffi::c_void,
+                    Ok(())
+                }
+                #[cfg(not(target_vendor = "apple"))]
+                {
+                    Err("Metal render target is unavailable".to_owned())
+                }
+            }
+            GPU_RESOURCE_AHARDWARE_BUFFER => {
+                #[cfg(target_os = "android")]
+                {
+                    if target_resource.primary == 0 || target_resource.generation == 0 {
+                        return Err("Android render target is missing its handle generation".into());
+                    }
+                    let context = unsafe { &*(_context.cast::<HostContext>()) };
+                    let frame = decode_host_frame(context, unsafe { _frame_json.as_slice() })?;
+                    let state = context.handle.state::<RenderState>();
+                    let mut guard = state.gpu.lock();
+                    let runtime = guard
+                        .as_mut()
+                        .ok_or_else(|| "GPU not initialized".to_owned())?;
+                    runtime.wait_export_completion()?;
+                    let _ = runtime.context.device().poll(gpu::wgpu::PollType::Poll);
+                    let handle = target_resource.primary;
+                    let cached_index = runtime.android_export_targets.iter().position(
+                        |(cached_handle, dims, _)| {
+                            *cached_handle == handle && *dims == (_width, _height)
+                        },
+                    );
+                    let slot_index = match cached_index {
+                        Some(index) => index,
+                        None => {
+                            runtime
+                                .android_export_targets
+                                .retain(|(cached_handle, _, _)| *cached_handle != handle);
+                            if runtime.android_export_targets.len() >= 3 {
+                                runtime.android_export_targets.clear();
+                            }
+                            let descriptor =
+                                native_gpu::AndroidAhbDescriptor::rgba_sampled_color_output(
+                                    _width, _height,
+                                );
+                            let buffer = unsafe {
+                                native_gpu::AndroidHardwareBuffer::acquire_from_raw(
+                                    target_resource.as_ptr(),
+                                    descriptor,
+                                )
+                            }
+                            .map_err(|error| error.to_string())?;
+                            let image = native_gpu::AndroidImportedImage::import_render_target(
+                                &runtime.context,
+                                buffer,
                             )
+                            .map_err(|error| error.to_string())?;
+                            runtime
+                                .android_export_targets
+                                .push((handle, (_width, _height), image));
+                            runtime.android_export_targets.len() - 1
                         }
-                        .map_err(|error| format!("signal async export completion: {error}"))?;
-                        true
+                    };
+                    runtime.android_export_targets[slot_index]
+                        .2
+                        .acquire_for_vulkan_async(&runtime.context)
+                        .map_err(|error| error.to_string())?;
+                    let render_and_blit = (|| -> Result<(), String> {
+                        let target = runtime.android_export_targets[slot_index]
+                            .2
+                            .create_wgpu_render_target(&runtime.context)
+                            .map_err(|error| error.to_string())?;
+                        let source = runtime
+                            .compositor
+                            .render_frame_to_texture(&runtime.context, &frame)
+                            .map_err(|error| error.to_string())?;
+                        let blit_result = texture_bridge::blit_to_texture_submit(
+                            &runtime.context,
+                            &source,
+                            &target,
+                            _width,
+                            _height,
+                        );
+                        drop(target);
+                        blit_result.map(|_| ())
+                    })();
+                    if let Err(error) = render_and_blit {
+                        let (_, _, mut evicted) =
+                            runtime.android_export_targets.swap_remove(slot_index);
+                        let _ = evicted.release_to_foreign(&runtime.context);
+                        return Err(error);
+                    }
+                    let release_submission = match runtime.android_export_targets[slot_index]
+                        .2
+                        .release_to_foreign_async(&runtime.context)
+                    {
+                        Ok(submission) => submission,
+                        Err(error) => {
+                            runtime.android_export_targets.swap_remove(slot_index);
+                            return Err(error.to_string());
+                        }
+                    };
+                    let async_export = (target_resource.reserved
+                        & rimecut_plugin_api::EXPORT_RENDER_FLAG_ASYNC)
+                        != 0
+                        && !native_sync_export_enabled();
+                    if async_export {
+                        runtime.pending_export_submission = Some(release_submission);
+                    } else {
+                        runtime
+                            .context
+                            .device()
+                            .poll(gpu::wgpu::PollType::Wait {
+                                submission_index: Some(release_submission),
+                                timeout: Some(std::time::Duration::from_secs(5)),
+                            })
+                            .map_err(|error| {
+                                format!("wait for Android export render completion: {error:?}")
+                            })?;
+                    }
+                    Ok(())
+                }
+                #[cfg(not(target_os = "android"))]
+                {
+                    Err("Android AHardwareBuffer render target is unavailable".to_owned())
+                }
+            }
+            GPU_RESOURCE_D3D11_TEXTURE => {
+                #[cfg(target_os = "windows")]
+                {
+                    if target_resource.primary == 0 {
+                        return Err("D3D11 render target is missing its shared handle".into());
+                    }
+                    // SAFETY: _context is created from a live HostContext in discover().
+                    let context = unsafe { &*(_context.cast::<HostContext>()) };
+                    let frame = decode_host_frame(context, unsafe { _frame_json.as_slice() })?;
+                    let state = context.handle.state::<RenderState>();
+                    let mut guard = state.gpu.lock();
+                    let runtime = guard
+                        .as_mut()
+                        .ok_or_else(|| "GPU not initialized".to_owned())?;
+                    let timing = native_timing_enabled();
+                    let t0 = std::time::Instant::now();
+                    crate::rendering::commands::drain_windows_publications(&state, runtime)?;
+                    let t_drain = t0.elapsed();
+                    // Retain every target in the rotating ring. The cache is cleared
+                    // at export boundaries so recycled NT handles cannot alias a
+                    // texture imported by an earlier session.
+                    let handle = target_resource.primary;
+                    let target =
+                        match runtime
+                            .export_targets
+                            .iter()
+                            .find(|(cached_handle, texture)| {
+                                *cached_handle == handle
+                                    && texture.width() == _width
+                                    && texture.height() == _height
+                            }) {
+                            Some((_, texture)) => texture.clone(),
+                            None => {
+                                // SAFETY: primary is an NT shared handle owned by the
+                                // plugin session (`D3D11_BIND_RENDER_TARGET`) and
+                                // remains open until export ends.
+                                let texture = unsafe {
+                                    runtime
+                                        .context
+                                        .import_d3d12_shared_render_target_with_format(
+                                            handle as *mut std::ffi::c_void,
+                                            _width,
+                                            _height,
+                                            gpu::wgpu::TextureFormat::Bgra8Unorm,
+                                        )
+                                }?;
+                                runtime
+                                    .export_targets
+                                    .retain(|(cached_handle, _)| *cached_handle != handle);
+                                // The native export ring has at most three targets; keep
+                                // the host cache bounded even for a different caller.
+                                if runtime.export_targets.len() == 3 {
+                                    runtime.export_targets.clear();
+                                }
+                                runtime.export_targets.push((handle, texture.clone()));
+                                texture
+                            }
+                        };
+                    let t_import = t0.elapsed();
+                    // Non-blocking poll recycles completed command allocators from
+                    // prior async frames without stalling the CPU.
+                    let _ = runtime.context.device().poll(gpu::wgpu::PollType::Poll);
+                    // Render directly into the shared D3D11 target and return it to
+                    // `COMMON`/`PRESENT` state in the same command encoder before
+                    // D3D11 `VideoProcessorBlt` reads it on the sibling queue.
+                    let render_commands = runtime
+                        .compositor
+                        .encode_frame_into_present_texture(&runtime.context, &frame, &target)
+                        .map_err(|error| error.to_string())?;
+                    let t_encode = t0.elapsed();
+                    let submission = runtime.context.queue().submit([render_commands]);
+                    let sync_export = native_sync_export_enabled();
+                    let signaled_async = if !sync_export && target_resource.secondary != 0 {
+                        if let Some(fence) = runtime.export_fence.as_mut() {
+                            // SAFETY: `target_resource.secondary` is owned by the
+                            // active `WindowsExportSession`, and host boundaries
+                            // (`export_cancel`, `export_finish`, failed feeds) plus
+                            // session teardown wait on the fence before closing it.
+                            unsafe {
+                                fence.signal_and_notify(
+                                    target_resource.secondary as usize as *mut std::ffi::c_void,
+                                )
+                            }
+                            .map_err(|error| format!("signal async export completion: {error}"))?;
+                            true
+                        } else {
+                            false
+                        }
                     } else {
                         false
-                    }
-                } else {
-                    false
-                };
-                if !signaled_async {
-                    // Fallback synchronous barrier (used when `RIMECUT_NATIVE_SYNC_EXPORT`
-                    // is set, when no completion event handle was provided, or
-                    // when the D3D12 export fence is unavailable).
-                    runtime
-                        .context
-                        .device()
-                        .poll(gpu::wgpu::PollType::Wait {
-                            submission_index: Some(submission),
-                            timeout: Some(std::time::Duration::from_secs(5)),
-                        })
-                        .map_err(|error| format!("wait for export render: {error}"))?;
-                    if target_resource.secondary != 0 {
-                        // SAFETY: synchronous callback borrows the plugin-owned
-                        // event until return; successful poll completed the render.
-                        let signaled = unsafe {
-                            windows_sys::Win32::System::Threading::SetEvent(
-                                target_resource.secondary as usize as *mut std::ffi::c_void,
-                            )
-                        };
-                        if signaled == 0 {
-                            return Err(format!(
-                                "signal export completion: {}",
-                                std::io::Error::last_os_error()
-                            ));
+                    };
+                    if !signaled_async {
+                        // Fallback synchronous barrier (used when `RIMECUT_NATIVE_SYNC_EXPORT`
+                        // is set, when no completion event handle was provided, or
+                        // when the D3D12 export fence is unavailable).
+                        runtime
+                            .context
+                            .device()
+                            .poll(gpu::wgpu::PollType::Wait {
+                                submission_index: Some(submission),
+                                timeout: Some(std::time::Duration::from_secs(5)),
+                            })
+                            .map_err(|error| format!("wait for export render: {error}"))?;
+                        if target_resource.secondary != 0 {
+                            // SAFETY: synchronous callback borrows the plugin-owned
+                            // event until return; successful poll completed the render.
+                            let signaled = unsafe {
+                                windows_sys::Win32::System::Threading::SetEvent(
+                                    target_resource.secondary as usize as *mut std::ffi::c_void,
+                                )
+                            };
+                            if signaled == 0 {
+                                return Err(format!(
+                                    "signal export completion: {}",
+                                    std::io::Error::last_os_error()
+                                ));
+                            }
                         }
                     }
+                    if timing {
+                        eprintln!(
+                            "[win-timing] drain={:.1}ms import={:.1}ms encode={:.1}ms submit={:.1}ms async={signaled_async}",
+                            t_drain.as_secs_f64() * 1000.0,
+                            (t_import - t_drain).as_secs_f64() * 1000.0,
+                            (t_encode - t_import).as_secs_f64() * 1000.0,
+                            (t0.elapsed() - t_encode).as_secs_f64() * 1000.0,
+                        );
+                    }
+                    Ok(())
                 }
-                if timing {
-                    eprintln!(
-                        "[win-timing] drain={:.1}ms import={:.1}ms encode={:.1}ms submit={:.1}ms async={signaled_async}",
-                        t_drain.as_secs_f64() * 1000.0,
-                        (t_import - t_drain).as_secs_f64() * 1000.0,
-                        (t_encode - t_import).as_secs_f64() * 1000.0,
-                        (t0.elapsed() - t_encode).as_secs_f64() * 1000.0,
-                    );
+                #[cfg(not(target_os = "windows"))]
+                {
+                    Err("D3D11 render target is unavailable".to_owned())
                 }
-                Ok(())
             }
-            #[cfg(not(target_os = "windows"))]
-            {
-                Err("D3D11 render target is unavailable".to_owned())
+            GPU_RESOURCE_D3D12_TEXTURE | GPU_RESOURCE_VULKAN_IMAGE | GPU_RESOURCE_GL_TEXTURE => {
+                Err(format!(
+                    "render target kind {} is not supported by this host build",
+                    target_resource.kind
+                ))
             }
-        }
-        GPU_RESOURCE_D3D12_TEXTURE | GPU_RESOURCE_VULKAN_IMAGE | GPU_RESOURCE_GL_TEXTURE => {
-            Err(format!(
-                "render target kind {} is not supported by this host build",
+            GPU_RESOURCE_NONE
+            | GPU_RESOURCE_METAL_DEVICE
+            | GPU_RESOURCE_D3D11_DEVICE
+            | GPU_RESOURCE_D3D12_DEVICE => Err(format!(
+                "invalid render target kind {}",
                 target_resource.kind
-            ))
+            )),
+            unknown => Err(format!("unknown GPU resource kind {unknown}")),
         }
-        GPU_RESOURCE_NONE
-        | GPU_RESOURCE_METAL_DEVICE
-        | GPU_RESOURCE_D3D11_DEVICE
-        | GPU_RESOURCE_D3D12_DEVICE => Err(format!(
-            "invalid render target kind {}",
-            target_resource.kind
-        )),
-        unknown => Err(format!("unknown GPU resource kind {unknown}")),
     })
 }
 
@@ -3575,7 +3673,7 @@ mod telemetry_capability_tests {
     }
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_vendor = "apple", target_os = "android"))]
 fn native_sync_export_enabled() -> bool {
     static ENABLED: std::sync::LazyLock<bool> =
         std::sync::LazyLock::new(|| std::env::var_os("RIMECUT_NATIVE_SYNC_EXPORT").is_some());

@@ -2,7 +2,7 @@
 	"protocolVersion": 4,
 	"protocol": {
 		"major": 4,
-		"minor": 1,
+		"minor": 2,
 		"capabilities": [
 			"exact-decode",
 			"sequential-decode",
@@ -26,7 +26,8 @@
 			"durationSecs": "f64",
 			"frameRate": "f64",
 			"videoTrackCount": "u32",
-			"thumbnailKeyframes": { "type": "boolean", "optional": true }
+			"thumbnailKeyframes": { "type": "boolean", "optional": true },
+			"rotation": { "type": "u32", "optional": true }
 		},
 		"NativeDecodedFrame": {
 			"textureId": "string",
