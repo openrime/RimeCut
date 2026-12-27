@@ -105,9 +105,16 @@ test("an older major native codec protocol is rejected while newer minor version
 	).toThrow("missing required capability flags: missing-feature");
 });
 
-test("native backend releases provider-owned videoCache and compositor resources on decode deactivation", async () => {
+test("native backend quiesces preview composition before releasing provider-owned videoCache and compositor resources on decode deactivation", async () => {
 	const events: string[] = [];
 	const providerCache = createMockProviderVideoCache(events);
+	const drain = spyOn(
+		nativeCompositor,
+		"drainPreviewSession",
+	).mockImplementation(async (cache) => {
+		events.push("compositor:drain");
+		await cache?.releaseAll?.({ suspend: true });
+	});
 	const compositor = spyOn(
 		nativeCompositor,
 		"releaseSessionResources",
@@ -127,10 +134,11 @@ test("native backend releases provider-owned videoCache and compositor resources
 		const backend = feature.getProviders?.()[0]
 			?.implementation as CodecBackendExtension;
 		await backend.deactivate?.({ operation: "decode", epoch: 1 });
-		expect(events).toEqual(["cache:suspend", "compositor"]);
+		expect(events).toEqual(["compositor:drain", "cache:suspend", "compositor"]);
 		await backend.deactivate?.({ operation: "encode", epoch: 2 });
-		expect(events).toEqual(["cache:suspend", "compositor"]);
+		expect(events).toEqual(["compositor:drain", "cache:suspend", "compositor"]);
 	} finally {
+		drain.mockRestore();
 		compositor.mockRestore();
 		active.mockRestore();
 	}

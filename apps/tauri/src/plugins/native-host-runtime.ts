@@ -340,7 +340,7 @@ export function createNativeHostFeature({
 				requiredProtocolCapabilities,
 			);
 			if (context.operation === "decode") {
-				nativeCompositor.bindPreviewVideoCache(videoCache);
+				await nativeCompositor.resumePreviewSession(videoCache);
 				videoCache.resumeSessions?.();
 				await nativeCompositor.ensurePreviewTransport();
 				capabilities = await probeCapabilities(true);
@@ -359,7 +359,7 @@ export function createNativeHostFeature({
 				});
 			}
 			if (context.operation !== "decode") return;
-			await videoCache.releaseAll?.({ suspend: true });
+			await nativeCompositor.drainPreviewSession(videoCache);
 			nativeCompositor.bindPreviewVideoCache(null);
 			await nativeCompositor.releaseSessionResources();
 		},

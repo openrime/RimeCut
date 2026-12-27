@@ -1111,3 +1111,242 @@ test("re-renders native-texture frames without sourceTimestampSeconds and time-d
 	).toBe(true);
 	expect(presentedCount).toBe(6);
 });
+
+test("drainPreviewSession quiesces in-flight gpu_preview_stream_present before releasing videoCache slots and suppresses preview failure toasts during Native -> WebCodecs teardown", async () => {
+	const canvas = {
+		width: 16,
+		height: 16,
+		getContext: (kind: string) =>
+			kind === "webgpu"
+				? {
+						configure: () => {},
+						unconfigure: () => {},
+						getCurrentTexture: () => ({}),
+					}
+				: null,
+	} as unknown as HTMLCanvasElement;
+	const originalDocument = Object.getOwnPropertyDescriptor(
+		globalThis,
+		"document",
+	);
+	const originalNavigator = Object.getOwnPropertyDescriptor(
+		globalThis,
+		"navigator",
+	);
+	const originalChrome = Object.getOwnPropertyDescriptor(globalThis, "chrome");
+	const originalProcessor = Object.getOwnPropertyDescriptor(
+		globalThis,
+		"MediaStreamTrackProcessor",
+	);
+	Object.defineProperty(globalThis, "document", {
+		configurable: true,
+		value: { createElement: () => canvas },
+	});
+	Object.defineProperty(globalThis, "navigator", {
+		configurable: true,
+		value: {
+			gpu: {
+				getPreferredCanvasFormat: () => "bgra8unorm",
+			},
+		},
+	});
+	Object.defineProperty(globalThis, "chrome", {
+		configurable: true,
+		value: {
+			webview: {
+				getTextureStream: async () => ({
+					getVideoTracks: () => [{ stop: () => {} }],
+					getTracks: () => [{ stop: () => {} }],
+				}),
+			},
+		},
+	});
+	Object.defineProperty(globalThis, "MediaStreamTrackProcessor", {
+		configurable: true,
+		value: function MockProcessor() {
+			return {
+				readable: {
+					getReader: () => ({
+						read: () => new Promise(() => {}),
+						cancel: async () => {},
+					}),
+				},
+			};
+		},
+	});
+	cleanups.push(() => {
+		if (originalDocument)
+			Object.defineProperty(globalThis, "document", originalDocument);
+		else Reflect.deleteProperty(globalThis, "document");
+		if (originalNavigator)
+			Object.defineProperty(globalThis, "navigator", originalNavigator);
+		else Reflect.deleteProperty(globalThis, "navigator");
+		if (originalChrome)
+			Object.defineProperty(globalThis, "chrome", originalChrome);
+		else Reflect.deleteProperty(globalThis, "chrome");
+		if (originalProcessor)
+			Object.defineProperty(
+				globalThis,
+				"MediaStreamTrackProcessor",
+				originalProcessor,
+			);
+		else Reflect.deleteProperty(globalThis, "MediaStreamTrackProcessor");
+	});
+
+	const slotId = "video:clip-1::scene/occ@9:frame:0";
+	const liveSlots = new Set<string>([slotId]);
+	const presentStarted = createPromiseResolvers<void>();
+	const presentFinish = createPromiseResolvers<void>();
+	const previewFailures: unknown[] = [];
+	const capturedDevice = {
+		queue: {
+			copyExternalImageToTexture: () => {},
+			onSubmittedWorkDone: async () => {},
+		},
+	} as unknown as GPUDevice;
+	const fallback = {
+		ensureGpuReady: async () => {},
+		getProgramWebGpuInterop: () => ({
+			device: capturedDevice,
+			buffer: () => undefined,
+		}),
+	};
+
+	const compositor = new NativeCompositor({
+		gpuPresentation: true,
+		fallback: fallback as never,
+		onPreviewFailure: async (error) => {
+			previewFailures.push(error);
+		},
+		invokeCommand: (async <T>(
+			command: string,
+			args?: Record<string, unknown>,
+		): Promise<T> => {
+			if (command === "gpu_init") return true as T;
+			if (command === "gpu_runtime_epoch") return 1 as T;
+			if (command === "gpu_supports_storage_buffers") return true as T;
+			if (command === "gpu_preview_stream_open")
+				return { streamId: "stream-1", epoch: 1 } as T;
+			if (command === "gpu_preview_stream_present") {
+				const frame = args?.frame as FrameDescriptor;
+				const layer = frame.items[0];
+				if (layer?.type === "layer" && !liveSlots.has(layer.textureId)) {
+					throw new Error(`Texture '${layer.textureId}' is not available`);
+				}
+				presentStarted.resolve();
+				await presentFinish.promise;
+				if (layer?.type === "layer" && !liveSlots.has(layer.textureId)) {
+					throw new Error(`Texture '${layer.textureId}' is not available`);
+				}
+				return {
+					ready: true,
+					sequence: args?.sequence as number,
+					epoch: 1,
+				} as T;
+			}
+			return true as T;
+		}) as never,
+	});
+
+	let suspended = false;
+	let releaseCalls = 0;
+	const previewCache = {
+		hasPendingSeek: () => false,
+		isSuspended: () => suspended,
+		async releaseAll(options?: { suspend?: boolean }) {
+			releaseCalls += 1;
+			if (options?.suspend) suspended = true;
+			liveSlots.delete(slotId);
+		},
+		resumeSessions() {
+			suspended = false;
+		},
+	};
+	compositor.bindPreviewVideoCache(previewCache);
+	await compositor.ensurePreviewTransport();
+
+	const frame: FrameDescriptor = {
+		width: 16,
+		height: 16,
+		clear: { color: [0, 0, 0, 1] },
+		items: [
+			{
+				type: "layer",
+				textureId: "video:occ",
+				opacity: 1,
+				blendMode: "normal",
+				transform: {
+					centerX: 8,
+					centerY: 8,
+					width: 16,
+					height: 16,
+					rotationRad: 0,
+				},
+				preTransformPasses: [],
+				effectPassGroups: [],
+				mask: null,
+			},
+		],
+	};
+	const nativeTexture: TextureUploadDescriptor = {
+		kind: "native-texture",
+		id: "video:occ",
+		textureId: slotId,
+		width: 16,
+		height: 16,
+	};
+
+	const inFlightRender = Promise.resolve(
+		compositor.render(frame, [nativeTexture]),
+	);
+	await presentStarted.promise;
+
+	// Start draining while `gpu_preview_stream_present` is still in flight.
+	const draining = compositor.drainPreviewSession(previewCache);
+	await Promise.resolve();
+	// `videoCache.releaseAll` MUST wait until the in-flight present finishes so
+	// `:frame:0` is not deleted out from under `gpu_preview_stream_present`.
+	expect(releaseCalls).toBe(0);
+	expect(liveSlots.has(slotId)).toBe(true);
+
+	// Trailing main-thread rAF renders arriving before `router.confirmDecodeSelection("web")`
+	// (including placeholder fallbacks after cache suspension) must short-circuit.
+	const placeholder: TextureUploadDescriptor = {
+		kind: "placeholder",
+		id: "video:occ",
+		source: {} as CanvasImageSource,
+		width: 16,
+		height: 16,
+	};
+	expect(compositor.render({ ...frame, time: 1 }, [placeholder])).toBe(false);
+	expect(compositor.renderLastFrame()).toBe(false);
+
+	presentFinish.resolve();
+	await draining;
+	await inFlightRender;
+
+	expect(releaseCalls).toBe(1);
+	expect(suspended).toBe(true);
+	expect(liveSlots.has(slotId)).toBe(false);
+	expect(previewFailures).toEqual([]);
+
+	// Even after `releaseSessionResources()` completes, preview stays gated until
+	// a subsequent Native decode activation explicitly calls `resumePreviewSession`.
+	compositor.bindPreviewVideoCache(null);
+	await compositor.releaseSessionResources();
+	expect(compositor.render({ ...frame, time: 2 }, [nativeTexture])).toBe(false);
+	expect(previewFailures).toEqual([]);
+
+	// Switching back to Native re-opens preview rendering cleanly.
+	const nextSlotId = "video:clip-1::scene/occ@10:frame:0";
+	liveSlots.add(nextSlotId);
+	previewCache.resumeSessions();
+	await compositor.resumePreviewSession(previewCache);
+	await compositor.ensurePreviewTransport();
+	expect(
+		await compositor.render({ ...frame, time: 3 }, [
+			{ ...nativeTexture, textureId: nextSlotId },
+		]),
+	).toBe(true);
+	expect(previewFailures).toEqual([]);
+});
