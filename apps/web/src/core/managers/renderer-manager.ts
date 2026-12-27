@@ -396,7 +396,8 @@ export class RendererManager {
 			.getCodecBackendRouter()
 			.getSnapshot().encode;
 		const encodeBackend =
-			encodeState.selected === "native" &&
+			encodeState.selected !== null &&
+			encodeState.selected !== "web" &&
 			options.includeAudio === true &&
 			encodeState.capabilities?.encode.audioMux === false
 				? "web"

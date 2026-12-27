@@ -467,10 +467,16 @@ class TauriHeadlessSession implements HeadlessSession {
 		const wantsHostFrame =
 			this.exportFrameBridge !== undefined &&
 			(this.exportFrameBridge.shouldBind?.(request) ?? true);
+		const wantsGenericNativeResolution =
+			request.encoderConfig?.backend === "native" &&
+			this.exportFrameBridge?.resolveBackend !== undefined;
 		// Bind the document and source descriptors at invocation. A fallback
 		// started later must never substitute a newer revision or source set.
 		const capturedDocument =
-			this.publicExportFallback || wantsHostAudio || wantsHostFrame
+			this.publicExportFallback ||
+			wantsHostAudio ||
+			wantsHostFrame ||
+			wantsGenericNativeResolution
 				? invoke<ProjectDocument>("headless_snapshot", { sessionId })
 				: null;
 		if (capturedDocument) void capturedDocument.catch(() => undefined);
@@ -609,7 +615,13 @@ class TauriHeadlessSession implements HeadlessSession {
 			if (resultPromise) return resultPromise;
 			resultPromise = (async () => {
 				try {
-					if ((wantsHostAudio || wantsHostFrame) && capturedDocument) {
+					let resolvedNativeBackendId: string | undefined;
+					if (
+						(wantsHostAudio ||
+							wantsHostFrame ||
+							wantsGenericNativeResolution) &&
+						capturedDocument
+					) {
 						const doc = await capturedDocument;
 						if (wantsHostFrame && this.exportFrameBridge) {
 							frameLease = await this.exportFrameBridge.open({
@@ -620,6 +632,13 @@ class TauriHeadlessSession implements HeadlessSession {
 								document: doc,
 								mediaSources,
 							});
+							resolvedNativeBackendId = frameLease.resolvedBackendId;
+						} else if (wantsGenericNativeResolution) {
+							resolvedNativeBackendId =
+								this.exportFrameBridge?.resolveBackend?.({
+									backend: request.encoderConfig?.backend,
+									document: doc,
+								});
 						}
 						if (wantsHostAudio && this.exportAudioBridge) {
 							const sampleRate =
@@ -636,9 +655,22 @@ class TauriHeadlessSession implements HeadlessSession {
 							});
 						}
 					}
+					const startRequest =
+						request.encoderConfig?.backend === "native" &&
+						resolvedNativeBackendId &&
+						resolvedNativeBackendId !== "web" &&
+						resolvedNativeBackendId !== "native"
+							? {
+									...request,
+									encoderConfig: {
+										...request.encoderConfig,
+										backend: resolvedNativeBackendId,
+									},
+								}
+							: request;
 					const startArgs: Record<string, unknown> = {
 						sessionId,
-						request,
+						request: startRequest,
 					};
 					if (audioLease) startArgs.hostAudioChannels = audioLease.channels;
 					if (frameLease) startArgs.hostFrameBridge = true;

@@ -785,11 +785,11 @@ impl NativePluginRegistry {
             .collect()
     }
 
-    pub fn resolve_codec_plugin_id(
+    pub fn resolve_codec_target(
         &self,
         provider_or_plugin: Option<&str>,
-    ) -> Result<String, String> {
-        resolve_codec_plugin_id_from_catalog(
+    ) -> Result<(String, String), String> {
+        resolve_codec_target_from_catalog(
             &self.codec_providers,
             &self.load_errors,
             |plugin_id| self.plugins.contains_key(plugin_id) && self.is_codec_plugin(plugin_id),
@@ -805,6 +805,14 @@ impl NativePluginRegistry {
             default_platform_native_codec_provider_id(),
             provider_or_plugin,
         )
+    }
+
+    pub fn resolve_codec_plugin_id(
+        &self,
+        provider_or_plugin: Option<&str>,
+    ) -> Result<String, String> {
+        self.resolve_codec_target(provider_or_plugin)
+            .map(|(_, plugin_id)| plugin_id)
     }
 
     #[cfg(target_os = "android")]
@@ -2230,7 +2238,9 @@ unsafe extern "C" fn host_upsert_gpu_texture(
                             primary: desc.primary_handle,
                             secondary: desc.secondary_handle,
                         };
-                        upsert_gpu_texture_inner(context, texture_id, ahb_handle, width, height)?;
+                        upsert_android_ahardware_buffer_texture(
+                            context, texture_id, ahb_handle, width, height,
+                        )?;
                         if let Some(release) = desc.release_fn {
                             // SAFETY: host acquired its own AHardwareBuffer reference above.
                             unsafe {
@@ -2367,65 +2377,13 @@ unsafe extern "C" fn host_upsert_gpu_texture(
         GPU_RESOURCE_AHARDWARE_BUFFER => {
             #[cfg(target_os = "android")]
             {
-                if resource.primary == 0 || resource.generation == 0 {
-                    return Err(
-                        "Android AHardwareBuffer resource is missing handle generation".into(),
-                    );
-                }
-                let context = unsafe { &*(context.cast::<HostContext>()) };
-                let texture_id = std::str::from_utf8(unsafe { texture_id.as_slice() })
-                    .map_err(|error| error.to_string())?;
-                let mut generations = context.android_textures.lock();
-                if generations.get(texture_id).is_some_and(|current| {
-                    (resource.generation, resource.secondary)
-                        <= (current.generation, current.version)
-                }) {
-                    return Err("stale Android AHardwareBuffer generation".into());
-                }
-                let state = context.handle.state::<RenderState>();
-                let mut guard = state.gpu.lock();
-                let runtime = guard
-                    .as_mut()
-                    .ok_or_else(|| "GPU not initialized".to_owned())?;
-                let descriptor =
-                    native_gpu::AndroidAhbDescriptor::rgba_sampled_color_output(width, height);
-                let buffer = unsafe {
-                    native_gpu::AndroidHardwareBuffer::acquire_from_raw(
-                        resource.as_ptr(),
-                        descriptor,
-                    )
-                }
-                .map_err(|error| error.to_string())?;
-                let mut image = native_gpu::AndroidImportedImage::import(&runtime.context, buffer)
-                    .map_err(|error| error.to_string())?;
-                image
-                    .acquire_for_vulkan(&runtime.context)
-                    .map_err(|error| error.to_string())?;
-                let texture = image
-                    .create_wgpu_texture(&runtime.context)
-                    .map_err(|error| error.to_string())?;
-                runtime.compositor.upsert_texture(
-                    texture_id.to_owned(),
-                    texture.clone(),
-                    width,
-                    height,
-                );
-                if let Some(mut previous) = generations.insert(
-                    texture_id.to_owned(),
-                    AndroidHostTexture {
-                        generation: resource.generation,
-                        version: resource.secondary,
-                        texture,
-                        image,
-                    },
-                ) {
-                    drop(previous.texture);
-                    let _ = previous.image.release_to_foreign(&runtime.context);
-                }
-                Ok(())
+                upsert_android_ahardware_buffer_texture(
+                    context, texture_id, resource, width, height,
+                )
             }
             #[cfg(not(target_os = "android"))]
             {
+                let _ = validate_android_ahb_import_generation;
                 Err("Android AHardwareBuffer import is unavailable".to_owned())
             }
         }
@@ -2442,6 +2400,80 @@ unsafe extern "C" fn host_upsert_gpu_texture(
         }
         unknown => Err(format!("unknown GPU resource kind {unknown}")),
     })
+}
+
+fn validate_android_ahb_import_generation(
+    primary: u64,
+    generation: u64,
+    secondary: u64,
+    current: Option<(u64, u64)>,
+) -> Result<(), String> {
+    if primary == 0 || generation == 0 {
+        return Err("Android AHardwareBuffer resource is missing handle generation".into());
+    }
+    if current.is_some_and(|(cur_gen, cur_ver)| (generation, secondary) <= (cur_gen, cur_ver)) {
+        return Err("stale Android AHardwareBuffer generation".into());
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "android")]
+fn upsert_android_ahardware_buffer_texture(
+    context: *mut c_void,
+    texture_id: ByteSlice,
+    resource: GpuResourceHandle,
+    width: u32,
+    height: u32,
+) -> Result<(), String> {
+    // SAFETY: context and texture_id slice are valid for the duration of this synchronous host callback.
+    let context = unsafe { &*(context.cast::<HostContext>()) };
+    let texture_id =
+        std::str::from_utf8(unsafe { texture_id.as_slice() }).map_err(|error| error.to_string())?;
+    let mut generations = context.android_textures.lock();
+    validate_android_ahb_import_generation(
+        resource.primary,
+        resource.generation,
+        resource.secondary,
+        generations
+            .get(texture_id)
+            .map(|current| (current.generation, current.version)),
+    )?;
+    let state = context.handle.state::<RenderState>();
+    let mut guard = state.gpu.lock();
+    let runtime = guard
+        .as_mut()
+        .ok_or_else(|| "GPU not initialized".to_owned())?;
+    let descriptor = native_gpu::AndroidAhbDescriptor::rgba_sampled_color_output(width, height);
+    // SAFETY: plugin owns a valid `AHardwareBuffer*` in `resource.primary` across this callback;
+    // `acquire_from_raw` retains the host's own reference before returning.
+    let buffer = unsafe {
+        native_gpu::AndroidHardwareBuffer::acquire_from_raw(resource.as_ptr(), descriptor)
+    }
+    .map_err(|error| error.to_string())?;
+    let mut image = native_gpu::AndroidImportedImage::import(&runtime.context, buffer)
+        .map_err(|error| error.to_string())?;
+    image
+        .acquire_for_vulkan(&runtime.context)
+        .map_err(|error| error.to_string())?;
+    let texture = image
+        .create_wgpu_texture(&runtime.context)
+        .map_err(|error| error.to_string())?;
+    runtime
+        .compositor
+        .upsert_texture(texture_id.to_owned(), texture.clone(), width, height);
+    if let Some(mut previous) = generations.insert(
+        texture_id.to_owned(),
+        AndroidHostTexture {
+            generation: resource.generation,
+            version: resource.secondary,
+            texture,
+            image,
+        },
+    ) {
+        drop(previous.texture);
+        let _ = previous.image.release_to_foreign(&runtime.context);
+    }
+    Ok(())
 }
 
 fn take_matching_in_flight_frame(
@@ -3487,6 +3519,60 @@ mod telemetry_capability_tests {
             "unexpected load diagnostic: {broken_err}"
         );
     }
+
+    #[test]
+    fn resolve_codec_target_returns_discovered_provider_and_plugin_and_rejects_web_provider_id() {
+        let codec_providers = vec![(
+            "com.acme.vaapi-codec".to_owned(),
+            "acme-vaapi-native".to_owned(),
+        )];
+        let load_errors = HashMap::new();
+        for fallback in [
+            "org.rimecut.native-windows",
+            "org.rimecut.web-codec",
+            "native-codec",
+        ] {
+            let resolved = resolve_codec_target_from_catalog(
+                &codec_providers,
+                &load_errors,
+                |plugin_id| plugin_id == "acme-vaapi-native",
+                || Some("acme-vaapi-native".to_owned()),
+                fallback,
+                Some("native"),
+            )
+            .expect("generic native request resolves discovered third-party codec");
+            assert_eq!(
+                resolved,
+                (
+                    "com.acme.vaapi-codec".to_owned(),
+                    "acme-vaapi-native".to_owned(),
+                )
+            );
+        }
+
+        assert!(
+            resolve_codec_target_from_catalog(
+                &codec_providers,
+                &load_errors,
+                |plugin_id| plugin_id == "acme-vaapi-native",
+                || Some("acme-vaapi-native".to_owned()),
+                "org.rimecut.web-codec",
+                Some("org.rimecut.web-codec"),
+            )
+            .is_err(),
+            "web codec provider identity must never resolve to an installed native plugin"
+        );
+    }
+
+    #[test]
+    fn android_ahb_import_generation_validator_enforces_nonzero_handle_and_monotonic_epoch() {
+        assert!(validate_android_ahb_import_generation(0, 1, 0, None).is_err());
+        assert!(validate_android_ahb_import_generation(0x1000, 0, 0, None).is_err());
+        assert!(validate_android_ahb_import_generation(0x1000, 1, 0, None).is_ok());
+        assert!(validate_android_ahb_import_generation(0x1000, 1, 0, Some((1, 0))).is_err());
+        assert!(validate_android_ahb_import_generation(0x1000, 1, 1, Some((1, 0))).is_ok());
+        assert!(validate_android_ahb_import_generation(0x1000, 2, 0, Some((1, 9))).is_ok());
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -3513,32 +3599,53 @@ fn default_platform_native_codec_provider_id() -> &'static str {
     }
 }
 
-pub(crate) fn resolve_codec_plugin_id_from_catalog(
+pub(crate) fn resolve_codec_target_from_catalog(
     codec_providers: &[(String, String)],
     load_errors: &HashMap<String, String>,
     has_codec_plugin: impl Fn(&str) -> bool,
     first_fallback_codec_plugin: impl FnOnce() -> Option<String>,
     fallback_provider_id: &str,
     provider_or_plugin: Option<&str>,
-) -> Result<String, String> {
+) -> Result<(String, String), String> {
+    const WEB_CODEC_ID: &str = "org.rimecut.web-codec";
+    let normalized_fallback_provider =
+        if fallback_provider_id.is_empty() || fallback_provider_id == WEB_CODEC_ID {
+            "native-codec"
+        } else {
+            fallback_provider_id
+        };
     let explicit = provider_or_plugin
         .map(str::trim)
         .filter(|value| !value.is_empty() && *value != "native");
     if let Some(target) = explicit {
-        if let Some((_, plugin_id)) = codec_providers
+        if target == WEB_CODEC_ID {
+            return Err(format!(
+                "requested native codec provider '{target}' is not loaded"
+            ));
+        }
+        if let Some((provider_id, plugin_id)) = codec_providers
             .iter()
             .find(|(provider_id, _)| provider_id == target)
         {
-            return Ok(plugin_id.clone());
+            return Ok((provider_id.clone(), plugin_id.clone()));
         }
         if has_codec_plugin(target) {
-            return Ok(target.to_owned());
+            let provider_id = codec_providers
+                .iter()
+                .find(|(_, plugin_id)| plugin_id == target)
+                .map(|(provider_id, _)| provider_id.clone())
+                .unwrap_or_else(|| target.to_owned());
+            return Ok((provider_id, target.to_owned()));
         }
         if codec_providers.is_empty()
-            && target == fallback_provider_id
+            && fallback_provider_id != WEB_CODEC_ID
+            && target == normalized_fallback_provider
             && has_codec_plugin("native-codec")
         {
-            return Ok("native-codec".to_owned());
+            return Ok((
+                normalized_fallback_provider.to_owned(),
+                "native-codec".to_owned(),
+            ));
         }
         if let Some(load_error) = load_errors.get(target) {
             return Err(format!(
@@ -3550,14 +3657,39 @@ pub(crate) fn resolve_codec_plugin_id_from_catalog(
         ));
     }
 
-    if let Some((_, plugin_id)) = codec_providers.first() {
-        return Ok(plugin_id.clone());
+    if let Some((provider_id, plugin_id)) = codec_providers
+        .iter()
+        .find(|(provider_id, _)| provider_id != WEB_CODEC_ID)
+    {
+        return Ok((provider_id.clone(), plugin_id.clone()));
     }
     if has_codec_plugin("native-codec") {
-        return Ok("native-codec".to_owned());
+        return Ok((
+            normalized_fallback_provider.to_owned(),
+            "native-codec".to_owned(),
+        ));
     }
     if let Some(plugin_id) = first_fallback_codec_plugin() {
-        return Ok(plugin_id);
+        return Ok((plugin_id.clone(), plugin_id));
     }
     Err("no native codec plugin is loaded".to_owned())
+}
+
+pub(crate) fn resolve_codec_plugin_id_from_catalog(
+    codec_providers: &[(String, String)],
+    load_errors: &HashMap<String, String>,
+    has_codec_plugin: impl Fn(&str) -> bool,
+    first_fallback_codec_plugin: impl FnOnce() -> Option<String>,
+    fallback_provider_id: &str,
+    provider_or_plugin: Option<&str>,
+) -> Result<String, String> {
+    resolve_codec_target_from_catalog(
+        codec_providers,
+        load_errors,
+        has_codec_plugin,
+        first_fallback_codec_plugin,
+        fallback_provider_id,
+        provider_or_plugin,
+    )
+    .map(|(_, plugin_id)| plugin_id)
 }

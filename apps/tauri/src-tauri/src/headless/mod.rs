@@ -2144,7 +2144,7 @@ fn native_provider_id() -> &'static str {
     } else if cfg!(target_os = "android") {
         "org.rimecut.native-android"
     } else {
-        providers::WEB_CODEC_PROVIDER_ID
+        "native-codec"
     }
 }
 
