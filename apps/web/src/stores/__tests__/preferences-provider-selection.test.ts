@@ -239,4 +239,52 @@ describe("provider selection preferences", () => {
 			migratedProvider: "org.rimecut.tracking-yolov8n",
 		});
 	});
+
+	test("defaults locale preference to system and persists system across rehydration", async () => {
+		const source = `
+			const memory = new Map();
+			Object.defineProperty(globalThis, "localStorage", {
+				value: {
+					getItem: (key) => memory.get(key) ?? null,
+					setItem: (key, value) => memory.set(key, value),
+					removeItem: (key) => memory.delete(key),
+				},
+				configurable: true,
+			});
+			const { usePreferencesStore: store } = await import(${JSON.stringify(new URL("../preferences-store.ts", import.meta.url).href)});
+			const initial = store.getState().locale;
+			store.getState().setLocale("zh-CN");
+			const pinned = store.getState().locale;
+			store.getState().setLocale("system");
+			await store.persist.rehydrate();
+			const afterSystemRehydrate = store.getState().locale;
+			const name = store.persist.getOptions().name;
+			memory.set(name, JSON.stringify({ state: { locale: "unsupported-lang" }, version: 1 }));
+			await store.persist.rehydrate();
+			const afterInvalidRehydrate = store.getState().locale;
+			console.log(JSON.stringify({
+				initial,
+				pinned,
+				afterSystemRehydrate,
+				afterInvalidRehydrate,
+			}));
+		`;
+		const child = Bun.spawn([process.execPath, "--eval", source], {
+			cwd: import.meta.dir,
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		const [exit, stdout, stderr] = await Promise.all([
+			child.exited,
+			new Response(child.stdout).text(),
+			new Response(child.stderr).text(),
+		]);
+		expect(exit, stderr).toBe(0);
+		expect(JSON.parse(stdout)).toEqual({
+			initial: "system",
+			pinned: "zh-CN",
+			afterSystemRehydrate: "system",
+			afterInvalidRehydrate: "system",
+		});
+	});
 });

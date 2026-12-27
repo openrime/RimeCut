@@ -8,7 +8,7 @@ import { BotIdClient } from "botid/client";
 import { webEnv } from "@/lib/env/web";
 import { Inter } from "next/font/google";
 import { I18nBootstrap } from "@/lib/i18n/bootstrap-client";
-import { getServerLocale } from "@/lib/i18n/server";
+import { getServerLocaleState } from "@/lib/i18n/server";
 import {
 	CRITICAL_NAMESPACES,
 	FALLBACK_CHAIN,
@@ -31,7 +31,7 @@ export default async function RootLayout({
 }: Readonly<{
 	children: React.ReactNode;
 }>) {
-	const locale = await getServerLocale();
+	const { locale, localePreference } = await getServerLocaleState();
 	// Load the base namespaces server-side so the very first paint of every
 	// page renders in the user's language rather than in raw keys.
 	const bundles = await loadLocaleWithFallback(
@@ -55,7 +55,11 @@ export default async function RootLayout({
 				)}
 			</head>
 			<body className="font-sans antialiased" suppressHydrationWarning>
-				<I18nBootstrap ssrLocale={locale} ssrBundles={bundles}>
+				<I18nBootstrap
+					ssrLocale={locale}
+					ssrLocalePreference={localePreference}
+					ssrBundles={bundles}
+				>
 					<ThemeProvider
 						attribute="class"
 						defaultTheme="system"

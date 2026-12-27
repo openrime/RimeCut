@@ -34,6 +34,13 @@ export const LOCALES: readonly Locale[] = [
 
 export const DEFAULT_LOCALE: Locale = "en";
 
+export const SYSTEM_LOCALE_PREFERENCE = "system" as const;
+
+export type LocalePreference = typeof SYSTEM_LOCALE_PREFERENCE | Locale;
+
+export const DEFAULT_LOCALE_PREFERENCE: LocalePreference =
+	SYSTEM_LOCALE_PREFERENCE;
+
 /**
  * Fallback chain: when a key is missing in `locale`, try each entry in order
  * before falling back to raw key. `en` is always the last resort, so it lives
@@ -106,6 +113,27 @@ export const PREFERENCES_STORAGE_KEY = "rimecut-preferences";
 
 export function isSupportedLocale(v: unknown): v is Locale {
 	return typeof v === "string" && (LOCALES as readonly string[]).includes(v);
+}
+
+export function isSupportedLocalePreference(v: unknown): v is LocalePreference {
+	return v === SYSTEM_LOCALE_PREFERENCE || isSupportedLocale(v);
+}
+
+export function resolveLocalePreference(
+	preference: LocalePreference,
+	systemLocale: Locale,
+): Locale {
+	return preference === SYSTEM_LOCALE_PREFERENCE ? systemLocale : preference;
+}
+
+export function resolveInitialClientLocalePreference(
+	storedPreference: LocalePreference | null,
+	storePreference: LocalePreference,
+): LocalePreference {
+	if (storedPreference !== null) return storedPreference;
+	return isSupportedLocalePreference(storePreference)
+		? storePreference
+		: DEFAULT_LOCALE_PREFERENCE;
 }
 
 /**

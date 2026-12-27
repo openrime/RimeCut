@@ -14,12 +14,7 @@ import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
-	DropdownMenuRadioGroup,
-	DropdownMenuRadioItem,
 	DropdownMenuSeparator,
-	DropdownMenuSub,
-	DropdownMenuSubContent,
-	DropdownMenuSubTrigger,
 	DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 import { RenameProjectDialog } from "./dialogs/rename-project-dialog";
@@ -35,7 +30,6 @@ import {
 	Logout05Icon,
 	CpuIcon,
 	LicenseDraftIcon,
-	GlobalSearchIcon,
 	Menu02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -45,16 +39,9 @@ import { OpenSourceDialog } from "./dialogs/open-source-dialog";
 import { cn } from "@/utils/ui";
 import { useDialogSwitcher } from "@/hooks/use-dialog-switcher";
 import { useT } from "@/lib/i18n";
-import {
-	LOCALES,
-	LOCALE_LABELS,
-	useLocale,
-	useSetLocale,
-	type Locale,
-} from "@/lib/i18n";
 import { AboutDialog } from "./dialogs/about-dialog";
 import { desktopUpdater } from "@/lib/desktop-updater";
-import { usePreferencesStore } from "@/stores/preferences-store";
+import { LanguageSubMenu } from "./language-sub-menu";
 
 export function EditorHeader() {
 	return (
@@ -494,41 +481,6 @@ function ProjectDropdown() {
 				onOpenChange={dialogs.onOpenChange("opensource")}
 			/>
 		</>
-	);
-}
-
-function LanguageSubMenu() {
-	const t = useT("common");
-	const locale = useLocale();
-	const setProviderLocale = useSetLocale();
-	const setStoreLocale = usePreferencesStore((s) => s.setLocale);
-
-	return (
-		<DropdownMenuSub>
-			<DropdownMenuSubTrigger>
-				<HugeiconsIcon icon={GlobalSearchIcon} className="mr-2 size-4" />
-				{t("language.label")}
-			</DropdownMenuSubTrigger>
-			<DropdownMenuSubContent className="z-100">
-				<DropdownMenuRadioGroup
-					value={locale}
-					onValueChange={(next) => {
-						// The provider setter is what actually loads the new
-						// bundle and re-renders the tree; the store setter keeps
-						// zustand's slice in sync so any listener outside the
-						// React tree observes the change too.
-						setProviderLocale(next as Locale);
-						setStoreLocale(next as Locale);
-					}}
-				>
-					{LOCALES.map((code) => (
-						<DropdownMenuRadioItem key={code} value={code}>
-							{LOCALE_LABELS[code]}
-						</DropdownMenuRadioItem>
-					))}
-				</DropdownMenuRadioGroup>
-			</DropdownMenuSubContent>
-		</DropdownMenuSub>
 	);
 }
 

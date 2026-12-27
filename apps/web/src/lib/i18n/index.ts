@@ -4,16 +4,21 @@
  */
 export {
 	DEFAULT_LOCALE,
+	DEFAULT_LOCALE_PREFERENCE,
 	FALLBACK_CHAIN,
 	LOCALES,
 	LOCALE_LABELS,
 	LOCALE_STORAGE_KEY,
 	PREFERENCES_STORAGE_KEY,
+	SYSTEM_LOCALE_PREFERENCE,
 	CRITICAL_NAMESPACES,
 	isSupportedLocale,
+	isSupportedLocalePreference,
+	resolveInitialClientLocalePreference,
 	resolveLocale,
+	resolveLocalePreference,
 } from "./config";
-export type { Locale, Namespace } from "./config";
+export type { Locale, LocalePreference, Namespace } from "./config";
 
 export type { Formatter, MessageBag } from "./formatter";
 export { createFormatter, flatten } from "./formatter";
@@ -24,10 +29,12 @@ export {
 	I18nProvider,
 	useT,
 	useLocale,
+	useLocalePreference,
 	useSetLocale,
 	useEnsureNamespace,
 	getT,
 	detectBrowserLocale,
 	readStoredLocale,
+	readStoredLocalePreference,
 	mergeExternalBundles,
 } from "./react";

@@ -37,6 +37,7 @@
 	},
 	"language": {
 		"label": "Langue",
+		"follow_system": "Suivre le système",
 		"switch_hint": "Choisissez la langue des menus, panneaux et boîtes de dialogue."
 	},
 	"project_file": {

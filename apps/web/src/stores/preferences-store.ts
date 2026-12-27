@@ -5,11 +5,11 @@ import {
 	type StateStorage,
 } from "zustand/middleware";
 import {
-	DEFAULT_LOCALE,
+	DEFAULT_LOCALE_PREFERENCE,
 	LOCALE_STORAGE_KEY,
 	PREFERENCES_STORAGE_KEY,
-	isSupportedLocale,
-	type Locale,
+	isSupportedLocalePreference,
+	type LocalePreference,
 } from "@/lib/i18n";
 import type {
 	CodecBackendOperation,
@@ -28,14 +28,11 @@ import {
 import { getCurrentPlatform } from "@/lib/plugins/platform";
 
 /**
- * User preferences persisted across sessions.
- *
- * Currently just `locale`. When the doc's "theme override" or other
- * user-level toggles land, add fields here rather than proliferating stores.
- * Persistence uses the same key (`rimecut-locale`) as the cookie stamped by
- * `<I18nProvider>` on locale change — a browser reload after the first
- * switch reads its locale from either the cookie (Next SSR) or this store
- * (Tauri, and post-hydration on web).
+ * User preferences persisted across sessions under `PREFERENCES_STORAGE_KEY`
+ * (`rimecut-preferences`). `locale` stores a `LocalePreference` (`"system"`
+ * to follow the host/browser language, or an explicit concrete `Locale`),
+ * mirroring the raw value written to `LOCALE_STORAGE_KEY` (`rimecut-locale`)
+ * in localStorage and cookies.
  */
 const DEFAULT_CODEC_PREFERENCES = getInitialCodecPreferences(
 	getCurrentPlatform(),
@@ -111,8 +108,8 @@ export function withDefaultProviderSelections(
 }
 
 interface PreferencesState {
-	locale: Locale;
-	setLocale: (next: Locale) => void;
+	locale: LocalePreference;
+	setLocale: (next: LocalePreference) => void;
 	mediaInspectorTab: string;
 	setMediaInspectorTab: (id: string) => void;
 	codec: CodecPreferences;
@@ -149,7 +146,7 @@ function getPreferencesStateStorage(): StateStorage {
 export const usePreferencesStore = create<PreferencesState>()(
 	persist(
 		(set) => ({
-			locale: DEFAULT_LOCALE,
+			locale: DEFAULT_LOCALE_PREFERENCE,
 			setLocale: (next) => set({ locale: next }),
 			mediaInspectorTab: "map",
 			setMediaInspectorTab: (id) => set({ mediaInspectorTab: id }),
@@ -193,7 +190,9 @@ export const usePreferencesStore = create<PreferencesState>()(
 				const storedCodec = stored?.codec;
 				return {
 					...current,
-					locale: isSupportedLocale(candidate) ? candidate : current.locale,
+					locale: isSupportedLocalePreference(candidate)
+						? candidate
+						: current.locale,
 					mediaInspectorTab:
 						typeof stored?.mediaInspectorTab === "string"
 							? stored.mediaInspectorTab
