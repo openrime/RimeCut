@@ -1,6 +1,7 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import type { ProgramPassSubmission } from "@rimecut/api";
 import { injectionDispatcher } from "@/lib/plugins/dispatcher";
+import { compositionSampler } from "@/lib/status-bar/raf-sampler";
 import type {
 	FrameDescriptor,
 	TextureUploadDescriptor,
@@ -889,4 +890,224 @@ test("ensurePreviewTransport overlaps fallback GPU init with gpu_init and reuses
 	fallbackGate.resolve();
 	await transport;
 	expect(requestAdapterCalls).toBe(0);
+});
+
+test("skips redundant native compositions when timestamped native-texture state and visual frame are unchanged", async () => {
+	let presentedCount = 0;
+	const tickSpy = spyOn(compositionSampler, "tick");
+	cleanups.push(() => tickSpy.mockRestore());
+
+	const harness = await createHarness(undefined, { gpuPresentation: true });
+	Reflect.set(harness.compositor, "gpuPresenter", {
+		browserReady: true,
+		present: async () => {
+			presentedCount++;
+			return true;
+		},
+	});
+
+	const nativeTex = (
+		overrides: Partial<
+			Extract<TextureUploadDescriptor, { kind: "native-texture" }>
+		> = {},
+	): TextureUploadDescriptor => ({
+		kind: "native-texture",
+		id: "front",
+		textureId: "video:front:frame:0",
+		sourceTimestampSeconds: 0,
+		width: 1920,
+		height: 1080,
+		...overrides,
+	});
+
+	// 1. First 60 Hz tick of a 30 fps frame at PTS 0.0 renders and ticks Composition once.
+	expect(
+		await harness.compositor.render(
+			{ ...harness.frame, time: 0, frameIndex: 1 },
+			[nativeTex({ sourceTimestampSeconds: 0 })],
+		),
+	).toBe(true);
+	expect(presentedCount).toBe(1);
+	expect(tickSpy).toHaveBeenCalledTimes(1);
+
+	// 2. Second 60 Hz tick holding the exact same decoded native picture
+	//    (advancing playhead time & frameIndex, no shader passes) short-circuits
+	//    without a duplicate GPU composition or compositionSampler.tick().
+	expect(
+		await harness.compositor.render(
+			{ ...harness.frame, time: 1 / 60, frameIndex: 2 },
+			[nativeTex({ sourceTimestampSeconds: 0 })],
+		),
+	).toBe(true);
+	expect(presentedCount).toBe(1);
+	expect(tickSpy).toHaveBeenCalledTimes(1);
+
+	// 3. Reusing the same slot textureId with a new sourceTimestampSeconds renders once.
+	expect(
+		await harness.compositor.render(
+			{ ...harness.frame, time: 1 / 30, frameIndex: 3 },
+			[nativeTex({ sourceTimestampSeconds: 1 / 30 })],
+		),
+	).toBe(true);
+	expect(presentedCount).toBe(2);
+	expect(tickSpy).toHaveBeenCalledTimes(2);
+
+	// 4. Repeat of PTS 1/30 short-circuits again.
+	expect(
+		await harness.compositor.render(
+			{ ...harness.frame, time: 1 / 20, frameIndex: 4 },
+			[nativeTex({ sourceTimestampSeconds: 1 / 30 })],
+		),
+	).toBe(true);
+	expect(presentedCount).toBe(2);
+	expect(tickSpy).toHaveBeenCalledTimes(2);
+
+	// 5. Changing textureId, width, or height triggers a new composition.
+	expect(
+		await harness.compositor.render(
+			{ ...harness.frame, time: 1 / 20, frameIndex: 5 },
+			[
+				nativeTex({
+					textureId: "video:front:frame:1",
+					sourceTimestampSeconds: 1 / 30,
+				}),
+			],
+		),
+	).toBe(true);
+	expect(presentedCount).toBe(3);
+
+	expect(
+		await harness.compositor.render(
+			{ ...harness.frame, time: 1 / 20, frameIndex: 6 },
+			[
+				nativeTex({
+					textureId: "video:front:frame:1",
+					sourceTimestampSeconds: 1 / 30,
+					width: 1280,
+					height: 720,
+				}),
+			],
+		),
+	).toBe(true);
+	expect(presentedCount).toBe(4);
+
+	// 6. Explicit renderLastFrame() and out-of-band texture release still redraw.
+	expect(await harness.compositor.renderLastFrame()).toBe(true);
+	expect(presentedCount).toBe(5);
+	harness.compositor.syncTextures([], true);
+	expect(
+		await harness.compositor.render(
+			{ ...harness.frame, time: 1 / 20, frameIndex: 7 },
+			[
+				nativeTex({
+					textureId: "video:front:frame:1",
+					sourceTimestampSeconds: 1 / 30,
+					width: 1280,
+					height: 720,
+				}),
+			],
+		),
+	).toBe(true);
+	expect(presentedCount).toBe(6);
+	expect(tickSpy).toHaveBeenCalledTimes(6);
+});
+
+test("re-renders native-texture frames without sourceTimestampSeconds and time-dependent shader passes", async () => {
+	let presentedCount = 0;
+	const harness = await createHarness(undefined, { gpuPresentation: true });
+	Reflect.set(harness.compositor, "gpuPresenter", {
+		browserReady: true,
+		present: async () => {
+			presentedCount++;
+			return true;
+		},
+	});
+
+	// Without sourceTimestampSeconds, a mutable slot cannot be proven unchanged.
+	expect(
+		await harness.compositor.render(harness.frame, [harness.texture]),
+	).toBe(true);
+	expect(
+		await harness.compositor.render(harness.frame, [harness.texture]),
+	).toBe(true);
+	expect(presentedCount).toBe(2);
+
+	const baseLayer = harness.frame.items[0];
+	if (!baseLayer || baseLayer.type !== "layer") {
+		throw new Error("expected a layer item");
+	}
+	const timedTex: TextureUploadDescriptor = {
+		kind: "native-texture",
+		id: "front",
+		textureId: "video:front:frame:0",
+		sourceTimestampSeconds: 0,
+		width: 1,
+		height: 1,
+	};
+	const effectFrame: FrameDescriptor = {
+		...harness.frame,
+		items: [
+			{
+				...baseLayer,
+				effectPassGroups: [[{ shader: "film_grain", uniforms: {} }]],
+			},
+		],
+	};
+
+	// Shader passes may read u.time: advancing frame.time must re-render,
+	// while repeating the exact same frame.time + texture short-circuits.
+	expect(
+		await harness.compositor.render(
+			{ ...effectFrame, time: 0, frameIndex: 10 },
+			[timedTex],
+		),
+	).toBe(true);
+	expect(
+		await harness.compositor.render(
+			{ ...effectFrame, time: 0, frameIndex: 11 },
+			[timedTex],
+		),
+	).toBe(true);
+	expect(presentedCount).toBe(3);
+
+	expect(
+		await harness.compositor.render(
+			{ ...effectFrame, time: 0.5, frameIndex: 12 },
+			[timedTex],
+		),
+	).toBe(true);
+	expect(presentedCount).toBe(4);
+
+	// Passes with readbacks must never skip even when time and textures match.
+	const readbackFrame: FrameDescriptor = {
+		...harness.frame,
+		items: [
+			{
+				...baseLayer,
+				preTransformPasses: [
+					{
+						shader: "plugin:analysis",
+						uniforms: {},
+						readback: {
+							id: "rb-1",
+							source: { kind: "frame-source" },
+						},
+					},
+				],
+			},
+		],
+	};
+	expect(
+		await harness.compositor.render(
+			{ ...readbackFrame, time: 0.5, frameIndex: 13 },
+			[timedTex],
+		),
+	).toBe(true);
+	expect(
+		await harness.compositor.render(
+			{ ...readbackFrame, time: 0.5, frameIndex: 14 },
+			[timedTex],
+		),
+	).toBe(true);
+	expect(presentedCount).toBe(6);
 });

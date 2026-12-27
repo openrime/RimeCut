@@ -20,6 +20,7 @@ import type {
 	QuadTransformDescriptor,
 	TextureUploadDescriptor,
 } from "@/services/renderer/compositor/types";
+import type { EffectPass } from "@/lib/effects/types";
 import { collectFramePassShaders } from "@/services/renderer/compositor/frame-shaders";
 import { namespaceIndependentFrame } from "@/services/renderer/compositor/independent-frame";
 import { WasmCompositor } from "../../../web/src/services/renderer/compositor/wasm-compositor";
@@ -111,6 +112,65 @@ function assetUrlToPath(url: string): string | null {
 	return decodeURIComponent(stripped);
 }
 
+type NativeTextureState = {
+	textureId: string;
+	sourceTimestampSeconds?: number;
+	width: number;
+	height: number;
+};
+
+function passRequiresUniqueSubmission(pass: EffectPass): boolean {
+	return (
+		pass.readback !== undefined ||
+		pass.op === "readback" ||
+		(pass.resources !== undefined && pass.resources.length > 0) ||
+		pass.captureId !== undefined
+	);
+}
+
+function layerHasShaderPasses(layer: LayerDescriptor): boolean {
+	return (
+		(layer.preTransformPasses?.length ?? 0) > 0 ||
+		layer.effectPassGroups.some((group) => group.length > 0) ||
+		(layer.globe ? layerHasShaderPasses(layer.globe.source) : false)
+	);
+}
+
+function layerRequiresUniqueSubmission(layer: LayerDescriptor): boolean {
+	return (
+		(layer.preTransformPasses?.some(passRequiresUniqueSubmission) ?? false) ||
+		layer.effectPassGroups.some((group) =>
+			group.some(passRequiresUniqueSubmission),
+		) ||
+		(layer.globe ? layerRequiresUniqueSubmission(layer.globe.source) : false)
+	);
+}
+
+function frameHasShaderPasses(frame: FrameDescriptor): boolean {
+	return frame.items.some((item) => {
+		if (item.type === "sceneEffect") return true;
+		if (item.type === "layer") return layerHasShaderPasses(item);
+		return (
+			layerHasShaderPasses(item.layerA) || layerHasShaderPasses(item.layerB)
+		);
+	});
+}
+
+function frameRequiresUniqueSubmission(frame: FrameDescriptor): boolean {
+	return frame.items.some((item) => {
+		if (item.type === "sceneEffect") {
+			return item.effectPassGroups.some((group) =>
+				group.some(passRequiresUniqueSubmission),
+			);
+		}
+		if (item.type === "layer") return layerRequiresUniqueSubmission(item);
+		return (
+			layerRequiresUniqueSubmission(item.layerA) ||
+			layerRequiresUniqueSubmission(item.layerB)
+		);
+	});
+}
+
 type QueuedFrame = {
 	frame: FrameDescriptor;
 	textures: TextureUploadDescriptor[] | null;
@@ -184,6 +244,9 @@ export class NativeCompositor {
 	>();
 	private retainedIds = new Set<string>();
 	private nativeTextureIds = new Map<string, string>();
+	private nativeTextureStates = new Map<string, NativeTextureState>();
+	private readonly sourceIdentityIds = new WeakMap<object, number>();
+	private nextSourceIdentityId = 1;
 	/**
 	 * Dimensions this compositor actually published for each texture id.
 	 * Bitmap uploads are capped (`cappedSize`), so the declared descriptor
@@ -215,7 +278,7 @@ export class NativeCompositor {
 		(queued, isCurrent) => this.renderQueuedDirect(queued, isCurrent),
 		{
 			concurrency: DIRECT_RENDER_CONCURRENCY,
-			key: (queued) => (queued.texturesChanged ? null : queued.presentKey),
+			key: (queued) => queued.presentKey,
 			release: (queued) => queued.textures?.splice(0),
 		},
 	);
@@ -438,6 +501,7 @@ export class NativeCompositor {
 		this.uploadedContentHashes.clear();
 		this.retainedIds.clear();
 		this.nativeTextureIds.clear();
+		this.nativeTextureStates.clear();
 		this.uploadedSizes.clear();
 		this.uploadedSources.clear();
 		this.positionOffsets.clear();
@@ -784,26 +848,33 @@ export class NativeCompositor {
 		await this.directQueue.waitForIdle();
 	}
 
-	syncTextures(textures: TextureUploadDescriptor[], releaseMissing = true) {
+	syncTextures(
+		textures: TextureUploadDescriptor[],
+		releaseMissing = true,
+	): boolean {
 		if (this.fallbackActive) {
 			this.fallback.syncTextures(textures, releaseMissing);
-			return;
+			return false;
 		}
 		// A release is about to clear every host texture; accepting uploads now
 		// would recreate store entries after it returns.
-		if (this.releasingPromise) return;
+		if (this.releasingPromise) return false;
+		let changed = false;
 		const nextIds = new Set(textures.map((texture) => texture.id));
 		if (releaseMissing) {
 			for (const id of this.retainedIds) {
 				if (nextIds.has(id)) continue;
+				changed = true;
 				this.pendingTextures.delete(id);
 				this.pendingImageLoads.delete(id);
 				this.pendingLut3dAssets.delete(id);
 				this.uploadedIds.delete(id);
 				this.uploadedContentHashes.delete(id);
 				this.nativeTextureIds.delete(id);
+				this.nativeTextureStates.delete(id);
 				this.uploadedSizes.delete(id);
 				this.uploadedSources.delete(id);
+				this.positionOffsets.delete(id);
 				if (this.gpuReady)
 					this.invokeCommand("gpu_release_texture", { id }).catch(() => {});
 			}
@@ -811,7 +882,29 @@ export class NativeCompositor {
 
 		for (const texture of textures) {
 			if (texture.kind === "native-texture") {
+				const previous = this.nativeTextureStates.get(texture.id);
+				const hasFiniteTimestamp =
+					typeof texture.sourceTimestampSeconds === "number" &&
+					Number.isFinite(texture.sourceTimestampSeconds);
+				const unchanged =
+					hasFiniteTimestamp &&
+					previous !== undefined &&
+					previous.textureId === texture.textureId &&
+					previous.sourceTimestampSeconds === texture.sourceTimestampSeconds &&
+					previous.width === texture.width &&
+					previous.height === texture.height;
+				if (!unchanged) {
+					changed = true;
+				}
 				this.nativeTextureIds.set(texture.id, texture.textureId);
+				this.nativeTextureStates.set(texture.id, {
+					textureId: texture.textureId,
+					sourceTimestampSeconds: hasFiniteTimestamp
+						? texture.sourceTimestampSeconds
+						: undefined,
+					width: texture.width,
+					height: texture.height,
+				});
 				this.uploadedSizes.set(texture.id, {
 					width: texture.width,
 					height: texture.height,
@@ -821,6 +914,10 @@ export class NativeCompositor {
 				continue;
 			}
 			if (texture.kind === "lut3d") {
+				if (this.nativeTextureIds.delete(texture.id)) {
+					this.nativeTextureStates.delete(texture.id);
+					changed = true;
+				}
 				if (
 					this.uploadedContentHashes.get(texture.id)?.hash !==
 					texture.contentHash
@@ -829,6 +926,7 @@ export class NativeCompositor {
 						data: texture.data,
 						contentHash: texture.contentHash,
 					});
+					changed = true;
 				}
 				continue;
 			}
@@ -844,12 +942,17 @@ export class NativeCompositor {
 					this.pendingTextures.delete(texture.id);
 					continue;
 				}
-				this.nativeTextureIds.delete(texture.id);
+				if (this.nativeTextureIds.delete(texture.id)) {
+					this.nativeTextureStates.delete(texture.id);
+					changed = true;
+				}
 				if (texture.source instanceof HTMLImageElement) {
 					const path = assetUrlToPath(texture.source.src);
 					if (path) {
-						if (!this.uploadedIds.has(texture.id))
+						if (!this.uploadedIds.has(texture.id)) {
 							this.pendingImageLoads.set(texture.id, path);
+							changed = true;
+						}
 						continue;
 					}
 				}
@@ -884,9 +987,14 @@ export class NativeCompositor {
 					contentHash,
 					source: texture.source,
 				});
+				changed = true;
 				continue;
 			}
 			if (texture.kind === "rendered") {
+				if (this.nativeTextureIds.delete(texture.id)) {
+					this.nativeTextureStates.delete(texture.id);
+					changed = true;
+				}
 				const capped = cappedSize(texture.width, texture.height);
 				const cached = this.uploadedContentHashes.get(texture.id);
 				if (
@@ -894,7 +1002,9 @@ export class NativeCompositor {
 					cached.width === capped.width &&
 					cached.height === capped.height
 				) {
-					this.positionOffsets.delete(texture.id);
+					if (this.positionOffsets.delete(texture.id)) {
+						changed = true;
+					}
 					continue;
 				}
 				if (
@@ -904,10 +1014,19 @@ export class NativeCompositor {
 					cached.width === capped.width &&
 					cached.height === capped.height
 				) {
-					this.positionOffsets.set(texture.id, {
+					const nextOffset = {
 						dx: (texture.renderPositionX ?? 0) - (cached.renderPositionX ?? 0),
 						dy: (texture.renderPositionY ?? 0) - (cached.renderPositionY ?? 0),
-					});
+					};
+					const previousOffset = this.positionOffsets.get(texture.id);
+					if (
+						!previousOffset ||
+						previousOffset.dx !== nextOffset.dx ||
+						previousOffset.dy !== nextOffset.dy
+					) {
+						changed = true;
+					}
+					this.positionOffsets.set(texture.id, nextOffset);
 					continue;
 				}
 				this.positionOffsets.delete(texture.id);
@@ -927,11 +1046,14 @@ export class NativeCompositor {
 					renderPositionX: texture.renderPositionX,
 					renderPositionY: texture.renderPositionY,
 				});
+				changed = true;
 				continue;
 			}
 			assertNever(texture);
 		}
 		if (releaseMissing) this.retainedIds = nextIds;
+		if (changed) this.directQueue.clearLastSettledKey();
+		return changed;
 	}
 	render(
 		frame: FrameDescriptor,
@@ -945,12 +1067,6 @@ export class NativeCompositor {
 			textures?.splice(0);
 			return false;
 		}
-		if (textures && textures.length > 0 && this.gpuReady) {
-			// Register native-texture ids BEFORE the queue accepts the frame so
-			// the pass resolver always sees resolvable ids. syncTextures is
-			// idempotent for already-uploaded ids.
-			this.syncTextures(textures, false);
-		}
 		if (
 			!this.gpuReady ||
 			this.exportActive ||
@@ -959,15 +1075,22 @@ export class NativeCompositor {
 			textures?.splice(0);
 			return false;
 		}
+		const texturesChanged =
+			textures && textures.length > 0
+				? this.syncTextures(textures, false)
+				: this.pendingTextures.size > 0 ||
+					this.pendingImageLoads.size > 0 ||
+					this.pendingLut3dAssets.size > 0;
 		const resolvedFrame = this.rewriteTextureIds(frame);
+		const presentKey = this.buildPresentKey(resolvedFrame, textures);
 		return this.directQueue.submit({
 			// Freeze source slot identities before another preparation updates
 			// the shared mapping while browser delivery is still pending.
 			frame: resolvedFrame,
 			textures,
-			presentKey: JSON.stringify(frame),
+			presentKey,
 			onSubmitted,
-			texturesChanged: (textures?.length ?? 0) > 0,
+			texturesChanged,
 		});
 	}
 
@@ -985,8 +1108,155 @@ export class NativeCompositor {
 		return this.directQueue.submit({
 			frame: this.lastSubmittedFrame,
 			textures: null,
-			presentKey: JSON.stringify(this.lastSubmittedFrame),
+			presentKey: null,
 			texturesChanged: false,
+		});
+	}
+
+	private sourceIdentity(source: unknown): number | null {
+		if (!source || typeof source !== "object") return null;
+		let id = this.sourceIdentityIds.get(source);
+		if (id === undefined) {
+			id = this.nextSourceIdentityId++;
+			this.sourceIdentityIds.set(source, id);
+		}
+		return id;
+	}
+
+	private textureFingerprint(
+		textures: readonly TextureUploadDescriptor[] | null,
+	): unknown[] | null {
+		if (!textures || textures.length === 0) {
+			if (
+				this.pendingTextures.size > 0 ||
+				this.pendingImageLoads.size > 0 ||
+				this.pendingLut3dAssets.size > 0
+			) {
+				return null;
+			}
+			return [];
+		}
+		const fingerprint: unknown[] = [];
+		for (const texture of textures) {
+			if (texture.kind === "native-texture") {
+				if (
+					typeof texture.sourceTimestampSeconds !== "number" ||
+					!Number.isFinite(texture.sourceTimestampSeconds)
+				) {
+					return null;
+				}
+				fingerprint.push([
+					"native",
+					texture.id,
+					texture.textureId,
+					texture.sourceTimestampSeconds,
+					texture.width,
+					texture.height,
+				]);
+				continue;
+			}
+			if (texture.kind === "lut3d") {
+				fingerprint.push(["lut3d", texture.id, texture.contentHash]);
+				continue;
+			}
+			if (texture.kind === "rendered") {
+				fingerprint.push([
+					"rendered",
+					texture.id,
+					texture.contentHash,
+					texture.renderContentHash ?? "",
+					texture.renderPositionX ?? 0,
+					texture.renderPositionY ?? 0,
+					texture.width,
+					texture.height,
+				]);
+				continue;
+			}
+			if (
+				texture.kind === "placeholder" &&
+				this.nativeTextureIds.has(texture.id)
+			) {
+				const retained = this.nativeTextureStates.get(texture.id);
+				if (
+					!retained ||
+					typeof retained.sourceTimestampSeconds !== "number" ||
+					!Number.isFinite(retained.sourceTimestampSeconds)
+				) {
+					return null;
+				}
+				fingerprint.push([
+					"native",
+					texture.id,
+					retained.textureId,
+					retained.sourceTimestampSeconds,
+					retained.width,
+					retained.height,
+				]);
+				continue;
+			}
+			const contentHash =
+				"contentHash" in texture ? texture.contentHash : undefined;
+			if (contentHash) {
+				fingerprint.push([
+					texture.kind,
+					texture.id,
+					contentHash,
+					texture.width,
+					texture.height,
+				]);
+				continue;
+			}
+			if (texture.source instanceof HTMLImageElement) {
+				const path = assetUrlToPath(texture.source.src);
+				if (path) {
+					fingerprint.push([
+						"image-path",
+						texture.id,
+						path,
+						texture.width,
+						texture.height,
+					]);
+					continue;
+				}
+			}
+			const identity = this.sourceIdentity(texture.source);
+			if (identity === null) return null;
+			fingerprint.push([
+				texture.kind,
+				texture.id,
+				identity,
+				texture.width,
+				texture.height,
+			]);
+		}
+		return fingerprint;
+	}
+
+	private buildPresentKey(
+		frame: FrameDescriptor,
+		textures: readonly TextureUploadDescriptor[] | null,
+	): string | null {
+		if (frameRequiresUniqueSubmission(frame)) return null;
+		const textureSig = this.textureFingerprint(textures);
+		if (textureSig === null) return null;
+		const keyFrame = frameHasShaderPasses(frame)
+			? {
+					width: frame.width,
+					height: frame.height,
+					clear: frame.clear,
+					items: frame.items,
+					time: frame.time,
+				}
+			: {
+					width: frame.width,
+					height: frame.height,
+					clear: frame.clear,
+					items: frame.items,
+				};
+		return JSON.stringify({
+			scale: this.resolveRenderScale(frame),
+			frame: keyFrame,
+			textures: textureSig,
 		});
 	}
 
@@ -1078,6 +1348,7 @@ export class NativeCompositor {
 					this.uploadedIds.delete(id);
 					this.uploadedContentHashes.delete(id);
 					this.nativeTextureIds.delete(id);
+					this.nativeTextureStates.delete(id);
 					this.uploadedSizes.delete(id);
 					this.uploadedSources.delete(id);
 					this.positionOffsets.delete(id);
@@ -1126,6 +1397,7 @@ export class NativeCompositor {
 			this.uploadedIds.delete(id);
 			this.uploadedContentHashes.delete(id);
 			this.nativeTextureIds.delete(id);
+			this.nativeTextureStates.delete(id);
 			this.uploadedSizes.delete(id);
 			this.uploadedSources.delete(id);
 			this.positionOffsets.delete(id);
@@ -1193,7 +1465,7 @@ export class NativeCompositor {
 		return { canvas, release: () => undefined };
 	}
 
-	private scaleFrame(frame: FrameDescriptor): FrameDescriptor {
+	private resolveRenderScale(frame: FrameDescriptor): number {
 		let s = this.renderScale;
 		if (this.gpuPresentation) {
 			const maxDim = Math.max(frame.width, frame.height);
@@ -1211,6 +1483,11 @@ export class NativeCompositor {
 					);
 			}
 		}
+		return s;
+	}
+
+	private scaleFrame(frame: FrameDescriptor): FrameDescriptor {
+		const s = this.resolveRenderScale(frame);
 		if (s === 1) return frame;
 		const scaledWidth = this.gpuPresentation
 			? Math.max(2, Math.round((frame.width * s) / 2) * 2)
