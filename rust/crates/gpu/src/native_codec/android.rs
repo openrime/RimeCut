@@ -566,7 +566,10 @@ impl AndroidImportedImage {
         })
     }
 
-    pub fn acquire_for_vulkan(&mut self, context: &GpuContext) -> Result<(), AndroidInteropError> {
+    pub fn acquire_for_vulkan_async(
+        &mut self,
+        context: &GpuContext,
+    ) -> Result<wgpu::SubmissionIndex, AndroidInteropError> {
         if self.ownership != AndroidImageOwnership::Foreign {
             return Err(runtime_error(
                 AndroidInteropUnsupportedReason::VulkanDeviceInitializationFailed,
@@ -574,15 +577,26 @@ impl AndroidImportedImage {
             ));
         }
         let submission = submit_ownership_barrier(context, self.image, self.access, true)?;
-        wait_for_submission(context, submission)?;
         SYNCHRONIZATION
             .acquire_submissions
             .fetch_add(1, Ordering::Relaxed);
         self.ownership = AndroidImageOwnership::Vulkan;
+        Ok(submission)
+    }
+
+    pub fn acquire_for_vulkan(&mut self, context: &GpuContext) -> Result<(), AndroidInteropError> {
+        let submission = self.acquire_for_vulkan_async(context)?;
+        if let Err(error) = wait_for_submission(context, submission) {
+            self.ownership = AndroidImageOwnership::Foreign;
+            return Err(error);
+        }
         Ok(())
     }
 
-    pub fn release_to_foreign(&mut self, context: &GpuContext) -> Result<(), AndroidInteropError> {
+    pub fn release_to_foreign_async(
+        &mut self,
+        context: &GpuContext,
+    ) -> Result<wgpu::SubmissionIndex, AndroidInteropError> {
         if self.ownership != AndroidImageOwnership::Vulkan {
             return Err(runtime_error(
                 AndroidInteropUnsupportedReason::VulkanDeviceInitializationFailed,
@@ -590,12 +604,16 @@ impl AndroidImportedImage {
             ));
         }
         let submission = submit_ownership_barrier(context, self.image, self.access, false)?;
-        wait_for_submission(context, submission)?;
         SYNCHRONIZATION
             .release_submissions
             .fetch_add(1, Ordering::Relaxed);
         self.ownership = AndroidImageOwnership::Foreign;
-        Ok(())
+        Ok(submission)
+    }
+
+    pub fn release_to_foreign(&mut self, context: &GpuContext) -> Result<(), AndroidInteropError> {
+        let submission = self.release_to_foreign_async(context)?;
+        wait_for_submission(context, submission)
     }
 
     pub fn release_into_hardware_buffer(

@@ -100,6 +100,7 @@ pub(super) async fn decode_native_export_frame(
     media_id: &str,
     time_secs: f64,
     plugin_id: Option<&str>,
+    sequential: Option<bool>,
 ) -> Result<Value, String> {
     let resolved_plugin_id = registry.resolve_codec_plugin_id(plugin_id)?;
     let drain = || -> Result<(), String> {
@@ -116,16 +117,16 @@ pub(super) async fn decode_native_export_frame(
     };
     let decoded = decode_until_ready(
         || async {
+            let mut payload = json!({
+                "mediaId": media_id,
+                "timeSecs": time_secs,
+                "exact": true,
+            });
+            if sequential == Some(true) {
+                payload["sequential"] = json!(true);
+            }
             let result = registry
-                .invoke(
-                    &resolved_plugin_id,
-                    "media_decode_frame",
-                    json!({
-                        "mediaId": media_id,
-                        "timeSecs": time_secs,
-                        "exact": true,
-                    }),
-                )
+                .invoke(&resolved_plugin_id, "media_decode_frame", payload)
                 .await;
             if let Err(ref error) = result {
                 if error.contains("native-frame-pending:") {
@@ -1249,6 +1250,22 @@ impl MediaSourceCatalog {
     }
 }
 
+#[derive(Clone, Debug)]
+struct OpenedNativeMedia {
+    native_id: String,
+    frame_rate: Option<time::FrameRate>,
+    last_decode_time: Option<f64>,
+}
+
+fn quantize_export_decode_time(raw_time_secs: f64, frame_rate: Option<time::FrameRate>) -> f64 {
+    if let Some(fps) = frame_rate {
+        if let Some(policy) = time::native_frame_policy(raw_time_secs, fps, None, None) {
+            return policy.quantized_time_seconds;
+        }
+    }
+    raw_time_secs.max(0.0)
+}
+
 /// Session-scoped materializer shared by the export sink and the native
 /// preview driver. It owns only work that is independent of the export
 /// schedule: media decoders (one per occurrence for the lifetime of the
@@ -1262,7 +1279,7 @@ pub(super) struct NativeResourceMaterializer {
     role: &'static str,
     decoder_prefix: String,
     media_is_video: HashMap<String, bool>,
-    opened_media: Mutex<HashMap<String, String>>,
+    opened_media: Mutex<HashMap<String, OpenedNativeMedia>>,
     decoded_textures: Mutex<HashMap<String, HashSet<String>>>,
     uploaded: Mutex<HashMap<String, String>>,
 }
@@ -1334,10 +1351,10 @@ impl NativeResourceMaterializer {
         &self,
         media_id: &str,
         occurrence_id: &str,
-    ) -> Result<(String, String), EngineError> {
+    ) -> Result<(String, OpenedNativeMedia), EngineError> {
         let occurrence_key = format!("{occurrence_id}@{media_id}");
-        if let Some(native_id) = self.opened_media.lock().get(&occurrence_key).cloned() {
-            return Ok((occurrence_key, native_id));
+        if let Some(opened) = self.opened_media.lock().get(&occurrence_key).cloned() {
+            return Ok((occurrence_key, opened));
         }
         let source = self.sources.get(&self.media_key(media_id)).ok_or_else(|| {
             EngineError::new(
@@ -1362,7 +1379,8 @@ impl NativeResourceMaterializer {
             .with_detail("fallback", PUBLIC_WEB_FALLBACK));
         }
         let native_id = format!("{}:{occurrence_key}", self.decoder_prefix);
-        self.codec
+        let info = self
+            .codec
             .invoke(
                 "media_open",
                 json!({
@@ -1384,10 +1402,19 @@ impl NativeResourceMaterializer {
                 )
                 .with_detail("mediaId", media_id)
             })?;
+        let frame_rate = info
+            .get("frameRate")
+            .and_then(Value::as_f64)
+            .and_then(|fps| time::FrameRate::from_media_fps(fps).ok());
+        let opened = OpenedNativeMedia {
+            native_id,
+            frame_rate,
+            last_decode_time: None,
+        };
         self.opened_media
             .lock()
-            .insert(occurrence_key.clone(), native_id.clone());
-        Ok((occurrence_key, native_id))
+            .insert(occurrence_key.clone(), opened.clone());
+        Ok((occurrence_key, opened))
     }
 
     fn drain_pending_publications(&self) -> Result<(), EngineError> {
@@ -1421,17 +1448,28 @@ impl NativeResourceMaterializer {
             )
             .with_detail("textureId", texture.id.clone())
         })?;
-        let (occurrence_key, native_id) = self
+        let (occurrence_key, opened) = self
             .open_media_for(media_id, &texture.occurrence_id)
             .await?;
         let source_ticks = decoded_source_ticks(texture)?;
-        let time_secs = source_ticks / TICKS_PER_SECOND as f64;
+        let raw_time_secs = source_ticks / TICKS_PER_SECOND as f64;
+        let time_secs = quantize_export_decode_time(raw_time_secs, opened.frame_rate);
+        let sequential = self.role == "export"
+            && opened
+                .last_decode_time
+                .is_some_and(|previous| time_secs + 1e-6 >= previous);
+        let native_id = opened.native_id;
         let decoded = decode_until_ready(
             || {
-                self.codec.invoke(
-                    "media_decode_frame",
-                    json!({ "mediaId": native_id, "timeSecs": time_secs, "exact": true }),
-                )
+                let mut payload = json!({
+                    "mediaId": native_id,
+                    "timeSecs": time_secs,
+                    "exact": true,
+                });
+                if sequential {
+                    payload["sequential"] = json!(true);
+                }
+                self.codec.invoke("media_decode_frame", payload)
             },
             std::time::Duration::from_secs(5),
         )
@@ -1447,6 +1485,9 @@ impl NativeResourceMaterializer {
             .with_detail("textureId", texture.id.clone())
             .with_detail("mediaId", media_id.to_owned())
         })?;
+        if let Some(entry) = self.opened_media.lock().get_mut(&occurrence_key) {
+            entry.last_decode_time = Some(time_secs);
+        }
         let texture_id = decoded
             .get("textureId")
             .and_then(serde_json::Value::as_str)
@@ -1899,7 +1940,7 @@ impl NativeResourceMaterializer {
                 .cloned()
                 .collect();
             keys.into_iter()
-                .filter_map(|key| opened.remove(&key).map(|native_id| (key, native_id)))
+                .filter_map(|key| opened.remove(&key).map(|entry| (key, entry.native_id)))
                 .collect()
         };
         self.close_media_entries(stale).await;
@@ -1931,7 +1972,12 @@ impl NativeResourceMaterializer {
     }
 
     pub(super) async fn close_open_media(&self) {
-        let entries: Vec<(String, String)> = self.opened_media.lock().drain().collect();
+        let entries: Vec<(String, String)> = self
+            .opened_media
+            .lock()
+            .drain()
+            .map(|(key, entry)| (key, entry.native_id))
+            .collect();
         self.close_media_entries(entries).await;
         let remaining_textures: Vec<String> = self
             .decoded_textures
@@ -6383,5 +6429,140 @@ mod tests {
             Some("org.rimecut.native-windows")
         );
         assert_eq!(missing_err.detail.get("fallback"), None);
+    }
+
+    #[tokio::test]
+    async fn export_materializer_quantizes_source_time_and_marks_monotonic_steps_sequential() {
+        use rimecut_headless::{MediaSourceDescriptor, MediaSourceKind};
+
+        let mut sources = HashMap::new();
+        sources.insert(
+            "sess-1:clip-a".to_owned(),
+            MediaSourceDescriptor {
+                media_id: "clip-a".into(),
+                kind: MediaSourceKind::NativePath,
+                locator: "/media/clip-a.mp4".into(),
+                mime_type: Some("video/mp4".into()),
+                telemetry: None,
+            },
+        );
+        let decode_payloads: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+        let recorded = decode_payloads.clone();
+        let codec = NativeCodecClient::Test(Arc::new(move |command, payload| match command {
+            "media_open" => Ok(json!({
+                "width": 1920,
+                "height": 1080,
+                "durationSecs": 10.0,
+                "frameRate": 29.97002997002997,
+                "videoTrackCount": 1
+            })),
+            "media_decode_frame" => {
+                recorded.lock().push(payload.clone());
+                Ok(json!({
+                    "textureId": "video:export:job-1:occ-1@clip-a:frame",
+                    "timestampSecs": payload["timeSecs"].as_f64().unwrap_or(0.0)
+                }))
+            }
+            "media_close" => Ok(Value::Null),
+            other => Err(format!("unexpected command {other}")),
+        }));
+        let mut media_is_video = HashMap::new();
+        media_is_video.insert("clip-a".to_owned(), true);
+        let materializer = NativeResourceMaterializer::with_codec(
+            MediaSourceCatalog::Captured(sources.clone()),
+            codec.clone(),
+            RenderState::new(),
+            "sess-1",
+            media_is_video.clone(),
+            "export:job-1",
+            "export",
+        );
+
+        let make_texture = |ticks: f64| SceneFrameTexture {
+            id: "source:el-1".into(),
+            kind: "video".into(),
+            occurrence_id: "main/el-1".into(),
+            media_id: Some("clip-a".into()),
+            source_time: Some(json!(ticks)),
+            local_time: 0,
+            width: 1920,
+            height: 1080,
+            params: Map::new(),
+            recipe: None,
+            scene: None,
+        };
+
+        // Frame 0 (negative preroll clamps to 0.0 via native_frame_policy; initial request is non-sequential)
+        materializer
+            .decode_texture(&make_texture(-600.0))
+            .await
+            .expect("initial decode");
+        // Frame 1 (slow-motion same or slight forward advance -> sequential: true)
+        materializer
+            .decode_texture(&make_texture(2_000.0))
+            .await
+            .expect("slow-motion forward step");
+        // Frame 2 (fast-forward step -> sequential: true)
+        materializer
+            .decode_texture(&make_texture(120_000.0))
+            .await
+            .expect("fast-forward step");
+        // Frame 3 (reverse clip jump -> sequential omitted)
+        materializer
+            .decode_texture(&make_texture(24_000.0))
+            .await
+            .expect("reverse step");
+        // Frame 4 (forward again from 0.2s -> sequential: true)
+        materializer
+            .decode_texture(&make_texture(24_000.0))
+            .await
+            .expect("same-timestamp hold step");
+
+        let payloads = decode_payloads.lock().clone();
+        assert_eq!(payloads.len(), 5);
+        assert_eq!(payloads[0]["timeSecs"].as_f64(), Some(0.0));
+        assert_eq!(payloads[0]["exact"], json!(true));
+        assert_eq!(payloads[0].get("sequential"), None);
+
+        assert_eq!(payloads[1]["exact"], json!(true));
+        assert_eq!(payloads[1]["sequential"], json!(true));
+        assert_eq!(
+            payloads[1]["timeSecs"].as_f64(),
+            time::native_frame_policy(2_000.0 / 120_000.0, time::FrameRate::FPS_29_97, None, None)
+                .map(|p| p.quantized_time_seconds)
+        );
+
+        assert_eq!(payloads[2]["timeSecs"].as_f64(), Some(1.0));
+        assert_eq!(payloads[2]["sequential"], json!(true));
+
+        assert_eq!(payloads[3]["timeSecs"].as_f64(), Some(0.2));
+        assert_eq!(payloads[3].get("sequential"), None);
+
+        assert_eq!(payloads[4]["timeSecs"].as_f64(), Some(0.2));
+        assert_eq!(payloads[4]["sequential"], json!(true));
+
+        // Render-role materializers remain random-access (`sequential` omitted).
+        decode_payloads.lock().clear();
+        let render_materializer = NativeResourceMaterializer::with_codec(
+            MediaSourceCatalog::Captured(sources),
+            codec,
+            RenderState::new(),
+            "sess-1",
+            media_is_video,
+            "render:sess-1",
+            "render",
+        );
+        render_materializer
+            .decode_texture(&make_texture(0.0))
+            .await
+            .expect("render decode 0");
+        render_materializer
+            .decode_texture(&make_texture(4_000.0))
+            .await
+            .expect("render decode 1");
+        let render_payloads = decode_payloads.lock().clone();
+        assert_eq!(render_payloads.len(), 2);
+        assert_eq!(render_payloads[0].get("sequential"), None);
+        assert_eq!(render_payloads[1].get("sequential"), None);
     }
 }

@@ -91,6 +91,11 @@ export async function setGpuAnalysisLuma(
 
 export async function publishGpuPlaybackTextures(): Promise<void> {}
 
-export async function decodeNativeExportFrame(): Promise<never> {
+export async function decodeNativeExportFrame(
+	_mediaId?: string,
+	_timeSecs?: number,
+	_pluginId?: string,
+	_sequential?: boolean,
+): Promise<never> {
 	throw new Error("Native export decode is unavailable in web");
 }

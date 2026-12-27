@@ -76,8 +76,9 @@ export async function restoreMediaAssetBackgroundTasks(
 	signal?: AbortSignal,
 ): Promise<MediaAsset> {
 	signal?.throwIfAborted();
+	const platform = getCurrentPlatform();
 	if (
-		getCurrentPlatform() === "windows" &&
+		(platform === "windows" || platform === "macos" || platform === "ios") &&
 		asset.type === "video" &&
 		!asset.panoramic &&
 		asset.rotation === undefined
@@ -253,6 +254,7 @@ async function probeVideoNative(nativePath: string): Promise<{
 	fps: number;
 	probeId: string;
 	videoTrackCount: number;
+	rotation?: number;
 }> {
 	const probeId = `__probe_${Date.now()}`;
 	const info = await invokeNative("native-codec", "media_open", {
@@ -268,6 +270,7 @@ async function probeVideoNative(nativePath: string): Promise<{
 		fps: Math.round(info.frameRate),
 		probeId,
 		videoTrackCount: info.videoTrackCount,
+		rotation: info.rotation,
 	};
 }
 
@@ -476,17 +479,29 @@ export async function processMediaAssets({
 						height = info.height;
 						duration = info.duration;
 						fps = info.fps;
-						// Only Windows MF has a verified coded/unrotated output contract.
-						// Apple reports transformed dimensions; Android orientation is unverified.
-						if (getCurrentPlatform() === "windows") {
+						// Windows DXVA/MF and Apple VideoToolbox output unrotated coded frames;
+						// Android orientation remains unverified.
+						const currentPlatform = getCurrentPlatform();
+						if (
+							currentPlatform === "windows" ||
+							currentPlatform === "macos" ||
+							currentPlatform === "ios"
+						) {
 							dimensionSpace = "coded";
-							try {
-								rotation = await probeVideoRotation({ source });
-							} catch (error) {
-								console.debug(
-									"[processing] native track rotation probe failed:",
-									error,
-								);
+							if (
+								typeof info.rotation === "number" &&
+								Number.isFinite(info.rotation)
+							) {
+								rotation = ((Math.round(info.rotation) % 360) + 360) % 360;
+							} else {
+								try {
+									rotation = await probeVideoRotation({ source });
+								} catch (error) {
+									console.debug(
+										"[processing] native track rotation probe failed:",
+										error,
+									);
+								}
 							}
 						}
 						Object.assign(

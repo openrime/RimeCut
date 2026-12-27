@@ -374,11 +374,15 @@ test("builds stabilizer metadata for path-backed INSV telemetry", () => {
 	});
 });
 
-test("reopens a legacy rotated Windows video with display dimensions and a fresh poster", async () => {
+test.each([
+	"windows",
+	"macos",
+	"ios",
+] as const)("reopens a legacy rotated %s video with display dimensions and a fresh poster", async (targetPlatform) => {
 	const platform = spyOn(
 		await import("@/lib/plugins/platform"),
 		"getCurrentPlatform",
-	).mockReturnValue("windows");
+	).mockReturnValue(targetPlatform);
 	const probe = spyOn(
 		await import("@/lib/media/mediabunny"),
 		"probeVideoDisplayGeometry",
@@ -676,16 +680,17 @@ test("imports image Blobs and continues a batch after read and decode failures",
 });
 
 test.each([
-	["windows", 0],
-	["windows", 90],
-	["windows", 180],
-	["windows", 270],
-	["macos", undefined],
-	["android", undefined],
-	["ios", undefined],
-	["linux", undefined],
-	["web", undefined],
-] as const)("%s native video imports preserve dimensions with rotation %s without waiting for a thumbnail", async (platform, rotation) => {
+	["windows", 0, undefined],
+	["windows", 90, undefined],
+	["windows", 180, undefined],
+	["windows", 270, undefined],
+	["macos", 90, 90],
+	["macos", 270, undefined],
+	["ios", 90, 90],
+	["android", undefined, undefined],
+	["linux", undefined, undefined],
+	["web", undefined, undefined],
+] as const)("%s native video imports preserve dimensions with rotation %s (native=%s) without waiting for a thumbnail", async (platform, rotation, nativeRotation) => {
 	const platformSpy = spyOn(
 		await import("@/lib/plugins/platform"),
 		"getCurrentPlatform",
@@ -722,6 +727,7 @@ test.each([
 				durationSecs: 12,
 				frameRate: 30,
 				videoTrackCount: 1,
+				...(nativeRotation !== undefined ? { rotation: nativeRotation } : {}),
 			};
 		}
 		if (invocation.command === "media_thumbnail")
@@ -747,10 +753,12 @@ test.each([
 			fps: 30,
 		});
 		expect(asset.rotation).toBe(rotation);
+		const usesCodedDimensions =
+			platform === "windows" || platform === "macos" || platform === "ios";
 		expect(asset.dimensionSpace).toBe(
-			platform === "windows" ? "coded" : undefined,
+			usesCodedDimensions ? "coded" : undefined,
 		);
-		if (platform === "windows")
+		if (usesCodedDimensions && nativeRotation === undefined)
 			expect(rotationProbe).toHaveBeenCalledWith({ source });
 		else expect(rotationProbe).not.toHaveBeenCalled();
 		expect(asset.thumbnailUrl).toBeUndefined();

@@ -165,6 +165,11 @@ pub struct RenderRuntime {
     /// without blocking CPU frame submission.
     #[cfg(target_os = "windows")]
     pub export_fence: Option<gpu::native_codec::WindowsExportFence>,
+    /// Cached Android export-ring render targets `(raw_ahb_ptr, (width, height), image)`.
+    #[cfg(target_os = "android")]
+    pub android_export_targets: Vec<(u64, (u32, u32), native_gpu::AndroidImportedImage)>,
+    /// In-flight GPU submission for 1-frame deferred Metal / Android export rendering.
+    pub pending_export_submission: Option<gpu::wgpu::SubmissionIndex>,
     // Drop `GpuContext` (and its `wgpu::Instance` / D3D12 device handles) last
     // so every GPU pipeline, imported texture, and D3D11On12 wrapper releases
     // while the underlying device and instance libraries are still alive.
@@ -174,12 +179,34 @@ pub struct RenderRuntime {
 #[cfg(target_os = "android")]
 use gpu::native_codec as native_gpu;
 impl RenderRuntime {
-    #[cfg(target_os = "windows")]
-    pub fn wait_export_completion(&self) -> Result<(), String> {
+    pub fn wait_export_completion(&mut self) -> Result<(), String> {
+        #[cfg(target_os = "windows")]
         if let Some(fence) = &self.export_fence {
             fence.wait_idle(5_000)?;
         }
+        if let Some(submission) = self.pending_export_submission.take() {
+            self.context
+                .device()
+                .poll(gpu::wgpu::PollType::Wait {
+                    submission_index: Some(submission),
+                    timeout: Some(std::time::Duration::from_secs(5)),
+                })
+                .map_err(|error| format!("wait for pending export GPU submission: {error:?}"))?;
+        }
         Ok(())
+    }
+
+    pub fn clear_export_targets(&mut self) {
+        #[cfg(target_os = "windows")]
+        self.export_targets.clear();
+        #[cfg(target_os = "android")]
+        {
+            for (_, _, mut image) in self.android_export_targets.drain(..) {
+                if image.ownership() == native_gpu::AndroidImageOwnership::Vulkan {
+                    let _ = image.release_to_foreign(&self.context);
+                }
+            }
+        }
     }
 
     pub fn release_texture(&mut self, texture_id: &str) {
@@ -220,6 +247,9 @@ impl RenderRuntime {
             export_targets: Vec::new(),
             #[cfg(target_os = "windows")]
             export_fence: None,
+            #[cfg(target_os = "android")]
+            android_export_targets: Vec::new(),
+            pending_export_submission: None,
         }
     }
 
@@ -309,6 +339,9 @@ impl RenderRuntime {
             export_targets: Vec::with_capacity(3),
             #[cfg(target_os = "windows")]
             export_fence,
+            #[cfg(target_os = "android")]
+            android_export_targets: Vec::with_capacity(3),
+            pending_export_submission: None,
         })
     }
 }
