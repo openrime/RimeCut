@@ -249,10 +249,17 @@ export async function createRuntimeEngine(): Promise<RuntimeEngineLease> {
 						if (
 							request.operation === "drain" &&
 							capability === "runtime.media.codec/v1"
-						)
-							await backend?.services?.videoCache?.releaseAll?.({
-								suspend: true,
-							});
+						) {
+							if (backend?.binding === "native") {
+								await nativeCompositor.drainPreviewSession(
+									backend.services?.videoCache ?? null,
+								);
+							} else {
+								await backend?.services?.videoCache?.releaseAll?.({
+									suspend: true,
+								});
+							}
+						}
 						if (
 							request.operation === "deactivate" ||
 							request.operation === "dispose"

@@ -210,6 +210,8 @@ export class NativeCompositor {
 	 * repopulate a released store.
 	 */
 	private readonly inFlightOps = new Set<Promise<unknown>>();
+	private previewSessionDraining = false;
+	private previewDrainPromise: Promise<void> | null = null;
 	private releasingPromise: Promise<void> | null = null;
 	private readonly directQueue = new LatestBoundedQueue<QueuedFrame>(
 		(queued, isCurrent) => this.renderQueuedDirect(queued, isCurrent),
@@ -236,6 +238,20 @@ export class NativeCompositor {
 		> | null,
 	): void {
 		this.previewCache = cache;
+		if (cache !== null) {
+			this.previewSessionDraining = false;
+			this.previewFailureReported = false;
+		}
+	}
+
+	async resumePreviewSession(
+		cache: Pick<
+			CodecVideoCacheService,
+			"hasPendingSeek" | "isSuspended" | "releaseAll" | "resumeSessions"
+		> | null,
+	): Promise<void> {
+		await this.awaitSessionRelease();
+		this.bindPreviewVideoCache(cache);
 	}
 
 	constructor({
@@ -476,10 +492,14 @@ export class NativeCompositor {
 		return operation;
 	}
 
-	/** Wait for a release that started before this operation. */
+	/** Wait for a preview drain or session release that started before this operation. */
 	private async awaitSessionRelease(): Promise<void> {
-		while (this.releasingPromise) {
-			await this.releasingPromise.catch(() => undefined);
+		while (this.previewDrainPromise || this.releasingPromise) {
+			await Promise.allSettled(
+				[this.previewDrainPromise, this.releasingPromise].filter(
+					(pending): pending is Promise<void> => pending !== null,
+				),
+			);
 		}
 	}
 
@@ -789,9 +809,14 @@ export class NativeCompositor {
 			this.fallback.syncTextures(textures, releaseMissing);
 			return;
 		}
-		// A release is about to clear every host texture; accepting uploads now
-		// would recreate store entries after it returns.
-		if (this.releasingPromise) return;
+		// A release or preview-session drain is about to clear host video textures;
+		// accepting preview uploads now would recreate store entries after retirement.
+		if (
+			this.releasingPromise ||
+			(this.previewSessionDraining && !this.exportActive)
+		) {
+			return;
+		}
 		const nextIds = new Set(textures.map((texture) => texture.id));
 		if (releaseMissing) {
 			for (const id of this.retainedIds) {
@@ -839,7 +864,9 @@ export class NativeCompositor {
 			) {
 				if (
 					texture.kind === "placeholder" &&
-					this.nativeTextureIds.has(texture.id)
+					this.nativeTextureIds.has(texture.id) &&
+					!this.previewSessionDraining &&
+					!this.previewCache?.isSuspended?.()
 				) {
 					this.pendingTextures.delete(texture.id);
 					continue;
@@ -941,7 +968,11 @@ export class NativeCompositor {
 		if (this.fallbackActive) {
 			return this.fallback.render(frame, textures);
 		}
-		if (this.releasingPromise) {
+		if (
+			this.releasingPromise ||
+			this.previewSessionDraining ||
+			this.previewCache?.isSuspended?.()
+		) {
 			textures?.splice(0);
 			return false;
 		}
@@ -973,7 +1004,13 @@ export class NativeCompositor {
 
 	renderLastFrame(): boolean | Promise<boolean> {
 		if (this.fallbackActive) return this.fallback.renderLastFrame();
-		if (this.releasingPromise) return false;
+		if (
+			this.releasingPromise ||
+			this.previewSessionDraining ||
+			this.previewCache?.isSuspended?.()
+		) {
+			return false;
+		}
 		if (
 			!this.gpuReady ||
 			this.exportActive ||
@@ -1544,6 +1581,79 @@ export class NativeCompositor {
 	}
 
 	/**
+	 * Quiesce active preview composition before retiring decoder-owned GPU
+	 * textures (`video:...:frame:0..4`) during a Native -> WebCodecs switch.
+	 *
+	 * `HeadlessSession` invokes `hostProviderLifecycle("drain")` on the retiring
+	 * native codec lease while the main-thread router still reports `"native"`
+	 * until `setProviders` finishes. Setting `previewSessionDraining` first
+	 * blocks new main-thread `render`/`renderLastFrame` submissions and
+	 * suppresses spurious `onPreviewFailure` recovery toasts, while awaiting
+	 * `directQueue` and `inFlightOps` before `videoCache.releaseAll({ suspend: true })`
+	 * guarantees no active `gpu_preview_stream_present` or `gpu_render_frame`
+	 * reads a preview slot after `gpu_release_texture` removes it.
+	 */
+	async drainPreviewSession(
+		cache: Pick<CodecVideoCacheService, "releaseAll"> | null = this
+			.previewCache,
+	): Promise<void> {
+		if (this.isExportActive()) {
+			throw new Error(
+				"Cannot drain the native preview session while export owns the compositor",
+			);
+		}
+		this.previewSessionDraining = true;
+		this.lastSubmittedFrame = null;
+		const targetCache = cache ?? this.previewCache;
+		if (this.previewDrainPromise) {
+			await this.previewDrainPromise;
+			await targetCache?.releaseAll?.({ suspend: true });
+			return;
+		}
+		const drain = this.performPreviewSessionDrain(targetCache);
+		this.previewDrainPromise = drain;
+		try {
+			await drain;
+		} finally {
+			if (this.previewDrainPromise === drain) {
+				this.previewDrainPromise = null;
+			}
+		}
+	}
+
+	private async performPreviewSessionDrain(
+		cache: Pick<CodecVideoCacheService, "releaseAll"> | null,
+	): Promise<void> {
+		const failures: unknown[] = [];
+		try {
+			await this.directQueue.invalidateAndWait();
+		} catch (error) {
+			failures.push(error);
+		}
+		while (this.inFlightOps.size > 0) {
+			await Promise.allSettled([...this.inFlightOps]);
+		}
+		for (const id of this.nativeTextureIds.keys()) {
+			this.uploadedSizes.delete(id);
+		}
+		this.nativeTextureIds.clear();
+		this.lastSubmittedFrame = null;
+		this.lastRenderedFrame = null;
+		try {
+			await cache?.releaseAll?.({ suspend: true });
+		} catch (error) {
+			failures.push(error);
+		}
+		if (failures.length === 1) throw failures[0];
+		if (failures.length > 1) {
+			throw new AggregateError(
+				failures,
+				"Failed to drain the native preview session",
+			);
+		}
+	}
+
+	/**
 	 * Release every session-scoped resource for a codec backend switch:
 	 * decoder sessions first (so no late decode publishes a texture), then the
 	 * JS texture/last-frame/presenter bookkeeping, then the host's textures,
@@ -1580,6 +1690,9 @@ export class NativeCompositor {
 			await this.directQueue.invalidateAndWait();
 		} catch (error) {
 			failures.push(error);
+		}
+		while (this.inFlightOps.size > 0) {
+			await Promise.allSettled([...this.inFlightOps]);
 		}
 		// A decoder that is still publishing into the host store would recreate
 		// textures after the release below; close and drain it first.
@@ -1672,7 +1785,14 @@ export class NativeCompositor {
 		);
 		if (frameProgramRegistration) await frameProgramRegistration;
 		await this.uploadPendingTextures();
-		if (!isCurrent()) return false;
+		if (
+			!isCurrent() ||
+			this.previewSessionDraining ||
+			this.releasingPromise !== null ||
+			this.previewCache?.isSuspended?.()
+		) {
+			return false;
+		}
 
 		if (this.fallbackActive) {
 			return this.fallback.render(queued.frame, queued.textures ?? undefined);
@@ -1704,6 +1824,14 @@ export class NativeCompositor {
 			return true;
 		} catch (error) {
 			if (this.gpuPresentation) {
+				if (
+					!isCurrent() ||
+					this.previewSessionDraining ||
+					this.releasingPromise !== null ||
+					this.previewCache?.isSuspended?.()
+				) {
+					return false;
+				}
 				// Complete the active queue entry before the shared coordinator
 				// drains this provider. Never send opaque native IDs into WASM.
 				if (!this.previewFailureReported) {
