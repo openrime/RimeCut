@@ -1,32 +1,51 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
 	CRITICAL_NAMESPACES,
 	DEFAULT_LOCALE,
+	DEFAULT_LOCALE_PREFERENCE,
 	FALLBACK_CHAIN,
 	I18nProvider,
 	detectBrowserLocale,
 	loadLocaleWithFallback,
-	readStoredLocale,
+	readStoredLocalePreference,
+	resolveInitialClientLocalePreference,
+	resolveLocalePreference,
 	type Locale,
+	type LocalePreference,
 	type MessageBag,
 } from "@/lib/i18n";
 import { usePreferencesStore } from "@/stores/preferences-store";
 
 interface BootProps {
 	/**
-	 * SSR-resolved locale + preloaded bundles.
+	 * SSR-resolved locale + preference + preloaded bundles.
 	 *
 	 * When omitted (Tauri app, tests) we fall back to a two-phase
 	 * client-only boot: render with `DEFAULT_LOCALE` + a synthesized empty
-	 * bag, then on mount detect the user's real locale and swap in the
-	 * bundles. Server-first pages MUST pass these in for a flicker-free
-	 * first paint.
+	 * bag, then on mount detect the user's real locale preference and swap
+	 * in the resolved bundles. Server-first pages MUST pass these in for a
+	 * flicker-free first paint.
 	 */
 	ssrLocale?: Locale;
+	ssrLocalePreference?: LocalePreference;
 	ssrBundles?: Partial<Record<Locale, MessageBag>>;
 	children: ReactNode;
+}
+
+function mergeBundles(
+	prev: Partial<Record<Locale, MessageBag>>,
+	extra: Partial<Record<Locale, MessageBag>>,
+): Partial<Record<Locale, MessageBag>> {
+	const next: Partial<Record<Locale, MessageBag>> = { ...prev };
+	for (const [loc, bag] of Object.entries(extra) as Array<
+		[Locale, MessageBag | undefined]
+	>) {
+		if (!bag) continue;
+		next[loc] = { ...(next[loc] ?? {}), ...bag };
+	}
+	return next;
 }
 
 /**
@@ -34,15 +53,26 @@ interface BootProps {
  *
  * Renders `<I18nProvider>` immediately on both server and client using
  * the SSR-preloaded state, then on client mount switches to whatever the
- * user actually stored (cookie / localStorage / `navigator.language`) if
- * different from the SSR pick.
+ * user actually stored (cookie / localStorage / preferences store /
+ * `navigator.language`) if different from the SSR pick.
  *
  * Persistence writes stay in `<I18nProvider>`'s `setLocale` (it stamps
  * cookie + localStorage); this component only READS.
  */
-export function I18nBootstrap({ ssrLocale, ssrBundles, children }: BootProps) {
+export function I18nBootstrap({
+	ssrLocale,
+	ssrLocalePreference,
+	ssrBundles,
+	children,
+}: BootProps) {
 	const initialLocale = ssrLocale ?? DEFAULT_LOCALE;
+	const initialLocalePreference =
+		ssrLocalePreference ??
+		(ssrLocale !== undefined ? ssrLocale : DEFAULT_LOCALE_PREFERENCE);
 	const [locale, setLocale] = useState<Locale>(initialLocale);
+	const [localePreference, setLocalePreference] = useState<LocalePreference>(
+		initialLocalePreference,
+	);
 	const [bundles, setBundles] = useState<Partial<Record<Locale, MessageBag>>>(
 		ssrBundles ?? {},
 	);
@@ -50,40 +80,61 @@ export function I18nBootstrap({ ssrLocale, ssrBundles, children }: BootProps) {
 	// with an empty bag and has to fetch its own before we can render — see
 	// the effect below.
 	const [ready, setReady] = useState<boolean>(ssrBundles !== undefined);
-	const setStoreLocale = usePreferencesStore((s) => s.setLocale);
-	const storeLocale = usePreferencesStore((s) => s.locale);
+	const bootAnchorRef = useRef({
+		initialLocale,
+		initialLocalePreference,
+		hasSsrBundles: ssrBundles !== undefined,
+	});
 
 	useEffect(() => {
-		// If the server pre-loaded bundles and the client wants the same
-		// locale, nothing to do. If the client wants a different locale
-		// (localStorage / browser detect), fetch that bundle and swap.
+		// If the server pre-loaded bundles and the client resolves to the same
+		// effective locale, only synchronize preference state when needed.
 		//
 		// If the server did NOT pre-load (Tauri), always run one boot round
-		// against the client-detected locale, then reveal.
+		// against the client-resolved locale, then reveal.
 		let cancelled = false;
-		const preferred =
-			readStoredLocale() ??
-			(storeLocale !== DEFAULT_LOCALE ? storeLocale : detectBrowserLocale());
-		if (ready && preferred === initialLocale) return;
+		const {
+			initialLocale: anchorLocale,
+			initialLocalePreference: anchorPreference,
+			hasSsrBundles,
+		} = bootAnchorRef.current;
+		const { locale: storeLocale, setLocale: setStoreLocale } =
+			usePreferencesStore.getState();
+		const preference = resolveInitialClientLocalePreference(
+			readStoredLocalePreference(),
+			storeLocale,
+		);
+		const effectiveLocale = resolveLocalePreference(
+			preference,
+			detectBrowserLocale(),
+		);
+		if (hasSsrBundles && effectiveLocale === anchorLocale) {
+			if (preference !== anchorPreference) {
+				setLocalePreference(preference);
+			}
+			if (storeLocale !== preference) {
+				setStoreLocale(preference);
+			}
+			return;
+		}
 
 		(async () => {
 			const extraBundles = await loadLocaleWithFallback(
-				preferred,
+				effectiveLocale,
 				CRITICAL_NAMESPACES,
-				FALLBACK_CHAIN[preferred],
+				FALLBACK_CHAIN[effectiveLocale],
 			);
 			if (cancelled) return;
-			setBundles((prev) => ({ ...prev, ...extraBundles }));
-			setLocale(preferred);
-			if (storeLocale !== preferred) setStoreLocale(preferred);
+			setBundles((prev) => mergeBundles(prev, extraBundles));
+			setLocalePreference(preference);
+			setLocale(effectiveLocale);
+			if (storeLocale !== preference) setStoreLocale(preference);
 			setReady(true);
 		})();
 
 		return () => {
 			cancelled = true;
 		};
-		// Bootstrap runs once against the SSR-provided anchor.
-		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, []);
 
 	// Tauri boot: no server bundles → hide until first fetch settles so we
@@ -94,7 +145,11 @@ export function I18nBootstrap({ ssrLocale, ssrBundles, children }: BootProps) {
 	}
 
 	return (
-		<I18nProvider initialLocale={locale} initialBundles={bundles}>
+		<I18nProvider
+			initialLocale={locale}
+			initialLocalePreference={localePreference}
+			initialBundles={bundles}
+		>
 			{children}
 		</I18nProvider>
 	);

@@ -37,6 +37,7 @@
 	},
 	"language": {
 		"label": "語言",
+		"follow_system": "跟隨系統",
 		"switch_hint": "選擇選單、面板與對話方塊使用的語言。"
 	},
 	"project_file": {

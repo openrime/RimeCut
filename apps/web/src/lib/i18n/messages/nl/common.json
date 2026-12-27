@@ -37,6 +37,7 @@
 	},
 	"language": {
 		"label": "Taal",
+		"follow_system": "Systeem volgen",
 		"switch_hint": "Kies de taal voor menu’s, panelen en dialoogvensters."
 	},
 	"project_file": {

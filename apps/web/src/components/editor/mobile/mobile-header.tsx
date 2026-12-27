@@ -5,12 +5,7 @@ import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
-	DropdownMenuRadioGroup,
-	DropdownMenuRadioItem,
 	DropdownMenuSeparator,
-	DropdownMenuSub,
-	DropdownMenuSubContent,
-	DropdownMenuSubTrigger,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useRouter } from "next/navigation";
@@ -25,7 +20,6 @@ import {
 	ArrowTurnBackwardIcon,
 	ArrowTurnForwardIcon,
 	FolderLibraryIcon,
-	GlobalSearchIcon,
 	PropertyEditIcon,
 	LicenseDraftIcon,
 } from "@hugeicons/core-free-icons";
@@ -37,15 +31,8 @@ import { ExportButton } from "@/components/editor/export-button";
 import { DEFAULT_LOGO_URL } from "@/lib/site/brand";
 import { useDialogSwitcher } from "@/hooks/use-dialog-switcher";
 import Image from "next/image";
-import {
-	LOCALES,
-	LOCALE_LABELS,
-	useLocale,
-	useSetLocale,
-	useT,
-	type Locale,
-} from "@/lib/i18n";
-import { usePreferencesStore } from "@/stores/preferences-store";
+import { useT } from "@/lib/i18n";
+import { LanguageSubMenu } from "../language-sub-menu";
 
 interface MobileHeaderProps {
 	onOpenAssets: () => void;
@@ -124,36 +111,6 @@ export function MobileHeader({
 				<ExportButton />
 			</div>
 		</header>
-	);
-}
-
-function LanguageSubMenu() {
-	const t = useT("common");
-	const locale = useLocale();
-	const setProviderLocale = useSetLocale();
-
-	return (
-		<DropdownMenuSub>
-			<DropdownMenuSubTrigger>
-				<HugeiconsIcon icon={GlobalSearchIcon} className="mr-2 size-4" />
-				{t("language.label")}
-			</DropdownMenuSubTrigger>
-			<DropdownMenuSubContent className="z-100">
-				<DropdownMenuRadioGroup
-					value={locale}
-					onValueChange={(next) => {
-						setProviderLocale(next as Locale);
-						usePreferencesStore.getState().setLocale(next as Locale);
-					}}
-				>
-					{LOCALES.map((code) => (
-						<DropdownMenuRadioItem key={code} value={code}>
-							{LOCALE_LABELS[code]}
-						</DropdownMenuRadioItem>
-					))}
-				</DropdownMenuRadioGroup>
-			</DropdownMenuSubContent>
-		</DropdownMenuSub>
 	);
 }
 
