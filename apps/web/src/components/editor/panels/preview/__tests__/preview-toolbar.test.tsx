@@ -2,6 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { MediaSource } from "@rimecut/api";
+import * as panorama from "@rimecut/plugin-panorama/runtime";
 import { AudioMeterPanel } from "@/components/editor/panels/timeline/audio-meter-panel";
 import {
 	computeDockedPanoramaSphereLayout,
@@ -19,7 +20,10 @@ import type {
 	VideoElement,
 } from "@/lib/timeline/types";
 import { mediaTimeFromSeconds, ZERO_MEDIA_TIME } from "@/lib/wasm";
-import { PanoramaCameraControlsProvider } from "../panorama-handles";
+import {
+	PanoramaCameraControlsProvider,
+	usePanoramaCameraControls,
+} from "../panorama-handles";
 import {
 	PanoramaSphereContext,
 	type PanoramaSphereState,
@@ -136,6 +140,7 @@ function mockEditorState() {
 		() => currentTime.mockRestore(),
 		() => isPlaying.mockRestore(),
 	);
+	return currentTime;
 }
 
 function createSphereState({
@@ -284,6 +289,63 @@ describe("Panorama sphere toolbar toggle placement and auto-hide", () => {
 		});
 		expect(openHtml).toContain('aria-pressed="true"');
 	});
+});
+
+test("a paused panorama gesture captures the exact playhead after a same-frame advance", async () => {
+	const clock = mockEditorState();
+	const clip: VideoElement = {
+		...timing,
+		startTime: mediaTimeFromSeconds({ seconds: 10 }),
+		id: "panorama",
+		name: "clip.mp4",
+		mediaId: "asset",
+		type: "video",
+		params: {},
+	};
+	const selection = spyOn(
+		editor.selection,
+		"getSelectedElements",
+	).mockReturnValue([{ trackId: mainTrack.id, elementId: clip.id }]);
+	const track = spyOn(editor.timeline, "getTrackById").mockReturnValue({
+		...mainTrack,
+		elements: [clip],
+	});
+	const assets = spyOn(editor.media, "getAssets").mockReturnValue([
+		createVideoAsset({ id: clip.mediaId }),
+	]);
+	const adapter = spyOn(panorama, "resolvePanoramaViewAdapter").mockReturnValue(
+		{
+			panDirection: 1,
+			preView: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+		},
+	);
+	const commit = spyOn(editor.timeline, "commitPanoramaView").mockResolvedValue(
+		{ status: "noop", reason: "no-change" },
+	);
+	restores.push(
+		() => selection.mockRestore(),
+		() => track.mockRestore(),
+		() => assets.mockRestore(),
+		() => adapter.mockRestore(),
+		() => commit.mockRestore(),
+	);
+
+	let resetPose: (() => void) | undefined;
+	function Probe() {
+		resetPose = usePanoramaCameraControls().resetPose;
+		return null;
+	}
+	clock.mockReturnValue(mediaTimeFromSeconds({ seconds: 12.81 }));
+	renderToStaticMarkup(
+		<PanoramaCameraControlsProvider enabled>
+			<Probe />
+		</PanoramaCameraControlsProvider>,
+	);
+	// Both times fall in frame 384 at 30 fps. No onUpdate or seek is emitted.
+	clock.mockReturnValue(mediaTimeFromSeconds({ seconds: 12.827 }));
+	resetPose?.();
+	await Promise.resolve();
+	expect(commit.mock.calls[0]?.[0].localTime).toBe(339240);
 });
 
 describe("Docked PanoramaSpherePanel beside AudioMeterPanel", () => {
