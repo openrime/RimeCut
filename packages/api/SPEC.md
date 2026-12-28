@@ -102,3 +102,6 @@ Run the Bun tests above and this package's `typecheck`. In-memory reference impl
 ## Atomic Provider Selection
 
 project.set-providers accepts a nonempty providers map of capability to ProviderSelection. Codec and GPU choices cross binding domains through this single command, with one revision and full candidate-set compatibility checking before any old resource drain. Host reference lifecycle order matches the Rust session; failed cleanup after commit remains committed and replayable. Selection controls await the authoritative result and preserve the executed identity with a diagnostic if a switch is rejected.
+## Scene Content Replacement Transaction
+
+`scene.replace-content` accepts a portable persisted scene reference for an already existing scene. The Rust executor requires the replacement ID to exist, preserves its current order, forbids changing main-scene identity, refreshes the payload hash, and atomically publishes the updated project scene set and derived timeline duration. It is distinct from `scene.insert`; an unknown scene is rejected and no partial content replacement is committed.

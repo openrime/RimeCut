@@ -51,3 +51,6 @@ depends-on: [package-api, package-gyro-contract, package-gyro-engine-wasm, packa
 - `src/__tests__/runtime-services.test.ts`, `method-catalog.test.ts` cover initialization and catalog wiring.
 - `src/__tests__/frame-cache.test.ts`, `runtime-basis.test.ts`, `source-pose-samples.test.ts` cover caches and pose semantics.
 - These are existing test entry points, not verification of all hosts, actual stabilization effectiveness or cross-platform GPU paths.
+## Mode-aware Agent Configuration
+
+The Agent skill and property tab share `gyroModeParamKeys`. Offline, online, and semi-online methods, fusion, smoothing, gravity assist, smoothness, horizon and synchronization settings resolve to the same mode-qualified storage paths. Reads report the effective mode and writes do not mutate settings owned by another mode. Asset lookup uses the timeline element mediaId through the public PluginToolHost, so provider-owned gyro capability is resolved from the same asset as the UI.

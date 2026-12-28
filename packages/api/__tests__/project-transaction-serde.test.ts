@@ -31,6 +31,10 @@ const operations: readonly ProjectTransactionOperation[] = [
 		updatedAt: timestamp,
 	},
 	{ op: "scene.insert", scene },
+	{
+		op: "scene.replace-content",
+		scene: { ...scene, payload: { ...scene.payload, name: "Updated" } },
+	},
 	{ op: "scene.rename", sceneId: "scene-a", name: "", updatedAt: timestamp },
 	{ op: "scene.remove", sceneIds: ["scene-a", "scene-b"] },
 	{ op: "scene.reorder", fromIndex: -2, toIndex: Number.MAX_SAFE_INTEGER },
