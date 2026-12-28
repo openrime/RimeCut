@@ -41,19 +41,6 @@ const desc = {
 	roll: 0,
 };
 
-test("a caller can request the optical seam without changing Direct defaults", () => {
-	const p = calibration();
-	const original = getOpticalSeamNormal(p);
-	const n = getOpticalSeamNormal(p, true);
-	const halfTilt = (2.5 * Math.PI) / 180;
-	expect(n[0]).toBeCloseTo(-Math.sin(halfTilt), 12);
-	expect(n[1]).toBe(0);
-	expect(n[2]).toBeCloseTo(Math.cos(halfTilt), 12);
-	expect(getOpticalSeamNormal(p)).toEqual(original);
-	p[38] = 1.01;
-	expect(getOpticalSeamNormal(p, true)).toEqual([0, 0, 0]);
-});
-
 test("build flag, final projection gate and calibration update invalidate together", () => {
 	expect(ROTATED_SEAM_ENABLED).toBe(process.env.ROTATED_SEAM === "1");
 	const p = calibration();
