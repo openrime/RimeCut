@@ -36,6 +36,7 @@ export class RendererManager {
 	readonly previewSurface = new WorkerPreviewSurfaceController();
 	private renderTree: RootNode | null = null;
 	private renderTreeInputs: readonly unknown[] | null = null;
+	private readonly previewTreeRevisions = new WeakMap<RootNode, string>();
 	private _isDegraded = false;
 	private _renderVersion = 0;
 	private _isExporting = false;
@@ -136,14 +137,20 @@ export class RendererManager {
 
 	/** Content identity for asynchronous snapshots; redraws alone do not change it. */
 	get contentRevision(): string {
+		return this.renderContentRevision(true);
+	}
+
+	private renderContentRevision(includePanoramaPreview: boolean): string {
 		const project = this.editor.project.getActive();
 		return JSON.stringify([
 			project.metadata.id,
 			this.editor.scenes.getVersion(),
-			this.editor.timeline.getVersion(),
+			this.editor.timeline.getVersion({ includePanoramaPreview }),
 			project.settings.canvasSize,
 			project.settings.background,
-			[...this.editor.timeline.getPanoramaPreviewOverrides()],
+			includePanoramaPreview
+				? [...this.editor.timeline.getPanoramaPreviewOverrides()]
+				: null,
 		]);
 	}
 
@@ -198,8 +205,28 @@ export class RendererManager {
 				[...overrides].map(([id, value]) => [id, { ...value }]),
 			),
 		});
+		this.previewTreeRevisions.set(
+			this.renderTree,
+			this.renderContentRevision(false),
+		);
 		this.renderTreeInputs = inputs;
 		return this.renderTree;
+	}
+
+	/**
+	 * Present the camera sample already prepared by this serial preview owner.
+	 * Camera rAFs must not starve async preparation; scene edits and media
+	 * replacement still retire the frame. Snapshot capture uses contentRevision.
+	 */
+	canPresentPreviewRenderTree(tree: RootNode): boolean {
+		const current = this.getPreviewRenderTree();
+		return (
+			current !== null &&
+			this.previewTreeRevisions.has(tree) &&
+			this.previewTreeRevisions.get(tree) ===
+				this.previewTreeRevisions.get(current) &&
+			tree.params.mediaAssets === current.params.mediaAssets
+		);
 	}
 
 	async saveSnapshot(): Promise<{ success: boolean; error?: string }> {

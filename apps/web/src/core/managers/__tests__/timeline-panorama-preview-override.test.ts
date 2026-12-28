@@ -16,6 +16,29 @@ const show = (timeline: TimelineManager, updates: PanoramaPreviewOverride) =>
 	timeline.setPanoramaPreviewOverride({ elementId, updates });
 
 describe("panorama preview override lifecycle", () => {
+	test("camera samples notify preview subscribers without retiring scene content", () => {
+		const timeline = createTimeline();
+		let notifications = 0;
+		timeline.subscribe(() => notifications++);
+		const sceneVersion = () =>
+			timeline.getVersion({ includePanoramaPreview: false });
+		for (const update of [
+			() => show(timeline, { pan: 45, tilt: 5, roll: 2, fov: 90 }),
+			() => timeline.clearPanoramaPosePreview({ elementId }),
+			() => timeline.clearPanoramaPreviewOverride({ elementId }),
+			() => show(timeline, { fov: 70, distortion: 0.5 }),
+			() => timeline.clearAllPanoramaPreviewOverrides(),
+		]) {
+			const previous = timeline.getVersion();
+			update();
+			expect(timeline.getVersion()).toBe(previous + 1);
+			expect(sceneVersion()).toBe(0);
+		}
+		expect(notifications).toBe(5);
+		timeline.forceNotify();
+		expect(sceneVersion()).toBe(1);
+	});
+
 	test("cancelling a pose gesture preserves a concurrent FOV preview", () => {
 		const timeline = createTimeline();
 		show(timeline, { pan: 0.4, tilt: -0.2, roll: 0.1 });

@@ -343,6 +343,7 @@ export class TimelineManager {
 		}
 	>();
 	private _version = 0;
+	private panoramaPreviewVersion = 0;
 	public readonly dragSource = new TimelineDragSource();
 
 	constructor(private editor: EditorCore) {}
@@ -3579,7 +3580,7 @@ export class TimelineManager {
 			return;
 		}
 		this.panoramaPreviewOverrides.set(elementId, { ...current, ...updates });
-		this.notify();
+		this.notify({ panoramaPreviewOnly: true });
 	}
 
 	clearPanoramaPreviewOverride({
@@ -3591,7 +3592,7 @@ export class TimelineManager {
 	}): void {
 		if (!axes || axes.length === 0) {
 			if (!this.panoramaPreviewOverrides.delete(elementId)) return;
-			this.notify();
+			this.notify({ panoramaPreviewOnly: true });
 			return;
 		}
 
@@ -3614,7 +3615,7 @@ export class TimelineManager {
 		} else {
 			this.panoramaPreviewOverrides.set(elementId, next);
 		}
-		this.notify();
+		this.notify({ panoramaPreviewOnly: true });
 	}
 
 	clearPanoramaPosePreview({ elementId }: { elementId: string }): void {
@@ -3629,7 +3630,7 @@ export class TimelineManager {
 	clearAllPanoramaPreviewOverrides(): void {
 		if (this.panoramaPreviewOverrides.size === 0) return;
 		this.panoramaPreviewOverrides.clear();
-		this.notify();
+		this.notify({ panoramaPreviewOnly: true });
 	}
 
 	/**
@@ -5099,8 +5100,11 @@ export class TimelineManager {
 		);
 	}
 
-	getVersion(): number {
-		return this._version;
+	/** Camera-only samples can advance while an earlier preview frame prepares. */
+	getVersion({ includePanoramaPreview = true } = {}): number {
+		return includePanoramaPreview
+			? this._version
+			: this._version - this.panoramaPreviewVersion;
 	}
 
 	subscribe(listener: () => void): () => void {
@@ -5112,8 +5116,9 @@ export class TimelineManager {
 		this.notify();
 	}
 
-	private notify(): void {
+	private notify({ panoramaPreviewOnly = false } = {}): void {
 		this._version++;
+		if (panoramaPreviewOnly) this.panoramaPreviewVersion++;
 		this.listeners.forEach((fn) => {
 			fn();
 		});
