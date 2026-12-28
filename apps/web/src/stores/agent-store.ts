@@ -459,7 +459,14 @@ export const useAgentStore = create<AgentState>()(
 				set({ messages, expertRole: history.expertRole });
 				// Seed the runtime session store when the durable agent DB has no
 				// history for this project (first open after the runtime migration).
-				void seedRuntimeSession(messages);
+				void seedRuntimeSession(messages).then(
+					() => set({ recoveryError: null }),
+					(error: unknown) =>
+						set({
+							recoveryError:
+								error instanceof Error ? error.message : String(error),
+						}),
+				);
 			},
 		}),
 		{
