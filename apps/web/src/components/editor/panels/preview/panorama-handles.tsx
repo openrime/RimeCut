@@ -149,14 +149,12 @@ function useCameraControls(enabled: boolean) {
 	// once and must always read the latest playback/element state.
 	const isPlayingRef = useRef(isPlaying);
 	isPlayingRef.current = isPlaying;
-	// The interceptor is registered once; refs keep its selected element and time current.
 	const selectedRefRef = useRef(selectedRef);
 	selectedRefRef.current = selectedRef;
 	const activeElementRef = useRef(activeElement);
 	activeElementRef.current = activeElement;
 	const activeTrackRef = useRef(activeTrack);
 	activeTrackRef.current = activeTrack;
-	const playheadTimeRef = useRef(editor.playback.getCurrentTime());
 
 	const requestHandoff = useCallback(() => {
 		handoffRequestedRef.current = true;
@@ -226,23 +224,13 @@ function useCameraControls(enabled: boolean) {
 	);
 
 	useEffect(() => {
-		const syncPlayhead = (time: MediaTime) => {
-			playheadTimeRef.current = time;
-		};
-		const unsubscribeUpdate = editor.playback.onUpdate(syncPlayhead);
-		const unsubscribeSeek = editor.playback.onSeek(syncPlayhead);
-		const unsubscribePlayback = editor.playback.subscribe(() => {
+		return editor.playback.subscribe(() => {
 			isPlayingRef.current = editor.playback.getIsPlaying();
 			if (dragRef.current && isPlayingRef.current)
 				dragRef.current.playbackPreview = true;
 			if (fovPreviewRef.current && isPlayingRef.current)
 				fovPreviewRef.current.playbackPreview = true;
 		});
-		return () => {
-			unsubscribeUpdate();
-			unsubscribeSeek();
-			unsubscribePlayback();
-		};
 	}, [editor]);
 
 	// Re-run when selection/scene/handoff changes; the effect reads their latest values through refs.
@@ -289,7 +277,7 @@ function useCameraControls(enabled: boolean) {
 		const startedAt = performance.now();
 		const step = (now: number) => {
 			const liveLocalTime = getElementLocalTime({
-				timelineTime: playheadTimeRef.current,
+				timelineTime: editor.playback.getCurrentTime(),
 				elementStartTime: element.startTime,
 				elementDuration: element.duration,
 			});
@@ -451,7 +439,7 @@ function useCameraControls(enabled: boolean) {
 						)
 				: undefined;
 			const playheadMoved =
-				Math.abs(Number(playheadTimeRef.current) - preview.capturedTime) >
+				Math.abs(editor.playback.getCurrentTime() - preview.capturedTime) >
 				PANORAMA_COMMIT_TIME_TOLERANCE;
 			if (
 				!selectedRefNow ||
@@ -533,7 +521,9 @@ function useCameraControls(enabled: boolean) {
 		const element = activeElementRef.current;
 		const track = activeTrackRef.current;
 		const canvasSize = editor.project.getActiveOrNull()?.settings.canvasSize;
-		const playhead = playheadTimeRef.current;
+		// Playback updates are frame-throttled. A pause can land later in the
+		// same frame, so capture the exact tick once at gesture start.
+		const playhead = editor.playback.getCurrentTime();
 		if (
 			!element ||
 			element.type !== "video" ||
@@ -569,7 +559,15 @@ function useCameraControls(enabled: boolean) {
 			animations: element.animations,
 			localTime,
 		});
-		return { ...view, element, adapter, localTime, canvasSize, transform };
+		return {
+			...view,
+			element,
+			adapter,
+			playhead,
+			localTime,
+			canvasSize,
+			transform,
+		};
 	}, [editor]);
 
 	const finishZoom = useCallback(
@@ -623,7 +621,7 @@ function useCameraControls(enabled: boolean) {
 			const { element, camera, localTime } = view;
 			claimSurface(surface, element.id);
 
-			const capturedTime = Number(playheadTimeRef.current);
+			const capturedTime = Number(view.playhead);
 			const pending = fovPreviewRef.current;
 			const sameGesture =
 				pending?.elementId === element.id &&
