@@ -15,15 +15,11 @@ const seamCache = new WeakMap<readonly number[], readonly number[]>();
 // Bound the value cache while retaining optical-axis results across those arrays.
 const seamByMatrices = new Map<string, readonly number[]>();
 const NO_ROTATED_SEAM = [0, 0, 0] as const;
-/**
- * A stitcher can opt in per call without changing the default for other passes.
- * Cache by final matrix values, including in-place online calibration updates.
- */
+/** Cache by final matrix values, including in-place online calibration updates. */
 export function getOpticalSeamNormal(
 	packed?: readonly number[],
-	optIn = false,
 ): readonly number[] {
-	if (!packed || (!optIn && !ROTATED_SEAM_ENABLED)) return NO_ROTATED_SEAM;
+	if (!ROTATED_SEAM_ENABLED || !packed) return NO_ROTATED_SEAM;
 	if (!seamNormal)
 		throw new Error(
 			"Optical seam geometry is not initialized; rebuild and initialize core WASM.",
