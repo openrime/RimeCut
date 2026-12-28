@@ -95,10 +95,20 @@ export function createModifyTemplateParamsTool(ctx: ToolContext): AgentTool {
 				};
 			}
 
+			if (typeof editor.templates.reapplyParameters !== "function")
+				return {
+					success: false,
+					message:
+						"Template parameter reapplication requires the active Session template command.",
+				};
+			await editor.templates.reapplyParameters(
+				scene.id,
+				Object.fromEntries(updatedKeys.map((key) => [key, mergedParams[key]])),
+			);
 			return {
-				success: false,
-				message:
-					"Template parameter reapplication is unavailable: Headless Session has no atomic template-parameter command yet.",
+				success: true,
+				message: `Updated template parameters: ${updatedKeys.join(", ")}`,
+				undoable: true,
 			};
 		},
 	};

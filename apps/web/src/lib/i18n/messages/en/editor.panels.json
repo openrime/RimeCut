@@ -893,6 +893,10 @@
 		}
 	},
 	"agent": {
+		"recovery": {
+			"error": "Agent history could not be opened: {message}",
+			"retry": "Retry recovery"
+		},
 		"empty_state": "Ask the AI assistant anything about your video project.",
 		"chat": {
 			"undo": "Undo",

@@ -893,6 +893,7 @@
 		}
 	},
 	"agent": {
+		"recovery": { "error": "???? Agent ?????{message}", "retry": "????" },
 		"empty_state": "关于你的视频项目，任何问题都可以问 AI 助手。",
 		"chat": {
 			"undo": "撤销",

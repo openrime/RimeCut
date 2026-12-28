@@ -1,7 +1,7 @@
 import type { AgentTool } from "rimeagent";
 import { EDIT_ANNOTATIONS } from "../annotations";
-import type { CreateTextElement } from "@/lib/timeline/types";
-import { ZERO_MEDIA_TIME } from "@/lib/wasm";
+import { buildTextElement } from "@/lib/timeline/element-utils";
+import { DEFAULTS } from "@/lib/timeline/defaults";
 import type { ToolContext } from "../tool-context";
 
 export function createAddTextTool(ctx: ToolContext): AgentTool {
@@ -35,40 +35,21 @@ export function createAddTextTool(ctx: ToolContext): AgentTool {
 				return { success: false, message: "duration must be positive" };
 
 			const content = args.content as string;
-			const textElement: CreateTextElement = {
-				type: "text",
-				name: content.slice(0, 30),
+			const textElement = buildTextElement({
 				startTime: startTimeTicks,
-				duration: durationTicks,
-				trimStart: ZERO_MEDIA_TIME,
-				trimEnd: ZERO_MEDIA_TIME,
-				params: {
-					content,
-					fontSize: (args.fontSize as number) ?? 15,
-					fontFamily: "Inter",
-					color: (args.color as string) ?? "#ffffff",
-					"background.enabled": false,
-					"background.color": "#000000",
-					"background.cornerRadius": 0,
-					"background.paddingX": 30,
-					"background.paddingY": 42,
-					"background.offsetX": 0,
-					"background.offsetY": 0,
-					textAlign: "center",
-					fontWeight: "normal",
-					fontStyle: "normal",
-					textDecoration: "none",
-					letterSpacing: 0,
-					lineHeight: 1.2,
-					"transform.scaleX": 1,
-					"transform.scaleY": 1,
-					"transform.positionX": 0.5,
-					"transform.positionY": 0.5,
-					"transform.rotate": 0,
-					opacity: 1,
-					blendMode: "normal",
+				raw: {
+					name: content.slice(0, 30),
+					duration: durationTicks,
+					params: {
+						...DEFAULTS.text.element.params,
+						content,
+						fontSize:
+							(args.fontSize as number) ??
+							DEFAULTS.text.element.params.fontSize,
+						color: (args.color as string) ?? DEFAULTS.text.element.params.color,
+					},
 				},
-			};
+			});
 			await ctx.editor().timeline.insertElement({
 				element: textElement,
 				placement: { mode: "auto", trackType: "text" },

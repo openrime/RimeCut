@@ -75,10 +75,33 @@ export function createReplaceTemplateMediaTool(ctx: ToolContext): AgentTool {
 					};
 				}
 
+				const asset = ctx
+					.editor()
+					.media.getAssets()
+					.find((entry) => entry.id === mediaAssetId);
+				if (!asset || asset.type !== slot.type)
+					return {
+						success: false,
+						message: "Replacement media is missing or has the wrong type.",
+					};
+				await ctx.editor().timeline.editElement({
+					trackId: resolved.track.id,
+					elementId: clip.id,
+					intent: {
+						action: "set-template-override",
+						targetElementId: slotId,
+						override: {
+							kind: "media",
+							mediaId: asset.id,
+							trimStart: 0 as VideoElement["trimStart"],
+						},
+					},
+				});
 				return {
-					success: false,
-					message:
-						"Template media-slot replacement is unavailable: the Headless Session does not expose a slot-override command yet.",
+					success: true,
+					message: "Template media slot replaced.",
+					undoable: true,
+					data: { elementId: clip.id, slotId, mediaAssetId },
 				};
 			}
 

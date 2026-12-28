@@ -64,6 +64,7 @@ interface AgentState {
 	/** Session epoch; incremented to abandon an unresumable interrupted run. */
 	sessionEpoch: number;
 	activeRunId: string | null;
+	recoveryError: string | null;
 
 	sendMessage: (content: string) => Promise<void>;
 	cancel: () => void;
@@ -171,6 +172,7 @@ export const useAgentStore = create<AgentState>()(
 			unfinishedRunId: null,
 			sessionEpoch: 0,
 			activeRunId: null,
+			recoveryError: null,
 
 			sendMessage: async (content: string) => {
 				const state = get();
@@ -273,6 +275,7 @@ export const useAgentStore = create<AgentState>()(
 				}
 				try {
 					const stores = await getAgentStores();
+					set({ recoveryError: null });
 					const snapshot = await stores.sessionStore.load(
 						currentSessionId(get().sessionEpoch),
 					);
@@ -289,8 +292,11 @@ export const useAgentStore = create<AgentState>()(
 					} else {
 						set({ unfinishedRunId: unfinished.runId });
 					}
-				} catch {
-					// Recovery is best-effort; a missing store is not an error surface.
+				} catch (error) {
+					set({
+						recoveryError:
+							error instanceof Error ? error.message : String(error),
+					});
 				}
 			},
 
@@ -476,22 +482,18 @@ export const useAgentStore = create<AgentState>()(
  */
 async function seedRuntimeSession(messages: AgentMessage[]): Promise<void> {
 	if (messages.length === 0) return;
-	try {
-		const stores = await getAgentStores();
-		const existing = await stores.sessionStore.load(
-			currentSessionId(useAgentStore.getState().sessionEpoch),
-		);
-		if (existing && existing.entries.length > 0) return;
-		await createProjectAgentRuntime(
-			currentSessionId(useAgentStore.getState().sessionEpoch),
-			{
-				expertRole: useAgentStore.getState().expertRole,
-				initialMessages: messages,
-			},
-		);
-	} catch {
-		// Seeding is best-effort; a fresh session starts empty on failure.
-	}
+	const stores = await getAgentStores();
+	const existing = await stores.sessionStore.load(
+		currentSessionId(useAgentStore.getState().sessionEpoch),
+	);
+	if (existing && existing.entries.length > 0) return;
+	await createProjectAgentRuntime(
+		currentSessionId(useAgentStore.getState().sessionEpoch),
+		{
+			expertRole: useAgentStore.getState().expertRole,
+			initialMessages: messages,
+		},
+	);
 }
 
 function errorMessage(message: string): AgentMessage {

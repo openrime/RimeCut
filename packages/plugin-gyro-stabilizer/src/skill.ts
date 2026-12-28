@@ -1,3 +1,4 @@
+﻿import { gyroModeParamKeys } from "./mode-param-keys";
 import type {
 	PluginAgentSkill,
 	PluginToolFactory,
@@ -9,13 +10,13 @@ import {
 	transitionGyroMethodSelection,
 } from "./method-catalog";
 
-// ── Helpers ─────────────────────────────────────────────────────────────
+// 鈹€鈹€ Helpers 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
 function clamp(v: number, min: number, max: number): number {
 	return Math.max(min, Math.min(max, v));
 }
 
-// ── Tool Factories ──────────────────────────────────────────────────────
+// 鈹€鈹€ Tool Factories 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
 const setStabilization: PluginToolFactory = {
 	name: "set_stabilization",
@@ -30,7 +31,7 @@ const setStabilization: PluginToolFactory = {
 	description:
 		"Enable/disable gyro stabilization and configure the methods advertised by the active provider. " +
 		"The Public provider exposes Gyro Only fusion and Plain, Default, and Adaptive Pano smoothing. " +
-		"All fields optional except elementId — only provided fields are updated.",
+		"All fields optional except elementId 鈥?only provided fields are updated.",
 	parameters: {
 		type: "object",
 		properties: {
@@ -54,7 +55,7 @@ const setStabilization: PluginToolFactory = {
 			},
 			smoothness: {
 				type: "number",
-				description: "Overall smoothness (0.001–1.0)",
+				description: "Overall smoothness (0.001鈥?.0)",
 			},
 			perAxis: {
 				type: "boolean",
@@ -62,37 +63,40 @@ const setStabilization: PluginToolFactory = {
 			},
 			smoothnessPitch: {
 				type: "number",
-				description: "Pitch smoothness (0.001–1.0)",
+				description: "Pitch smoothness (0.001鈥?.0)",
 			},
 			smoothnessYaw: {
 				type: "number",
-				description: "Yaw smoothness (0.001–1.0)",
+				description: "Yaw smoothness (0.001鈥?.0)",
 			},
 			smoothnessRoll: {
 				type: "number",
-				description: "Roll smoothness (0.001–1.0)",
+				description: "Roll smoothness (0.001鈥?.0)",
 			},
 			horizonLock: {
 				type: "number",
-				description: "Horizon lock amount 0–100%",
+				description: "Horizon lock amount 0鈥?00%",
 			},
 			horizonRoll: {
 				type: "number",
-				description: "Horizon roll offset (-180–180°)",
+				description: "Horizon roll offset (-180鈥?80掳)",
 			},
 			fixedRoll: {
 				type: "number",
-				description: "Fixed roll angle (-180–180°)",
+				description: "Fixed roll angle (-180鈥?80掳)",
 			},
 			fixedPitch: {
 				type: "number",
-				description: "Fixed pitch angle (-90–90°)",
+				description: "Fixed pitch angle (-90鈥?0掳)",
 			},
-			fixedYaw: { type: "number", description: "Fixed yaw angle (-180–180°)" },
-			fov: { type: "number", description: "Output FOV scale (0.1–1.0)" },
+			fixedYaw: {
+				type: "number",
+				description: "Fixed yaw angle (-180鈥?80掳)",
+			},
+			fov: { type: "number", description: "Output FOV scale (0.1鈥?.0)" },
 			lensCorrectionAmount: {
 				type: "number",
-				description: "Lens correction (0–1.0)",
+				description: "Lens correction (0鈥?.0)",
 			},
 			rollingShutterEnabled: {
 				type: "boolean",
@@ -101,7 +105,7 @@ const setStabilization: PluginToolFactory = {
 			},
 			frameReadoutTime: {
 				type: "number",
-				description: "Frame sensor readout duration in milliseconds (0–100)",
+				description: "Frame sensor readout duration in milliseconds (0鈥?00)",
 			},
 			frameReadoutDirection: {
 				type: "string",
@@ -117,7 +121,7 @@ const setStabilization: PluginToolFactory = {
 			syncOffset: {
 				type: "number",
 				description:
-					"Residual correction in ms after restoring the source IMU time origin (-5000–5000)",
+					"Residual correction in ms after restoring the source IMU time origin (-5000鈥?000)",
 			},
 			dumpDebug: {
 				type: "boolean",
@@ -148,11 +152,9 @@ const setStabilization: PluginToolFactory = {
 		const catalog = getActiveGyroMethodCatalog(asset);
 		const params = resolved.element.params;
 		const mode = params["gyro.mode"] ?? catalog.defaults.mode;
-		const online = mode === "online" || mode === "semi-online";
-		const fusionKey = online ? "gyro.onlineFusionMethod" : "gyro.fusionMethod";
-		const smoothingKey = online
-			? "gyro.onlineSmoothingMethod"
-			: "gyro.smoothingMethod";
+		const modeKeys = gyroModeParamKeys(mode);
+		const fusionKey = modeKeys.fusion;
+		const smoothingKey = modeKeys.smoothing;
 		const paramUpdates: Record<string, unknown> = {};
 		const changes: string[] = [];
 
@@ -218,7 +220,7 @@ const setStabilization: PluginToolFactory = {
 			changes.push(`fusion=${next.fusion}`, `method=${next.smoothing}`);
 		}
 		if (args.gravityAssist !== undefined) {
-			paramUpdates["gyro.gravityAssist"] = args.gravityAssist;
+			paramUpdates[modeKeys.gravity] = args.gravityAssist;
 			changes.push(`gravityAssist=${args.gravityAssist}`);
 		}
 		if (args.perAxis !== undefined) {
@@ -238,15 +240,22 @@ const setStabilization: PluginToolFactory = {
 			changes.push(`readoutDirection=${args.frameReadoutDirection}`);
 		}
 
-		numField("smoothness", "gyro.smoothness", "smoothness", 0.001, 1.0);
+		numField("smoothness", modeKeys.smoothness, "smoothness", 0.001, 1.0);
 		numField("smoothnessPitch", "gyro.smoothnessPitch", "pitch", 0.001, 1.0);
 		numField("smoothnessYaw", "gyro.smoothnessYaw", "yaw", 0.001, 1.0);
 		numField("smoothnessRoll", "gyro.smoothnessRoll", "roll", 0.001, 1.0);
-		numField("horizonLock", "gyro.horizonLock", "horizonLock", 0, 100, "%");
-		numField("horizonRoll", "gyro.horizonRoll", "horizonRoll", -180, 180, "°");
-		numField("fixedRoll", "gyro.fixedRoll", "fixedRoll", -180, 180, "°");
-		numField("fixedPitch", "gyro.fixedPitch", "fixedPitch", -90, 90, "°");
-		numField("fixedYaw", "gyro.fixedYaw", "fixedYaw", -180, 180, "°");
+		numField("horizonLock", modeKeys.horizonLock, "horizonLock", 0, 100, "%");
+		numField(
+			"horizonRoll",
+			modeKeys.horizonRoll,
+			"horizonRoll",
+			-180,
+			180,
+			"掳",
+		);
+		numField("fixedRoll", "gyro.fixedRoll", "fixedRoll", -180, 180, "掳");
+		numField("fixedPitch", "gyro.fixedPitch", "fixedPitch", -90, 90, "掳");
+		numField("fixedYaw", "gyro.fixedYaw", "fixedYaw", -180, 180, "掳");
 		numField("fov", "gyro.fov", "FOV", 0.1, 1.0);
 		numField(
 			"lensCorrectionAmount",
@@ -263,7 +272,14 @@ const setStabilization: PluginToolFactory = {
 			100,
 			"ms",
 		);
-		numField("syncOffset", "gyro.syncOffset", "syncOffset", -5000, 5000, "ms");
+		numField(
+			"syncOffset",
+			modeKeys.syncOffset,
+			"syncOffset",
+			-5000,
+			5000,
+			"ms",
+		);
 
 		if (changes.length === 0) {
 			return { success: false, message: "No parameters provided to update." };
@@ -337,13 +353,12 @@ const getStabilizationStatus: PluginToolFactory = {
 		const enabled = p["gyro.enabled"] === true;
 		const catalog = getActiveGyroMethodCatalog(asset);
 		const mode = p["gyro.mode"] ?? catalog.defaults.mode;
-		const online = mode === "online" || mode === "semi-online";
+		const modeKeys = gyroModeParamKeys(mode);
 		const selection = resolveAvailableGyroSelection(
 			{
 				mode,
-				fusion: p[online ? "gyro.onlineFusionMethod" : "gyro.fusionMethod"],
-				smoothing:
-					p[online ? "gyro.onlineSmoothingMethod" : "gyro.smoothingMethod"],
+				fusion: p[modeKeys.fusion],
+				smoothing: p[modeKeys.smoothing],
 				panoramic: !!asset.panoramic,
 			},
 			asset,
@@ -353,17 +368,18 @@ const getStabilizationStatus: PluginToolFactory = {
 
 		const data: Record<string, unknown> = {
 			hasGyro: true,
+			mode,
 			enabled,
 			fusionMethod,
-			gravityAssist: (p["gyro.gravityAssist"] as boolean) ?? true,
+			gravityAssist: (p[modeKeys.gravity] as boolean) ?? true,
 			smoothingMethod: method,
-			smoothness: (p["gyro.smoothness"] as number) ?? 1.0,
+			smoothness: (p[modeKeys.smoothness] as number) ?? 1.0,
 			perAxis: p["gyro.perAxis"] === true,
 			smoothnessPitch: (p["gyro.smoothnessPitch"] as number) ?? 0.5,
 			smoothnessYaw: (p["gyro.smoothnessYaw"] as number) ?? 0.5,
 			smoothnessRoll: (p["gyro.smoothnessRoll"] as number) ?? 0.5,
-			horizonLock: (p["gyro.horizonLock"] as number) ?? 100,
-			horizonRoll: (p["gyro.horizonRoll"] as number) ?? 0,
+			horizonLock: (p[modeKeys.horizonLock] as number) ?? 100,
+			horizonRoll: (p[modeKeys.horizonRoll] as number) ?? 0,
 			fixedRoll: (p["gyro.fixedRoll"] as number) ?? 0,
 			fixedPitch: (p["gyro.fixedPitch"] as number) ?? 0,
 			fixedYaw: (p["gyro.fixedYaw"] as number) ?? 0,
@@ -374,7 +390,7 @@ const getStabilizationStatus: PluginToolFactory = {
 			frameReadoutTime: (p["gyro.frameReadoutTime"] as number) ?? 0,
 			frameReadoutDirection:
 				(p["gyro.frameReadoutDirection"] as string) ?? "auto",
-			syncOffset: (p["gyro.syncOffset"] as number) ?? 0,
+			syncOffset: (p[modeKeys.syncOffset] as number) ?? 0,
 			dumpDebug: p["gyro.dumpDebug"] === true,
 		};
 
@@ -389,13 +405,13 @@ const getStabilizationStatus: PluginToolFactory = {
 	},
 };
 
-// ── Skill Definition ────────────────────────────────────────────────────
+// 鈹€鈹€ Skill Definition 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
 const gyroStabilizerSkillBase: PluginAgentSkill = {
 	id: "gyro-stabilizer",
 	name: "Gyro Stabilizer",
 	description:
-		"Gyro-based video stabilization — smoothing, lens correction, and rolling shutter",
+		"Gyro-based video stabilization 鈥?smoothing, lens correction, and rolling shutter",
 	toolRefs: ["set_stabilization", "get_stabilization_status"],
 	toolFactories: [setStabilization, getStabilizationStatus],
 	promptLayers: [

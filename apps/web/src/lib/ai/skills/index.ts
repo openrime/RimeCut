@@ -104,7 +104,7 @@ function createPluginToolHost(): PluginToolHost {
 			const resolved = this.resolveElement(elementId);
 			if (!resolved) return null;
 			const el = resolved.element as Record<string, unknown>;
-			const mediaAssetId = el.mediaAssetId as string | undefined;
+			const mediaAssetId = el.mediaId as string | undefined;
 			if (!mediaAssetId) return null;
 			const assets = editor.media?.getAssets?.() ?? [];
 			return (

@@ -9,6 +9,12 @@ references: [rimecut-architecture]
 
 # RimeCut Product Goals and Scope
 
+## Agent Panel Integration
+
+RimeAgent panel actions use the public manager and Headless command boundaries across media, timeline properties, templates, tracking, captions, project settings/files, export, playback and preview controls. Tool schemas reject unknown fields, ambiguous IDs, invalid ranges and unsupported provider methods before mutation. Static element parameters are validated against the shared registry; audio volume is authored in the same dB units used by playback and keyframes; template parameter reapplication preserves scene identity through an atomic `scene.replace-content` transaction. Export and transcription are project-scoped host tasks with progress, cancellation and explicit terminal state, while subtitle insertion and export delivery remain separate user-visible commits. Optional provider skills register through `ai.skills`, consume capability-owned labels/methods, and release resources through normal plugin lifecycle. Agent recovery surfaces IndexedDB/migration failures and blocks new side effects until the user retries successfully. These tools do not duplicate the rimeagent session loop, upload media implicitly, or expose credentials.
+
+
+
 ## Product Goals
 
 During playback, releasing a panorama drag or finishing a camera zoom retains the existing one-second hold and one-second smooth return to the live timeline camera. Main-thread preview may present an immutable camera sample prepared before the next transient pan/tilt/roll/FOV/distortion update, so asynchronous decode or GPU preparation cannot discard every intermediate return frame. Scene edits, media replacement, project/settings changes, surface/session retirement and seeks still invalidate obsolete work. Camera overrides continue notifying subscribers and changing full preview content identity; exact snapshots reject camera changes during capture, and these temporary interactions do not author timeline edits or export state.

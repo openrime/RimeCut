@@ -893,6 +893,10 @@
 		}
 	},
 	"agent": {
+		"recovery": {
+			"error": "Agentgeschiedenis kon niet worden geopend: {message}",
+			"retry": "Herstel opnieuw proberen"
+		},
 		"empty_state": "Stel de AI-assistent alles over je videoproject.",
 		"chat": {
 			"undo": "Ongedaan maken",

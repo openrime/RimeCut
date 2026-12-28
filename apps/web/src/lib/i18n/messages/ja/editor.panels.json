@@ -893,6 +893,7 @@
 		}
 	},
 	"agent": {
+		"recovery": { "error": "Agent ?????????{message}", "retry": "??????" },
 		"empty_state": "動画プロジェクトについて、AI アシスタントに何でも質問できます。",
 		"chat": {
 			"undo": "元に戻す",

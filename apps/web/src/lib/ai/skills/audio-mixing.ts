@@ -18,7 +18,7 @@ export const audioMixingSkill: AgentSkill = {
 			priority: 35,
 			content: `## Audio Mixing Skill
 - Audio elements can ONLY go on Audio tracks
-- Volume range: 0-1. Recommended: Voice 0.8-1.0, BGM under voice 0.15-0.3, BGM alone 0.5-0.7, SFX 0.4-0.6
+- Volume uses decibels (-60 to +20 dB), including keyframes. 0 dB is unity, not silence. Start voice near 0 dB and BGM under voice around -16 to -10 dB; adjust to the source. Use params.muted for silence.
 - Use keyframes for fade in/out — no built-in fade parameter
 - Music fade-in: 1-2s, fade-out: 2-3s
 - Always lower BGM when voice is present

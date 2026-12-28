@@ -104,8 +104,6 @@ export function createAddMaskTool(ctx: ToolContext): AgentTool {
 			}
 
 			const editor = ctx.editor();
-			if (!("masks" in element))
-				return { success: false, message: "Target element cannot own masks." };
 			const maskableElement = element as MaskableElement;
 			const masks: Mask[] = [...(maskableElement.masks ?? []), mask];
 			try {

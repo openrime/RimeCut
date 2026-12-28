@@ -1,5 +1,6 @@
 import type { AgentTool } from "rimeagent";
 import { EDIT_ANNOTATIONS } from "../annotations";
+import { VOLUME_DB_MIN, VOLUME_DB_MAX } from "@/lib/timeline/audio-constants";
 import type { TimelineElement } from "@/lib/timeline/types";
 import type { ToolContext } from "../tool-context";
 
@@ -8,7 +9,7 @@ export function createSetElementVolumeTool(ctx: ToolContext): AgentTool {
 		name: "set_element_volume",
 		annotations: EDIT_ANNOTATIONS,
 		description:
-			"Set the volume of an audio or video element (0.0 to 1.0). Supports fuzzy ID.",
+			"Set audio/video volume in decibels (-60 to +20 dB; 0 dB is unity). Use update_element params.muted for silence.",
 		parameters: {
 			type: "object",
 			properties: {
@@ -16,7 +17,10 @@ export function createSetElementVolumeTool(ctx: ToolContext): AgentTool {
 					type: "string",
 					description: "Element ID (full, 8-char prefix, or name)",
 				},
-				volume: { type: "number", description: "Volume from 0.0 to 1.0" },
+				volume: {
+					type: "number",
+					description: "Volume in dB (-60 to +20; 0 is unity)",
+				},
 			},
 			required: ["elementId", "volume"],
 		},
@@ -28,7 +32,25 @@ export function createSetElementVolumeTool(ctx: ToolContext): AgentTool {
 					message: `Element "${args.elementId}" not found. Use get_timeline to see available elements.`,
 				};
 
-			const clamped = Math.max(0, Math.min(1, args.volume as number));
+			if (
+				resolved.element.type !== "audio" &&
+				resolved.element.type !== "video"
+			)
+				return {
+					success: false,
+					message: "Volume requires an audio/video element.",
+				};
+			if (
+				typeof args.volume !== "number" ||
+				!Number.isFinite(args.volume) ||
+				args.volume < VOLUME_DB_MIN ||
+				args.volume > VOLUME_DB_MAX
+			)
+				return {
+					success: false,
+					message: "Volume must be finite dB between -60 and +20.",
+				};
+			const clamped = args.volume;
 			await ctx.editor().timeline.updateElements({
 				updates: [
 					{
@@ -42,7 +64,7 @@ export function createSetElementVolumeTool(ctx: ToolContext): AgentTool {
 			});
 			return {
 				success: true,
-				message: `Set volume of "${resolved.element.name}" to ${clamped}`,
+				message: `Set volume of "${resolved.element.name}" to ${clamped} dB`,
 				undoable: true,
 			};
 		},

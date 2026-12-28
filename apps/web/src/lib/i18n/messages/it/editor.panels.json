@@ -893,6 +893,10 @@
 		}
 	},
 	"agent": {
+		"recovery": {
+			"error": "Impossibile aprire la cronologia dell?agente: {message}",
+			"retry": "Riprova il recupero"
+		},
 		"empty_state": "Chiedi all’assistente IA qualsiasi cosa sul tuo progetto video.",
 		"chat": {
 			"undo": "Annulla",

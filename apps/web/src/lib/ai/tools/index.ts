@@ -1,3 +1,7 @@
+import { createPanelEditTools } from "./panel-edit-tools";
+import { createPanelAssetTools } from "./panel-asset-tools";
+import { createPanelProjectTools } from "./panel-project-tools";
+import { createTrackingTools } from "./tracking-tools";
 import { EditorCore } from "@/core";
 import { ToolRegistry } from "rimeagent";
 import { createToolContext } from "./tool-context";
@@ -66,6 +70,10 @@ export function registerAllTools(): void {
 	const ctx = createToolContext(() => EditorCore.getInstance());
 
 	const tools = [
+		...createPanelEditTools(ctx),
+		...createPanelAssetTools(ctx),
+		...createPanelProjectTools(ctx),
+		...createTrackingTools(ctx),
 		createGetTimelineTool(ctx),
 		createSeekTool(ctx),
 		createAddTextTool(ctx),

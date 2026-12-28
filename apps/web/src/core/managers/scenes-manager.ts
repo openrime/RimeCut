@@ -201,6 +201,24 @@ export class ScenesManager {
 		return canonical;
 	}
 
+	/** Replace content atomically while retaining scene identity and order. */
+	async replaceSceneContent({ scene }: { scene: TScene }): Promise<void> {
+		await this.commitProjectOperations([
+			{
+				op: "scene.replace-content",
+				scene: {
+					sceneId: scene.id,
+					ownerFeatureId: "rimecut.timeline",
+					payloadSchemaVersion: 1,
+					payloadHash: "0".repeat(64),
+					payload: JSON.parse(
+						JSON.stringify(scene),
+					) as ProjectSceneRef["payload"],
+				},
+			},
+		]);
+	}
+
 	async replaceScene({
 		scene,
 		replacedSceneId,

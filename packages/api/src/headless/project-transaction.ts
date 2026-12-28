@@ -45,6 +45,7 @@ export type ProjectTransactionOperation =
 			readonly updatedAt: string;
 	  }
 	| { readonly op: "scene.insert"; readonly scene: ProjectSceneRef }
+	| { readonly op: "scene.replace-content"; readonly scene: ProjectSceneRef }
 	| {
 			readonly op: "scene.rename";
 			readonly sceneId: string;
@@ -150,6 +151,7 @@ const OPERATION_FIELDS: Readonly<Record<string, readonly string[]>> = {
 		"updatedAt",
 	],
 	"scene.insert": ["op", "scene"],
+	"scene.replace-content": ["op", "scene"],
 	"scene.rename": ["op", "sceneId", "name", "updatedAt"],
 	"scene.remove": ["op", "sceneIds"],
 	"scene.reorder": ["op", "fromIndex", "toIndex"],
@@ -398,6 +400,7 @@ function validOperation(value: unknown, allowV2 = true): boolean {
 				utcTimestamp(value.createdAt) &&
 				utcTimestamp(value.updatedAt)
 			);
+		case "scene.replace-content":
 		case "scene.insert":
 			return insertedScene(value.scene);
 		case "scene.rename":

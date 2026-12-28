@@ -893,6 +893,10 @@
 		}
 	},
 	"agent": {
+		"recovery": {
+			"error": "Impossible d?ouvrir l?historique de l?agent : {message}",
+			"retry": "R?essayer la r?cup?ration"
+		},
 		"empty_state": "Posez n’importe quelle question sur votre projet vidéo à l’assistant IA.",
 		"chat": {
 			"undo": "Annuler",

@@ -1,4 +1,5 @@
-"use client";
+import { gyroModeParamKeys } from "./mode-param-keys";
+("use client");
 
 import { useEffect, useRef, useState } from "react";
 import type { DualLensCalibration } from "@rimecut/media-telemetry";
@@ -448,27 +449,14 @@ function StabilizerTabContent({
 		? storedMode
 		: defaultMode;
 	const causal = requestedMode === "online" || requestedMode === "semi-online";
-	const fusionParamKey = causal
-		? "gyro.onlineFusionMethod"
-		: "gyro.fusionMethod";
-	const smoothingParamKey = causal
-		? "gyro.onlineSmoothingMethod"
-		: "gyro.smoothingMethod";
-	const gravityParamKey = causal
-		? "gyro.onlineGravityAssist"
-		: "gyro.gravityAssist";
-	const smoothnessParamKey = causal
-		? "gyro.onlineSmoothness"
-		: "gyro.smoothness";
-	const horizonLockParamKey = causal
-		? "gyro.onlineHorizonLock"
-		: "gyro.horizonLock";
-	const horizonRollParamKey = causal
-		? "gyro.onlineHorizonRoll"
-		: "gyro.horizonRoll";
-	const syncOffsetParamKey = causal
-		? "gyro.onlineSyncOffset"
-		: "gyro.syncOffset";
+	const modeKeys = gyroModeParamKeys(requestedMode);
+	const fusionParamKey = modeKeys.fusion;
+	const smoothingParamKey = modeKeys.smoothing;
+	const gravityParamKey = modeKeys.gravity;
+	const smoothnessParamKey = modeKeys.smoothness;
+	const horizonLockParamKey = modeKeys.horizonLock;
+	const horizonRollParamKey = modeKeys.horizonRoll;
+	const syncOffsetParamKey = modeKeys.syncOffset;
 	const selection = resolveGyroMethodSelection(catalog, {
 		mode: requestedMode,
 		fusion: element.params[fusionParamKey],
