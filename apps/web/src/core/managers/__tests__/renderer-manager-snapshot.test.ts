@@ -9,6 +9,7 @@ import {
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
 import { ticks } from "@/test-utils/factories";
 import { RendererManager } from "../renderer-manager";
+import { interpolatePanoramaHandoff } from "@/components/editor/panels/preview/panorama-drag";
 
 const project: TProject = {
 	metadata: {
@@ -91,6 +92,99 @@ test("project identity and settings invalidate shared preview inputs independent
 	}
 });
 
+test("slow preview preparation presents intermediate panorama handoff frames", async () => {
+	const { manager, core } = setup();
+	restore.push(() => core.timeline.clearAllPanoramaPreviewOverrides());
+	const presented: number[] = [];
+	for (const progress of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+		const pan = interpolatePanoramaHandoff({
+			initial: 90,
+			liveTarget: 0,
+			progress,
+		});
+		core.timeline.setPanoramaPreviewOverride({
+			elementId: "clip",
+			updates: { pan, fov: 100 - progress * 40 },
+		});
+		const tree = manager.getPreviewRenderTree();
+		if (!tree) throw new Error("Expected preview inputs");
+		const contentRevision = manager.contentRevision;
+		const preparation = Promise.withResolvers<void>();
+		const render = (async () => {
+			await preparation.promise;
+			if (manager.canPresentPreviewRenderTree(tree)) presented.push(pan);
+		})();
+		// The next camera rAF runs while native decode/GPU preparation is pending.
+		core.timeline.setPanoramaPreviewOverride({
+			elementId: "clip",
+			updates: { pan: pan - 1 },
+		});
+		expect(manager.contentRevision).not.toBe(contentRevision);
+		expect(tree.params.panoramaPreviewOverrides?.get("clip")?.pan).toBe(pan);
+		preparation.resolve();
+		await render;
+	}
+	expect(presented).toHaveLength(5);
+	for (let index = 1; index < presented.length; index++)
+		expect(presented[index]).toBeLessThan(presented[index - 1]);
+});
+
+test("preview permits camera handoff completion but retires edited scene inputs", () => {
+	const { manager, core } = setup();
+	restore.push(() => core.timeline.clearAllPanoramaPreviewOverrides());
+	core.timeline.setPanoramaPreviewOverride({
+		elementId: "clip",
+		updates: { pan: 10, tilt: 5, roll: 2, fov: 80, distortion: 0.5 },
+	});
+	const tree = manager.getPreviewRenderTree();
+	if (!tree) throw new Error("Expected preview inputs");
+	core.timeline.clearAllPanoramaPreviewOverrides();
+	expect(manager.canPresentPreviewRenderTree(tree)).toBe(true);
+	core.timeline.forceNotify();
+	expect(manager.canPresentPreviewRenderTree(tree)).toBe(false);
+});
+
+test.each([
+	"media",
+	"project",
+	"settings",
+	"scene",
+	"closed",
+])("preview retires %s replacement during camera handoff", (kind) => {
+	const { manager, core } = setup();
+	const tree = manager.getPreviewRenderTree();
+	if (!tree) throw new Error("Expected preview inputs");
+	expect(manager.canPresentPreviewRenderTree(tree)).toBe(true);
+	if (kind === "media") {
+		const assets = spyOn(core.media, "getAssets").mockReturnValue([]);
+		restore.push(() => assets.mockRestore());
+	} else if (kind === "scene") {
+		const version = spyOn(core.scenes, "getVersion").mockReturnValue(1);
+		restore.push(() => version.mockRestore());
+	} else {
+		const active = spyOn(core.project, "getActiveOrNull").mockReturnValue(
+			kind === "closed"
+				? null
+				: kind === "project"
+					? { ...project, metadata: { ...project.metadata, id: "next" } }
+					: {
+							...project,
+							settings: {
+								...project.settings,
+								canvasSize: { width: 32, height: 16 },
+							},
+						},
+		);
+		restore.push(() => active.mockRestore());
+		const next = core.project.getActiveOrNull();
+		if (next) {
+			const required = spyOn(core.project, "getActive").mockReturnValue(next);
+			restore.push(() => required.mockRestore());
+		}
+	}
+	expect(manager.canPresentPreviewRenderTree(tree)).toBe(false);
+});
+
 function setup() {
 	const core = EditorCore.getInstance();
 	const spies = [
@@ -112,7 +206,6 @@ function setup() {
 		}),
 		spyOn(core.playback, "getCurrentTime").mockReturnValue(ticks(0)),
 		spyOn(core.scenes, "getVersion").mockReturnValue(0),
-		spyOn(core.timeline, "getVersion").mockReturnValue(0),
 	];
 	restore.push(...spies.map((spy) => () => spy.mockRestore()));
 	const manager = new RendererManager(core);
@@ -242,6 +335,31 @@ test("snapshot rejects media replacement during prepare even without a timeline 
 	const result = await manager.capturePreviewFrame();
 	expect(result.success).toBe(false);
 	expect(rendered).toBe(false);
+	expect(isEditorOperationLocked()).toBe(false);
+});
+
+test("snapshot still rejects panorama camera changes during preparation", async () => {
+	const { manager, core } = setup();
+	restore.push(() => core.timeline.clearAllPanoramaPreviewOverrides());
+	const prepare = spyOn(
+		preparation,
+		"preparePixelMaskAssets",
+	).mockImplementation(async () => {
+		core.timeline.setPanoramaPreviewOverride({
+			elementId: "clip",
+			updates: { pan: 30 },
+		});
+	});
+	const render = spyOn(
+		CanvasRenderer.prototype,
+		"renderToCanvasAsync",
+	).mockResolvedValue();
+	restore.push(
+		() => prepare.mockRestore(),
+		() => render.mockRestore(),
+	);
+	expect((await manager.capturePreviewFrame()).success).toBe(false);
+	expect(render).not.toHaveBeenCalled();
 	expect(isEditorOperationLocked()).toBe(false);
 });
 

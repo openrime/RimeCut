@@ -1026,12 +1026,11 @@ function PreviewCanvas({
 			if (
 				generation !== renderGate.generation ||
 				editor.getHeadlessSession() !== headlessSession ||
-				editor.renderer.contentRevision !== contentRevision ||
-				editor.renderer.getPreviewRenderTree() !== renderTree ||
+				!editor.renderer.canPresentPreviewRenderTree(renderTree) ||
 				editor.renderer.isDegraded !== degraded
 			) {
-				// An async prepare that lands on a stale track version is dropped
-				// before any presentation, so its own feedback says so.
+				// Retire changed scene inputs, while allowing an already prepared
+				// panorama sample to present as the camera handoff keeps advancing.
 				presentPreparedFrame(prepared, false);
 				editor.renderer.invalidate();
 				return;
