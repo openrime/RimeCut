@@ -1976,14 +1976,41 @@ impl NativeResourceMaterializer {
         }
     }
 
-    pub(super) async fn close_open_media(&self) {
-        let entries: Vec<(String, String)> = self
-            .opened_media
-            .lock()
-            .drain()
-            .map(|(key, entry)| (key, entry.native_id))
-            .collect();
-        self.close_media_entries(entries).await;
+    pub(super) async fn try_close_open_media(&self) -> Result<(), EngineError> {
+        let entries: Vec<(String, OpenedNativeMedia)> = self.opened_media.lock().drain().collect();
+        let mut texture_ids = Vec::new();
+        {
+            let mut decoded = self.decoded_textures.lock();
+            for (occurrence_key, _) in &entries {
+                if let Some(ids) = decoded.remove(occurrence_key) {
+                    texture_ids.extend(ids);
+                }
+            }
+        }
+        if !texture_ids.is_empty() {
+            self.render_state
+                .release_textures(texture_ids.iter().map(String::as_str));
+        }
+        let mut first_error: Option<EngineError> = None;
+        for (occurrence_key, opened) in entries {
+            let native_id = opened.native_id.clone();
+            if let Err(error) = self
+                .codec
+                .invoke("media_close", json!({ "mediaId": native_id }))
+                .await
+            {
+                self.opened_media
+                    .lock()
+                    .entry(occurrence_key)
+                    .or_insert(opened);
+                let err = EngineError::new(
+                    EngineErrorCode::ProviderRuntimeError,
+                    format!("native media close failed: {error}"),
+                )
+                .with_detail("mediaId", native_id);
+                first_error.get_or_insert(err);
+            }
+        }
         let remaining_textures: Vec<String> = self
             .decoded_textures
             .lock()
@@ -1994,6 +2021,15 @@ impl NativeResourceMaterializer {
             self.render_state
                 .release_textures(remaining_textures.iter().map(String::as_str));
         }
+        match first_error {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+
+    pub(super) async fn close_open_media(&self) {
+        let _ = self.try_close_open_media().await;
+        self.opened_media.lock().clear();
     }
 }
 

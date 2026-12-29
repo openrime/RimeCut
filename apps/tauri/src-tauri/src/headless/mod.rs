@@ -1095,34 +1095,39 @@ struct WebviewSessions {
     sessions: HashSet<String>,
 }
 
+#[derive(Clone)]
+enum NativeMediaCloser {
+    Registry(Arc<Mutex<Option<Arc<NativePluginRegistry>>>>),
+    #[cfg(test)]
+    Test(Arc<dyn Fn(&str, &str) -> Result<(), String> + Send + Sync>),
+}
+
 async fn retire_session_native_media(
     media_owners: &Arc<Mutex<HashMap<String, (String, String)>>>,
     render_state: &Arc<Mutex<Option<crate::rendering::state::RenderState>>>,
-    native_registry: &Arc<Mutex<Option<Arc<NativePluginRegistry>>>>,
+    media_closer: &NativeMediaCloser,
     session_id: &str,
     filter_plugin_id: Option<&str>,
-) {
+    allow_detached_registry_drop: bool,
+) -> Result<(), rimecut_headless::EngineError> {
     let prefix = format!("{session_id}:");
-    let native_media: Vec<(String, String)> = {
-        let mut owners = media_owners.lock();
-        let keys: Vec<String> = owners
+    let native_media: Vec<(String, String, String)> = {
+        let owners = media_owners.lock();
+        owners
             .iter()
             .filter(|(key, (plugin_id, _))| {
                 key.starts_with(&prefix)
                     && filter_plugin_id.is_none_or(|expected| plugin_id == expected)
             })
-            .map(|(key, _)| key.clone())
-            .collect();
-        keys.into_iter()
-            .filter_map(|key| owners.remove(&key))
+            .map(|(key, (plugin_id, media_id))| (key.clone(), plugin_id.clone(), media_id.clone()))
             .collect()
     };
     if native_media.is_empty() {
-        return;
+        return Ok(());
     }
     #[cfg(target_os = "windows")]
     if let Some(state) = render_state.lock().as_ref() {
-        for (_, native_media_id) in &native_media {
+        for (_, _, native_media_id) in &native_media {
             let rear_alias = format!("{native_media_id}:rear");
             for alias in [native_media_id.as_str(), rear_alias.as_str()] {
                 state
@@ -1133,23 +1138,80 @@ async fn retire_session_native_media(
     }
     #[cfg(not(target_os = "windows"))]
     let _ = render_state;
-    let registry = native_registry.lock().clone();
-    if let Some(registry) = registry {
-        for (plugin_id, media_id) in native_media {
-            let _ = registry
-                .invoke(
-                    &plugin_id,
-                    "media_close",
-                    serde_json::json!({ "mediaId": media_id }),
-                )
-                .await;
+    let remove_if_matching = |owner_key: &str, plugin_id: &str, media_id: &str| {
+        let mut owners = media_owners.lock();
+        if owners
+            .get(owner_key)
+            .is_some_and(|(cur_plugin, cur_media)| cur_plugin == plugin_id && cur_media == media_id)
+        {
+            owners.remove(owner_key);
         }
+    };
+    let mut first_error: Option<rimecut_headless::EngineError> = None;
+    match media_closer {
+        NativeMediaCloser::Registry(native_registry) => {
+            let registry = native_registry.lock().clone();
+            if let Some(registry) = registry {
+                for (owner_key, plugin_id, media_id) in native_media {
+                    match registry
+                        .invoke(
+                            &plugin_id,
+                            "media_close",
+                            serde_json::json!({ "mediaId": media_id }),
+                        )
+                        .await
+                    {
+                        Ok(_) => remove_if_matching(&owner_key, &plugin_id, &media_id),
+                        Err(error) => {
+                            let err = rimecut_headless::EngineError::new(
+                                rimecut_headless::EngineErrorCode::ProviderRuntimeError,
+                                format!("native media close failed: {error}"),
+                            )
+                            .with_detail("pluginId", plugin_id)
+                            .with_detail("mediaId", media_id);
+                            first_error.get_or_insert(err);
+                        }
+                    }
+                }
+            } else if allow_detached_registry_drop {
+                for (owner_key, plugin_id, media_id) in native_media {
+                    remove_if_matching(&owner_key, &plugin_id, &media_id);
+                }
+            } else {
+                return Err(rimecut_headless::EngineError::new(
+                    rimecut_headless::EngineErrorCode::ProviderUnavailable,
+                    "native media close requires the loaded native-codec plugin registry",
+                ));
+            }
+        }
+        #[cfg(test)]
+        NativeMediaCloser::Test(closer) => {
+            for (owner_key, plugin_id, media_id) in native_media {
+                match closer(&plugin_id, &media_id) {
+                    Ok(()) => remove_if_matching(&owner_key, &plugin_id, &media_id),
+                    Err(error) => {
+                        let err = rimecut_headless::EngineError::new(
+                            rimecut_headless::EngineErrorCode::ProviderRuntimeError,
+                            format!("native media close failed: {error}"),
+                        )
+                        .with_detail("pluginId", plugin_id)
+                        .with_detail("mediaId", media_id);
+                        first_error.get_or_insert(err);
+                    }
+                }
+            }
+        }
+    }
+    match first_error {
+        Some(error) => Err(error),
+        None => Ok(()),
     }
 }
 
 struct HeadlessNativeLeaseHooks {
     media_owners: Arc<Mutex<HashMap<String, (String, String)>>>,
     native_registry: Arc<Mutex<Option<Arc<NativePluginRegistry>>>>,
+    media_closer: NativeMediaCloser,
     render_state: Arc<Mutex<Option<crate::rendering::state::RenderState>>>,
     render_driver: Arc<render_driver::NativeSessionRenderDriver>,
 }
@@ -1171,15 +1233,16 @@ impl providers::NativeLeaseResourceHooks for HeadlessNativeLeaseHooks {
                 retire_session_native_media(
                     &self.media_owners,
                     &self.render_state,
-                    &self.native_registry,
+                    &self.media_closer,
                     session_id,
                     plugin_id.as_deref(),
+                    false,
                 )
-                .await;
+                .await?;
             }
             self.render_driver
                 .drain_provider_resources(session_id, capability, provider_id)
-                .await;
+                .await?;
             Ok(())
         })
     }
@@ -1191,6 +1254,7 @@ pub struct HeadlessRuntime {
     resolver: PlatformProviderResolver,
     export_host: Arc<export_driver::NativeExportHost>,
     native_registry: Arc<Mutex<Option<Arc<NativePluginRegistry>>>>,
+    media_closer: NativeMediaCloser,
     render_state: Arc<Mutex<Option<crate::rendering::state::RenderState>>>,
     render_driver: Arc<render_driver::NativeSessionRenderDriver>,
     sessions: Mutex<HashMap<String, Arc<dyn HeadlessSession>>>,
@@ -1299,6 +1363,7 @@ impl HeadlessRuntime {
             provider_catalog,
             resolver: PlatformProviderResolver,
             export_host,
+            media_closer: NativeMediaCloser::Registry(native_registry.clone()),
             native_registry,
             render_state,
             render_driver,
@@ -1328,6 +1393,7 @@ impl HeadlessRuntime {
             Arc::new(HeadlessNativeLeaseHooks {
                 media_owners: self.media_owners.clone(),
                 native_registry: self.native_registry.clone(),
+                media_closer: self.media_closer.clone(),
                 render_state: self.render_state.clone(),
                 render_driver: self.render_driver.clone(),
             });
@@ -2139,16 +2205,23 @@ impl HeadlessRuntime {
         // Drain active ProviderLeases while Worker/Main bridges and host media
         // descriptors remain live, then perform idempotent cleanup for any
         // remaining pre-opened decoders, publications, and frame owners.
-        let dispose_result = session.dispose().await;
+        let mut dispose_result = session.dispose().await;
         self.export_host.forget_session_media(session_id);
-        retire_session_native_media(
+        if let Err(close_error) = retire_session_native_media(
             &self.media_owners,
             &self.render_state,
-            &self.native_registry,
+            &self.media_closer,
             session_id,
             None,
+            true,
         )
-        .await;
+        .await
+        {
+            dispose_result = match dispose_result {
+                Ok(()) => Err(close_error),
+                Err(existing) => Err(existing.with_detail("mediaCloseError", close_error.message)),
+            };
+        }
         let native_frames: Vec<String> = {
             let mut owners = self.frame_owners.lock();
             let keys: Vec<String> = owners
@@ -3746,11 +3819,18 @@ mod tests {
 
     #[tokio::test]
     async fn provider_switch_from_native_to_web_drains_native_media_owners_and_render_driver() {
-        let runtime = HeadlessRuntime::new().expect("initialize runtime");
+        let mut runtime = HeadlessRuntime::new().expect("initialize runtime");
+        let closed_calls: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
+        let log = closed_calls.clone();
+        runtime.media_closer = NativeMediaCloser::Test(Arc::new(move |plugin_id, media_id| {
+            log.lock().push((plugin_id.to_owned(), media_id.to_owned()));
+            Ok(())
+        }));
         let native_hooks: Arc<dyn providers::NativeLeaseResourceHooks> =
             Arc::new(HeadlessNativeLeaseHooks {
                 media_owners: runtime.media_owners.clone(),
                 native_registry: runtime.native_registry.clone(),
+                media_closer: runtime.media_closer.clone(),
                 render_state: runtime.render_state.clone(),
                 render_driver: runtime.render_driver.clone(),
             });
@@ -3836,6 +3916,10 @@ mod tests {
             matches!(switch, ProjectCommandResult::Applied { .. }),
             "expected Applied switch result, got {switch:?}"
         );
+        assert_eq!(
+            closed_calls.lock().as_slice(),
+            &[("acme-plugin".to_owned(), media_key.clone())]
+        );
         assert!(
             runtime.media_owners.lock().is_empty(),
             "native-to-web provider switch must drain pre-opened media_owners during lease drain"
@@ -3850,6 +3934,149 @@ mod tests {
         );
 
         runtime.dispose(&session_id).await.expect("dispose session");
+    }
+
+    #[tokio::test]
+    async fn provider_switch_propagates_failing_media_close_and_retains_owner_for_subsequent_dispose(
+    ) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let mut runtime = HeadlessRuntime::new().expect("initialize runtime");
+        let fail_close = Arc::new(AtomicBool::new(true));
+        let attempts = Arc::new(Mutex::new(Vec::<(String, String)>::new()));
+        let fail_flag = fail_close.clone();
+        let attempt_log = attempts.clone();
+        runtime.media_closer = NativeMediaCloser::Test(Arc::new(move |plugin_id, media_id| {
+            attempt_log
+                .lock()
+                .push((plugin_id.to_owned(), media_id.to_owned()));
+            if fail_flag.load(Ordering::Acquire) {
+                Err("decoder busy".to_owned())
+            } else {
+                Ok(())
+            }
+        }));
+        let native_hooks: Arc<dyn providers::NativeLeaseResourceHooks> =
+            Arc::new(HeadlessNativeLeaseHooks {
+                media_owners: runtime.media_owners.clone(),
+                native_registry: runtime.native_registry.clone(),
+                media_closer: runtime.media_closer.clone(),
+                render_state: runtime.render_state.clone(),
+                render_driver: runtime.render_driver.clone(),
+            });
+        let native_id = "com.acme.test-native-codec";
+        providers::register_host_runtime_providers_with_hooks(
+            &runtime.provider_catalog,
+            runtime.worker_bridge.clone(),
+            native_id,
+            current_platform(),
+            "native",
+            Some(native_hooks),
+        )
+        .expect("register test native provider");
+
+        let mut doc = bare_document("native-close-failure");
+        for capability in [
+            providers::PUBLIC_CODEC_CAPABILITY_ID,
+            providers::PUBLIC_GPU_CAPABILITY_ID,
+        ] {
+            doc.providers.insert(
+                capability.into(),
+                ProviderSelection {
+                    extra: Default::default(),
+                    provider_id: native_id.into(),
+                    capability_version: "v1".into(),
+                    config: None,
+                },
+            );
+        }
+        let descriptor = runtime
+            .open_session(SessionOpenOptions {
+                document: doc,
+                user_providers: Default::default(),
+            })
+            .await
+            .expect("open native session");
+        let session_id = descriptor.session_id.clone();
+
+        let media_key = HeadlessRuntime::media_key(&session_id, "clip-busy");
+        runtime.export_host.remember_media(
+            media_key.clone(),
+            MediaSourceDescriptor {
+                media_id: "clip-busy".into(),
+                kind: MediaSourceKind::NativePath,
+                locator: "/media/clip-busy.mp4".into(),
+                mime_type: Some("video/mp4".into()),
+                telemetry: Some(serde_json::json!({ "type": "video" })),
+            },
+        );
+        runtime
+            .media_owners
+            .lock()
+            .insert(media_key.clone(), ("acme-plugin".into(), media_key.clone()));
+
+        let switch = runtime
+            .apply(
+                &session_id,
+                ProjectCommand {
+                    kind: rimecut_headless::ProjectCommandKind::ProjectSetProviders,
+                    command_id: "switch-fail-close".into(),
+                    expected_revision: descriptor.revision.counter,
+                    payload: serde_json::json!({
+                        "providers": {
+                            "runtime.media.codec/v1": {
+                                "providerId": providers::WEB_CODEC_PROVIDER_ID,
+                                "capabilityVersion": "v1"
+                            },
+                            "runtime.gpu.device/v1": {
+                                "providerId": providers::WEB_GPU_PROVIDER_ID,
+                                "capabilityVersion": "v1"
+                            }
+                        }
+                    }),
+                },
+            )
+            .await
+            .expect("apply returns command failure");
+        let ProjectCommandResult::Failed(failure) = switch else {
+            panic!("expected Failed switch result, got {switch:?}");
+        };
+        assert_eq!(
+            failure.error.code,
+            rimecut_headless::EngineErrorCode::ProviderRuntimeError
+        );
+        assert!(
+            failure.error.message.contains("native media close failed"),
+            "unexpected error message: {}",
+            failure.error.message
+        );
+        assert_eq!(
+            failure.error.detail.get("committed"),
+            Some(&serde_json::json!(false))
+        );
+        let live = runtime.describe(&session_id).expect("session remains live");
+        assert_eq!(
+            live.providers[providers::PUBLIC_CODEC_CAPABILITY_ID].provider_id,
+            native_id
+        );
+        assert_eq!(
+            live.providers[providers::PUBLIC_GPU_CAPABILITY_ID].provider_id,
+            native_id
+        );
+        assert!(
+            runtime.media_owners.lock().contains_key(&media_key),
+            "failed media_close must retain ownership record for retry/dispose"
+        );
+        assert_eq!(attempts.lock().len(), 1);
+
+        // Once the decoder can close, session dispose retries the retained owner.
+        fail_close.store(false, Ordering::Release);
+        runtime
+            .dispose(&session_id)
+            .await
+            .expect("dispose retries retained native media owner");
+        assert_eq!(attempts.lock().len(), 2);
+        assert!(runtime.media_owners.lock().is_empty());
     }
 }
 

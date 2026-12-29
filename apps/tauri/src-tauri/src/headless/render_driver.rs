@@ -66,6 +66,12 @@ impl SessionResources {
         self.materializer.release_ids(&newly_uploaded);
     }
 
+    async fn try_dispose(&self) -> Result<(), EngineError> {
+        self.materializer.try_close_open_media().await?;
+        self.materializer.release_textures();
+        Ok(())
+    }
+
     async fn dispose(&self) {
         // media_close releases every decoder-owned texture for this Session.
         self.materializer.close_open_media().await;
@@ -281,31 +287,39 @@ impl NativeSessionRenderDriver {
         session_id: &str,
         capability: &str,
         provider_id: &str,
-    ) {
+    ) -> Result<(), EngineError> {
+        if capability == super::providers::PUBLIC_CODEC_CAPABILITY_ID
+            || capability == super::providers::PUBLIC_GPU_CAPABILITY_ID
+        {
+            let stale = {
+                let sessions = self.sessions.lock();
+                sessions
+                    .get(session_id)
+                    .filter(|existing| {
+                        existing.provider_id.as_deref() == Some(provider_id)
+                            || existing.provider_id.is_none()
+                    })
+                    .cloned()
+            };
+            if let Some(resources) = stale {
+                // Keep `SessionResources` (and unclosed `OpenedNativeMedia`) registered
+                // if `media_close` fails so retries or session disposal can close them.
+                resources.try_dispose().await?;
+                let mut sessions = self.sessions.lock();
+                if sessions
+                    .get(session_id)
+                    .is_some_and(|current| Arc::ptr_eq(current, &resources))
+                {
+                    sessions.remove(session_id);
+                }
+            }
+        }
         if capability == super::providers::PUBLIC_GPU_CAPABILITY_ID {
             self.frames.lock().retain(|_, frame| {
                 !(frame.session_id == session_id && frame.owner_provider_id == provider_id)
             });
         }
-        if capability == super::providers::PUBLIC_CODEC_CAPABILITY_ID
-            || capability == super::providers::PUBLIC_GPU_CAPABILITY_ID
-        {
-            let stale = {
-                let mut sessions = self.sessions.lock();
-                let matches_provider = sessions.get(session_id).is_some_and(|existing| {
-                    existing.provider_id.as_deref() == Some(provider_id)
-                        || existing.provider_id.is_none()
-                });
-                if matches_provider {
-                    sessions.remove(session_id)
-                } else {
-                    None
-                }
-            };
-            if let Some(resources) = stale {
-                resources.dispose().await;
-            }
-        }
+        Ok(())
     }
 
     #[cfg(test)]
@@ -1421,6 +1435,7 @@ mod tests {
     async fn drain_provider_resources_disposes_only_matching_provider_session_resources() {
         use super::super::export_driver::NativeCodecClient;
         use rimecut_headless::{MediaSourceDescriptor, MediaSourceKind};
+        use std::sync::atomic::{AtomicBool, Ordering};
 
         let host = Arc::new(NativeExportHost::new());
         host.remember_media(
@@ -1436,6 +1451,8 @@ mod tests {
         let driver = NativeSessionRenderDriver::new(host.clone());
         let closed = Arc::new(Mutex::new(Vec::<String>::new()));
         let closed_log = closed.clone();
+        let fail_close = Arc::new(AtomicBool::new(true));
+        let fail_flag = fail_close.clone();
         let doc = document();
         let sig = media_signature(&doc);
         let (_, media_is_video) = document_scene_media(&doc, 640, 360);
@@ -1450,6 +1467,9 @@ mod tests {
                         let media_id = payload["mediaId"].as_str().unwrap_or_default().to_owned();
                         if command == "media_close" {
                             closed_log.lock().push(media_id);
+                            if fail_flag.load(Ordering::Acquire) {
+                                return Err("decoder busy".to_owned());
+                            }
                             return Ok(Value::Null);
                         }
                         if command == "media_open" {
@@ -1523,19 +1543,35 @@ mod tests {
                 super::super::providers::PUBLIC_CODEC_CAPABILITY_ID,
                 "com.acme.other-codec",
             )
-            .await;
+            .await
+            .expect("unrelated drain succeeds");
         assert!(driver.has_session_resources("drain-session"));
         assert!(closed.lock().is_empty());
 
-        // Draining the owning provider closes open media and drops cached resources.
+        // A failing media_close surfaces ProviderRuntimeError and retains ownership.
+        let err = driver
+            .drain_provider_resources(
+                "drain-session",
+                super::super::providers::PUBLIC_CODEC_CAPABILITY_ID,
+                "org.rimecut.native-windows",
+            )
+            .await
+            .expect_err("failing media_close must fail drain");
+        assert_eq!(err.code, EngineErrorCode::ProviderRuntimeError);
+        assert!(driver.has_session_resources("drain-session"));
+        assert_eq!(closed.lock().len(), 1);
+
+        // Once media_close succeeds, retrying drains and removes cached resources.
+        fail_close.store(false, Ordering::Release);
         driver
             .drain_provider_resources(
                 "drain-session",
                 super::super::providers::PUBLIC_CODEC_CAPABILITY_ID,
                 "org.rimecut.native-windows",
             )
-            .await;
+            .await
+            .expect("retry drain succeeds");
         assert!(!driver.has_session_resources("drain-session"));
-        assert_eq!(closed.lock().len(), 1);
+        assert_eq!(closed.lock().len(), 2);
     }
 }
