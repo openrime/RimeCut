@@ -22,6 +22,21 @@ import type {
 import type { MovementPreset } from "./movement";
 import type { ReactNode } from "react";
 
+/** Half-open absolute source ticks. Gaps are pending. */
+export interface ClipStatusRange {
+	readonly start: number;
+	readonly end: number;
+	readonly state: "running" | "ready" | "unsupported" | "failed";
+}
+
+/** Each active job contributes one read-only strip, keyed by a stable feature id. */
+export interface ClipStatusSource {
+	readonly id: string;
+	subscribe(onChange: () => void): () => void;
+	/** Return the same array until the state changes. */
+	getSnapshot(): readonly ClipStatusRange[];
+}
+
 export type InjectionPointId =
 	| "media.typeDetect"
 	| "media.probe"
@@ -46,6 +61,7 @@ export type InjectionPointId =
 	| "audio.source"
 	| "audio.dispose"
 	| "ai.skills"
+	| "timeline.clipStatusRanges"
 	| "timeline.thumbnailSampler"
 	| "timeline.thumbnailDispose"
 	| "ui.movementPresets";
@@ -499,6 +515,10 @@ export interface InjectionPointMap {
 	"ui.statusBar": { ctx: undefined; result: ReactNode | null };
 	"audio.dispose": { ctx: undefined; result: undefined };
 	"ai.skills": { ctx: undefined; result: readonly PluginAgentSkill[] };
+	"timeline.clipStatusRanges": {
+		ctx: PropertyTabContext & { readonly selected: boolean };
+		result: ClipStatusSource | undefined;
+	};
 	"timeline.thumbnailSampler": {
 		ctx: { readonly asset: Record<string, unknown> };
 		result: AssetThumbnailSampler | undefined;
