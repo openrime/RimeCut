@@ -1,7 +1,10 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtemp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import { createServer, type ViteDevServer } from "vite";
+import { pathToFileURL } from "node:url";
+import { build, createServer, type ViteDevServer } from "vite";
 
 let server: ViteDevServer | null = null;
 
@@ -123,6 +126,219 @@ describe("Tauri Vite @rimecut/api source aliases", () => {
 			"/src/shims/runtime-video-cache.ts",
 		);
 	}, 15_000);
+
+	test("deduplicates react and react-dom singletons across external RIMECUT_PLUGIN_CANDIDATES production builds", async () => {
+		const tauriRoot = path.resolve(import.meta.dir, "..");
+		const externalRoot = await mkdtemp(
+			path.join(tmpdir(), "rimecut-external-plugin-react-"),
+		);
+		const previousCandidates = process.env.RIMECUT_PLUGIN_CANDIDATES;
+
+		try {
+			const duplicateReactDir = path.join(
+				externalRoot,
+				"node_modules",
+				"react",
+			);
+			const duplicateReactDomDir = path.join(
+				externalRoot,
+				"node_modules",
+				"react-dom",
+			);
+			const externalPluginDistDir = path.join(
+				externalRoot,
+				"packages",
+				"external-status-plugin",
+				"dist",
+			);
+			await mkdir(duplicateReactDir, { recursive: true });
+			await mkdir(duplicateReactDomDir, { recursive: true });
+			await mkdir(externalPluginDistDir, { recursive: true });
+
+			await writeFile(
+				path.join(duplicateReactDir, "package.json"),
+				JSON.stringify({
+					name: "react",
+					version: "19.2.99-duplicate-fixture",
+					type: "module",
+					exports: {
+						".": "./index.js",
+						"./jsx-runtime": "./jsx-runtime.js",
+					},
+				}),
+			);
+			await writeFile(
+				path.join(duplicateReactDir, "index.js"),
+				[
+					'export const version = "19.2.99-duplicate-fixture";',
+					"const unmountedDispatcher = { current: null };",
+					"export function useSyncExternalStore(subscribe, getSnapshot) {",
+					"  return unmountedDispatcher.current.useSyncExternalStore(subscribe, getSnapshot);",
+					"}",
+					"export function createElement(type, props, ...children) {",
+					"  return { type, props, children, duplicateReact: true };",
+					"}",
+				].join("\n"),
+			);
+			await writeFile(
+				path.join(duplicateReactDir, "jsx-runtime.js"),
+				'export function jsx() { throw new Error("duplicate external jsx-runtime bundled"); }\n',
+			);
+
+			await writeFile(
+				path.join(duplicateReactDomDir, "package.json"),
+				JSON.stringify({
+					name: "react-dom",
+					version: "19.2.99-duplicate-fixture",
+					type: "module",
+					exports: {
+						".": "./index.js",
+						"./client": "./client.js",
+					},
+				}),
+			);
+			await writeFile(
+				path.join(duplicateReactDomDir, "index.js"),
+				'export function createPortal() { throw new Error("duplicate external react-dom bundled"); }\n',
+			);
+			await writeFile(
+				path.join(duplicateReactDomDir, "client.js"),
+				'export function createRoot() { throw new Error("duplicate external react-dom/client bundled"); }\n',
+			);
+
+			await writeFile(
+				path.join(externalPluginDistDir, "index.js"),
+				[
+					'import { createElement, useSyncExternalStore } from "react";',
+					'import { jsx } from "react/jsx-runtime";',
+					'import { createPortal } from "react-dom";',
+					'import { createRoot } from "react-dom/client";',
+					"function ExternalStatusItem() {",
+					"  const snapshot = useSyncExternalStore(",
+					"    () => () => {},",
+					'    () => "external-store-ready",',
+					'    () => "external-store-ready",',
+					"  );",
+					'  return jsx("span", {',
+					'    "data-portal": typeof createPortal,',
+					'    "data-root": typeof createRoot,',
+					"    children: snapshot,",
+					"  });",
+					"}",
+					"export default {",
+					'  id: "org.example.external-status",',
+					'  name: "External Status Fixture",',
+					"  getHandlers: () => [",
+					"    {",
+					'      featureId: "org.example.external-status",',
+					'      point: "ui.statusBar",',
+					"      handle: () => createElement(ExternalStatusItem),",
+					"    },",
+					"  ],",
+					"};",
+				].join("\n"),
+			);
+
+			const externalCandidatesPath = path.join(
+				externalRoot,
+				"plugin-candidates.ts",
+			);
+			await writeFile(
+				externalCandidatesPath,
+				[
+					"export const PLUGIN_CANDIDATES = [",
+					"  {",
+					'    manifest: { id: "org.example.external-status", type: "content", apiVersion: "^0.5.0" },',
+					'    load: async () => (await import("./packages/external-status-plugin/dist/index.js")).default,',
+					'    source: "external:org.example.external-status",',
+					"  },",
+					"];",
+				].join("\n"),
+			);
+
+			process.env.RIMECUT_PLUGIN_CANDIDATES = externalCandidatesPath;
+			const outDir = path.join(externalRoot, "dist");
+			const virtualEntry = path.join(
+				tauriRoot,
+				"__external_plugin_react_dedupe_entry__.ts",
+			);
+			const resolvedReactModules: string[] = [];
+
+			await build({
+				root: tauriRoot,
+				configFile: path.join(tauriRoot, "vite.config.ts"),
+				logLevel: "silent",
+				plugins: [
+					{
+						name: "virtual-external-plugin-react-dedupe-entry",
+						resolveId(id) {
+							return id === virtualEntry ? virtualEntry : null;
+						},
+						load(id) {
+							if (id !== virtualEntry) return null;
+							return [
+								'import { renderToStaticMarkup } from "react-dom/server.browser";',
+								'import { PLUGIN_CANDIDATES } from "rimecut-plugin-candidates";',
+								"export async function renderExternalStatusBar() {",
+								"  const mod = await PLUGIN_CANDIDATES[0].load();",
+								"  const handler = mod.getHandlers()[0];",
+								"  return renderToStaticMarkup(handler.handle(undefined));",
+								"}",
+							].join("\n");
+						},
+						moduleParsed(info) {
+							const normalized = info.id
+								.replace(/^\0/, "")
+								.replace(/\?.*$/, "")
+								.replaceAll("\\", "/");
+							if (/\/node_modules\/react(?:-dom)?\//.test(normalized)) {
+								resolvedReactModules.push(normalized);
+							}
+						},
+					},
+				],
+				build: {
+					outDir,
+					emptyOutDir: true,
+					minify: false,
+					copyPublicDir: false,
+					lib: {
+						entry: virtualEntry,
+						formats: ["es"],
+						fileName: () => "entry.mjs",
+					},
+				},
+			});
+
+			const normalizedExternalRoot = externalRoot.replaceAll("\\", "/");
+			expect(resolvedReactModules.length).toBeGreaterThan(0);
+			expect(
+				resolvedReactModules.filter((id) =>
+					id.startsWith(normalizedExternalRoot),
+				),
+			).toEqual([]);
+
+			for (const entryName of await readdir(outDir)) {
+				if (!entryName.endsWith(".js") && !entryName.endsWith(".mjs")) continue;
+				const chunkText = await Bun.file(path.join(outDir, entryName)).text();
+				expect(chunkText).not.toContain("19.2.99-duplicate-fixture");
+			}
+
+			const built = (await import(
+				pathToFileURL(path.join(outDir, "entry.mjs")).href
+			)) as { renderExternalStatusBar: () => Promise<string> };
+			expect(await built.renderExternalStatusBar()).toBe(
+				'<span data-portal="function" data-root="function">external-store-ready</span>',
+			);
+		} finally {
+			if (previousCandidates === undefined) {
+				delete process.env.RIMECUT_PLUGIN_CANDIDATES;
+			} else {
+				process.env.RIMECUT_PLUGIN_CANDIDATES = previousCandidates;
+			}
+			await rm(externalRoot, { recursive: true, force: true });
+		}
+	}, 30_000);
 });
 
 function collectDeclaredValueExports(source: string): string[] {

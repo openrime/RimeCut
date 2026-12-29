@@ -57,6 +57,12 @@ export default defineConfig({
 	},
 
 	resolve: {
+		// External plugin workspaces supplied via RIMECUT_PLUGIN_CANDIDATES can
+		// carry their own node_modules copies of React for standalone builds and
+		// tests. Always resolve react / react-dom (including jsx-runtime, client,
+		// and server subpaths) from the Tauri host root so production Rollup chunks
+		// never embed a second React dispatcher.
+		dedupe: ["react", "react-dom"],
 		alias: [
 			// Bundle canonical workspace API entrypoints from source. Package exports
 			// target publish-time dist files, which do not exist in a clean checkout.
