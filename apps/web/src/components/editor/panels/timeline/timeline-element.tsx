@@ -11,6 +11,7 @@ import {
 	useThumbnailVisibility,
 } from "@/hooks/use-thumbnail-strip";
 import { TimelineFilmstrip } from "./timeline-filmstrip";
+import { ClipStatusBands } from "./clip-status-bands";
 import { stitchedFilmstripCover } from "@/services/thumbnail-cache/service";
 import { MovementLane } from "./movement-lane";
 import {
@@ -428,6 +429,13 @@ export function TimelineElement({
 							onResizeStart={onResizeStart}
 							isDropTarget={isDropTarget}
 						/>
+						{element.type === "video" && (
+							<ClipStatusBands
+								element={element}
+								mediaAsset={mediaAsset ?? undefined}
+								selected={isCurrentElementSelected}
+							/>
+						)}
 						{isSelected && (
 							<div
 								className="pointer-events-none absolute inset-x-0 top-0 overflow-hidden"

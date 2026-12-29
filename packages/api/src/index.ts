@@ -15,6 +15,8 @@ export type {
 	AnyInjectionHandler,
 	ClipBoundsContext,
 	ClipParamsContext,
+	ClipStatusRange,
+	ClipStatusSource,
 	DecodeOpenContext,
 	InjectionHandler,
 	InjectionPointId,

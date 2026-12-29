@@ -115,3 +115,7 @@ project.set-providers accepts a nonempty providers map of capability to Provider
 ## Scene Content Replacement Transaction
 
 `scene.replace-content` accepts a portable persisted scene reference for an already existing scene. The Rust executor requires the replacement ID to exist, preserves its current order, forbids changing main-scene identity, refreshes the payload hash, and atomically publishes the updated project scene set and derived timeline duration. It is distinct from `scene.insert`; an unknown scene is rejected and no partial content replacement is committed.
+
+## Timeline preparation status
+
+`timeline.clipStatusRanges` optionally returns a subscribable status source for a video occurrence. Plugins provide immutable half-open ranges in absolute source ticks. The host clips and retimes them to the element, displays pending gaps in gray, active work in blue, ready spans in green and unsupported or failed spans in red. No source means no strip. Strips do not receive pointer input. Providers release subscriptions on unmount and keep editing parameters independent of transient progress.
