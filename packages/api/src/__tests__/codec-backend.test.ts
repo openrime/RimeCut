@@ -103,6 +103,55 @@ describe("CodecBackendRouter", () => {
 		expect(router.getSnapshot().encode.selected).toBe("web");
 	});
 
+	test("initializes a native encoder before the adapter-scoped capability recheck", async () => {
+		const events: string[] = [];
+		let gpuReady = false;
+		const router = new CodecBackendRouter({ decode: "web", encode: "native" });
+		router.register(backend("web", events));
+		router.register({
+			...backend("native", events),
+			binding: "native",
+			capabilities: () => ({
+				...capabilities(true, gpuReady),
+				platform: "windows",
+			}),
+			activate({ operation }) {
+				events.push(`native:activate:${operation}`);
+				gpuReady = true;
+			},
+		});
+
+		expect(await router.initialize()).toBe(true);
+		expect(router.getSnapshot().decode.selected).toBe("web");
+		expect(router.getSnapshot().encode.selected).toBe("native");
+		expect(router.getSnapshot().encode.capabilities?.encode.available).toBe(
+			true,
+		);
+		expect(events).toContain("native:activate:encode");
+	});
+
+	test("keeps native encode unavailable when post-initialization adapter capabilities remain unavailable", async () => {
+		const events: string[] = [];
+		const router = new CodecBackendRouter({ decode: "web", encode: "native" });
+		router.register(backend("web", events));
+		router.register({
+			...backend("native", events),
+			binding: "native",
+			capabilities: () => ({
+				...capabilities(true, false),
+				platform: "windows",
+			}),
+		});
+
+		expect(await router.initialize()).toBe(false);
+		expect(events).toContain("native:activate:encode:2");
+		expect(router.getSnapshot().decode.selected).toBe("web");
+		expect(router.getSnapshot().encode.selected).toBeNull();
+		expect(router.getSnapshot().encode.terminalError?.code).toBe(
+			"native-video-export-unavailable",
+		);
+	});
+
 	test("surfaces native failure without activating Web", async () => {
 		const events: string[] = [];
 		const router = new CodecBackendRouter({ decode: "native", encode: "web" });

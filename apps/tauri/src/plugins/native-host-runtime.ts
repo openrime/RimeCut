@@ -224,6 +224,7 @@ export function assertNativeOperationAvailable(
 	},
 	operation: "decode" | "encode",
 	requiredProtocolCapabilities: readonly string[] = [],
+	allowUnavailableForInitialization = false,
 ): void {
 	if (
 		!isCompatibleCodecProtocol(
@@ -246,7 +247,8 @@ export function assertNativeOperationAvailable(
 			platformDetail: detail,
 		});
 	}
-	if (capabilities[operation].available) return;
+	if (capabilities[operation].available || allowUnavailableForInitialization)
+		return;
 	throw new CodecBackendFailure({
 		code:
 			operation === "encode"
@@ -336,19 +338,30 @@ export function createNativeHostFeature({
 		apiVersion: CODEC_BACKEND_API_VERSION,
 		async activate(context) {
 			capabilities = await probeCapabilities();
-			assertNativeOperationAvailable(
-				capabilities,
-				context.operation,
-				requiredProtocolCapabilities,
-			);
 			if (context.operation === "decode") {
+				assertNativeOperationAvailable(
+					capabilities,
+					context.operation,
+					requiredProtocolCapabilities,
+				);
 				await nativeCompositor.resumePreviewSession(videoCache);
 				videoCache.resumeSessions?.();
 				await nativeCompositor.ensurePreviewTransport();
 				capabilities = await probeCapabilities(true);
 			} else {
+				assertNativeOperationAvailable(
+					capabilities,
+					context.operation,
+					requiredProtocolCapabilities,
+					capabilities.platform === "windows",
+				);
 				await nativeCompositor.ensureGpuReady();
 				capabilities = await probeCapabilities(true);
+				assertNativeOperationAvailable(
+					capabilities,
+					context.operation,
+					requiredProtocolCapabilities,
+				);
 			}
 		},
 		async deactivate(context) {
