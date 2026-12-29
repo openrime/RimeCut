@@ -21,7 +21,7 @@ Dependency direction is app → plugin/provider → public contracts → core; f
 
 ## Hosts and Shared UI
 
-The Web Next.js routes and Tauri React Router routes use the same editor under `apps/web/src`. Tauri replaces unavailable browser services through precise sub-entry aliases, shims and command bridges in `vite.config.ts`, rather than copying product features. `apps/tauri/src-tauri/src/lib.rs` assembles native plugins, rendering and the Headless runtime, and cleans up owned sessions on page reload/window destruction.
+The Web Next.js routes and Tauri React Router routes use the same editor under `apps/web/src`. Tauri replaces unavailable browser services through precise sub-entry aliases, shims and command bridges in `vite.config.ts`, rather than copying product features; any Tauri `@/` shim shadowing an `apps/web/src` module must preserve the shadowed module's full value and type export surface while Worker-owned execution paths bind Worker-local services directly rather than main-thread router facades. `apps/tauri/src-tauri/src/lib.rs` assembles native plugins, rendering and the Headless runtime, and cleans up owned sessions on page reload/window destruction.
 
 Web calls the core through public bindings in `rust/wasm/src/wasm.rs`; native hosts and the CLI use Rust crates. Bindings are a transport boundary, not a second owner of business logic. Public core WASM and plugin-owned WASM are different module instances: plugins must declare binding compatibility and register the backend and construct the compositor in the same instance. Opaque handles from different devices must not be treated as interchangeable resources.
 
