@@ -86,6 +86,7 @@ test("packages manifest-owned libraries as frameworks and passes them to Xcode g
 		);
 		const config = JSON.parse(await readFile(configPath, "utf8"));
 		assert.equal(config.bundle.iOS.frameworks.length, 2);
+		assert.equal(config.bundle.iOS.minimumSystemVersion, "14.0");
 		assert.equal(config.bundle.resources["resources/plugins/"], null);
 		const resources = Object.keys(config.bundle.resources).find(
 			(key) => config.bundle.resources[key] === "plugins/",
@@ -131,6 +132,10 @@ test("packages manifest-owned libraries as frameworks and passes them to Xcode g
 			assert.match(
 				await readFile(path.join(framework, "Info.plist"), "utf8"),
 				/FMWK/,
+			);
+			assert.match(
+				await readFile(path.join(framework, "Info.plist"), "utf8"),
+				/<string>14\.0<\/string>/,
 			);
 			assert(
 				calls.some((call) =>

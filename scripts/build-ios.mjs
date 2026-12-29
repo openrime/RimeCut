@@ -64,7 +64,7 @@ function plist(name, platform) {
 <key>CFBundlePackageType</key><string>FMWK</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleShortVersionString</key><string>1.0</string>
-<key>MinimumOSVersion</key><string>13.0</string>
+<key>MinimumOSVersion</key><string>14.0</string>
 <key>CFBundleSupportedPlatforms</key><array><string>${platform === "IOS" ? "iPhoneOS" : "iPhoneSimulator"}</string></array>
 </dict></plist>`;
 }
@@ -243,7 +243,7 @@ export async function buildIos({
 		JSON.stringify(
 			{
 				bundle: {
-					iOS: { frameworks, minimumSystemVersion: "13.0" },
+					iOS: { frameworks, minimumSystemVersion: "14.0" },
 					resources: {
 						"resources/plugins/": null,
 						[pluginResources]: "plugins/",

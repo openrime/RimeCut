@@ -116,3 +116,5 @@ Windows export renders directly into each cached NT-shared D3D11 target (`import
 ## iOS framework packaging and Photos permission
 
 Info.ios.plist supplies NSPhotoLibraryAddUsageDescription for video delivery. The host's build-ios.mjs entry converts manifest-owned staged dylibs to frameworks, checks target architecture and iOS versus simulator build metadata, rewrites each library's install identity to @rpath/<name>.framework/<name>, and passes the exact framework paths to Tauri iOS init/build. Project regeneration applies additions/removals to Xcode's embedding/signing inputs. The runtime's existing embedded-framework lookup retains manifest/provider identity. This flow also supports zero external libraries and rejects unsupported hosts or target mismatches before launching a build.
+
+This iOS packaging entry targets iOS 14 or newer, matching the native export Photos add-only authorization API. Both app and generated framework minimum-version metadata use 14.0; Premium compiles its native libraries with the same deployment target. Ordinary macOS and Android builds keep their existing deployment targets.
