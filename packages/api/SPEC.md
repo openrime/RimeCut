@@ -10,6 +10,8 @@ parent: rimecut-architecture
 
 ## Shared Codec Policy
 
+After a native encoder candidate activates, post-activation capability rejection or probe failure drains that candidate through one awaited deactivation before selection fails. Cleanup failure does not replace the original terminal code/platform detail, and a later selection or termination cannot release the rejected activation twice. An asynchronous retirement completion cannot overwrite a newer selection epoch.
+
 `codec-pipeline.ts` exports `CodecWorkQueue` (one active and one replaceable pending request, invalidation and IO drain) and `CodecResourceScope` (per-workload frame-use ledger with serialized retirement and retryable failed releases). Active work receives an explicit current-request predicate and must check it after asynchronous decode/materialization before publishing. Scope owners serialize frame preparation with retirement; backend callbacks retain GPU fence and handle responsibility. Retire texture/frame resources before decoder sessions and drain sessions before releasing their GPU namespace.
 
 `codec-buffer-budget.ts` provides weighted frame capacity within an explicit device/backend/workload domain; adapters supply bytes per complete output, progress floor, maximum and held-output reservation. Floors permit budget overshoot to preserve progress. `CodecByteBudget` supplies hard byte/entry admission with idempotent leases for thumbnail and pixel allocations. These APIs do not infer compatibility from frame types or merge distinct devices.
