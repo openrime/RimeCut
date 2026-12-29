@@ -14,6 +14,7 @@ import type {
 	TemplateFilter,
 	TemplateParamValue,
 	TemplateMeta,
+	TemplateParamDefinition,
 } from "@/lib/templates/types";
 import { TemplateStore } from "@/lib/templates/store";
 import { ParamResolver } from "@/lib/templates/param-resolver";
@@ -87,6 +88,7 @@ export class TemplateManager {
 		const meta: TemplateMeta = {
 			templateId,
 			appliedParams: params ?? {},
+			parameterDefinitions: scene.templateMeta?.parameterDefinitions,
 		};
 		scene.templateMeta = meta;
 
@@ -126,6 +128,7 @@ export class TemplateManager {
 		const meta: TemplateMeta = {
 			templateId,
 			appliedParams: params ?? {},
+			parameterDefinitions: scene.templateMeta?.parameterDefinitions,
 		};
 		scene.templateMeta = meta;
 
@@ -327,6 +330,63 @@ export class TemplateManager {
 	// Internal helpers
 	// -----------------------------------------------------------------------
 
+	async reapplyParameters(
+		sceneId: string,
+		values: Record<string, TemplateParamValue>,
+	): Promise<void> {
+		const scene = this.editor.scenes
+			.getScenes()
+			.find((entry) => entry.id === sceneId);
+		if (!scene?.templateMeta)
+			throw new Error("Target is not a template scene.");
+		const template = this.getTemplate(scene.templateMeta.templateId);
+		if (!template) throw new Error("Original template is unavailable.");
+		const definitions =
+			scene.templateMeta.parameterDefinitions ??
+			remapTemplateDefinitions(template, scene);
+		const changed = definitions.filter((definition) =>
+			Object.hasOwn(values, definition.key),
+		);
+		if (changed.length !== Object.keys(values).length || changed.length === 0)
+			throw new Error("Unknown or empty template parameters.");
+		for (const definition of changed) {
+			const value = values[definition.key];
+			if (definition.type === "number" || definition.type === "duration") {
+				if (
+					typeof value !== "number" ||
+					!Number.isFinite(value) ||
+					(definition.min !== undefined && value < definition.min) ||
+					(definition.max !== undefined && value > definition.max)
+				)
+					throw new Error(
+						`Invalid numeric template parameter: ${definition.key}`,
+					);
+			} else if (
+				definition.type === "boolean"
+					? typeof value !== "boolean"
+					: typeof value !== "string"
+			)
+				throw new Error(`Invalid template parameter: ${definition.key}`);
+			if (
+				definition.options &&
+				!definition.options.some((option) => option.value === value)
+			)
+				throw new Error(`Invalid template option: ${definition.key}`);
+		}
+		const errors = this.paramResolver
+			.validateBindings(scene, changed)
+			.filter((entry) => !entry.valid);
+		if (errors.length)
+			throw new Error(errors.map((entry) => entry.error).join("; "));
+		const updated = this.paramResolver.applyParams(scene, changed, values);
+		updated.templateMeta = {
+			...scene.templateMeta,
+			appliedParams: { ...scene.templateMeta.appliedParams, ...values },
+			parameterDefinitions: definitions,
+		};
+		await this.editor.scenes.replaceSceneContent({ scene: updated });
+	}
+
 	private instantiateScene(
 		template: TemplateDefinition,
 		params?: Record<string, TemplateParamValue>,
@@ -342,7 +402,13 @@ export class TemplateManager {
 			);
 		}
 
-		scene = regenerateSceneIds(scene);
+		const ids = new Map<string, string>();
+		scene = regenerateSceneIds(scene, ids);
+		scene.templateMeta = {
+			templateId: template.id,
+			appliedParams: appliedValues,
+			parameterDefinitions: remapDefinitions(template.params, ids),
+		};
 		scene.createdAt = new Date();
 		scene.updatedAt = new Date();
 
@@ -354,8 +420,73 @@ export class TemplateManager {
 // Pure utility functions
 // ---------------------------------------------------------------------------
 
-function regenerateSceneIds(scene: TScene): TScene {
-	const idMap = new Map<string, string>();
+function remapDefinitions(
+	definitions: TemplateParamDefinition[],
+	ids: Map<string, string>,
+): TemplateParamDefinition[] {
+	return definitions.map((definition) => ({
+		...definition,
+		bindings: definition.bindings.map((binding) => {
+			const target = { ...binding.target };
+			if ("elementId" in target)
+				target.elementId = ids.get(target.elementId) ?? target.elementId;
+			if ("effectId" in target)
+				target.effectId = ids.get(target.effectId) ?? target.effectId;
+			if ("trackId" in target)
+				target.trackId = ids.get(target.trackId) ?? target.trackId;
+			return { ...binding, target };
+		}),
+	}));
+}
+
+/** Legacy instances lack an ID map: only migrate an unambiguous matching topology. */
+function remapTemplateDefinitions(
+	template: TemplateDefinition,
+	scene: TScene,
+): TemplateParamDefinition[] {
+	const tracks = (value: TScene) => [
+		value.tracks.main,
+		...value.tracks.overlay,
+		...value.tracks.audio,
+	];
+	const original = tracks(template.scene),
+		current = tracks(scene);
+	if (original.length !== current.length)
+		throw new Error(
+			"Template instance topology changed; bindings cannot be inferred safely.",
+		);
+	const ids = new Map<string, string>();
+	for (const [index, track] of original.entries()) {
+		const target = current[index];
+		if (
+			track.type !== target.type ||
+			track.elements.length !== target.elements.length
+		)
+			throw new Error(
+				"Template instance topology changed; bindings cannot be inferred safely.",
+			);
+		ids.set(track.id, target.id);
+		for (const [elementIndex, element] of track.elements.entries()) {
+			const next = target.elements[elementIndex];
+			if (element.type !== next.type || element.name !== next.name)
+				throw new Error("Template binding identity is ambiguous.");
+			ids.set(element.id, next.id);
+			if ("effects" in element && "effects" in next)
+				for (const [effectIndex, effect] of (element.effects ?? []).entries()) {
+					const nextEffect = next.effects?.[effectIndex];
+					if (!nextEffect || effect.type !== nextEffect.type)
+						throw new Error("Template effect identity is ambiguous.");
+					ids.set(effect.id, nextEffect.id);
+				}
+		}
+	}
+	return remapDefinitions(template.params, ids);
+}
+
+function regenerateSceneIds(
+	scene: TScene,
+	idMap = new Map<string, string>(),
+): TScene {
 	function newId(oldId: string): string {
 		if (!idMap.has(oldId)) idMap.set(oldId, generateUUID());
 		return idMap.get(oldId) ?? oldId;

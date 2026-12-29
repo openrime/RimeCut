@@ -893,6 +893,10 @@
 		}
 	},
 	"agent": {
+		"recovery": {
+			"error": "No se pudo abrir el historial del agente: {message}",
+			"retry": "Reintentar recuperaci?n"
+		},
 		"empty_state": "Pregunta al asistente de IA cualquier cosa sobre tu proyecto de vídeo.",
 		"chat": {
 			"undo": "Deshacer",

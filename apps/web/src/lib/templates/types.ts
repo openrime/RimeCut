@@ -175,6 +175,8 @@ export interface TemplateFilter {
 export interface TemplateMeta {
 	templateId: string;
 	appliedParams: Record<string, TemplateParamValue>;
+	/** Bindings remapped to this scene instance, retained across save/reopen. */
+	parameterDefinitions?: TemplateParamDefinition[];
 }
 
 // ---------------------------------------------------------------------------

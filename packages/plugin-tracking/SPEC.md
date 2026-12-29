@@ -51,3 +51,6 @@ depends-on: [package-api, package-tracking-contract]
 - `src/__tests__/capability-method.test.ts` covers normalization, source-frame deduplication and nonblocking ticks.
 - `rust/rimeflow-tracking/src/lk_tracker.rs` and `bytetrack.rs` currently have no embedded unit tests; TS mocked seam tests must not count as algorithm tests.
 - These seam tests do not prove actual model inference, Worker GPU behavior or tracking quality on each platform.
+## RimeAgent Skill and Tracking Lifecycle
+
+The plugin contributes its tracking skill through the existing `ai.skills` injection point. Public tools expose current marker/region configuration and provider-owned capability menu entries. Host tools bake accumulated tracking history through the shared bake service and clear marker/region definitions, result history and owned keyframes through existing timeline managers. Algorithm execution still requires a loaded tracking provider and real frame processing; configuration writes alone do not claim a tracking run occurred.

@@ -49,6 +49,8 @@ pub enum ProjectTransactionOperation {
     },
     #[serde(rename = "scene.insert")]
     SceneInsert { scene: ProjectSceneRef },
+    #[serde(rename = "scene.replace-content")]
+    SceneReplaceContent { scene: ProjectSceneRef },
     #[serde(rename = "scene.rename")]
     SceneRename {
         #[serde(rename = "sceneId")]
@@ -389,7 +391,8 @@ fn validate_operation(
             date(created_at, "createdAt")?;
             date(updated_at, "updatedAt")?;
         }
-        ProjectTransactionOperation::SceneInsert { scene } => {
+        ProjectTransactionOperation::SceneInsert { scene }
+        | ProjectTransactionOperation::SceneReplaceContent { scene } => {
             ident(&scene.scene_id, "scene.sceneId")?;
             if scene.owner_feature_id != TIMELINE_OWNER_FEATURE_ID
                 || scene.payload_schema_version != 1
@@ -665,6 +668,20 @@ fn apply_operation(
             );
             let reference = make_reference(scene_id, payload);
             d.scenes.push(reference);
+        }
+        ProjectTransactionOperation::SceneReplaceContent { scene } => {
+            let existing = d.scenes.iter_mut().find(|s| s.scene_id == scene.scene_id)
+                .ok_or_else(|| fail("scene-not-found", format!("scene {} not found", scene.scene_id)))?;
+            if inner_scene(&existing.payload).get("isMain") != inner_scene(&scene.payload).get("isMain") {
+                return Err(fail("payload-invalid", "scene replacement cannot change main-scene identity".into()));
+            }
+            let order = inner_scene(&existing.payload).get("order").cloned();
+            let mut replacement = scene.clone();
+            if let Some(order) = order {
+                set_inner(&mut replacement.payload, "order", order).map_err(|e| fail("payload-invalid", e))?;
+            }
+            refresh_hash(&mut replacement).map_err(|e| fail("payload-invalid", e))?;
+            *existing = replacement;
         }
         ProjectTransactionOperation::SceneInsert { scene } => {
             if d.scenes.iter().any(|s| s.scene_id == scene.scene_id) {

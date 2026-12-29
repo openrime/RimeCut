@@ -893,6 +893,10 @@
 		}
 	},
 	"agent": {
+		"recovery": {
+			"error": "Agent-Verlauf konnte nicht ge?ffnet werden: {message}",
+			"retry": "Wiederherstellung wiederholen"
+		},
 		"empty_state": "Stellen Sie dem KI-Assistenten jede Frage zu Ihrem Videoprojekt.",
 		"chat": {
 			"undo": "Rückgängig",

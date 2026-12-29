@@ -15,6 +15,7 @@ import trackingMessagesFr from "./i18n/fr.json";
 import trackingMessagesIt from "./i18n/it.json";
 import trackingMessagesNl from "./i18n/nl.json";
 import { loadTrackingWasm, setTrackingWasmAssetService } from "./wasm-runtime";
+import { trackingSkill } from "./skill";
 
 let trackingCapabilities: CapabilityLookup | undefined;
 
@@ -78,6 +79,11 @@ const trackingFeature: RimeCutFeatureModule = {
 				featureId: "tracking",
 				point: "render.frame",
 				handle: () => ({}),
+			},
+			{
+				featureId: "tracking",
+				point: "ai.skills",
+				handle: () => [trackingSkill],
 			},
 		];
 	},

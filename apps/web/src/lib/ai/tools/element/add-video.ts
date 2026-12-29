@@ -2,6 +2,7 @@ import type { AgentTool } from "rimeagent";
 import { EDIT_ANNOTATIONS } from "../annotations";
 import type { MediaType } from "@/lib/media/types";
 import { buildElementFromMedia } from "@/lib/timeline/element-utils";
+import { resolveMediaAsset } from "../media/resolve-media";
 import type { ToolContext } from "../tool-context";
 
 export function createAddVideoTool(ctx: ToolContext): AgentTool {
@@ -28,11 +29,7 @@ export function createAddVideoTool(ctx: ToolContext): AgentTool {
 		async execute(args) {
 			const editor = ctx.editor();
 			const assets = editor.media.getAssets();
-			const media = assets.find(
-				(a) =>
-					a.id === args.mediaId ||
-					a.name.toLowerCase().includes((args.mediaId as string).toLowerCase()),
-			);
+			const media = resolveMediaAsset(assets, args.mediaId as string);
 			if (!media)
 				return {
 					success: false,

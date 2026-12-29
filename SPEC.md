@@ -9,6 +9,12 @@ references: [rimecut-architecture]
 
 # RimeCut Product Goals and Scope
 
+## Agent Panel Integration
+
+RimeAgent panel actions use the public manager and Headless command boundaries across media, timeline properties, templates, tracking, captions, project settings/files, export, playback and preview controls. Tool schemas reject unknown fields, ambiguous IDs, invalid ranges and unsupported provider methods before mutation. Static element parameters are validated against the shared registry; audio volume is authored in the same dB units used by playback and keyframes; template parameter reapplication preserves scene identity through an atomic `scene.replace-content` transaction. Export and transcription are project-scoped host tasks with progress, cancellation and explicit terminal state, while subtitle insertion and export delivery remain separate user-visible commits. Optional provider skills register through `ai.skills`, consume capability-owned labels/methods, and release resources through normal plugin lifecycle. Agent recovery surfaces IndexedDB/migration failures and blocks new side effects until the user retries successfully. These tools do not duplicate the rimeagent session loop, upload media implicitly, or expose credentials.
+
+
+
 ## Product Goals
 
 On Windows, a native encoder capability query before GPU initialization does not run a global Media Foundation MFT registry probe, because a hybrid-GPU system can load a foreign vendor's encoder driver and show LoadLibrary failed with error 126 before the host adapter is known. Selecting Native encode while decode remains Web first initializes the host GPU through explicit native encode activation, then refreshes adapter-scoped encoder capabilities and rejects selection if the bound adapter has no supported hardware encoder. Decode selection still requires an available decoder before activation; Web encode selection never initializes the native GPU.

@@ -88,3 +88,6 @@ uses a no-op callback; ID generation, authored pins and catalog resolution are u
 ## Atomic Runtime Provider Sets
 
 project.set-providers carries a nonempty providers map and updates all named selections in one revision. It uses the same serialized lifecycle as project.set-provider: acquire every changed lease, validate the proposed full set before touching the old leases, drain all, deactivate all, activate all, commit once, publish events, and dispose all retired leases. Failure attempts every candidate cleanup and old-lease recovery; failed recovery disposes the session. A disposal failure after commit retains committed: true and the committed revision. Fatal failed results are cached for identical commandId/payload replay. Omitted capabilities retain their leases and selections.
+## Scene Content Replacement
+
+`scene.replace-content` is a distinct atomic project operation for an existing scene identity. The executor preserves current order, requires the original main/non-main role, refreshes the scene reference hash, recomputes project duration and rejects a missing target without changing the document. It uses the normal project transaction history and revision path so a template parameter reapplication publishes one reversible project commit.

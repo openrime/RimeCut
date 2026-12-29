@@ -893,6 +893,7 @@
 		}
 	},
 	"agent": {
+		"recovery": { "error": "???? Agent ?????{message}", "retry": "????" },
 		"empty_state": "關於您的影片專案，任何問題都可以詢問 AI 助手。",
 		"chat": {
 			"undo": "復原",

@@ -40,7 +40,7 @@ export function createListMediaTool(ctx: ToolContext): AgentTool {
 			const grouped = new Map<string, string[]>();
 			for (const a of assets) {
 				const list = grouped.get(a.type) ?? [];
-				const info: string[] = [`"${a.name}" (${a.id.slice(0, 8)})`];
+				const info: string[] = [`"${a.name}" (${a.id})`];
 				if (a.duration) info.push(`${a.duration.toFixed(1)}s`);
 				if (a.width && a.height) info.push(`${a.width}x${a.height}`);
 				list.push(info.join(", "));

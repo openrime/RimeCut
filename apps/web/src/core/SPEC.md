@@ -9,6 +9,10 @@ depends-on: [web-headless-adapter, web-plugin-host, web-storage]
 
 # Editor State and Command Coordination
 
+## Agent-authored Scene Content Transactions
+
+`ScenesManager.replaceSceneContent` commits a validated scene payload through the Headless project transaction while retaining the existing scene identity and order. Template parameter reapplication uses this boundary after binding/value validation; it never mutates the displayed scene projection directly. The Session is the authority for rejecting missing scenes or main-scene identity changes, and patch publication supplies one revision and one undoable project-history entry.
+
 ## Ownership and Boundaries
 
 `EditorCore` is the shared editor's application-level singleton, assembling managers, subscriptions, and browser services without owning another deterministic editing algorithm.

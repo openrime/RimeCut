@@ -68,3 +68,7 @@ IndexedDB failure in the manager leaves in-memory templates usable, which does n
 [ZIP tests](__tests__/rimt-archive.test.ts) cover CRC, ZIP64 fields, and JSZip round-trip for small archives; [preview tests](__tests__/preview-source.test.ts) cover asset selection.
 [Manager ID tests](../../core/managers/__tests__/template-manager-id-remap.test.ts) check animation-reference regeneration, not complete template-archive round-trip.
 This draft checks only source and test entry points; no tests, builds, or browser/host large-media verification were run. The risks above remain, and no platform or ZIP64 production-load verification is claimed.
+
+## Template Instance Parameter Reapplication
+
+Template-created scenes retain their template parameter definitions after instance IDs are regenerated. Every element/effect/track binding is remapped through the same ID map used for the instantiated scene; reapplication validates values and bound identities before it computes a new scene payload. The editor commits that payload through `scene.replace-content`, which preserves the scene ID, main-scene identity, and project order and records one project transaction for undo/redo. Legacy scenes may infer bindings only when the complete track/element/effect topology matches the immutable template unambiguously; otherwise reapplication fails without mutation.
