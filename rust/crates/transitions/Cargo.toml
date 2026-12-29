@@ -11,6 +11,7 @@ crate-type = ["rlib"]
 bytemuck = { workspace = true }
 effects = { workspace = true }
 gpu = { workspace = true }
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 wgpu = { workspace = true }
 

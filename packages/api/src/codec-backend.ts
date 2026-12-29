@@ -317,6 +317,9 @@ export interface CodecBackendServices {
 export interface CodecBackendActivationContext {
 	readonly operation: CodecBackendOperation;
 	readonly epoch: number;
+	readonly sessionId?: string;
+	readonly leaseId?: string;
+	readonly leaseGeneration?: number;
 }
 
 export interface CodecBackendExtension {

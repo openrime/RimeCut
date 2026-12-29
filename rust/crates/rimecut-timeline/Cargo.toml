@@ -14,6 +14,7 @@ path = "src/lib.rs"
 compositor = { workspace = true }
 effects = { workspace = true }
 time = { workspace = true }
+transitions = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

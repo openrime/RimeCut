@@ -13,8 +13,9 @@ use rimecut_timeline::{build_scene_frame, SceneFrameRequest};
 use serde_json::Value;
 
 use super::export_driver::{
-    document_scene_media, reject_visual_diagnostics, MaterializeReport, MediaSourceCatalog,
-    NativeExportHost, NativeResourceMaterializer,
+    document_panoramic_media_ids, document_scene_media, frame_items_need_host_assets,
+    reject_visual_diagnostics, textures_need_host_materialization, MaterializeReport,
+    MediaSourceCatalog, NativeExportHost, NativeResourceMaterializer,
 };
 use crate::rendering::state::RenderState;
 
@@ -24,6 +25,7 @@ const TICKS_PER_SECOND: i64 = 120_000;
 
 struct RetainedFrame {
     session_id: String,
+    owner_provider_id: String,
     // Retain the allocation until release_frame/dispose_session drops the lease.
     _texture: gpu::wgpu::Texture,
 }
@@ -62,6 +64,12 @@ impl SessionResources {
             .cloned()
             .collect();
         self.materializer.release_ids(&newly_uploaded);
+    }
+
+    async fn try_dispose(&self) -> Result<(), EngineError> {
+        self.materializer.try_close_open_media().await?;
+        self.materializer.release_textures();
+        Ok(())
     }
 
     async fn dispose(&self) {
@@ -238,18 +246,19 @@ impl NativeSessionRenderDriver {
             session_id,
             self.next_frame.fetch_add(1, Ordering::Relaxed)
         );
-        self.frames.lock().insert(
-            frame_id.clone(),
-            RetainedFrame {
-                session_id: session_id.to_owned(),
-                _texture: texture,
-            },
-        );
         let provider_id = document
             .providers
             .get(super::providers::PUBLIC_GPU_CAPABILITY_ID)
             .map(|provider| provider.provider_id.clone())
             .unwrap_or_else(|| super::providers::WEB_GPU_PROVIDER_ID.to_owned());
+        self.frames.lock().insert(
+            frame_id.clone(),
+            RetainedFrame {
+                session_id: session_id.to_owned(),
+                owner_provider_id: provider_id.clone(),
+                _texture: texture,
+            },
+        );
         FrameResult {
             handle: OpaqueFrameHandle {
                 frame_id: frame_id.clone(),
@@ -273,6 +282,51 @@ impl NativeSessionRenderDriver {
     /// Release texture-store ids that this Session uploaded through the
     /// portable Worker path. Decoder-owned textures are excluded by the
     /// caller; they follow the codec's media lifecycle.
+    pub(super) async fn drain_provider_resources(
+        &self,
+        session_id: &str,
+        capability: &str,
+        provider_id: &str,
+    ) -> Result<(), EngineError> {
+        if capability == super::providers::PUBLIC_CODEC_CAPABILITY_ID
+            || capability == super::providers::PUBLIC_GPU_CAPABILITY_ID
+        {
+            let stale = {
+                let sessions = self.sessions.lock();
+                sessions
+                    .get(session_id)
+                    .filter(|existing| {
+                        existing.provider_id.as_deref() == Some(provider_id)
+                            || existing.provider_id.is_none()
+                    })
+                    .cloned()
+            };
+            if let Some(resources) = stale {
+                // Keep `SessionResources` (and unclosed `OpenedNativeMedia`) registered
+                // if `media_close` fails so retries or session disposal can close them.
+                resources.try_dispose().await?;
+                let mut sessions = self.sessions.lock();
+                if sessions
+                    .get(session_id)
+                    .is_some_and(|current| Arc::ptr_eq(current, &resources))
+                {
+                    sessions.remove(session_id);
+                }
+            }
+        }
+        if capability == super::providers::PUBLIC_GPU_CAPABILITY_ID {
+            self.frames.lock().retain(|_, frame| {
+                !(frame.session_id == session_id && frame.owner_provider_id == provider_id)
+            });
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(super) fn has_session_resources(&self, session_id: &str) -> bool {
+        self.sessions.lock().contains_key(session_id)
+    }
+
     fn portable_finish(&self, state: &RenderState, session_id: &str, ids: Vec<String>) {
         let previous = self
             .portable
@@ -389,6 +443,255 @@ fn render_ticks(request: &SessionRenderRequest) -> Result<i64, EngineError> {
     })
 }
 
+fn validate_scene_render_payload(payload: &Value) -> Result<(), EngineError> {
+    let Some(map) = payload.as_object() else {
+        return Err(EngineError::new(
+            EngineErrorCode::HostMessageInvalid,
+            "renderPayload must be a JSON object",
+        ));
+    };
+    if map.is_empty() {
+        return Err(EngineError::new(
+            EngineErrorCode::HostMessageInvalid,
+            "renderPayload is neither a portable frame nor scene/time/contributions hints",
+        ));
+    }
+    for key in map.keys() {
+        if !matches!(key.as_str(), "sceneId" | "timeTicks" | "contributions") {
+            return Err(EngineError::new(
+                EngineErrorCode::HostMessageInvalid,
+                format!("unsupported renderPayload hint key: {key}"),
+            ));
+        }
+    }
+    if let Some(contributions) = map.get("contributions") {
+        if !contributions.is_object() {
+            return Err(EngineError::new(
+                EngineErrorCode::HostMessageInvalid,
+                "renderPayload.contributions must be a JSON object",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn render_contributions(request: &SessionRenderRequest) -> Result<Value, EngineError> {
+    match request
+        .render_payload
+        .as_ref()
+        .and_then(|payload| payload.get("contributions"))
+    {
+        Some(value) if value.is_object() => Ok(value.clone()),
+        Some(_) => Err(EngineError::new(
+            EngineErrorCode::HostMessageInvalid,
+            "renderPayload.contributions must be a JSON object",
+        )),
+        None => Ok(serde_json::json!({})),
+    }
+}
+
+fn contribution_has_pre_transform_passes(contributions: &Value, occurrence_id: &str) -> bool {
+    contributions
+        .get(occurrence_id)
+        .and_then(|entry| entry.get("preTransformPasses"))
+        .and_then(Value::as_array)
+        .is_some_and(|passes| !passes.is_empty())
+}
+
+fn contribution_handles_gyro(contributions: &Value, occurrence_id: &str) -> bool {
+    let Some(entry) = contributions.get(occurrence_id).and_then(Value::as_object) else {
+        return false;
+    };
+    entry
+        .get("preTransformPasses")
+        .and_then(Value::as_array)
+        .is_some_and(|passes| !passes.is_empty())
+        || entry.get("effectsHandled").and_then(Value::as_bool) == Some(true)
+}
+
+fn contribution_declares_transition_shader(contributions: &Value, shader: &str) -> bool {
+    contributions.as_object().is_some_and(|map| {
+        map.values()
+            .any(|entry| entry.get("shader").and_then(Value::as_str) == Some(shader))
+    })
+}
+
+fn check_direct_render_panorama(
+    textures: &[rimecut_timeline::SceneFrameTexture],
+    panoramic_media_ids: &HashSet<String>,
+    contributions: &Value,
+) -> Result<(), EngineError> {
+    for texture in textures {
+        if let Some(child) = texture.scene.as_ref() {
+            check_direct_render_panorama(&child.textures, panoramic_media_ids, contributions)?;
+        }
+        let is_panoramic = matches!(texture.kind.as_str(), "video" | "image")
+            && (texture
+                .media_id
+                .as_ref()
+                .is_some_and(|id| panoramic_media_ids.contains(id))
+                || matches!(
+                    texture.params.get("panorama.mode").and_then(Value::as_str),
+                    Some("little-planet" | "erp" | "avm")
+                ));
+        if is_panoramic
+            && !contribution_has_pre_transform_passes(contributions, &texture.occurrence_id)
+        {
+            return Err(EngineError::new(
+                EngineErrorCode::HostUnsupported,
+                "native session render requires a host panorama provider contribution for the active clip",
+            )
+            .with_detail("diagnosticCode", "missing-panorama-provider")
+            .with_detail("occurrenceId", texture.occurrence_id.clone()));
+        }
+    }
+    Ok(())
+}
+
+fn check_direct_render_gyro(
+    textures: &[rimecut_timeline::SceneFrameTexture],
+    contributions: &Value,
+) -> Result<(), EngineError> {
+    for texture in textures {
+        if let Some(child) = texture.scene.as_ref() {
+            check_direct_render_gyro(&child.textures, contributions)?;
+        }
+        if texture.kind == "video"
+            && texture.params.get("gyro.enabled").and_then(Value::as_bool) == Some(true)
+            && !contribution_handles_gyro(contributions, &texture.occurrence_id)
+        {
+            return Err(EngineError::new(
+                EngineErrorCode::HostUnsupported,
+                "native session render requires a host gyro stabilization contribution for the active clip",
+            )
+            .with_detail("diagnosticCode", "missing-gyro-provider")
+            .with_detail("occurrenceId", texture.occurrence_id.clone()));
+        }
+    }
+    Ok(())
+}
+
+fn has_pixelmask_texture(textures: &[rimecut_timeline::SceneFrameTexture]) -> bool {
+    textures.iter().any(|texture| {
+        texture.kind == "pixelmask"
+            || texture
+                .recipe
+                .as_ref()
+                .and_then(Value::as_object)
+                .is_some_and(|recipe| {
+                    recipe.get("shape").and_then(Value::as_str) == Some("pixelmask")
+                        || recipe.contains_key("matteTextureId")
+                })
+            || texture
+                .scene
+                .as_ref()
+                .is_some_and(|child| has_pixelmask_texture(&child.textures))
+    })
+}
+
+fn collect_texture_ids(
+    textures: &[rimecut_timeline::SceneFrameTexture],
+    ids: &mut HashSet<String>,
+) {
+    for texture in textures {
+        ids.insert(texture.id.clone());
+        if let Some(child) = texture.scene.as_ref() {
+            collect_texture_ids(&child.textures, ids);
+        }
+    }
+}
+
+fn unresolved_pass_asset(
+    groups: &[Vec<effects::EffectPass>],
+    available_textures: &HashSet<String>,
+) -> bool {
+    groups.iter().flatten().any(|pass| {
+        if let Some(lut3d_id) = pass.lut3d_asset_id.as_deref() {
+            if !available_textures.contains(lut3d_id) {
+                return true;
+            }
+        }
+        if let Some(aux_id) = pass.aux_texture_id.as_deref() {
+            if aux_id.starts_with("aux:") && !available_textures.contains(aux_id) {
+                return true;
+            }
+        }
+        false
+    })
+}
+
+fn has_unresolved_effect_assets(
+    items: &[compositor::FrameItemDescriptor],
+    available_textures: &HashSet<String>,
+) -> bool {
+    frame_items_need_host_assets(items)
+        && items.iter().any(|item| match item {
+            compositor::FrameItemDescriptor::Layer(layer) => {
+                unresolved_pass_asset(&layer.effect_pass_groups, available_textures)
+            }
+            compositor::FrameItemDescriptor::Transition(transition) => {
+                unresolved_pass_asset(&transition.layer_a.effect_pass_groups, available_textures)
+                    || unresolved_pass_asset(
+                        &transition.layer_b.effect_pass_groups,
+                        available_textures,
+                    )
+            }
+            compositor::FrameItemDescriptor::SceneEffect {
+                effect_pass_groups, ..
+            } => unresolved_pass_asset(effect_pass_groups, available_textures),
+        })
+}
+
+fn validate_direct_render_output(
+    document: &ProjectDocument,
+    output: &rimecut_timeline::scene_frame::SceneFrameOutput,
+    contributions: &Value,
+) -> Result<(), EngineError> {
+    reject_visual_diagnostics(&output.diagnostics)?;
+    if textures_need_host_materialization(&output.textures) {
+        let code = if has_pixelmask_texture(&output.textures) {
+            "mask-pixelmask"
+        } else {
+            "unsupported-texture-kind"
+        };
+        return Err(EngineError::new(
+            EngineErrorCode::HostUnsupported,
+            "native session render requires host-materialized textures (gauge/sticker/pixelmask)",
+        )
+        .with_detail("diagnosticCode", code));
+    }
+    let panoramic_media_ids = document_panoramic_media_ids(document);
+    check_direct_render_panorama(&output.textures, &panoramic_media_ids, contributions)?;
+    check_direct_render_gyro(&output.textures, contributions)?;
+    let mut available_textures = HashSet::new();
+    collect_texture_ids(&output.textures, &mut available_textures);
+    if has_unresolved_effect_assets(&output.frame.items, &available_textures) {
+        return Err(EngineError::new(
+            EngineErrorCode::HostUnsupported,
+            "native session render requires a host effect asset provider (LUT/aux texture) for the active clip",
+        )
+        .with_detail("diagnosticCode", "missing-effect-provider"));
+    }
+    for item in &output.frame.items {
+        if let compositor::FrameItemDescriptor::Transition(transition) = item {
+            if !transitions::is_builtin_transition(&transition.shader)
+                && !contribution_declares_transition_shader(contributions, &transition.shader)
+            {
+                return Err(EngineError::new(
+                    EngineErrorCode::HostUnsupported,
+                    format!(
+                        "native session render requires a host transition provider for shader {}",
+                        transition.shader
+                    ),
+                )
+                .with_detail("diagnosticCode", "missing-transition-provider")
+                .with_detail("shader", transition.shader.clone()));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn media_signature(document: &ProjectDocument) -> String {
     serde_json::to_string(&document.media).unwrap_or_default()
 }
@@ -462,17 +765,13 @@ impl SessionRenderDriver for NativeSessionRenderDriver {
 
             // Direct native production path: Rust owns scene evaluation and
             // resource dependencies; the host only materializes them on the
-            // already-attached device. A provider payload may carry scene/time
-            // hints, but anything else is malformed rather than silently
-            // ignored.
+            // already-attached device. A provider payload may carry scene,
+            // time, or provider contribution hints, but anything else is
+            // malformed rather than silently ignored.
             if let Some(payload) = request.render_payload.as_ref() {
-                if payload.get("sceneId").is_none() && payload.get("timeTicks").is_none() {
-                    return Err(EngineError::new(
-                        EngineErrorCode::HostMessageInvalid,
-                        "renderPayload is neither a portable frame nor scene/time evaluation hints",
-                    ));
-                }
+                validate_scene_render_payload(payload)?;
             }
+            let contributions = render_contributions(request)?;
             let scene_id = scene_id_for(document, request)?;
             let scene = document
                 .scenes
@@ -514,7 +813,7 @@ impl SessionRenderDriver for NativeSessionRenderDriver {
                     .as_ref()
                     .map(|settings| settings.background.clone()),
                 media,
-                contributions: serde_json::json!({}),
+                contributions: contributions.clone(),
             };
             let output = build_scene_frame(&frame_request).map_err(|error| {
                 EngineError::new(
@@ -522,7 +821,7 @@ impl SessionRenderDriver for NativeSessionRenderDriver {
                     format!("Rust scene frame evaluation failed: {error}"),
                 )
             })?;
-            reject_visual_diagnostics(&output.diagnostics)?;
+            validate_direct_render_output(document, &output, &contributions)?;
             let mut frame = output.frame;
             if frame.width != request.width || frame.height != request.height {
                 return Err(EngineError::new(
@@ -945,5 +1244,334 @@ mod tests {
             .dispose_session("session-switch")
             .await
             .expect("dispose session");
+    }
+
+    #[test]
+    fn render_payload_validates_contributions_and_rejects_unknown_keys() {
+        let mut req = request();
+        req.render_payload = Some(serde_json::json!({
+            "sceneId": "scene-a",
+            "contributions": { "main/clip": { "effectsHandled": true } }
+        }));
+        validate_scene_render_payload(req.render_payload.as_ref().unwrap())
+            .expect("contributions object accepted");
+        assert_eq!(
+            render_contributions(&req).expect("extract contributions")["main/clip"]
+                ["effectsHandled"],
+            serde_json::json!(true)
+        );
+
+        let bad_type = serde_json::json!({ "contributions": [] });
+        assert_eq!(
+            validate_scene_render_payload(&bad_type)
+                .expect_err("array rejected")
+                .code,
+            EngineErrorCode::HostMessageInvalid
+        );
+
+        let unknown_key = serde_json::json!({ "sceneId": "scene-a", "unexpected": true });
+        assert_eq!(
+            validate_scene_render_payload(&unknown_key)
+                .expect_err("unknown key rejected")
+                .code,
+            EngineErrorCode::HostMessageInvalid
+        );
+    }
+
+    #[test]
+    fn direct_render_fails_closed_for_missing_panorama_gyro_lut_and_transition_contributions() {
+        let build_scene = |media_meta: Value, element: Value, transitions: Value| {
+            let mut raw = serde_json::to_value(document()).expect("serialize");
+            raw["media"] = serde_json::json!([{
+                "mediaId": "clip",
+                "descriptorVersion": 1,
+                "kind": "native-path",
+                "locator": "clip.mp4",
+                "metadata": media_meta
+            }]);
+            raw["scenes"][0]["payload"] = serde_json::json!({
+                "id": "scene-a",
+                "tracks": {
+                    "main": {
+                        "id": "main",
+                        "type": "video",
+                        "elements": [element],
+                        "transitions": transitions
+                    },
+                    "overlay": [],
+                    "audio": []
+                }
+            });
+            serde_json::from_value::<ProjectDocument>(raw).expect("doc")
+        };
+
+        let eval = |doc: &ProjectDocument, contributions: Value| {
+            let (media, _) = document_scene_media(doc, 640, 360);
+            let output = build_scene_frame(&SceneFrameRequest {
+                payload: doc.scenes[0].payload.clone(),
+                time: 0,
+                width: 640,
+                height: 360,
+                position_scale: 1.0,
+                background: None,
+                media,
+                contributions: contributions.clone(),
+            })
+            .expect("scene frame builds");
+            validate_direct_render_output(doc, &output, &contributions)
+        };
+
+        let clip = serde_json::json!({
+            "id": "c1", "type": "video", "mediaId": "clip",
+            "startTime": 0, "duration": 120000, "trimStart": 0, "trimEnd": 0,
+            "params": {}
+        });
+
+        let pano_doc = build_scene(
+            serde_json::json!({
+                "type": "video", "width": 1920, "height": 960,
+                "panoramic": { "projection": "fisheye" }
+            }),
+            clip.clone(),
+            serde_json::json!([]),
+        );
+        let pano_err = eval(&pano_doc, serde_json::json!({})).expect_err("pano rejected");
+        assert_eq!(pano_err.code, EngineErrorCode::HostUnsupported);
+        assert_eq!(
+            pano_err.detail.get("diagnosticCode"),
+            Some(&serde_json::json!("missing-panorama-provider"))
+        );
+        eval(
+            &pano_doc,
+            serde_json::json!({
+                "main/c1": {
+                    "preTransformPasses": [{ "shader": "panorama-direct", "uniforms": {} }]
+                }
+            }),
+        )
+        .expect("pano accepted with preTransformPasses");
+
+        let mut gyro_clip = clip.clone();
+        gyro_clip["params"] = serde_json::json!({ "gyro.enabled": true });
+        let gyro_doc = build_scene(
+            serde_json::json!({ "type": "video", "width": 1920, "height": 1080 }),
+            gyro_clip,
+            serde_json::json!([]),
+        );
+        let gyro_err = eval(&gyro_doc, serde_json::json!({})).expect_err("gyro rejected");
+        assert_eq!(gyro_err.code, EngineErrorCode::HostUnsupported);
+        assert_eq!(
+            gyro_err.detail.get("diagnosticCode"),
+            Some(&serde_json::json!("missing-gyro-provider"))
+        );
+        eval(
+            &gyro_doc,
+            serde_json::json!({ "main/c1": { "effectsHandled": true } }),
+        )
+        .expect("gyro accepted with effectsHandled");
+
+        let mut lut_clip = clip;
+        lut_clip["effects"] = serde_json::json!([{
+            "id": "fx1", "type": "effect-lut", "enabled": true,
+            "params": { "lutFormat": "cube-3d", "lutAssetId": "lut-1", "intensity": 1.0 }
+        }]);
+        let lut_doc = build_scene(
+            serde_json::json!({ "type": "video", "width": 1920, "height": 1080 }),
+            lut_clip,
+            serde_json::json!([]),
+        );
+        let lut_err = eval(&lut_doc, serde_json::json!({})).expect_err("lut rejected");
+        assert_eq!(lut_err.code, EngineErrorCode::HostUnsupported);
+        assert_eq!(
+            lut_err.detail.get("diagnosticCode"),
+            Some(&serde_json::json!("missing-effect-provider"))
+        );
+
+        let custom_tr_doc = {
+            let mut raw = serde_json::to_value(document()).expect("serialize");
+            raw["scenes"][0]["payload"] = serde_json::json!({
+                "id": "scene-a",
+                "tracks": {
+                    "main": {
+                        "id": "main",
+                        "type": "video",
+                        "elements": [
+                            { "id": "a", "type": "video", "mediaId": "clip", "startTime": 0, "duration": 120000, "trimStart": 0, "trimEnd": 0, "params": {} },
+                            { "id": "b", "type": "video", "mediaId": "clip", "startTime": 120000, "duration": 120000, "trimStart": 0, "trimEnd": 0, "params": {} }
+                        ],
+                        "transitions": [{
+                            "id": "tr1", "type": "plugin-custom-transition", "enabled": true,
+                            "duration": 60000, "elementAId": "a", "elementBId": "b", "params": {}
+                        }]
+                    },
+                    "overlay": [],
+                    "audio": []
+                }
+            });
+            serde_json::from_value::<ProjectDocument>(raw).expect("doc")
+        };
+        let (tr_media, _) = document_scene_media(&custom_tr_doc, 640, 360);
+        let tr_out = build_scene_frame(&SceneFrameRequest {
+            payload: custom_tr_doc.scenes[0].payload.clone(),
+            time: 100000,
+            width: 640,
+            height: 360,
+            position_scale: 1.0,
+            background: None,
+            media: tr_media,
+            contributions: serde_json::json!({}),
+        })
+        .expect("custom transition frame builds");
+        let tr_err = validate_direct_render_output(&custom_tr_doc, &tr_out, &serde_json::json!({}))
+            .expect_err("unknown transition rejected");
+        assert_eq!(tr_err.code, EngineErrorCode::HostUnsupported);
+        assert_eq!(
+            tr_err.detail.get("diagnosticCode"),
+            Some(&serde_json::json!("missing-transition-provider"))
+        );
+    }
+
+    #[tokio::test]
+    async fn drain_provider_resources_disposes_only_matching_provider_session_resources() {
+        use super::super::export_driver::NativeCodecClient;
+        use rimecut_headless::{MediaSourceDescriptor, MediaSourceKind};
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let host = Arc::new(NativeExportHost::new());
+        host.remember_media(
+            "drain-session:clip".into(),
+            MediaSourceDescriptor {
+                media_id: "clip".into(),
+                kind: MediaSourceKind::NativePath,
+                locator: "/media/clip.mp4".into(),
+                mime_type: Some("video/mp4".into()),
+                telemetry: None,
+            },
+        );
+        let driver = NativeSessionRenderDriver::new(host.clone());
+        let closed = Arc::new(Mutex::new(Vec::<String>::new()));
+        let closed_log = closed.clone();
+        let fail_close = Arc::new(AtomicBool::new(true));
+        let fail_flag = fail_close.clone();
+        let doc = document();
+        let sig = media_signature(&doc);
+        let (_, media_is_video) = document_scene_media(&doc, 640, 360);
+        let resources = driver
+            .session_resources_with_builder(
+                &sig,
+                Some("org.rimecut.native-windows"),
+                "native-codec",
+                "drain-session",
+                move |_plugin_id| {
+                    let codec = NativeCodecClient::Test(Arc::new(move |command, payload| {
+                        let media_id = payload["mediaId"].as_str().unwrap_or_default().to_owned();
+                        if command == "media_close" {
+                            closed_log.lock().push(media_id);
+                            if fail_flag.load(Ordering::Acquire) {
+                                return Err("decoder busy".to_owned());
+                            }
+                            return Ok(Value::Null);
+                        }
+                        if command == "media_open" {
+                            return Ok(serde_json::json!({
+                                "width": 640,
+                                "height": 360,
+                                "durationSecs": 1.0,
+                                "frameRate": 30.0,
+                                "videoTrackCount": 1
+                            }));
+                        }
+                        Ok(serde_json::json!({
+                            "textureId": format!("video:{media_id}:frame:0"),
+                            "timestampSecs": 0.0,
+                            "durationSecs": 0.033333,
+                            "sampleIndex": 0
+                        }))
+                    }));
+                    NativeResourceMaterializer::with_codec(
+                        MediaSourceCatalog::Live(host),
+                        codec,
+                        RenderState::new(),
+                        "drain-session",
+                        media_is_video,
+                        "render:drain-session",
+                        "render",
+                    )
+                },
+            )
+            .await
+            .expect("create resources");
+        let mut frame = compositor::FrameDescriptor {
+            width: 640,
+            height: 360,
+            clear: compositor::CanvasClearDescriptor {
+                color: [0.0, 0.0, 0.0, 1.0],
+            },
+            items: Vec::new(),
+            time: 0.0,
+            frame_index: 0,
+        };
+        let mut report = MaterializeReport::default();
+        resources
+            .materializer
+            .materialize_into(
+                &[rimecut_timeline::SceneFrameTexture {
+                    id: "source:el-1".into(),
+                    kind: "video".into(),
+                    occurrence_id: "main/el-1".into(),
+                    media_id: Some("clip".into()),
+                    source_time: Some(serde_json::json!(0.0)),
+                    local_time: 0,
+                    width: 640,
+                    height: 360,
+                    params: serde_json::Map::new(),
+                    recipe: None,
+                    scene: None,
+                }],
+                &mut frame,
+                &mut report,
+            )
+            .await
+            .expect("materialize");
+        resources.finish_frame(&report);
+        assert!(driver.has_session_resources("drain-session"));
+
+        // Draining an unrelated provider leaves the live session resources intact.
+        driver
+            .drain_provider_resources(
+                "drain-session",
+                super::super::providers::PUBLIC_CODEC_CAPABILITY_ID,
+                "com.acme.other-codec",
+            )
+            .await
+            .expect("unrelated drain succeeds");
+        assert!(driver.has_session_resources("drain-session"));
+        assert!(closed.lock().is_empty());
+
+        // A failing media_close surfaces ProviderRuntimeError and retains ownership.
+        let err = driver
+            .drain_provider_resources(
+                "drain-session",
+                super::super::providers::PUBLIC_CODEC_CAPABILITY_ID,
+                "org.rimecut.native-windows",
+            )
+            .await
+            .expect_err("failing media_close must fail drain");
+        assert_eq!(err.code, EngineErrorCode::ProviderRuntimeError);
+        assert!(driver.has_session_resources("drain-session"));
+        assert_eq!(closed.lock().len(), 1);
+
+        // Once media_close succeeds, retrying drains and removes cached resources.
+        fail_close.store(false, Ordering::Release);
+        driver
+            .drain_provider_resources(
+                "drain-session",
+                super::super::providers::PUBLIC_CODEC_CAPABILITY_ID,
+                "org.rimecut.native-windows",
+            )
+            .await
+            .expect("retry drain succeeds");
+        assert!(!driver.has_session_resources("drain-session"));
+        assert_eq!(closed.lock().len(), 2);
     }
 }

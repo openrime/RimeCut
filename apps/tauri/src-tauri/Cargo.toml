@@ -34,6 +34,7 @@ gpu = { workspace = true }
 compositor = { workspace = true }
 effects = { workspace = true }
 masks = { workspace = true }
+transitions = { workspace = true }
 raw-window-handle = "0.6"
 pollster = { workspace = true }
 image = { workspace = true, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff"] }

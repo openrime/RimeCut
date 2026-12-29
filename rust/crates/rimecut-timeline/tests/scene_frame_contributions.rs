@@ -738,3 +738,105 @@ fn mask_recipe_clamps_tiny_extents_and_ignores_nonpositive_scale() {
     assert!(close(&fallback["maskWidth"], 0.5 * quad_width));
     assert!(close(&fallback["maskHeight"], 0.5 * quad_height));
 }
+
+#[test]
+fn builtin_parameterized_transitions_evaluate_defaults_overrides_and_host_precedence() {
+    let make_scene = |transition_type: &str, params: Value| {
+        json!({
+            "id": "scene",
+            "tracks": {
+                "main": {
+                    "id": "main",
+                    "type": "video",
+                    "elements": [
+                        {
+                            "id": "a", "type": "video", "mediaId": "clip",
+                            "startTime": 0, "duration": 120000, "trimStart": 0, "trimEnd": 0,
+                            "params": {}
+                        },
+                        {
+                            "id": "b", "type": "video", "mediaId": "clip",
+                            "startTime": 120000, "duration": 120000, "trimStart": 0, "trimEnd": 0,
+                            "params": {}
+                        }
+                    ],
+                    "transitions": [{
+                        "id": "tr1",
+                        "type": transition_type,
+                        "enabled": true,
+                        "duration": 60000,
+                        "elementAId": "a",
+                        "elementBId": "b",
+                        "params": params
+                    }]
+                },
+                "overlay": [],
+                "audio": []
+            }
+        })
+    };
+    let transition_at = |payload: Value, contributions: Value| -> Value {
+        let mut req = request(payload, contributions);
+        req.time = 100000;
+        let output = build_scene_frame(&req).expect("transition frame builds");
+        let frame = frame_json(&output);
+        frame["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .find(|item| item["type"] == "transition")
+            .cloned()
+            .expect("transition item present")
+    };
+
+    let defaults = transition_at(
+        make_scene("transition-directional-wipe", json!({})),
+        json!({}),
+    );
+    assert_eq!(defaults["shader"], json!("transition-directional-wipe"));
+    assert_eq!(defaults["uniforms"]["directionX"], json!(1.0));
+    assert_eq!(defaults["uniforms"]["directionY"], json!(-1.0));
+    assert_eq!(defaults["uniforms"]["smoothness"], json!(0.5));
+
+    let bounce_defaults = transition_at(make_scene("transition-bounce", json!({})), json!({}));
+    assert_eq!(bounce_defaults["shader"], json!("transition-bounce"));
+    assert_eq!(bounce_defaults["uniforms"]["bounces"], json!(3.0));
+    assert_eq!(bounce_defaults["uniforms"]["shadow_colourX"], json!(4.0));
+    let shadow_height = bounce_defaults["uniforms"]["shadow_height"]
+        .as_f64()
+        .expect("numeric shadow_height");
+    assert!(
+        (shadow_height - 0.075).abs() < 1e-6,
+        "shadow_height={shadow_height}"
+    );
+
+    let overridden = transition_at(
+        make_scene(
+            "transition-directional-wipe",
+            json!({ "directionX": -1.0, "smoothness": 0.25 }),
+        ),
+        json!({}),
+    );
+    assert_eq!(overridden["uniforms"]["directionX"], json!(-1.0));
+    assert_eq!(overridden["uniforms"]["directionY"], json!(-1.0));
+    assert_eq!(overridden["uniforms"]["smoothness"], json!(0.25));
+
+    let host_override = transition_at(
+        make_scene("transition-directional-wipe", json!({ "smoothness": 0.25 })),
+        json!({
+            "transition:main/tr1": {
+                "shader": "custom-wipe",
+                "uniforms": { "smoothness": 0.9 }
+            }
+        }),
+    );
+    assert_eq!(host_override["shader"], json!("custom-wipe"));
+    let host_smoothness = host_override["uniforms"]["smoothness"]
+        .as_f64()
+        .expect("numeric smoothness");
+    assert!(
+        (host_smoothness - 0.9).abs() < 1e-6,
+        "host_smoothness={host_smoothness}"
+    );
+    assert!(host_override["uniforms"].get("directionX").is_none());
+}

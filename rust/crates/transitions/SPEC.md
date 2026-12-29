@@ -36,9 +36,9 @@ Zero dimensions, different devices or invalid shader WGSL are wgpu/caller precon
 ## Dependencies and Caller Evidence
 
 Depends on `effects::UniformValue`, `gpu::GpuContext`, wgpu, bytemuck and thiserror, not timelines or UI.
-[transitions.rs](src/transitions.rs) is the public module entry; [types.rs](src/types.rs) holds wire-adjacent pass data.
-`builtin_transition_source` in [pipeline.rs](src/pipeline.rs) is the actual built-in ID list; `pack_transition_uniforms` evidences parameter order.
+[transitions.rs](src/transitions.rs) is the public module entry; [builtin.rs](src/builtin.rs) is the authoritative registry of all 113 public built-in transitions (`is_builtin_transition`, `resolve_builtin_transition`), mapping authored scalar numeric parameters and static defaults to `UniformValue::Number` for pure-Rust timeline/export/CLI evaluation; [types.rs](src/types.rs) holds wire-adjacent pass data.
+`builtin_transition_source` in [pipeline.rs](src/pipeline.rs) is the actual built-in ID list (shared with `builtin.rs` tests); `pack_transition_uniforms` evidences parameter order.
 The `render_transition`/frame-item path in [compositor.rs](../compositor/src/compositor.rs) is the actual caller; scene results are then composited according to alpha rules.
 [fade.wgsl](src/shaders/fade.wgsl) is concrete mathematical evidence for two-input blending; source existence does not prove compilation on all adapters or verified visual results.
 [validate_shaders.rs](tests/validate_shaders.rs) uses naga to parse built-in WGSL and check shader count; this is a syntax entry, not GPU execution or transition-pixel acceptance. [Compositor texture-pool tests](../compositor/src/texture_pool.rs) verify shared resources, not transition pixels.
-This work did not run `cargo test -p transitions`, WGSL validation, GPU rendering or real Web/Tauri transition surfaces; no cross-platform guarantee is made.
+`cargo test -p transitions` verifies `builtin.rs` 113-definition TypeScript parity (`f32` uniform tolerance), unique IDs and shader lookup, and `validate_shaders.rs` WGSL naga validation on the host; GPU adapter rendering and real Web/Tauri interactive transition surfaces remain separate target-environment checks.
