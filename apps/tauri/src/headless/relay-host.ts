@@ -110,6 +110,7 @@ export function createRelayHost(
 		readonly hostProviderLifecycle?: (
 			request: WorkerProviderRequest,
 		) => Promise<boolean>;
+		readonly hostProviderDisposeSession?: (sessionId: string) => Promise<void>;
 		readonly isClosing?: () => boolean;
 	},
 ): RelayHost {
@@ -243,6 +244,11 @@ export function createRelayHost(
 									reject(error);
 								}
 							});
+						} catch (cleanupError) {
+							errors.push(cleanupError);
+						}
+						try {
+							await options.hostProviderDisposeSession?.(sessionId);
 						} catch (cleanupError) {
 							errors.push(cleanupError);
 						}
@@ -611,6 +617,7 @@ export function createRelayHost(
 			for (const [id, request] of hostLifecycleRequests) {
 				if (request.sessionId === sessionId) hostLifecycleRequests.delete(id);
 			}
+			await options.hostProviderDisposeSession?.(sessionId);
 			sessionSubscriptions.get(sessionId)?.unsubscribe();
 			sessionSubscriptions.delete(sessionId);
 			for (const entry of owned) removeExport(entry);

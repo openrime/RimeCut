@@ -17,6 +17,7 @@ import {
 import { createPublicExportFallback } from "./public-export-fallback";
 import { createTauriExportAudioBridge } from "./native-export-audio";
 import { createTauriExportFrameBridge } from "./native-export-frame";
+import { createHostRuntimeLeaseController } from "./host-runtime-lease-controller";
 import { createRelayHost } from "./relay-host";
 import { invokeNative, invokeNativeBinary } from "../tauri/native-plugin";
 import { getCurrentPlatform } from "@/lib/plugins/platform";
@@ -30,9 +31,27 @@ export interface RuntimeEngineLease {
 
 // Native compositor/cache resources are process-wide, so competing runtimes
 // must share the same Session ownership guard.
-let runtimeOwner: string | null = null;
-const activeRuntimeLeases = new Map<string, string>();
-const runtimeReservations = new Set<string>();
+const sharedLeaseController = createHostRuntimeLeaseController({
+	isExportActive: () => nativeCompositor.isExportActive(),
+	getDecodeEpoch: () =>
+		featureRegistry.getCodecBackendRouter().getSnapshot().decode.epoch,
+	resolveBackend: (request) => {
+		const router = featureRegistry.getCodecBackendRouter();
+		return (
+			router.findByProviderId(request.descriptor.providerId) ??
+			router.get(
+				request.descriptor.compatibility?.gpuBinding === "native"
+					? "native"
+					: "web",
+			)
+		);
+	},
+	drainNativePreview: (videoCache) =>
+		nativeCompositor.drainPreviewSession(videoCache),
+	suspendWebPreview: async (videoCache) => {
+		await videoCache?.releaseAll?.({ suspend: true });
+	},
+});
 
 const WORKER_MEDIA_SOURCE_COMMANDS = new Set([
 	"media_source_size",
@@ -189,94 +208,13 @@ export async function createRuntimeEngine(): Promise<RuntimeEngineLease> {
 				releaseTexture: (textureId) =>
 					invokeCommand<void>("gpu_release_texture", { id: textureId }),
 				hostProviderCompletion(request, error) {
-					if (error && request.operation === "acquire") {
-						runtimeReservations.delete(request.leaseId);
-						if (
-							runtimeOwner === request.sessionId &&
-							runtimeReservations.size === 0 &&
-							activeRuntimeLeases.size === 0
-						)
-							runtimeOwner = null;
-					}
+					sharedLeaseController.onCompletion(request, error);
 				},
-				async hostProviderLifecycle(request) {
-					const capability = request.descriptor.capability;
-					if (
-						capability !== "runtime.media.codec/v1" &&
-						capability !== "runtime.gpu.device/v1"
-					)
-						return false;
-					if (
-						request.operation === "acquire" &&
-						runtimeOwner !== null &&
-						runtimeOwner !== request.sessionId
-					)
-						throw new Error("native runtime belongs to another session");
-					if (
-						request.operation === "acquire" &&
-						nativeCompositor.isExportActive()
-					)
-						throw new Error(
-							"cannot switch runtime providers while an export owns the GPU session",
-						);
-					if (request.operation === "acquire") {
-						runtimeOwner = request.sessionId;
-						runtimeReservations.add(request.leaseId);
-					}
-					if (request.operation === "dispose")
-						runtimeReservations.delete(request.leaseId);
-					const router = featureRegistry.getCodecBackendRouter();
-					const backend =
-						router.findByProviderId(request.descriptor.providerId) ??
-						router.get(
-							request.descriptor.compatibility?.gpuBinding === "native"
-								? "native"
-								: "web",
-						);
-					const context = { operation: "decode" as const, epoch: 0 };
-					if (request.operation === "activate") {
-						if (runtimeOwner !== null && runtimeOwner !== request.sessionId)
-							throw new Error("native runtime belongs to another session");
-						activeRuntimeLeases.set(capability, request.leaseId);
-						if (capability === "runtime.media.codec/v1") {
-							if (!backend)
-								throw new Error("requested codec backend is not registered");
-							await backend.activate?.(context);
-						}
-						runtimeOwner = request.sessionId;
-					}
-					if (activeRuntimeLeases.get(capability) === request.leaseId) {
-						if (
-							request.operation === "drain" &&
-							capability === "runtime.media.codec/v1"
-						) {
-							if (backend?.binding === "native") {
-								await nativeCompositor.drainPreviewSession(
-									backend.services?.videoCache ?? null,
-								);
-							} else {
-								await backend?.services?.videoCache?.releaseAll?.({
-									suspend: true,
-								});
-							}
-						}
-						if (
-							request.operation === "deactivate" ||
-							request.operation === "dispose"
-						) {
-							if (capability === "runtime.media.codec/v1")
-								await backend?.deactivate?.(context);
-							activeRuntimeLeases.delete(capability);
-						}
-					}
-					if (
-						request.operation === "dispose" &&
-						activeRuntimeLeases.size === 0 &&
-						runtimeReservations.size === 0 &&
-						runtimeOwner === request.sessionId
-					)
-						runtimeOwner = null;
-					return false; // The Worker completes its own resource lifecycle before acknowledgement.
+				hostProviderLifecycle(request) {
+					return sharedLeaseController.handleLifecycle(request);
+				},
+				hostProviderDisposeSession(sessionId) {
+					return sharedLeaseController.releaseSession(sessionId);
 				},
 				isClosing: () => closing,
 			},

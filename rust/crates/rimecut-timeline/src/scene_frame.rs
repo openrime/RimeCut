@@ -1534,18 +1534,31 @@ fn build_recursive(
         };
         let contribution_key = format!("transition:{}", occurrence(prefix, &track, transition_id));
         let provider = contribution(request, &contribution_key);
-        let shader = string(
-            provider.and_then(|value| value.get("shader")),
-            string(transition.get("type"), "cross-dissolve"),
-        );
-        let uniforms: HashMap<String, UniformValue> =
-            decode_contribution(provider, "uniforms", &contribution_key)?;
+        let raw_type = string(transition.get("type"), "cross-dissolve");
+        let (shader, uniforms) = if let Some(provider) = provider {
+            let shader = string(provider.get("shader"), raw_type).to_owned();
+            let uniforms: HashMap<String, UniformValue> =
+                decode_contribution(Some(provider), "uniforms", &contribution_key)?;
+            (shader, uniforms)
+        } else {
+            let empty_params = Map::new();
+            let authored_params = transition
+                .get("params")
+                .and_then(Value::as_object)
+                .unwrap_or(&empty_params);
+            match transitions::resolve_builtin_transition(raw_type, authored_params) {
+                Some((builtin_shader, builtin_uniforms)) => {
+                    (builtin_shader.to_owned(), builtin_uniforms)
+                }
+                None => (raw_type.to_owned(), HashMap::new()),
+            }
+        };
         replacements.insert(
             a_index.max(b_index),
             FrameItemDescriptor::Transition(TransitionDescriptor {
                 layer_a: layer_a.clone(),
                 layer_b: layer_b.clone(),
-                shader: shader.to_owned(),
+                shader,
                 progress: number(transition.get("progress"), 0.0) as f32,
                 uniforms,
             }),

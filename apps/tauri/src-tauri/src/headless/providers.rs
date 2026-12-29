@@ -2,8 +2,20 @@ use rimecut_headless::{
     BoxedFuture, EngineError, EngineErrorCode, ProviderCatalog, ProviderDefinitionDescriptor,
     ProviderLease,
 };
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
+
+static NEXT_LEASE_GENERATION: AtomicU64 = AtomicU64::new(1);
+
+pub trait NativeLeaseResourceHooks: Send + Sync {
+    fn drain_native_lease<'a>(
+        &'a self,
+        session_id: &'a str,
+        capability: &'a str,
+        provider_id: &'a str,
+        lease_generation: u64,
+    ) -> BoxedFuture<'a, ()>;
+}
 
 pub const WEB_CODEC_PROVIDER_ID: &str = "org.rimecut.web-codec";
 pub const NATIVE_ENCODE_CAPABILITY_ID: &str = "runtime.media.encoder.native/v1";
@@ -23,6 +35,7 @@ fn register_host_managed_public_providers(catalog: &ProviderCatalog) -> Result<(
         &PUBLIC_PLATFORMS,
         "web",
         None,
+        None,
     )?;
     register_host_managed_provider(
         catalog,
@@ -30,6 +43,7 @@ fn register_host_managed_public_providers(catalog: &ProviderCatalog) -> Result<(
         WEB_GPU_PROVIDER_ID,
         &PUBLIC_PLATFORMS,
         "web",
+        None,
         None,
     )
 }
@@ -48,6 +62,7 @@ fn register_host_managed_native_providers(
         &platforms,
         "native",
         None,
+        None,
     )?;
     register_host_managed_provider(
         catalog,
@@ -55,6 +70,7 @@ fn register_host_managed_native_providers(
         provider_id,
         &platforms,
         "native",
+        None,
         None,
     )
 }
@@ -66,6 +82,7 @@ fn register_host_managed_provider(
     platforms: &[&str],
     gpu_binding: &str,
     bridge: Option<Arc<super::worker_provider::WorkerProviderBridge>>,
+    native_hooks: Option<Arc<dyn NativeLeaseResourceHooks>>,
 ) -> Result<(), EngineError> {
     let descriptor = ProviderDefinitionDescriptor {
         provider_id: provider_id.into(),
@@ -86,7 +103,10 @@ fn register_host_managed_provider(
         Arc::new(move |context| {
             let descriptor = factory_descriptor.clone();
             let bridge = bridge.clone();
+            let native_hooks = native_hooks.clone();
             Box::pin(async move {
+                let lease_generation = NEXT_LEASE_GENERATION.fetch_add(1, Ordering::Relaxed);
+                let session_id = context.session_id.clone();
                 let lifecycle = if let Some(bridge) =
                     bridge.filter(|bridge| bridge.is_bound(&context.session_id))
                 {
@@ -103,7 +123,10 @@ fn register_host_managed_provider(
                     None
                 };
                 Ok(Arc::new(HostManagedLease {
+                    session_id,
+                    lease_generation,
                     lifecycle,
+                    native_hooks,
                     descriptor,
                     active: AtomicBool::new(false),
                     drained: AtomicBool::new(false),
@@ -115,11 +138,14 @@ fn register_host_managed_provider(
 }
 
 struct HostManagedLease {
+    session_id: String,
+    lease_generation: u64,
     lifecycle: Option<(
         Arc<super::worker_provider::WorkerProviderBridge>,
         String,
         String,
     )>,
+    native_hooks: Option<Arc<dyn NativeLeaseResourceHooks>>,
     descriptor: ProviderDefinitionDescriptor,
     active: AtomicBool,
     drained: AtomicBool,
@@ -150,6 +176,24 @@ pub fn register_host_runtime_providers(
     platform: &str,
     binding: &str,
 ) -> Result<(), EngineError> {
+    register_host_runtime_providers_with_hooks(
+        catalog,
+        bridge,
+        provider_id,
+        platform,
+        binding,
+        None,
+    )
+}
+
+pub fn register_host_runtime_providers_with_hooks(
+    catalog: &ProviderCatalog,
+    bridge: Arc<super::worker_provider::WorkerProviderBridge>,
+    provider_id: &str,
+    platform: &str,
+    binding: &str,
+    native_hooks: Option<Arc<dyn NativeLeaseResourceHooks>>,
+) -> Result<(), EngineError> {
     let platforms = [platform];
     register_host_managed_provider(
         catalog,
@@ -158,6 +202,7 @@ pub fn register_host_runtime_providers(
         &platforms,
         binding,
         Some(bridge.clone()),
+        native_hooks.clone(),
     )?;
     let gpu_id = if binding == "web" {
         WEB_GPU_PROVIDER_ID
@@ -171,6 +216,7 @@ pub fn register_host_runtime_providers(
         &platforms,
         binding,
         Some(bridge),
+        native_hooks,
     )
 }
 
@@ -197,6 +243,16 @@ impl ProviderLease for HostManagedLease {
     fn drain<'a>(&'a self) -> BoxedFuture<'a, ()> {
         Box::pin(async move {
             self.call("drain").await?;
+            if let Some(hooks) = &self.native_hooks {
+                hooks
+                    .drain_native_lease(
+                        &self.session_id,
+                        &self.descriptor.capability,
+                        &self.descriptor.provider_id,
+                        self.lease_generation,
+                    )
+                    .await?;
+            }
             self.drained.store(true, Ordering::Release);
             Ok(())
         })
@@ -219,6 +275,9 @@ impl ProviderLease for HostManagedLease {
         Box::pin(async move {
             if self.disposed.load(Ordering::Acquire) {
                 return Ok(());
+            }
+            if self.active.load(Ordering::Acquire) && !self.drained.load(Ordering::Acquire) {
+                self.drain().await?;
             }
             self.call("dispose").await?;
             self.active.store(false, Ordering::Release);
@@ -440,5 +499,83 @@ mod tests {
             );
         }
         lease.dispose().await.expect("dispose provider set");
+    }
+
+    #[tokio::test]
+    async fn native_lease_drain_hooks_run_with_monotonic_generation_and_before_dispose() {
+        struct RecordingHooks {
+            events: Arc<parking_lot::Mutex<Vec<(String, String, String, u64)>>>,
+        }
+        impl NativeLeaseResourceHooks for RecordingHooks {
+            fn drain_native_lease<'a>(
+                &'a self,
+                session_id: &'a str,
+                capability: &'a str,
+                provider_id: &'a str,
+                lease_generation: u64,
+            ) -> BoxedFuture<'a, ()> {
+                Box::pin(async move {
+                    self.events.lock().push((
+                        session_id.to_owned(),
+                        capability.to_owned(),
+                        provider_id.to_owned(),
+                        lease_generation,
+                    ));
+                    Ok(())
+                })
+            }
+        }
+
+        let catalog = ProviderCatalog::new();
+        let bridge = Arc::new(super::super::worker_provider::WorkerProviderBridge::default());
+        let events = Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let hooks = Arc::new(RecordingHooks {
+            events: events.clone(),
+        });
+        register_host_runtime_providers_with_hooks(
+            &catalog,
+            bridge,
+            "org.test.native",
+            "windows",
+            "native",
+            Some(hooks),
+        )
+        .expect("register");
+        let first = catalog
+            .acquire_one(
+                rimecut_headless::ProviderAcquireContext {
+                    session_id: "session-hook".into(),
+                    platform: "windows".into(),
+                },
+                PUBLIC_CODEC_CAPABILITY_ID,
+                "org.test.native",
+            )
+            .await
+            .expect("first lease");
+        let second = catalog
+            .acquire_one(
+                rimecut_headless::ProviderAcquireContext {
+                    session_id: "session-hook".into(),
+                    platform: "windows".into(),
+                },
+                PUBLIC_CODEC_CAPABILITY_ID,
+                "org.test.native",
+            )
+            .await
+            .expect("second lease");
+        first.activate().await.expect("activate first");
+        // Calling dispose directly on an active lease must still drain native hooks first.
+        first.dispose().await.expect("dispose first");
+        second.activate().await.expect("activate second");
+        second.drain().await.expect("drain second");
+        second.deactivate().await.expect("deactivate second");
+        second.dispose().await.expect("dispose second");
+
+        let recorded = events.lock().clone();
+        assert_eq!(recorded.len(), 2);
+        assert_eq!(recorded[0].0, "session-hook");
+        assert_eq!(recorded[0].1, PUBLIC_CODEC_CAPABILITY_ID);
+        assert_eq!(recorded[0].2, "org.test.native");
+        assert!(recorded[1].3 > recorded[0].3);
     }
 }

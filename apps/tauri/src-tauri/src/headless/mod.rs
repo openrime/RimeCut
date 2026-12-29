@@ -1095,6 +1095,96 @@ struct WebviewSessions {
     sessions: HashSet<String>,
 }
 
+async fn retire_session_native_media(
+    media_owners: &Arc<Mutex<HashMap<String, (String, String)>>>,
+    render_state: &Arc<Mutex<Option<crate::rendering::state::RenderState>>>,
+    native_registry: &Arc<Mutex<Option<Arc<NativePluginRegistry>>>>,
+    session_id: &str,
+    filter_plugin_id: Option<&str>,
+) {
+    let prefix = format!("{session_id}:");
+    let native_media: Vec<(String, String)> = {
+        let mut owners = media_owners.lock();
+        let keys: Vec<String> = owners
+            .iter()
+            .filter(|(key, (plugin_id, _))| {
+                key.starts_with(&prefix)
+                    && filter_plugin_id.is_none_or(|expected| plugin_id == expected)
+            })
+            .map(|(key, _)| key.clone())
+            .collect();
+        keys.into_iter()
+            .filter_map(|key| owners.remove(&key))
+            .collect()
+    };
+    if native_media.is_empty() {
+        return;
+    }
+    #[cfg(target_os = "windows")]
+    if let Some(state) = render_state.lock().as_ref() {
+        for (_, native_media_id) in &native_media {
+            let rear_alias = format!("{native_media_id}:rear");
+            for alias in [native_media_id.as_str(), rear_alias.as_str()] {
+                state
+                    .windows_publications
+                    .discard_texture(&format!("video:{alias}:frame"));
+            }
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = render_state;
+    let registry = native_registry.lock().clone();
+    if let Some(registry) = registry {
+        for (plugin_id, media_id) in native_media {
+            let _ = registry
+                .invoke(
+                    &plugin_id,
+                    "media_close",
+                    serde_json::json!({ "mediaId": media_id }),
+                )
+                .await;
+        }
+    }
+}
+
+struct HeadlessNativeLeaseHooks {
+    media_owners: Arc<Mutex<HashMap<String, (String, String)>>>,
+    native_registry: Arc<Mutex<Option<Arc<NativePluginRegistry>>>>,
+    render_state: Arc<Mutex<Option<crate::rendering::state::RenderState>>>,
+    render_driver: Arc<render_driver::NativeSessionRenderDriver>,
+}
+
+impl providers::NativeLeaseResourceHooks for HeadlessNativeLeaseHooks {
+    fn drain_native_lease<'a>(
+        &'a self,
+        session_id: &'a str,
+        capability: &'a str,
+        provider_id: &'a str,
+        _lease_generation: u64,
+    ) -> rimecut_headless::BoxedFuture<'a, ()> {
+        Box::pin(async move {
+            if capability == providers::PUBLIC_CODEC_CAPABILITY_ID {
+                let plugin_id =
+                    self.native_registry.lock().as_ref().and_then(|registry| {
+                        registry.resolve_codec_plugin_id(Some(provider_id)).ok()
+                    });
+                retire_session_native_media(
+                    &self.media_owners,
+                    &self.render_state,
+                    &self.native_registry,
+                    session_id,
+                    plugin_id.as_deref(),
+                )
+                .await;
+            }
+            self.render_driver
+                .drain_provider_resources(session_id, capability, provider_id)
+                .await;
+            Ok(())
+        })
+    }
+}
+
 pub struct HeadlessRuntime {
     engine: InMemoryHeadlessEngine,
     provider_catalog: Arc<rimecut_headless::ProviderCatalog>,
@@ -1102,10 +1192,11 @@ pub struct HeadlessRuntime {
     export_host: Arc<export_driver::NativeExportHost>,
     native_registry: Arc<Mutex<Option<Arc<NativePluginRegistry>>>>,
     render_state: Arc<Mutex<Option<crate::rendering::state::RenderState>>>,
+    render_driver: Arc<render_driver::NativeSessionRenderDriver>,
     sessions: Mutex<HashMap<String, Arc<dyn HeadlessSession>>>,
     webview_sessions: Mutex<HashMap<String, WebviewSessions>>,
     subscriptions: Mutex<HashMap<String, SubscriptionHandle>>,
-    media_owners: Mutex<HashMap<String, (String, String)>>,
+    media_owners: Arc<Mutex<HashMap<String, (String, String)>>>,
     export_jobs: Mutex<HashMap<String, Arc<dyn ExportJob>>>,
     /// Job ids claimed by an in-flight `export_start`. A reservation is taken
     /// before the session factory runs, so two concurrent starts of one id can
@@ -1201,7 +1292,7 @@ impl HeadlessRuntime {
                         providers::WEB_GPU_PROVIDER_ID.into(),
                     ),
                 ]),
-                render_driver: Some(render_driver),
+                render_driver: Some(render_driver.clone()),
                 export_driver_factory,
                 ..Default::default()
             }),
@@ -1210,10 +1301,11 @@ impl HeadlessRuntime {
             export_host,
             native_registry,
             render_state,
+            render_driver,
             sessions: Mutex::new(HashMap::new()),
             webview_sessions: Mutex::new(HashMap::new()),
             subscriptions: Mutex::new(HashMap::new()),
-            media_owners: Mutex::new(HashMap::new()),
+            media_owners: Arc::new(Mutex::new(HashMap::new())),
             export_jobs: Mutex::new(HashMap::new()),
             export_reservations: Mutex::new(HashSet::new()),
             export_job_sessions: Mutex::new(HashMap::new()),
@@ -1232,14 +1324,22 @@ impl HeadlessRuntime {
         &self,
         registry: Arc<NativePluginRegistry>,
     ) -> Result<(), rimecut_headless::EngineError> {
+        let native_hooks: Arc<dyn providers::NativeLeaseResourceHooks> =
+            Arc::new(HeadlessNativeLeaseHooks {
+                media_owners: self.media_owners.clone(),
+                native_registry: self.native_registry.clone(),
+                render_state: self.render_state.clone(),
+                render_driver: self.render_driver.clone(),
+            });
         for (provider_id, _) in registry.codec_providers(native_provider_id()) {
             if provider_id != providers::WEB_CODEC_PROVIDER_ID {
-                providers::register_host_runtime_providers(
+                providers::register_host_runtime_providers_with_hooks(
                     &self.provider_catalog,
                     self.worker_bridge.clone(),
                     &provider_id,
                     current_platform(),
                     "native",
+                    Some(native_hooks.clone()),
                 )?;
             }
         }
@@ -2036,19 +2136,19 @@ impl HeadlessRuntime {
                 let _ = std::fs::remove_file(&stage.path);
             }
         }
-        let prefix = format!("{session_id}:");
+        // Drain active ProviderLeases while Worker/Main bridges and host media
+        // descriptors remain live, then perform idempotent cleanup for any
+        // remaining pre-opened decoders, publications, and frame owners.
+        let dispose_result = session.dispose().await;
         self.export_host.forget_session_media(session_id);
-        let native_media: Vec<(String, String)> = {
-            let mut owners = self.media_owners.lock();
-            let keys: Vec<String> = owners
-                .keys()
-                .filter(|key| key.starts_with(&prefix))
-                .cloned()
-                .collect();
-            keys.into_iter()
-                .filter_map(|key| owners.remove(&key))
-                .collect()
-        };
+        retire_session_native_media(
+            &self.media_owners,
+            &self.render_state,
+            &self.native_registry,
+            session_id,
+            None,
+        )
+        .await;
         let native_frames: Vec<String> = {
             let mut owners = self.frame_owners.lock();
             let keys: Vec<String> = owners
@@ -2062,20 +2162,10 @@ impl HeadlessRuntime {
             keys
         };
         if let Ok(registry) = self.native_registry() {
-            for (plugin_id, media_id) in native_media {
-                let _ = registry
-                    .invoke(
-                        &plugin_id,
-                        "media_close",
-                        serde_json::json!({ "mediaId": media_id }),
-                    )
-                    .await;
-            }
             for frame_id in native_frames {
                 let _ = registry.release_texture(&frame_id);
             }
         }
-        let dispose_result = session.dispose().await;
         self.worker_bridge.unbind(session_id);
         self.subscriptions.lock().remove(session_id);
         self.events.remove(session_id);
@@ -3649,6 +3739,114 @@ mod tests {
                 .get(&online_key)
                 .map(|(plugin_id, media_id)| (plugin_id.as_str(), media_id.as_str())),
             Some(("com.acme.vaapi-codec", online_key.as_str()))
+        );
+
+        runtime.dispose(&session_id).await.expect("dispose session");
+    }
+
+    #[tokio::test]
+    async fn provider_switch_from_native_to_web_drains_native_media_owners_and_render_driver() {
+        let runtime = HeadlessRuntime::new().expect("initialize runtime");
+        let native_hooks: Arc<dyn providers::NativeLeaseResourceHooks> =
+            Arc::new(HeadlessNativeLeaseHooks {
+                media_owners: runtime.media_owners.clone(),
+                native_registry: runtime.native_registry.clone(),
+                render_state: runtime.render_state.clone(),
+                render_driver: runtime.render_driver.clone(),
+            });
+        let native_id = "com.acme.test-native-codec";
+        providers::register_host_runtime_providers_with_hooks(
+            &runtime.provider_catalog,
+            runtime.worker_bridge.clone(),
+            native_id,
+            current_platform(),
+            "native",
+            Some(native_hooks),
+        )
+        .expect("register test native provider");
+
+        let mut doc = bare_document("native-to-web-switch");
+        for capability in [
+            providers::PUBLIC_CODEC_CAPABILITY_ID,
+            providers::PUBLIC_GPU_CAPABILITY_ID,
+        ] {
+            doc.providers.insert(
+                capability.into(),
+                ProviderSelection {
+                    extra: Default::default(),
+                    provider_id: native_id.into(),
+                    capability_version: "v1".into(),
+                    config: None,
+                },
+            );
+        }
+        let descriptor = runtime
+            .open_session(SessionOpenOptions {
+                document: doc,
+                user_providers: Default::default(),
+            })
+            .await
+            .expect("open native session");
+        let session_id = descriptor.session_id.clone();
+        assert_eq!(
+            descriptor.providers[providers::PUBLIC_CODEC_CAPABILITY_ID].provider_id,
+            native_id
+        );
+
+        let media_key = HeadlessRuntime::media_key(&session_id, "clip-1");
+        runtime.export_host.remember_media(
+            media_key.clone(),
+            MediaSourceDescriptor {
+                media_id: "clip-1".into(),
+                kind: MediaSourceKind::NativePath,
+                locator: "/media/clip-1.mp4".into(),
+                mime_type: Some("video/mp4".into()),
+                telemetry: Some(serde_json::json!({ "type": "video" })),
+            },
+        );
+        runtime
+            .media_owners
+            .lock()
+            .insert(media_key.clone(), ("acme-plugin".into(), media_key.clone()));
+
+        let switch = runtime
+            .apply(
+                &session_id,
+                ProjectCommand {
+                    kind: rimecut_headless::ProjectCommandKind::ProjectSetProviders,
+                    command_id: "switch-to-web".into(),
+                    expected_revision: descriptor.revision.counter,
+                    payload: serde_json::json!({
+                        "providers": {
+                            "runtime.media.codec/v1": {
+                                "providerId": providers::WEB_CODEC_PROVIDER_ID,
+                                "capabilityVersion": "v1"
+                            },
+                            "runtime.gpu.device/v1": {
+                                "providerId": providers::WEB_GPU_PROVIDER_ID,
+                                "capabilityVersion": "v1"
+                            }
+                        }
+                    }),
+                },
+            )
+            .await
+            .expect("apply provider switch");
+        assert!(
+            matches!(switch, ProjectCommandResult::Applied { .. }),
+            "expected Applied switch result, got {switch:?}"
+        );
+        assert!(
+            runtime.media_owners.lock().is_empty(),
+            "native-to-web provider switch must drain pre-opened media_owners during lease drain"
+        );
+        assert!(
+            runtime.export_host.media_source(&media_key).is_some(),
+            "export_host source descriptor must survive codec switch for Web fallback or re-switch"
+        );
+        assert!(
+            !runtime.render_driver.has_session_resources(&session_id),
+            "render driver must not retain native resources after provider switch"
         );
 
         runtime.dispose(&session_id).await.expect("dispose session");

@@ -4,7 +4,11 @@ type: module-design
 status: draft
 title: Timeline Editing and Scene Evaluation Core
 parent: rimecut-architecture
-depends-on: [rust-time, rust-compositor, rust-effects]
+depends-on:
+  - rust-time
+  - rust-compositor
+  - rust-effects
+  - rust-transitions
 ---
 
 ## Responsibilities and Non-Goals
@@ -15,7 +19,7 @@ The public entry point is [`src/lib.rs`](src/lib.rs); typed schema and raw JSON 
 
 ## Dependencies and Call Direction
 
-- Direct dependencies are compositor, effects, time and serialization/math utilities; see [`Cargo.toml`](Cargo.toml).
+- Direct dependencies are compositor, effects, time, transitions and serialization/math utilities; see [`Cargo.toml`](Cargo.toml).
 - compositor provides descriptor types here; this does not mean this layer creates a GPU device or executes rendering.
 - This crate **does not depend on headless**; headless serializes its typed commands to JSON and delegates execution to this layer.
 - The composition entry point is [`../rimecut-headless/src/timeline_runtime.rs`](../rimecut-headless/src/timeline_runtime.rs).
@@ -76,7 +80,7 @@ All outputs are released according to Rust ownership; this layer has no session 
 Video-track evaluation in [resolve.rs](src/resolve.rs) permits video, image and template-clip as A/B. An enabled incoming transition shifts B's `timeOffset` earlier by duration and extends its render duration by the same amount; document startTime is unchanged. If B has multiple enabled transitions, the later-written duration determines the shift. Template endpoints remain recursive offscreen scenes; child layers are not flattened.
 The transition window is A's end time minus duration; the resolver's additional condition includes both window endpoints, but frame construction consumes only active entries where `timeOffset <= time < timeOffset + duration`, so the end point is not guaranteed to form a two-endpoint transition. The resolver adds no transition outside the window and skips when an endpoint ID is missing/unsupported or either endpoint is absent from the output index (for example, hidden). Disabled transitions are excluded; invalid fields on enabled transitions still error and are not treated as missing-endpoint skips.
 
-[scene_frame.rs](src/scene_frame.rs) constructs layers only from active entries; if an occurrence did not form an item, or the corresponding item is not a Layer, it is not replaced by a Transition and existing ordinary items are retained. On success it copies complete `layer_a`/`layer_b`, removes both ordinary endpoint items and places one transition at the later endpoint index; actual layer rendering is described by the [compositor spec](../compositor/SPEC.md#转场端点渲染). Missing `templateScene` is a frame-construction error, not a transition skip; a texture request also does not prove the host has pixels.
+[scene_frame.rs](src/scene_frame.rs) constructs layers only from active entries; if an occurrence did not form an item, or the corresponding item is not a Layer, it is not replaced by a Transition and existing ordinary items are retained. On success it copies complete `layer_a`/`layer_b`, removes both ordinary endpoint items and places one transition at the later endpoint index; when a host transition contribution is present it overrides the shader and uniforms verbatim, whereas absent contributions resolve built-in transition shaders and numeric parameter defaults/overrides through `transitions::resolve_builtin_transition` (preserving raw transition type with empty uniforms for unknown/synthetic non-builtin transition IDs). Actual layer rendering is described by the [compositor spec](../compositor/SPEC.md#转场端点渲染). Missing `templateScene` is a frame-construction error, not a transition skip; a texture request also does not prove the host has pixels.
 
 **Unresolved historical discrepancy:** the historical design (historical design archived separately) describes any missing transition definition/texture as a skip, which does not match the current boundary. Rust frame construction uses transition type when there is no shader contribution (defaulting to `cross-dissolve` if the field is absent) and has no definition-existence gate; the [Web host](../../../apps/web/src/services/renderer/scene-frame-host.ts) separately looks up the definition in a registry and throws for a missing type. The host may materialize a transparent placeholder for missing media/undecoded video, while the compositor errors on unregistered textures and reports `UnknownShader` for unknown shaders. These are not one shared “missing endpoint” rule; unified shader/definition policy remains HOLD. This does not approve behavior changes or treat the historical plan (historical design archived separately) as complete or archivable.
 

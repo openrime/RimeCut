@@ -787,24 +787,7 @@ pub(super) fn resolve_native_export_config_with_options(
     };
 
     let (media, media_is_video) = document_scene_media(&document, render_width, render_height);
-    let panoramic_media_ids = document
-        .media
-        .iter()
-        .filter(|reference| {
-            let metadata = &reference.metadata["panoramic"];
-            matches!(
-                metadata
-                    .get("projection")
-                    .or_else(|| metadata.get("type"))
-                    .and_then(Value::as_str),
-                Some("fisheye" | "equirectangular")
-            ) || metadata["needsStitching"].as_bool() == Some(true)
-                || metadata["sourceDevice"]
-                    .as_str()
-                    .is_some_and(|device| !device.is_empty())
-        })
-        .map(|reference| reference.media_id.clone())
-        .collect();
+    let panoramic_media_ids = document_panoramic_media_ids(&document);
 
     // The shared export plan already yields absolute scene ticks and
     // output-relative PTS, so this offset is never re-applied to a scheduled
@@ -861,6 +844,28 @@ pub(super) fn resolve_native_export_config_with_options(
         output_kind,
         stage_root: output_stage_root,
     })
+}
+
+/// Media IDs carrying panoramic projection or stitching metadata in the bound document.
+pub(super) fn document_panoramic_media_ids(document: &ProjectDocument) -> HashSet<String> {
+    document
+        .media
+        .iter()
+        .filter(|reference| {
+            let metadata = &reference.metadata["panoramic"];
+            matches!(
+                metadata
+                    .get("projection")
+                    .or_else(|| metadata.get("type"))
+                    .and_then(Value::as_str),
+                Some("fisheye" | "equirectangular")
+            ) || metadata["needsStitching"].as_bool() == Some(true)
+                || metadata["sourceDevice"]
+                    .as_str()
+                    .is_some_and(|device| !device.is_empty())
+        })
+        .map(|reference| reference.media_id.clone())
+        .collect()
 }
 
 /// Media dimensions/rotation the scene builder needs, derived from the bound
@@ -2732,7 +2737,7 @@ fn reject_missing_gyro_provider(textures: &[SceneFrameTexture]) -> Result<(), En
     Ok(())
 }
 
-fn textures_need_host_materialization(textures: &[SceneFrameTexture]) -> bool {
+pub(super) fn textures_need_host_materialization(textures: &[SceneFrameTexture]) -> bool {
     for texture in textures {
         if let Some(child) = &texture.scene {
             if reject_visual_diagnostics(&child.diagnostics).is_err()
@@ -2901,60 +2906,14 @@ fn element_requires_host_frame_preparation(
     false
 }
 
-fn is_pure_rust_parameterless_transition(transition: &serde_json::Map<String, Value>) -> bool {
+fn is_pure_rust_builtin_transition(transition: &serde_json::Map<String, Value>) -> bool {
     if transition.get("enabled").and_then(Value::as_bool) == Some(false) {
         return true;
     }
-    if transition
-        .get("params")
-        .and_then(Value::as_object)
-        .is_some_and(|params| !params.is_empty())
-    {
-        return false;
-    }
-    let Some(kind) = transition.get("type").and_then(Value::as_str) else {
-        return false;
-    };
-    // Only the 33 built-in transitions without a TypeScript `buildUniforms`
-    // evaluator run identically with empty `contributions`; the remaining 80
-    // parameterized transitions require `ExportFrameBridge` to populate their
-    // shader uniform slots.
-    matches!(
-        kind,
-        "transition-book-flip"
-            | "transition-bow-tie-horizontal"
-            | "transition-bow-tie-vertical"
-            | "transition-cannabisleaf"
-            | "transition-crosswarp"
-            | "transition-dreamy"
-            | "transition-fade"
-            | "transition-fold"
-            | "transition-fragment"
-            | "transition-glitch-displace"
-            | "transition-glitch-memories"
-            | "transition-heart"
-            | "transition-horizontal-close"
-            | "transition-horizontal-open"
-            | "transition-hs-vfade"
-            | "transition-left-right"
-            | "transition-multiply-blend"
-            | "transition-random-noisex"
-            | "transition-rotate-transition"
-            | "transition-scale-in"
-            | "transition-simple-flip"
-            | "transition-swirl"
-            | "transition-top-bottom"
-            | "transition-vertical-close"
-            | "transition-vertical-open"
-            | "transition-windowblinds"
-            | "transition-wipe-down"
-            | "transition-wipe-left"
-            | "transition-wipe-right"
-            | "transition-wipe-up"
-            | "transition-x-axis-translation"
-            | "transition-zoom-in-circles"
-            | "transition-zoom-in-out"
-    )
+    transition
+        .get("type")
+        .and_then(Value::as_str)
+        .is_some_and(transitions::is_builtin_transition)
 }
 
 fn scene_elements_require_host_frame_preparation(
@@ -2970,7 +2929,7 @@ fn scene_elements_require_host_frame_preparation(
                 if transitions.iter().any(|item| {
                     !item
                         .as_object()
-                        .is_some_and(is_pure_rust_parameterless_transition)
+                        .is_some_and(is_pure_rust_builtin_transition)
                 }) {
                     return true;
                 }
@@ -3015,7 +2974,7 @@ fn passes_need_host_assets(groups: &[Vec<effects::EffectPass>]) -> bool {
     })
 }
 
-fn frame_items_need_host_assets(items: &[FrameItemDescriptor]) -> bool {
+pub(super) fn frame_items_need_host_assets(items: &[FrameItemDescriptor]) -> bool {
     items.iter().any(|item| match item {
         FrameItemDescriptor::Layer(layer) => passes_need_host_assets(&layer.effect_pass_groups),
         FrameItemDescriptor::Transition(transition) => {
@@ -6155,8 +6114,7 @@ mod tests {
     }
 
     #[test]
-    fn parameterless_transitions_stay_pure_rust_while_parameterized_transitions_route_to_host_bridge(
-    ) {
+    fn builtin_transitions_stay_pure_rust_while_custom_transitions_route_to_host_bridge() {
         let mut fade_doc = document_json("unused", false);
         fade_doc["scenes"][0]["payload"]["tracks"]["main"]["transitions"] = json!([{
             "id": "tr-fade",
@@ -6178,7 +6136,7 @@ mod tests {
         .expect("resolve fade transition config");
         assert!(
             !fade_cfg.uses_host_frame_preparation,
-            "parameterless built-in transition-fade must remain on pure-Rust fast path"
+            "built-in transition-fade must remain on pure-Rust fast path"
         );
 
         let mut wipe_doc = document_json("unused", false);
@@ -6200,13 +6158,10 @@ mod tests {
         )
         .expect("resolve directional-wipe transition config");
         assert!(
-            wipe_cfg.uses_host_frame_preparation,
-            "parameterized transition-directional-wipe requires host uniform evaluation"
+            !wipe_cfg.uses_host_frame_preparation,
+            "parameterized built-in transition-directional-wipe now evaluates in pure Rust"
         );
 
-        // Even with an empty params map, a transition whose defaults come from
-        // TS `buildUniforms` must route to ExportFrameBridge so shaders never
-        // receive zeroed direction vectors.
         let mut empty_param_wipe_doc = document_json("unused", false);
         empty_param_wipe_doc["scenes"][0]["payload"]["tracks"]["main"]["transitions"] = json!([{
             "id": "tr-dir-wipe-empty",
@@ -6225,22 +6180,45 @@ mod tests {
             None,
         )
         .expect("resolve empty-params directional-wipe transition config");
-        assert!(empty_param_wipe_cfg.uses_host_frame_preparation);
+        assert!(!empty_param_wipe_cfg.uses_host_frame_preparation);
 
-        let mut disabled_wipe_doc = wipe_doc;
-        disabled_wipe_doc["scenes"][0]["payload"]["tracks"]["main"]["transitions"][0]["enabled"] =
-            json!(false);
-        let disabled_cfg = resolve_native_export_config(
+        let mut custom_doc = document_json("unused", false);
+        custom_doc["scenes"][0]["payload"]["tracks"]["main"]["transitions"] = json!([{
+            "id": "tr-custom",
+            "type": "plugin-custom-transition",
+            "duration": 600,
+            "params": {},
+            "enabled": true,
+            "elementAId": "a",
+            "elementBId": "b"
+        }]);
+        let custom_cfg = resolve_native_export_config(
             &request,
             &plan(2),
-            &disabled_wipe_doc,
+            &custom_doc,
             "org.rimecut.native-windows",
             None,
         )
-        .expect("resolve disabled directional-wipe transition config");
+        .expect("resolve custom transition config");
+        assert!(
+            custom_cfg.uses_host_frame_preparation,
+            "unknown/plugin transitions require ExportFrameBridge"
+        );
+
+        let mut disabled_custom_doc = custom_doc;
+        disabled_custom_doc["scenes"][0]["payload"]["tracks"]["main"]["transitions"][0]
+            ["enabled"] = json!(false);
+        let disabled_cfg = resolve_native_export_config(
+            &request,
+            &plan(2),
+            &disabled_custom_doc,
+            "org.rimecut.native-windows",
+            None,
+        )
+        .expect("resolve disabled custom transition config");
         assert!(
             !disabled_cfg.uses_host_frame_preparation,
-            "disabled parameterized transition must not force ExportFrameBridge"
+            "disabled custom transition must not force ExportFrameBridge"
         );
     }
 

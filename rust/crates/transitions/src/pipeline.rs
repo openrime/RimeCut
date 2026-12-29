@@ -459,7 +459,7 @@ fn pack_transition_uniforms(
     }
 }
 
-fn builtin_transition_source(id: &str) -> Option<&'static str> {
+pub(crate) fn builtin_transition_source(id: &str) -> Option<&'static str> {
     match id {
         "transition-fade" => Some(FADE_SHADER_SOURCE),
         "transition-wipe-left" => Some(WIPE_LEFT_SHADER_SOURCE),
