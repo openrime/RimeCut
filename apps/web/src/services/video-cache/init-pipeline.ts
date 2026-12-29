@@ -11,6 +11,7 @@
  */
 
 import type { Input, InputVideoTrack } from "mediabunny";
+import type { MediaSource } from "@rimecut/api";
 import { ensureProresDecoder } from "@rimecut/provider-web-codec/prores";
 import { probeGpuMemoryBudget } from "./gpu-budget";
 import { PairedDemuxerBackend } from "./paired-demuxer-backend";
@@ -31,6 +32,7 @@ export interface Pipeline {
 export function initNativePipeline(options: {
 	mediaId: string;
 	path: string;
+	source?: MediaSource;
 	pluginId?: string;
 	onFrameAvailable?: () => void;
 	initialTime?: number;
@@ -38,6 +40,7 @@ export function initNativePipeline(options: {
 	const producer = new NativeProducer({
 		mediaId: options.mediaId,
 		path: options.path,
+		source: options.source,
 		pluginId: options.pluginId,
 		onFrameAvailable: options.onFrameAvailable,
 	});
@@ -49,7 +52,10 @@ export function initNativePipeline(options: {
 			isDualTrack: false,
 			rotation: 0,
 		},
-		ready: producer.init(options.initialTime ?? null),
+		ready: producer.init(options.initialTime ?? null).catch(async (error) => {
+			await producer.release();
+			throw error;
+		}),
 	};
 }
 

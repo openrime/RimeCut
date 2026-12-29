@@ -32,6 +32,7 @@ import { prepareWorkerSceneFrame } from "./worker-frame-evaluator";
 import { getWorkerExportContext } from "./worker-export-context";
 import type { WorkerExportFrameRuntimes } from "./worker-export-context";
 import { HostTextureRasterizer } from "@/services/renderer/scene-rasterizer";
+import { VideoCache } from "@/services/video-cache/service";
 
 interface ExportControllerSnapshot {
 	status: ExportJobStatus;
@@ -228,6 +229,11 @@ export async function runWorkerExport(
 	let outputDirectory: string | null = null;
 	let outputKey: string | null = null;
 	let exporter: SceneExporter | null = null;
+	const exportCache = VideoCache.createExportSession({
+		getWebSdrColorSpace: (mediaId) =>
+			mediaAssets.find((asset) => asset.id === mediaId)?.decodeStrategy
+				?.webSdrColorSpace,
+	});
 	let committed = false;
 	let cleaned = false;
 
@@ -265,6 +271,11 @@ export async function runWorkerExport(
 				// namespaces are gone; `dispose` enqueues that ordering.
 				await ownedResources.whenDisposed();
 			} catch {}
+		}
+		try {
+			await exportCache.dispose();
+		} catch (error) {
+			console.error("Worker export codec cleanup failed", error);
 		}
 		const ownedAudio = audioSource;
 		audioSource = null;
@@ -351,7 +362,7 @@ export async function runWorkerExport(
 		if (!sceneRef) throw new Error(`scene not found: ${request.sceneId}`);
 		const settings = await resolveWorkerExportSettings({ document, request });
 		if (signal.aborted) throw new Error("export cancelled during host setup");
-		const ownedResources = new HostSceneResources();
+		const ownedResources = new HostSceneResources({ videoCache: exportCache });
 		resources = ownedResources;
 		const ownedRasterizer = new HostTextureRasterizer();
 		rasterizer = ownedRasterizer;
@@ -362,12 +373,14 @@ export async function runWorkerExport(
 			positionScale: settings.positionScale,
 			background: document.renderSettings?.background,
 		};
-		const prepareFrame = (timeTicks: number) =>
-			prepareWorkerSceneFrame(
+		const prepareFrame = (timeTicks: number) => {
+			exportCache.beginFrame?.();
+			return prepareWorkerSceneFrame(
 				{ ...sceneFrameBase, time: timeTicks },
 				mediaAssets,
 				{
 					...frameRuntimes,
+					videoCache: exportCache,
 					rasterizer: ownedRasterizer,
 					projectId: document.projectId,
 					exact: true,
@@ -377,6 +390,7 @@ export async function runWorkerExport(
 						compositorHost.runProgramPasses(submission, textures),
 				},
 			);
+		};
 		if (settings.includeAudio) {
 			const sampleRate =
 				typeof request.encoderConfig?.audioSampleRate === "number"
@@ -424,6 +438,8 @@ export async function runWorkerExport(
 			audioSource: audioSource ?? undefined,
 			positionScale: settings.positionScale,
 			prepareFrame,
+			afterFrame: () =>
+				exportCache.retireUnusedAfterFrame?.() ?? Promise.resolve(),
 			target: destination.writable,
 			output: ownedOutput,
 			finalizeOutput: async () => {

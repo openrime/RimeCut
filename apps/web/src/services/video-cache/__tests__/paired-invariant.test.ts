@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type FrameMeta, verifyPairedInvariant } from "../paired-invariant";
+import { type FrameMeta, verifyPairedInvariant } from "@rimecut/api/shared";
 
 const FPS_60 = 60;
 const FRAME_DUR_US = Math.round(1_000_000 / FPS_60);

@@ -9,6 +9,8 @@ depends-on: [web-headless-adapter, web-video-cache, core-wasm]
 
 # Preview Rendering Scheduling and Compositing Adaptation
 
+`SceneExporter` optionally awaits `afterFrame` after encoder ingestion and prepared-frame release, including failed frame actions. Worker export uses this boundary to retire unused decoder sessions without closing borrowed source frames while composition/encoding still consumes them. Frame preparation and `HostSceneResources` receive the same job cache; native frame-bridge retirement retains its existing dispatch/materialization ordering.
+
 ## Responsibilities and Non-Goals
 
 This directory owns browser wiring for scene-frame materialization, texture upload, compositor submission, presentation feedback, and independent capture.

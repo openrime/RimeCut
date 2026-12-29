@@ -48,7 +48,7 @@ export type PairedInvariantResult = "ok" | "degraded";
  *
  * If future devices push GOP past 60, raise this and add a regression test.
  */
-const SAMPLE_HEAD_FRAMES = 60;
+export const CODEC_PAIRING_SAMPLE_FRAMES = 60;
 
 /**
  * Maximum |m0.length - m1.length| tolerated before we fall back. Panorama
@@ -77,16 +77,44 @@ export function verifyPairedInvariant(
 	m0: FrameMeta[],
 	m1: FrameMeta[],
 ): PairedInvariantResult {
-	if (m0.length === 0 || m1.length === 0) return "degraded";
-	if (Math.abs(m0.length - m1.length) > MAX_FRAME_COUNT_DIFF) {
+	return verifyCodecTrackAdmission(
+		{ frameCount: m0.length, head: m0 },
+		{ frameCount: m1.length, head: m1 },
+	);
+}
+
+export interface CodecTrackAdmission {
+	readonly frameCount: number;
+	readonly head: readonly FrameMeta[];
+}
+
+export function verifyCodecTrackAdmission(
+	front: CodecTrackAdmission,
+	rear: CodecTrackAdmission,
+): PairedInvariantResult {
+	if (
+		!Number.isSafeInteger(front.frameCount) ||
+		!Number.isSafeInteger(rear.frameCount) ||
+		front.frameCount <= 0 ||
+		rear.frameCount <= 0
+	)
 		return "degraded";
-	}
-	const n = Math.min(SAMPLE_HEAD_FRAMES, m0.length, m1.length);
+	if (Math.abs(front.frameCount - rear.frameCount) > MAX_FRAME_COUNT_DIFF)
+		return "degraded";
+	const n = Math.min(
+		CODEC_PAIRING_SAMPLE_FRAMES,
+		front.frameCount,
+		rear.frameCount,
+	);
+	if (front.head.length < n || rear.head.length < n) return "degraded";
 	for (let i = 0; i < n; i++) {
-		if (Math.abs(m0[i].tsUs - m1[i].tsUs) > MAX_PTS_DELTA_US) {
+		if (
+			!Number.isFinite(front.head[i].tsUs) ||
+			!Number.isFinite(rear.head[i].tsUs) ||
+			Math.abs(front.head[i].tsUs - rear.head[i].tsUs) > MAX_PTS_DELTA_US ||
+			front.head[i].isKey !== rear.head[i].isKey
+		)
 			return "degraded";
-		}
-		if (m0[i].isKey !== m1[i].isKey) return "degraded";
 	}
 	return "ok";
 }

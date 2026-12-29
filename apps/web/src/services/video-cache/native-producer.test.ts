@@ -1,5 +1,7 @@
 import { setWorkerNativeBinaryInvoke } from "../../lib/headless/worker-native-binary";
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import * as admission from "./source-admission";
+import { initNativePipeline } from "./init-pipeline";
 import {
 	NativeProducer,
 	setNativeVideoInvokeExecutor,
@@ -8,6 +10,9 @@ import {
 } from "./native-producer";
 
 const previousVideoFrame = globalThis.VideoFrame;
+let admissionSpy: ReturnType<
+	typeof spyOn<typeof admission, "validateCodecSource">
+>;
 class PixelFrame {
 	readonly displayWidth: number;
 	readonly displayHeight: number;
@@ -26,6 +31,7 @@ class PixelFrame {
 	}
 }
 beforeEach(() => {
+	admissionSpy = spyOn(admission, "validateCodecSource").mockResolvedValue();
 	resumeNativeProducers();
 	Object.defineProperty(globalThis, "VideoFrame", {
 		value: PixelFrame,
@@ -39,6 +45,7 @@ beforeEach(() => {
 	});
 });
 afterEach(async () => {
+	admissionSpy.mockRestore();
 	await releaseNativeProducers();
 	resumeNativeProducers();
 	setWorkerNativeBinaryInvoke(null);
@@ -57,6 +64,29 @@ const MEDIA_INFO = {
 	frameRate: 30,
 	videoTrackCount: 1,
 };
+
+test("native pipeline admission failure closes the owning native alias before ready rejects", async () => {
+	const calls: string[] = [];
+	admissionSpy.mockRejectedValueOnce(new Error("PAIRED_INVARIANT degraded"));
+	setNativeVideoInvokeExecutor(
+		async <T>(_plugin: string, command: string): Promise<T> => {
+			calls.push(command);
+			return (
+				command === "media_open" ? { ...MEDIA_INFO, videoTrackCount: 2 } : null
+			) as T;
+		},
+	);
+	const source = { kind: "native-path" as const, path: "/camera/stereo.mp4" };
+	const pipeline = initNativePipeline({
+		mediaId: "camera",
+		source,
+		path: source.path,
+		initialTime: 1,
+	});
+	if (!pipeline) throw new Error("Native pipeline missing");
+	await expect(pipeline.ready).rejects.toThrow("PAIRED_INVARIANT");
+	expect(calls).toEqual(["media_open", "media_close"]);
+});
 
 function installDecodeAnswers(
 	answer: (requestedSecs: number) => {
@@ -439,6 +469,58 @@ test("producer forwards exact/sequential flags, retries native-frame-pending seg
 	}
 });
 
+test.each([
+	"cancel",
+	"supersede",
+] as const)("%s during pixel readback rejects and closes the obsolete frame", async (action) => {
+	installDecodeAnswers((time) => ({
+		textureId: `video:${time}`,
+		timestampSecs: time,
+		sampleIndex: Math.round(time * 30),
+	}));
+	const started = Promise.withResolvers<void>();
+	const readback = Promise.withResolvers<Uint8Array>();
+	const frames: PixelFrame[] = [];
+	let notifications = 0;
+	setWorkerNativeBinaryInvoke(async (_plugin, command, payload) => {
+		if (command === "release-textures") return new Uint8Array();
+		const { textureId } = JSON.parse(new TextDecoder().decode(payload));
+		if (textureId === "video:1") {
+			started.resolve();
+			return readback.promise;
+		}
+		return new Uint8Array(24);
+	});
+	class TrackedFrame extends PixelFrame {
+		constructor(pixels: Uint8Array, init: VideoFrameBufferInit) {
+			super(pixels, init);
+			frames.push(this);
+		}
+	}
+	Object.defineProperty(globalThis, "VideoFrame", { value: TrackedFrame });
+	const producer = new NativeProducer({
+		mediaId: "readback-race",
+		path: "fixture.mp4",
+		onFrameAvailable: () => notifications++,
+	});
+	await producer.init(null);
+	const obsolete = producer.sampleAt(1);
+	await started.promise;
+	const replacement = action === "supersede" ? producer.sampleAt(2) : null;
+	if (action === "cancel") producer.cancelPendingDecode();
+	readback.resolve(new Uint8Array(24));
+	expect(await obsolete).toBeNull();
+	expect(frames[0]?.closed).toBe(true);
+	if (replacement) {
+		expect((await replacement)?.timestamp).toBe(2);
+		expect(producer.peekCurrent()?.timestamp).toBe(2);
+		expect(notifications).toBe(1);
+	} else {
+		expect(producer.peekCurrent()).toBeNull();
+		expect(notifications).toBe(0);
+	}
+});
+
 test("dual-track partial decode failure records and releases the fulfilled eye's GPU texture", async () => {
 	const dualTrackInfo = { ...MEDIA_INFO, videoTrackCount: 2 };
 	const releasedTextures: string[] = [];
@@ -478,6 +560,7 @@ test("dual-track partial decode failure records and releases the fulfilled eye's
 	const producer = new NativeProducer({
 		mediaId: "dual-partial-fail",
 		path: "C:\\media\\dual.insv",
+		source: { kind: "native-path", path: "C:\\media\\dual.insv" },
 	});
 	await producer.init(null);
 	await expect(producer.sampleAt(0.5)).rejects.toThrow(

@@ -1,3 +1,6 @@
+import { CodecWorkQueue } from "@rimecut/api/shared";
+import type { MediaSource } from "@rimecut/api";
+import { validateCodecSource } from "./source-admission";
 import {
 	getWorkerNativeBinaryInvoke,
 	type WorkerNativeBinaryInvoke,
@@ -91,6 +94,7 @@ function isNativeDecodedFrame(value: unknown): value is NativeDecodedFrame {
 interface Options {
 	readonly mediaId: string;
 	readonly path: string;
+	readonly source?: MediaSource;
 	readonly pluginId?: string;
 	readonly onFrameAvailable?: () => void;
 }
@@ -156,7 +160,7 @@ export class NativeProducer {
 		return executor<T>(this.pluginId, command, payload);
 	}
 	private readonly pending = new Set<Promise<unknown>>();
-	private decodeTail: Promise<unknown> = Promise.resolve();
+	private readonly decodeQueue = new CodecWorkQueue();
 	private closing: Promise<void> | null = null;
 	private track<T>(promise: Promise<T>): Promise<T> {
 		this.pending.add(promise);
@@ -169,7 +173,7 @@ export class NativeProducer {
 	async release(): Promise<void> {
 		if (this.closing) return this.closing;
 		this.disposed = true;
-		this.decodeRequestId += 1;
+		this.decodeQueue.invalidate();
 		this.prefetchQueuedTime = null;
 		this.closing = (async () => {
 			await Promise.allSettled([...this.pending]);
@@ -199,6 +203,7 @@ export class NativeProducer {
 	}
 	private readonly mediaId: string;
 	private readonly path: string;
+	private readonly source: MediaSource | undefined;
 	private info: NativeMediaInfo | null = null;
 	private nativeMediaId: string | null = null;
 	private rearNativeMediaId: string | null = null;
@@ -209,12 +214,12 @@ export class NativeProducer {
 	private state: PairedProducerState = "paused";
 	private readonly onFrameAvailable?: () => void;
 	private lastDecodedIndex = -1;
-	private decodeRequestId = 0;
 
 	constructor(options: Options) {
 		nativeProducers.add(this);
 		this.mediaId = options.mediaId;
 		this.path = options.path;
+		this.source = options.source;
 		this.pluginId = options.pluginId ?? activeNativeVideoPluginId;
 		this.onFrameAvailable = options.onFrameAvailable;
 	}
@@ -252,6 +257,13 @@ export class NativeProducer {
 		this.info = info;
 		this.rearNativeMediaId =
 			info.videoTrackCount >= 2 ? `${primaryId}:rear` : null;
+		if (info.videoTrackCount >= 2) {
+			if (!this.source)
+				throw new Error(
+					"Native camera admission requires its authorized MediaSource",
+				);
+			await validateCodecSource(this.source, info.videoTrackCount);
+		}
 		if (initialTime !== null && initialTime > 0) {
 			await this.decodeAt(initialTime, { exact: true, sequential: false });
 		}
@@ -320,7 +332,7 @@ export class NativeProducer {
 	}
 
 	cancelPendingDecode(): void {
-		this.decodeRequestId += 1;
+		this.decodeQueue.invalidate();
 		this.prefetchQueuedTime = null;
 	}
 
@@ -386,11 +398,10 @@ export class NativeProducer {
 		timeSecs: number,
 		demand: NativeDecodeDemand,
 	): Promise<NativeFrameOutput | null> {
-		const requestId = ++this.decodeRequestId;
-		const result = this.decodeTail.then(() =>
-			this.decode(timeSecs, demand, requestId),
+		const result = this.decodeQueue.runLatest(
+			(isCurrent) => this.decode(timeSecs, demand, isCurrent),
+			null,
 		);
-		this.decodeTail = result.catch(() => undefined);
 		return this.track(result);
 	}
 
@@ -398,20 +409,20 @@ export class NativeProducer {
 		mediaId: string,
 		timeSecs: number,
 		demand: NativeDecodeDemand,
-		requestId: number,
+		isCurrent: () => boolean,
 	): Promise<NativeDecodedFrame | null> {
 		const deadline = Date.now() + NATIVE_DECODE_PENDING_DEADLINE_MS;
 		const payload: Record<string, unknown> = { mediaId, timeSecs };
 		if (demand.exact) payload.exact = true;
 		if (demand.sequential) payload.sequential = true;
-		while (!this.disposed && !suspended && this.decodeRequestId === requestId) {
+		while (!this.disposed && !suspended && isCurrent()) {
 			try {
 				return await this.invokeCodec<NativeDecodedFrame>(
 					"media_decode_frame",
 					payload,
 				);
 			} catch (error) {
-				if (this.disposed || suspended || this.decodeRequestId !== requestId) {
+				if (this.disposed || suspended || !isCurrent()) {
 					return null;
 				}
 				if (
@@ -430,21 +441,16 @@ export class NativeProducer {
 	private async decode(
 		timeSecs: number,
 		demand: NativeDecodeDemand,
-		requestId: number,
+		isCurrent: () => boolean,
 	): Promise<NativeFrameOutput | null> {
 		const primaryId = this.nativeMediaId;
 		const rearId = this.rearNativeMediaId;
-		if (
-			primaryId === null ||
-			this.disposed ||
-			suspended ||
-			this.decodeRequestId !== requestId
-		)
+		if (primaryId === null || this.disposed || suspended || !isCurrent())
 			return null;
 		const [primaryOutcome, rearOutcome] = await Promise.allSettled([
-			this.decodeTrackUntilReady(primaryId, timeSecs, demand, requestId),
+			this.decodeTrackUntilReady(primaryId, timeSecs, demand, isCurrent),
 			rearId !== null
-				? this.decodeTrackUntilReady(rearId, timeSecs, demand, requestId)
+				? this.decodeTrackUntilReady(rearId, timeSecs, demand, isCurrent)
 				: Promise.resolve(null),
 		]);
 		this.textureBridge ??= getWorkerNativeBinaryInvoke();
@@ -468,7 +474,7 @@ export class NativeProducer {
 		if (
 			this.disposed ||
 			suspended ||
-			this.decodeRequestId !== requestId ||
+			!isCurrent() ||
 			primary === null ||
 			(rearId !== null && rear === null)
 		)
@@ -483,7 +489,7 @@ export class NativeProducer {
 		}
 		const previous = this.held;
 		const next = await this.buildFrame(primary, rear);
-		if (this.disposed || suspended) {
+		if (this.disposed || suspended || !isCurrent()) {
 			next.frame0.close();
 			next.frame1?.close();
 			return null;

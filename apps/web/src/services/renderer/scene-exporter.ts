@@ -63,6 +63,8 @@ type ExportParams = {
 	/** Caller-visible handle to the streamed destination. */
 	output: StreamingExportOutput;
 	readonly prepareFrame: (timeTicks: number) => Promise<PreparedSceneFrame>;
+	/** Retire borrowed source frames only after composition and encoding finish. */
+	readonly afterFrame?: () => Promise<void>;
 	readonly finalizeOutput?: () => Promise<void>;
 };
 
@@ -266,7 +268,11 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 							} finally {
 								// One frame per Rust action: its nested snapshots are
 								// dead once this frame is encoded (or the action fails).
-								prepared.release();
+								try {
+									prepared.release();
+								} finally {
+									await this.params.afterFrame?.();
+								}
 							}
 							break;
 						}

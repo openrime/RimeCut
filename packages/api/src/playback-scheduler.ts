@@ -126,4 +126,18 @@ export class PlaybackScheduler<T> extends Array<T> {
 	clear(): T[] {
 		return this.discard();
 	}
+
+	/** Select one complete output; a future-only miss leaves the FIFO intact. */
+	takeTarget(
+		accept: (output: T) => boolean,
+		expiredTail: (output: T) => boolean = () => false,
+	): { output: T; skipped: T[] } | null {
+		let selected = this.findIndex(accept);
+		if (selected < 0 && this.length && expiredTail(this[this.length - 1]))
+			selected = this.length - 1;
+		if (selected < 0) return null;
+		const skipped = this.discard(selected);
+		const output = this.dequeue();
+		return output === undefined ? null : { output, skipped };
+	}
 }

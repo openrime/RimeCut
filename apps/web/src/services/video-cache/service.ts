@@ -1,5 +1,12 @@
 import { Input, ALL_FORMATS, InputVideoTrack } from "mediabunny";
-import type { DecodedFrame, ExactFrameReader, MediaSource } from "@rimecut/api";
+import type {
+	CodecExportVideoCacheRequest,
+	CodecExportVideoCacheSession,
+	DecodedFrame,
+	ExactFrameReader,
+	MediaSource,
+} from "@rimecut/api";
+import { CodecResourceScope } from "@rimecut/api";
 import {
 	occurrenceOfSourceInstanceKey,
 	sourceOwnerOfInstanceKey,
@@ -681,6 +688,115 @@ export class VideoCache {
 	}
 
 	/** Own a full-resolution, CPU-readable source decoder independently of the preview backend. */
+	static createExportSession(
+		options: {
+			getWebSdrColorSpace?: (
+				mediaId: string,
+			) => VideoColorSpaceInit | undefined;
+		} = {},
+	): CodecExportVideoCacheSession {
+		const cache = new VideoCache("source");
+		cache.attach({
+			getTimelineVideos: () => [],
+			subscribe: () => () => {},
+			getWebSdrColorSpace: options.getWebSdrColorSpace,
+		});
+		const sessions = new CodecResourceScope<string>();
+		const pending = new Map<string, Set<Promise<WrappedVideoFrame | null>>>();
+		const retiring = new Set<string>();
+		const blockedOwners = new Set<string>();
+		let disposed = false;
+		let disposal: Promise<void> | null = null;
+		const ownerOfKey = (key: string) => {
+			const separator = key.indexOf("::");
+			return separator < 0
+				? null
+				: sourceOwnerOfInstanceKey(key.slice(separator + 2));
+		};
+		const retire = async (key: string) => {
+			retiring.add(key);
+			cache.nextSessionGeneration(key);
+			const pipeline = cache.pipelines.get(key);
+			pipeline?.producer.cancelPendingDecode();
+			const drain = pipeline?.producer.release();
+			try {
+				await Promise.allSettled([
+					...(pending.get(key) ?? []),
+					...(cache.initPromises.has(key) ? [cache.initPromises.get(key)] : []),
+				]);
+				await drain;
+				cache.clearPipeline(key);
+				cache.pinnedKeys.delete(key);
+			} finally {
+				retiring.delete(key);
+			}
+		};
+		const read = (
+			request: CodecExportVideoCacheRequest,
+		): Promise<WrappedVideoFrame | null> => {
+			const key = pipelineKeyOf(request.mediaId, request.instanceKey);
+			const owner = ownerOfKey(key);
+			if (
+				disposed ||
+				retiring.has(key) ||
+				(owner !== null && blockedOwners.has(owner))
+			)
+				return Promise.resolve(null);
+			cache.pinnedKeys.set(key, 1);
+			sessions.use(key, () => retire(key));
+			const operation = cache
+				.getExactFrameAt(request)
+				.then((frame) =>
+					disposed ||
+					retiring.has(key) ||
+					(owner !== null && blockedOwners.has(owner))
+						? null
+						: frame,
+				);
+			let bucket = pending.get(key);
+			if (!bucket) {
+				bucket = new Set();
+				pending.set(key, bucket);
+			}
+			bucket.add(operation);
+			return operation.finally(() => {
+				bucket.delete(operation);
+				if (bucket.size === 0 && pending.get(key) === bucket)
+					pending.delete(key);
+			});
+		};
+		return {
+			getFrameAt: read,
+			getExactFrameAt: read,
+			hasSecondaryTrack: (mediaId, instanceKey) =>
+				cache.hasSecondaryTrack(mediaId, instanceKey),
+			beginFrame: () => sessions.beginFrame(),
+			retireUnusedAfterFrame: () => sessions.retireUnused(),
+			async releaseSourceOwner(owner) {
+				if (!owner) return;
+				blockedOwners.add(owner);
+				try {
+					await sessions.releaseMatching((key) => ownerOfKey(key) === owner);
+				} finally {
+					blockedOwners.delete(owner);
+				}
+			},
+			async dispose() {
+				disposed = true;
+				if (disposal) return disposal;
+				const operation = sessions.dispose();
+				disposal = operation;
+				try {
+					await operation;
+					cache.clearAll();
+				} finally {
+					if (disposal === operation) disposal = null;
+				}
+			},
+		};
+	}
+
+	/** Own a full-resolution, CPU-readable source decoder independently of the preview backend. */
 	static openExactFrameReader(
 		mediaId: string,
 		source: MediaSource,
@@ -1264,6 +1380,7 @@ export class VideoCache {
 			videoCacheDecodeBackend() === "native"
 		) {
 			const native = initNativePipeline({
+				source,
 				mediaId: key,
 				path: source.kind === "content-uri" ? source.uri : source.path,
 				pluginId: videoCacheNativePluginId(),
@@ -1277,7 +1394,7 @@ export class VideoCache {
 					!this.isCurrentSession(key, generation, sourceToken) ||
 					this.pipelines.has(key)
 				) {
-					native.pipeline.producer.dispose();
+					await native.pipeline.producer.release();
 					return;
 				}
 				const nativeProducer = native.pipeline.producer as NativeProducer;
@@ -1326,8 +1443,8 @@ export class VideoCache {
 				!this.isCurrentSession(key, generation, sourceToken) ||
 				this.pipelines.has(key)
 			) {
-				pipeline.producer.dispose();
-				setTimeout(() => input.dispose(), 0);
+				await pipeline.producer.release();
+				input.dispose();
 				return;
 			}
 			syncProducerPlaybackState({

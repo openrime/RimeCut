@@ -1,5 +1,8 @@
 "use client";
 
+export * from "./codec-pipeline";
+export * from "./codec-buffer-budget";
+
 export type { FrameReadback } from "./readback";
 export { normalizeRenderError, RenderFailure } from "./render-error";
 export type { RenderErrorCode, RenderErrorContext } from "./render-error";
@@ -230,3 +233,5 @@ export type {
 } from "./project-provider";
 
 export * from "./movement";
+
+export * from "./codec-pairing";

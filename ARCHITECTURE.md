@@ -9,6 +9,8 @@ tags: [architecture]
 
 # Shared Core, Hosts, and Capability Architecture
 
+Shared codec policy lives in `@rimecut/api`: `CodecWorkQueue` bounds request replacement and invalidates obsolete publications; `PlaybackScheduler` admits and selects complete outputs; `CodecBufferBudget` and `CodecByteBudget` account within explicit domains; `CodecResourceScope` retires resources through adapter-owned callbacks. Metadata-only source admission applies the shared stereo invariant to native source owners. Web GOP/feed/reorder/VideoFrame mechanics and native packet rings/DPB/leases/fences/interop remain backend responsibilities. Workload caches and render targets stay isolated. The optional semantic `CodecSession` adapter is not a prerequisite for these policies and is not treated as a product-wide session migration.
+
 ## Layering and Dependency Direction
 
 Product goals belong to `rimecut-goals`. This specification owns cross-module boundaries; local contracts remain in their module specifications. Engineering contribution rules and verification commands remain maintained in [AGENTS.md](AGENTS.md) and [README.md](README.md).

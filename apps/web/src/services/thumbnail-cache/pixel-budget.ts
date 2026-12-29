@@ -1,3 +1,5 @@
+import { CodecByteBudget } from "@rimecut/api/shared";
+
 export const THUMBNAIL_ATLAS_PIXEL_BYTES = 8 * 1024 * 1024;
 export const THUMBNAIL_COLD_PIXEL_BYTES = 24 * 1024 * 1024;
 
@@ -5,43 +7,24 @@ export const THUMBNAIL_COLD_PIXEL_BYTES = 24 * 1024 * 1024;
 const THUMBNAIL_DECODED_FRAME_BYTES = 128 * 1024 * 1024;
 
 export function reserveThumbnailPixels() {
-	let usedBytes = 0;
-	let decodedFrameReserved = false;
+	const pixels = new CodecByteBudget(THUMBNAIL_COLD_PIXEL_BYTES);
+	const decoded = new CodecByteBudget(THUMBNAIL_DECODED_FRAME_BYTES, 1);
 	return (bytes: number, kind?: "decoded-frame") => {
 		if (kind === "decoded-frame") {
-			if (
-				decodedFrameReserved ||
-				!Number.isSafeInteger(bytes) ||
-				bytes <= 0 ||
-				bytes > THUMBNAIL_DECODED_FRAME_BYTES
-			) {
+			const release = bytes > 0 ? decoded.reserve(bytes) : null;
+			if (!release) {
 				throw new Error(
 					`[thumbnail-cache] decoded frame budget exceeded (${bytes} B; one frame up to ${THUMBNAIL_DECODED_FRAME_BYTES} B)`,
 				);
 			}
-			decodedFrameReserved = true;
-			let released = false;
-			return () => {
-				if (released) return;
-				released = true;
-				decodedFrameReserved = false;
-			};
+			return release;
 		}
-		if (
-			!Number.isSafeInteger(bytes) ||
-			bytes < 0 ||
-			usedBytes + bytes > THUMBNAIL_COLD_PIXEL_BYTES
-		) {
+		const release = pixels.reserve(bytes);
+		if (!release) {
 			throw new Error(
-				`[thumbnail-cache] cold pixel budget exceeded (${usedBytes} + ${bytes} B; limit ${THUMBNAIL_COLD_PIXEL_BYTES} B)`,
+				`[thumbnail-cache] cold pixel budget exceeded (${pixels.usedBytes} + ${bytes} B; limit ${THUMBNAIL_COLD_PIXEL_BYTES} B)`,
 			);
 		}
-		usedBytes += bytes;
-		let released = false;
-		return () => {
-			if (released) return;
-			released = true;
-			usedBytes -= bytes;
-		};
+		return release;
 	};
 }

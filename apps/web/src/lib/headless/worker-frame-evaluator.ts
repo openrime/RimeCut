@@ -12,6 +12,7 @@ import { registerDefaultTransitions } from "@/lib/transitions";
 import { registerDefaultMasks } from "@/lib/masks";
 import type { MediaAsset } from "@/lib/media/types";
 import type { MotionGaugePoseSampler } from "@/services/renderer/motion-gauge";
+import type { RendererVideoCache } from "@/services/renderer/video-cache-resolver";
 import type { PanoramaSphereTarget } from "@/services/renderer/panorama-sphere-frame";
 import type { TextureUploadDescriptor } from "@/services/renderer/compositor/types";
 import { TICKS_PER_SECOND } from "@/lib/wasm";
@@ -104,6 +105,7 @@ function prepareGyroFromMetadata({
 }
 
 export interface WorkerFrameEvaluationOptions {
+	readonly videoCache?: RendererVideoCache;
 	readonly previewCaptureKey?: string;
 	readonly rasterizer: SceneRecipeRasterizer;
 	readonly resources: HostSceneResources;
