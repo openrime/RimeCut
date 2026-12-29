@@ -41,13 +41,15 @@ Normalized states are queued/running/succeeded/failed/cancelled, with the last t
 [polling.ts](video/polling.ts) polls using adapter delay schedules until terminal state; AbortSignal can interrupt queries/waits. Percent progress is an application estimate, not measured model progress.
 Seedance uses capped backoff, H3 a 10-second interval; cancellation distinguishes cancelled/deleted/not-cancellable, and rejection must not display as successful cancellation.
 The runner creates a local task, then a remote task, records the remote ID, polls, and checks success state and output URL.
-The runner exposes no AbortSignal to callers and uses a new internal controller; adapter cancellation support does not mean the panel already supports remote cancellation.
+The shared runner owns an internal controller and registers each in-flight video client task for Agent cancellation. Cancellation first asks the provider; a not-cancellable response leaves polling and task state running, while a confirmed provider cancellation aborts polling and records cancelled. Panel and Agent tasks use this same runner.
 [genai-tasks-store.ts](../../stores/genai-tasks-store.ts) is an in-memory task ledger, not restart recovery; deleting entries does not cancel remote tasks.
 The panel's three-video concurrency limit is a UI gate, not a global runner/agent-tool scheduling guarantee.
 insertToTimeline defaults to true; when false it only records generation success, without downloading or creating MediaAsset, and its return value lacks the output URL.
 Import or other non-AbortError failures mark failed; remote success and local disk-write success are distinct stages.
 
 ## Result Materialization and Editing Entry Points
+
+GenAI panel reference slots are stored by project in a shared Zustand boundary. The Agent can inspect slots and add, replace, change role, remove or clear references using existing image/video MediaAssets; draft slot edits do not upload bytes or add timeline history. Video task records preserve insertToTimeline and startTimeSeconds with the provider request so a manual retry reproduces the requested local edit exactly.
 
 [insert-image.ts](insert-image.ts) decodes base64 into a File, saves through editor.media.addMediaAsset, and writes genaiImage provenance.
 Image IDs are batchId＋variantIndex; existing assets can be reused, but this function does not automatically insert them into the timeline.
@@ -60,17 +62,16 @@ Asset reuse is idempotent, but repeated insertion still creates new clips; the w
 After insertion it resolves the committed selected video occurrence and warms through PlaybackManager using source time mapped from the current playhead and the Rust-qualified occurrence key. Playback routes to the actual attached Worker owner; while that owner is attaching it returns unavailable without warming an unused main cache, and it uses the main cache when Preview has selected main-thread rendering. A retired Worker owner is not reported as warm success. Warmup failure only warns, and the download tracker finishes in finally.
 Image UI catches materialization failures per variant, while the agent image tool catches the whole operation; ledger succeeded alone does not prove every variant saved.
 
-## Unclosed Goals (Retained by Issue #47 Decision)
+## Remaining Goals (Retained by Issue #47 Decision)
 
 The following user-visible gaps remain goals, not replaced by the current two-vendor adapter table:
 
-- Cancelable video tasks: the runner currently creates its own controller without exposing a cancellation signal/handle, and the panel has no stop entry.
-- Retry retaining original provider/model and reference snapshots: the task ledger must preserve references sufficient to reproduce the request, not only successful results.
+- The task ledger is in-memory and cannot resume a provider task after application restart. Retry preserves provider, model, prompt, dimensions, duration and reference asset IDs in the current session; removed reference media makes retry fail visibly.
 - Control completeness: panel duration/resolution selection and reference-mode validation do not yet fully match the design.
 - Download and end-to-end acceptance: an output-host allowlist does not establish measurements in target environments.
 - Vendor-neutral extension: the current registry directly binds concrete adapters and errors on unknown IDs; a public extension mechanism remains a goal outside this documentation task.
 
-These are documentation records only, with no code/config changes; implementation and real-call verification require separate tasks.
+Retry and supported cancellation now operate on video tasks started by either the panel or Agent. Image cancellation, task recovery across restart, provider polling after a remote task has outlived the current process, and real-provider acceptance remain unverified or outside the local in-memory ledger contract.
 
 ## Inspection and Verification Scope
 

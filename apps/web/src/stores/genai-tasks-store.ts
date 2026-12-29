@@ -29,6 +29,13 @@ export interface GenaiVideoTask extends GenaiTaskBase {
 	aspectRatio: string;
 	resolution: string;
 	durationSeconds: number;
+	/** Preserve the requested local edit when the remote generation is retried. */
+	insertToTimeline?: boolean;
+	startTimeSeconds?: number;
+	references?: Array<{
+		mediaAssetId: string;
+		role: "first_frame" | "last_frame" | "reference";
+	}>;
 	/** Set after the succeeded response is materialized into a MediaAsset. */
 	mediaAssetId?: string;
 }

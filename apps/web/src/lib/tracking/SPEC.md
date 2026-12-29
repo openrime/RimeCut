@@ -43,10 +43,12 @@ Preview wiring serializes stop/switch/configure and waits for trailing Worker fr
 `initializeTrackingMethod` checks cancellation after init completes and disposes; it neither interrupts init nor swallows init exceptions.
 Latest results and history are page-level memory, without persistence, capacity limits, or automatic cancellation; callers remove them on loss/deletion.
 `clearTrackingFromHostContext` removes panorama and old tracking channels and clears given-target caches, without deleting plugin target definitions.
-Clear/bake helper timeline signatures return void; counts do not indicate awaited asynchronous commits, and completion/errors remain the calling layer's responsibility.
+The Agent bake/clear adapters collect a synchronous edit plan, then await the captured timeline manager's keyframe/element commit before reporting counts or retiring tracking history. A rejected commit propagates as tool failure and leaves runtime history available for retry. Panorama baking resolves the complete source asset and passes its model plus element parameters, animation and movement context so position tracking writes seam-aware camera pan/tilt channels. Clear preserves runtime history until keyframe removal and target-definition cleanup both commit.
 `tracking-assets.ts` accepts only declared WASM relative paths; unknown assets throw, and asset URL wiring does not own model-file provenance.
 
 ## Inspection and Verification Boundaries
+
+The tracking plugin's Agent skill also owns marker/region target lifecycle operations: add with a reference frame and geometry, update geometry, lock/unlock, and remove. The complete serialized target list and its count are committed together through PluginToolHost; malformed lists and invalid geometry fail before a write. Target creation makes later frame processing possible but does not claim that a provider has run.
 
 Complete state/bake entry points, public contracts, preview/host call chains, and related tests have been reviewed.
 `bake-tracking.test.ts` covers panorama seams, bbox scale after pose, ordinary channels, and Clear; poses are mocked.

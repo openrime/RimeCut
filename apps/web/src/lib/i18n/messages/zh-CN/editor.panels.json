@@ -893,7 +893,7 @@
 		}
 	},
 	"agent": {
-		"recovery": { "error": "???? Agent ?????{message}", "retry": "????" },
+		"recovery": { "error": "无法恢复 Agent 会话：{message}", "retry": "重试" },
 		"empty_state": "关于你的视频项目，任何问题都可以问 AI 助手。",
 		"chat": {
 			"undo": "撤销",

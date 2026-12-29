@@ -10,6 +10,8 @@ parent: web-app
 
 ## Responsibilities and Non-Goals
 
+The file-selection wrapper requests one completion mode. Source mode returns native locators without reading selected media into renderer memory; File mode materializes bytes only for consumers such as relink and LUT import. Native chooser cancellation and failure settle the wrapper and remove its temporary input.
+
 Owns browser wiring for import, admission, range-read adaptation, metadata probing, thumbnails, and background-patch scheduling.
 Does not own private-format parsing/repair algorithms, host permissions, project transactions, or platform-neutral media algorithms.
 Boundaries follow the [application spec](../../../SPEC.md) and [architecture](../../../../../ARCHITECTURE.md).

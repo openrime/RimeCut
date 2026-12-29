@@ -8,6 +8,18 @@ import type { VideoGenerationRequest } from "./types";
 import { getVideoProvider } from "./provider-registry";
 import { pollVideoTask } from "./polling";
 
+const activeVideoTasks = new Map<
+	string,
+	(signal?: AbortSignal) => Promise<"cancelled" | "not-cancellable">
+>();
+
+export async function cancelRunningVideoTask(
+	id: string,
+	signal?: AbortSignal,
+): Promise<"cancelled" | "not-cancellable"> {
+	return (await activeVideoTasks.get(id)?.(signal)) ?? "not-cancellable";
+}
+
 async function blobToDataUrl(blob: Blob): Promise<string> {
 	const { promise, resolve, reject } = Promise.withResolvers<string>();
 	const reader = new FileReader();
@@ -101,14 +113,38 @@ export async function runVideoGeneration(
 		aspectRatio: args.aspectRatio,
 		resolution: args.resolution,
 		durationSeconds: args.durationSeconds,
+		references: args.references ?? [],
+		insertToTimeline: args.insertToTimeline !== false,
+		startTimeSeconds: args.startTimeSeconds,
 		createdAt: now,
 		updatedAt: now,
 		progressPercent: 15,
 	});
 
 	const credentialsForTask = { ...credentials, model };
+	const controller = new AbortController();
+	let remoteTaskId: string | undefined;
+	activeVideoTasks.set(clientTaskId, async (signal) => {
+		if (!remoteTaskId) {
+			controller.abort();
+			return "cancelled";
+		}
+		const result = await adapter.cancel(
+			credentialsForTask,
+			remoteTaskId,
+			signal,
+		);
+		if (result === "not-cancellable") return result;
+		controller.abort();
+		return "cancelled";
+	});
 	try {
-		const created = await adapter.create(credentialsForTask, request);
+		const created = await adapter.create(
+			credentialsForTask,
+			request,
+			controller.signal,
+		);
+		remoteTaskId = created.taskId;
 		taskStore.patch(clientTaskId, {
 			providerTaskId: created.taskId,
 			status: "running",
@@ -118,7 +154,7 @@ export async function runVideoGeneration(
 			adapter,
 			credentials: credentialsForTask,
 			taskId: created.taskId,
-			signal: new AbortController().signal,
+			signal: controller.signal,
 			onProgress: (snapshot) => {
 				taskStore.patch(clientTaskId, {
 					status: snapshot.status,
@@ -188,10 +224,15 @@ export async function runVideoGeneration(
 		}
 		return result;
 	} catch (error) {
-		if (error instanceof Error && error.name === "AbortError") throw error;
+		if (error instanceof Error && error.name === "AbortError") {
+			taskStore.patch(clientTaskId, { status: "cancelled" });
+			throw error;
+		}
 		const message =
 			error instanceof Error ? error.message : "Video generation failed.";
 		taskStore.patch(clientTaskId, { status: "failed", errorMessage: message });
 		throw error instanceof Error ? error : new Error(message);
+	} finally {
+		activeVideoTasks.delete(clientTaskId);
 	}
 }

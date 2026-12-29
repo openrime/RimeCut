@@ -893,7 +893,10 @@
 		}
 	},
 	"agent": {
-		"recovery": { "error": "Agent ?????????{message}", "retry": "??????" },
+		"recovery": {
+			"error": "Agent セッションを復元できませんでした：{message}",
+			"retry": "再試行"
+		},
 		"empty_state": "動画プロジェクトについて、AI アシスタントに何でも質問できます。",
 		"chat": {
 			"undo": "元に戻す",

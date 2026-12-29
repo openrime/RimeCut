@@ -11,7 +11,7 @@ import {
 } from "./domain-tool";
 import { READ_ANNOTATIONS, APPROVAL_ANNOTATIONS } from "./annotations";
 import { processMediaAssets } from "@/lib/media/processing";
-import { fileUploadSource } from "@/lib/media/file-upload-source";
+import { pickHostFiles } from "@/lib/media/pick-host-files";
 import { resolveMediaAsset } from "./media/resolve-media";
 import {
 	readMediaOrganization,
@@ -39,51 +39,6 @@ import {
 	downloadNetworkSourceFile,
 } from "@/lib/media/network-source";
 import type { SaveNetworkSourceInput } from "@/lib/media/network-source";
-
-/** File selection stays in the host; media bytes and credentials never enter tool results. */
-export function pickHostFiles(
-	accept: string,
-	multiple = false,
-): Promise<MediaSource[]> {
-	if (typeof document === "undefined")
-		return Promise.reject(
-			new Error("File selection requires the editor surface."),
-		);
-	return new Promise((resolve, reject) => {
-		const input = document.createElement("input");
-		input.type = "file";
-		input.hidden = true;
-		document.body.append(input);
-		let settled = false;
-		const finish = (sources: MediaSource[]) => {
-			if (!settled) {
-				settled = true;
-				input.remove();
-				resolve(sources);
-			}
-		};
-		input.oncancel = () => finish([]);
-		input.onchange = () => {
-			void Promise.resolve(
-				fileUploadSource.normalize(Array.from(input.files ?? [])),
-			).then(finish, reject);
-		};
-		Promise.resolve(
-			fileUploadSource.pick({
-				accept,
-				multiple,
-				input,
-				onSourcesSelected: finish,
-				onFilesSelected: (files) => {
-					void Promise.resolve(fileUploadSource.normalize(files)).then(
-						finish,
-						reject,
-					);
-				},
-			}),
-		).catch(reject);
-	});
-}
 
 export function createPanelAssetTools(ctx: ToolContext): AgentTool[] {
 	return [
@@ -157,7 +112,7 @@ export function createPanelAssetTools(ctx: ToolContext): AgentTool[] {
 					args.mediaId as string,
 				);
 				if (!asset) throw new Error("Media not found or ambiguous.");
-				const sources = await pickHostFiles("*");
+				const sources = await pickHostFiles("*", false, "files");
 				if (!sources.length) return { cancelled: true };
 				if (sources[0].kind !== "file")
 					throw new Error(
@@ -197,6 +152,8 @@ export function createPanelAssetTools(ctx: ToolContext): AgentTool[] {
 					},
 				});
 			},
+			undefined,
+			true,
 		),
 		domainTool(
 			"manage_media_folders",
@@ -268,6 +225,9 @@ export function createPanelAssetTools(ctx: ToolContext): AgentTool[] {
 				});
 				return next;
 			},
+			undefined,
+			(args) =>
+				["create", "update", "remove", "assign"].includes(String(args.action)),
 		),
 		domainTool(
 			"search_stickers",
@@ -309,6 +269,8 @@ export function createPanelAssetTools(ctx: ToolContext): AgentTool[] {
 					}),
 				};
 			},
+			undefined,
+			true,
 		),
 		domainTool(
 			"list_gauges",
@@ -367,6 +329,8 @@ export function createPanelAssetTools(ctx: ToolContext): AgentTool[] {
 					}),
 				};
 			},
+			undefined,
+			true,
 		),
 		domainTool(
 			"set_gauge_binding",
@@ -407,6 +371,8 @@ export function createPanelAssetTools(ctx: ToolContext): AgentTool[] {
 					},
 				});
 			},
+			undefined,
+			true,
 		),
 		domainTool(
 			"manage_custom_luts",
@@ -418,7 +384,7 @@ export function createPanelAssetTools(ctx: ToolContext): AgentTool[] {
 					project = editor.project.getActive(),
 					store = useCustomLutsStore.getState();
 				if (args.action === "import") {
-					const sources = await pickHostFiles(".cube,.png");
+					const sources = await pickHostFiles(".cube,.png", false, "files");
 					if (!sources.length) return { cancelled: true };
 					if (sources[0].kind !== "file")
 						throw new Error("LUT import requires a local file.");
