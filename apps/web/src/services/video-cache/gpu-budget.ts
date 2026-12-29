@@ -1,3 +1,4 @@
+import { CodecBufferBudget } from "@rimecut/api/shared";
 /**
  * GPU memory budget detection for the video decode FIFO (P2.1).
  *
@@ -105,33 +106,26 @@ export function getGpuMemoryBudget(): number {
 // createBuffer(48) failures, wasm panic). The budget is a device-global
 // constraint, so decode FIFOs must share it.
 
-interface RegisteredPipeline {
-	bytesPerFrame: number;
-}
-
-const livePipelines = new Map<string, RegisteredPipeline>();
-const budgetListeners = new Set<() => void>();
+const pipelineBudget = new CodecBufferBudget(getGpuMemoryBudget);
 
 /**
  * Register a live decode pipeline's per-frame cost (NV12 + driver padding,
  * single-track frame or dual-track pair). Returns its fair FIFO frame cap:
- * the global budget divided by the number of live pipelines with the same
- * or larger per-frame cost class. Callers must call unregisterPipeline on
+ * the global budget divided by the aggregate cost of all live outputs.
+ * Callers must call unregisterPipeline on
  * dispose; remaining pipelines are notified to shrink via
  * onPipelineBudgetChange.
  */
 export function registerPipeline(id: string, bytesPerFrame: number): number {
-	if (livePipelines.has(id)) return fairFrameCapFor(id);
-	livePipelines.set(id, { bytesPerFrame });
-	const cap = fairFrameCapFor(id);
-	notifyBudgetChange();
-	return cap;
+	return pipelineBudget.register(id, {
+		bytesPerOutput: bytesPerFrame,
+		minimum: FIFO_CAP_FLOOR,
+	});
 }
 
 /** Remove a disposed pipeline and notify survivors to recompute caps. */
 export function unregisterPipeline(id: string): void {
-	if (!livePipelines.delete(id)) return;
-	notifyBudgetChange();
+	pipelineBudget.unregister(id);
 }
 
 /**
@@ -139,37 +133,18 @@ export function unregisterPipeline(id: string): void {
  * mutating the registry (used by shrink listeners on existing producers).
  */
 export function pipelineShareFor(id: string): number {
-	return fairFrameCapFor(id);
+	return pipelineBudget.capacity(id) || FIFO_CAP_FLOOR;
 }
 
 /** Subscribe to cap-affecting changes (pipeline attach/detach). */
 export function onPipelineBudgetChange(cb: () => void): () => void {
-	budgetListeners.add(cb);
-	return () => budgetListeners.delete(cb);
-}
-
-function fairFrameCapFor(id: string): number {
-	const budget = getGpuMemoryBudget();
-	const self = livePipelines.get(id);
-	if (!self) return FIFO_CAP_FLOOR;
-	// Sum of per-frame costs across live pipelines; each pipeline's fair
-	// share is budget * (its cost / total cost) / its cost = budget / total.
-	// This yields equal byte shares regardless of resolution differences.
-	let totalCost = 0;
-	for (const p of livePipelines.values()) totalCost += p.bytesPerFrame;
-	if (totalCost === 0) return FIFO_CAP_FLOOR;
-	const shareBytes = budget * (self.bytesPerFrame / totalCost);
-	return Math.max(FIFO_CAP_FLOOR, Math.floor(shareBytes / self.bytesPerFrame));
+	return pipelineBudget.subscribe(cb);
 }
 
 /** Minimum FIFO frames per pipeline — keeps decode alive even when many
  * pipelines crowd the budget (floor trades bounded VRAM overshoot for
  * function). */
 const FIFO_CAP_FLOOR = 12;
-
-function notifyBudgetChange(): void {
-	for (const cb of budgetListeners) cb();
-}
 
 function logBudget(
 	tier: string,

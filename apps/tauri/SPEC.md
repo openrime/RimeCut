@@ -9,6 +9,8 @@ depends-on: [web-app, package-api, rust-rimecut-headless, rust-compositor, rust-
 
 # Tauri Host and Platform Adaptation
 
+`@rimecut/native-host.validateNativeMediaSource` is a stateless source-qualification primitive: it delegates authorized MediaSource packet metadata to Public stereo admission and creates no Web decoder. Optional native providers await it before preview or job-export decoding, while retaining native aliases, leases, fence waits and release callbacks. Public owns the shared admission/scheduling/budget/retirement policy and never imports private provider implementations.
+
 ## Responsibilities
 
 The shared native file picker reports cancellation and errors explicitly. Media-source mode returns native locators without materializing whole files; File-only mode reads bytes for operations such as relinking and LUT import.

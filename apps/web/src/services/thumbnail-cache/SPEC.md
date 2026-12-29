@@ -8,6 +8,8 @@ parent: web-app
 
 # Thumbnail Sampling and Cache Lifecycle
 
+Cold-source and decoded-frame pixel reservations use Public `CodecByteBudget` with the existing separate 24 MiB cold surface and 128 MiB single decoded-frame limits; atlas geometry and its 8 MiB limit are unchanged. Native cold sampling qualifies the original authorized dual-track source through metadata-only shared stereo admission before requesting thumbnails and closes its alias on rejection. Asset thumbnails and filmstrips keep their independent samplers and copied atlas pixels; they do not consume preview or export cursors. Composed project covers remain independent scene captures.
+
 ## Entry Points and Scheduling
 
 [ThumbnailStripCache](service.ts) holds a progressive main-thread filmstrip atlas by media ID. Clips sharing media use the same source-time grid; [Filmstrip](../../components/editor/panels/timeline/timeline-filmstrip.tsx) draws sampled cells according to trim, retime, and zoom. Ordinary videos may show the asset cover under the first clip cell at the source start until an atlas sample covers it. A stitched panorama uses the matching library cover as atlas sample zero, displayed in every cell mapped to the first source interval. Other visible unsampled cells show a loading ring over the muted clip background. The viewport-sized canvas animates only while visible cells await sampling; completed cells immediately replace their rings, and completed failures stop animation. Reduced-motion preference retains a static ring. The timeline displays each sampled atlas cell at its mapped source-time position. Static image clips can still tile their image, and the media library displays asset covers.

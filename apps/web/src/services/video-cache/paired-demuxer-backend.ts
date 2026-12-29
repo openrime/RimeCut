@@ -12,7 +12,7 @@ import { createPromiseResolvers } from "@/utils/promise";
  */
 
 import { EncodedPacketSink, type InputVideoTrack } from "mediabunny";
-import { type FrameMeta, verifyPairedInvariant } from "./paired-invariant";
+import { type FrameMeta, verifyPairedInvariant } from "@rimecut/api/shared";
 import { presentationIndexForTimestamp } from "./presentation-index";
 
 /**

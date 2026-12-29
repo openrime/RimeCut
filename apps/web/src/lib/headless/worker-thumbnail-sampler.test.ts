@@ -1,4 +1,5 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import * as admission from "@/services/video-cache/source-admission";
 import type { MediaSource } from "@rimecut/api";
 import type { GyroMethodCatalog } from "@rimecut/gyro-contract";
 import {
@@ -18,7 +19,14 @@ import { createWorkerThumbnailStream } from "./worker-thumbnail-sampler";
 
 const originalCanvas = globalThis.OffscreenCanvas;
 const originalImageData = globalThis.ImageData;
+let admissionSpy: ReturnType<
+	typeof spyOn<typeof admission, "validateCodecSource">
+>;
+beforeEach(() => {
+	admissionSpy = spyOn(admission, "validateCodecSource").mockResolvedValue();
+});
 afterEach(() => {
+	admissionSpy.mockRestore();
 	globalThis.OffscreenCanvas = originalCanvas;
 	globalThis.ImageData = originalImageData;
 });
@@ -252,6 +260,36 @@ test("native cold sampling preserves decoded PTS and closes only its owned sourc
 	} finally {
 		release.mockRestore();
 	}
+});
+
+test("native cold source rejects camera admission before sampling and closes its alias", async () => {
+	const calls: string[] = [];
+	admissionSpy.mockRejectedValue(new Error("PAIRED_INVARIANT degraded"));
+	const nativeInvoke: ThumbnailNativeInvoke = async <T>(
+		_plugin: string,
+		command: string,
+	): Promise<T> => {
+		calls.push(command);
+		return (
+			command === "media_open"
+				? { durationSecs: 20, videoTrackCount: 2 }
+				: undefined
+		) as T;
+	};
+	const owner = createWorkerThumbnailSamplerContext({
+		signal: new AbortController().signal,
+		namespace: "__thumbnail:rejected:",
+		waitForIdle: async () => {},
+		backend: "native",
+		nativeSource: source,
+		nativeInvoke,
+	});
+	if (!owner.context.openVideoSource)
+		throw new Error("Native source bridge unavailable");
+	await expect(owner.context.openVideoSource(source)).rejects.toThrow(
+		"PAIRED_INVARIANT",
+	);
+	expect(calls).toEqual(["media_open", "media_close"]);
 });
 
 test.each([

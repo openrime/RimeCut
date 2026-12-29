@@ -10,6 +10,7 @@ import type {
 	CodecVideoCacheService,
 	CompositorService,
 	DecodedFrame,
+	MediaSource,
 	RimeCutFeatureModule,
 	RimeCutPlatform,
 } from "@rimecut/api";
@@ -26,6 +27,7 @@ import { getCurrentPlatform } from "@/lib/plugins/platform";
 import { VideoCacheTexturePipeline } from "@/lib/plugins/texture-pipeline";
 import { decodingSampler } from "@/lib/status-bar/raf-sampler";
 import { getGpuMemoryBudget } from "@/services/video-cache/gpu-budget";
+import { validateCodecSource } from "@/services/video-cache/source-admission";
 import { nativeCompositor } from "../shims/native-compositor";
 import { writeToTemp } from "../shims/native-file-source";
 import {
@@ -73,6 +75,13 @@ export function getHostPlatform(): RimeCutPlatform {
 
 export function getHostGpuMemoryBudget(): number {
 	return getGpuMemoryBudget();
+}
+
+export function validateNativeMediaSource(
+	source: MediaSource,
+	trackCount: number,
+): Promise<void> {
+	return validateCodecSource(source, trackCount);
 }
 
 export function recordDecodedFrameSample(): void {

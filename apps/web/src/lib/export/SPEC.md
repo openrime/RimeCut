@@ -9,6 +9,8 @@ depends-on: [web-headless-adapter, web-renderer]
 
 # Browser Export Orchestration and Output
 
+Worker export owns an isolated Public source-cache session for each job. The cache is injected into both `HostSceneResources` and frame evaluation, so exact frame requests cannot borrow or seek the live preview cache. Frame preparation begins the session's resource frame; `SceneExporter.afterFrame` retires unused source sessions only after composition, encoder ingestion and prepared-resource release. Cancellation/failure drains owner-scoped pending opens and reads through resource disposal before GPU namespaces disappear. Cleanup failures remain diagnostic without replacing the Rust controller's terminal result.
+
 ## Responsibilities and Non-Goals
 
 This directory owns UI export options/results, encoder configuration and probing, save targets, and streaming file destinations.

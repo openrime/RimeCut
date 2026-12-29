@@ -5,6 +5,7 @@ import {
 } from "@rimecut/provider-web-codec/prores";
 import type { CodecVideoDecoder } from "@rimecut/provider-web-codec/prores";
 import { PlaybackScheduler } from "./playback-scheduler";
+import { CodecWorkQueue } from "@rimecut/api/shared";
 /**
  * PairedProducer — F0.3-0.5 unified dual-track decode + sync + gate.
  *
@@ -278,8 +279,7 @@ export class PairedProducer {
 	private static readonly HELD_RING_CAP = 2;
 	// PairedProducer has one seekResolve/seekAwaitIndex/feed state machine;
 	// concurrent preview paths must not enter it at the same time.
-	private seekRun: Promise<void> | null = null;
-	private queuedSeek: { targetIndex: number; seekDepth?: number } | null = null;
+	private readonly seekQueue = new CodecWorkQueue();
 
 	/**
 	 * Presentation state driving the pull path.
@@ -472,24 +472,14 @@ export class PairedProducer {
 	async seekTo(targetIndex: number, seekDepth?: number): Promise<void> {
 		if (
 			this.disposed ||
-			(this.decoder0 === null && !this.buffersReleased && this.seekRun === null)
+			(this.decoder0 === null && !this.buffersReleased && !this.seekQueue.busy)
 		)
 			return;
-		this.queuedSeek = { targetIndex, seekDepth };
-		if (this.seekRun === null) {
-			this.seekRun = this.drainSeekQueue().finally(() => {
-				this.seekRun = null;
-			});
-		}
-		await this.seekRun;
-	}
-
-	private async drainSeekQueue(): Promise<void> {
-		while (this.queuedSeek !== null && !this.disposed) {
-			const request = this.queuedSeek;
-			this.queuedSeek = null;
-			await this.seekToRequest(request.targetIndex, request.seekDepth);
-		}
+		await this.seekQueue.runLatest(
+			() => this.seekToRequest(targetIndex, seekDepth),
+			undefined,
+		);
+		await this.seekQueue.drain();
 	}
 
 	private async seekToRequest(
@@ -837,7 +827,7 @@ export class PairedProducer {
 	 * async seek instead of silently serving tail frames forever.
 	 */
 	needsReanchor(timeSecs: number): boolean {
-		if (this.seeking || this.seekRun !== null) return false;
+		if (this.seeking || this.seekQueue.busy) return false;
 		if (this.buffersReleased) return true;
 		if (this.heldPair === null) return false;
 		if (this.fifo.length > 0) {
@@ -895,7 +885,7 @@ export class PairedProducer {
 			!this.buffersReleased ||
 			this.heldPair === null ||
 			this.seeking ||
-			this.seekRun !== null
+			this.seekQueue.busy
 		) {
 			return null;
 		}
@@ -917,7 +907,7 @@ export class PairedProducer {
 	}
 
 	pullAtTime(timeSecs: number): PairedFrameOutput | null {
-		if (this.seeking || this.seekRun !== null) {
+		if (this.seeking || this.seekQueue.busy) {
 			return this.heldPair !== null ? entryToOutput(this.heldPair) : null;
 		}
 		if (this.frameCoversTime(timeSecs)) {
@@ -1233,6 +1223,24 @@ export class PairedProducer {
 		};
 	}
 
+	private readonly iteratorRetirements: Promise<unknown>[] = [];
+
+	/** Drain decoder/feed IO before its owning Input or GPU namespace closes. */
+	async release(): Promise<void> {
+		this.dispose();
+		const results = await Promise.allSettled([
+			this.seekQueue.drain(),
+			...(this.feedLoop ? [this.feedLoop] : []),
+			...(this.eosFlushPromise ? [this.eosFlushPromise] : []),
+			...this.iteratorRetirements,
+		]);
+		const failures = results.flatMap((result) =>
+			result.status === "rejected" ? [result.reason] : [],
+		);
+		if (failures.length)
+			throw new AggregateError(failures, "Web codec drain failed");
+	}
+
 	dispose(): void {
 		if (this.disposed) return;
 		this.unsubscribeBudget();
@@ -1243,7 +1251,7 @@ export class PairedProducer {
 		this.abort = true;
 		this.seeking = false;
 		this.seekAwaitIndex = null;
-		this.queuedSeek = null;
+		this.seekQueue.invalidate();
 		this.freshInitKeyframeIndex = null;
 		// §3.7.7 #7: unblock any external await on firstFrameReady.
 		this.clearFirstFrame(true);
@@ -1253,11 +1261,11 @@ export class PairedProducer {
 			r();
 		}
 		if (this.iterator0 !== null) {
-			void this.iterator0.return(undefined);
+			this.iteratorRetirements.push(this.iterator0.return(undefined));
 			this.iterator0 = null;
 		}
 		if (this.iterator1 !== null) {
-			void this.iterator1.return(undefined);
+			this.iteratorRetirements.push(this.iterator1.return(undefined));
 			this.iterator1 = null;
 		}
 		this.flushFifoAndStaging();
@@ -1293,6 +1301,7 @@ export class PairedProducer {
 
 	/** Cancel staged decode without publishing any in-flight seek result. */
 	cancelPendingDecode(): void {
+		this.seekQueue.invalidate();
 		this.playbackSchedule.invalidateWork();
 		this.freshInitKeyframeIndex = null;
 		this.abort = true;

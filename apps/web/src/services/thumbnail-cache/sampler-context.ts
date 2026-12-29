@@ -16,6 +16,7 @@ import type {
 } from "@/services/renderer/compositor/types";
 import { videoCacheNativePluginId } from "../video-cache/decode-backend";
 import { reserveThumbnailPixels } from "./pixel-budget";
+import { validateCodecSource } from "../video-cache/source-admission";
 
 export type ThumbnailNativeInvoke = <T>(
 	pluginId: string,
@@ -182,6 +183,7 @@ async function openNativeSource(
 			mediaId,
 			path: source.kind === "content-uri" ? source.uri : source.path,
 		});
+		await validateCodecSource(source, info.videoTrackCount);
 		await checkpoint();
 		if (
 			!Number.isFinite(info.durationSecs) ||

@@ -1,4 +1,11 @@
-import type { RimeCutPlatform } from "@rimecut/api";
+import type { MediaSource, RimeCutPlatform } from "@rimecut/api";
+
+export async function validateNativeMediaSource(
+	_source: MediaSource,
+	_trackCount: number,
+): Promise<void> {
+	throw new Error("Native source admission is unavailable in Web");
+}
 
 /** Native-only manifests may be bundled, but cannot activate in a browser. */
 export function createNativeHostFeature({

@@ -8,6 +8,14 @@ parent: rimecut-architecture
 
 # Public TypeScript API and Headless Contracts
 
+## Shared Codec Policy
+
+`codec-pipeline.ts` exports `CodecWorkQueue` (one active and one replaceable pending request, invalidation and IO drain) and `CodecResourceScope` (per-workload frame-use ledger with serialized retirement and retryable failed releases). Active work receives an explicit current-request predicate and must check it after asynchronous decode/materialization before publishing. Scope owners serialize frame preparation with retirement; backend callbacks retain GPU fence and handle responsibility. Retire texture/frame resources before decoder sessions and drain sessions before releasing their GPU namespace.
+
+`codec-buffer-budget.ts` provides weighted frame capacity within an explicit device/backend/workload domain; adapters supply bytes per complete output, progress floor, maximum and held-output reservation. Floors permit budget overshoot to preserve progress. `CodecByteBudget` supplies hard byte/entry admission with idempotent leases for thumbnail and pixel allocations. These APIs do not infer compatibility from frame types or merge distinct devices.
+
+`codec-pairing.ts` owns stereo admission: nonempty finite metadata, total frame-count difference at most two, and the earliest 60 presentation-order samples agreeing within 500 microseconds and on keyframe flags. Web can supply complete arrays; metadata-only native qualification supplies counts and a bounded head. Runtime pairing consumes complete ordinal outputs, without eye-to-eye PTS chasing. `PlaybackScheduler.takeTarget` returns one complete output and skipped complete outputs, preserving a future-only FIFO on a miss.
+
 ## Responsibilities and Entry Boundaries
 
 This draft owns plugin/host interfaces, capability identities/declarations, provider-selection data and portable session commands, and provides routing, validation and in-memory reference implementations. It does not own product UI, concrete codecs/GPUs/models, host IPC or Rust editing business rules. See [rimecut-architecture](../../ARCHITECTURE.md) for cross-layer invariants, not redefined here.

@@ -9,6 +9,8 @@ depends-on: [package-api, core-wasm]
 
 # Browser Headless and Worker Execution Wiring
 
+Worker export injects one job-owned `CodecExportVideoCacheSession` into both resource ownership and frame evaluation. Source decoding stays independent from live preview, raw thumbnails and project covers. The Rust export controller continues to own job timing, acknowledgements and terminal results; the host cache owns decoder drain and retirement after each consumed frame.
+
 ## Ownership and Public Boundaries
 
 This layer connects the [public Headless contract](../../../../../packages/api/src/headless/session.ts), owning browser Worker transport, resource adaptation, and export IO.
