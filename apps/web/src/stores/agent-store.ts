@@ -24,6 +24,8 @@ import type { ToolCall } from "rimeagent";
 import type { AgentSessionEntry } from "rimeagent";
 
 const MAX_SERIALIZED_TURNS = 50;
+let pendingLegacySeed: { sessionId: string; messages: AgentMessage[] } | null =
+	null;
 
 /**
  * Durable pending approval. Persisted in the agent IndexedDB session history
@@ -176,7 +178,12 @@ export const useAgentStore = create<AgentState>()(
 
 			sendMessage: async (content: string) => {
 				const state = get();
-				if (state.status !== "idle" || state.pendingApproval) return;
+				if (
+					state.status !== "idle" ||
+					state.pendingApproval ||
+					state.recoveryError
+				)
+					return;
 
 				// rimeagent rejects a new run while the last one lacks a terminal
 				// record (abort/crash leaves run_interrupted, which is NOT terminal).
@@ -274,6 +281,11 @@ export const useAgentStore = create<AgentState>()(
 					return;
 				}
 				try {
+					const sessionId = currentSessionId(get().sessionEpoch);
+					if (pendingLegacySeed?.sessionId === sessionId) {
+						await seedRuntimeSession(pendingLegacySeed.messages, sessionId);
+						pendingLegacySeed = null;
+					}
 					const stores = await getAgentStores();
 					set({ recoveryError: null });
 					const snapshot = await stores.sessionStore.load(
@@ -459,13 +471,21 @@ export const useAgentStore = create<AgentState>()(
 				set({ messages, expertRole: history.expertRole });
 				// Seed the runtime session store when the durable agent DB has no
 				// history for this project (first open after the runtime migration).
-				void seedRuntimeSession(messages).then(
-					() => set({ recoveryError: null }),
-					(error: unknown) =>
+				const sessionId = currentSessionId(get().sessionEpoch);
+				pendingLegacySeed = { sessionId, messages };
+				void seedRuntimeSession(messages, sessionId).then(
+					() => {
+						if (pendingLegacySeed?.sessionId !== sessionId) return;
+						pendingLegacySeed = null;
+						set({ recoveryError: null });
+					},
+					(error: unknown) => {
+						if (pendingLegacySeed?.sessionId !== sessionId) return;
 						set({
 							recoveryError:
 								error instanceof Error ? error.message : String(error),
-						}),
+						});
+					},
 				);
 			},
 		}),
@@ -487,20 +507,18 @@ export const useAgentStore = create<AgentState>()(
  * current session; after this the runtime owns persistence and the project
  * document mirror is write-only (best-effort UI restore).
  */
-async function seedRuntimeSession(messages: AgentMessage[]): Promise<void> {
+async function seedRuntimeSession(
+	messages: AgentMessage[],
+	sessionId: string,
+): Promise<void> {
 	if (messages.length === 0) return;
 	const stores = await getAgentStores();
-	const existing = await stores.sessionStore.load(
-		currentSessionId(useAgentStore.getState().sessionEpoch),
-	);
+	const existing = await stores.sessionStore.load(sessionId);
 	if (existing && existing.entries.length > 0) return;
-	await createProjectAgentRuntime(
-		currentSessionId(useAgentStore.getState().sessionEpoch),
-		{
-			expertRole: useAgentStore.getState().expertRole,
-			initialMessages: messages,
-		},
-	);
+	await createProjectAgentRuntime(sessionId, {
+		expertRole: useAgentStore.getState().expertRole,
+		initialMessages: messages,
+	});
 }
 
 function errorMessage(message: string): AgentMessage {
@@ -599,7 +617,12 @@ async function consumeRunEvents(
 					const summaryResult = {
 						...result,
 						undoable:
-							result.success && isHostToolUndoable(toolCall.function.name),
+							result.success &&
+							isHostToolUndoable(
+								toolCall.function.name,
+								toolCall.function.arguments,
+								result,
+							),
 					};
 					const toolMsg: AgentMessage = {
 						id: nanoid(),

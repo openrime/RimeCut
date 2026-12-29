@@ -5,6 +5,7 @@ import {
 	type AgentRuntime,
 	type AgentRuntimeConfig,
 	type AgentTool,
+	type AgentToolResult,
 	type DurableAgentTool,
 	type ExecutionReceipt,
 	type AgentSessionStore,
@@ -107,11 +108,24 @@ const HOST_UNDOABLE_TOOLS: Record<string, true> = {
 };
 
 /** Stable host-owned capability used only by the UI mirror. */
-export function isHostToolUndoable(name: string): boolean {
+export function isHostToolUndoable(
+	name: string,
+	argumentsJson?: string,
+	result?: AgentToolResult,
+): boolean {
 	const registered = ToolRegistry.getAll()
 		.concat(SkillRegistry.getAllTools())
 		.find((tool) => tool.name === name) as HostAgentTool | undefined;
-	return registered?.hostUndoable ?? HOST_UNDOABLE_TOOLS[name] === true;
+	const capability =
+		registered?.hostUndoable ?? HOST_UNDOABLE_TOOLS[name] === true;
+	if (typeof capability !== "function") return capability;
+	try {
+		const args: unknown = JSON.parse(argumentsJson ?? "{}");
+		if (!args || typeof args !== "object" || Array.isArray(args)) return false;
+		return capability(args as Record<string, unknown>, result);
+	} catch {
+		return false;
+	}
 }
 
 export function hostSnapshotFromDescriptor(

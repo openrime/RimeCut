@@ -68,12 +68,31 @@ async function grantAsFile(grant: AndroidMediaGrant): Promise<File> {
 }
 
 export const fileUploadSource: FileUploadSourceAdapter = {
-	async pick({ accept, multiple, input, onFilesSelected, onSourcesSelected }) {
+	async pick({
+		accept,
+		multiple,
+		input,
+		onFilesSelected,
+		onSourcesSelected,
+		selectionMode,
+		onCancelled,
+		onError,
+	}) {
 		void input;
+		// A native locator and a File are alternative completion modes.
+		const useFiles =
+			selectionMode === "files" || (!selectionMode && !onSourcesSelected);
 		const capturePath = import.meta.env.VITE_RIMECUT_CAPTURE_MEDIA_PATH;
 		if (capturePath) {
 			await invoke("media_allow_path", { path: capturePath });
-			onSourcesSelected?.([{ kind: "native-path", path: capturePath }]);
+			if (useFiles)
+				onFilesSelected?.([
+					new File(
+						[await readFile(capturePath)],
+						capturePath.split(/[\\/]/).pop() || "file",
+					),
+				]);
+			else onSourcesSelected?.([{ kind: "native-path", path: capturePath }]);
 			return;
 		}
 		if (IS_ANDROID) {
@@ -86,20 +105,29 @@ export const fileUploadSource: FileUploadSourceAdapter = {
 					"android_pick_media",
 					{ multiple, mimeTypes: mimeTypes?.length ? mimeTypes : ["*/*"] },
 				);
-				onSourcesSelected?.(
-					grants.map((g) => ({
-						kind: "content-uri",
-						uri: g.uri,
-						capabilityId: g.capabilityId,
-						grantDisposition: g.grantDisposition,
-						displayName: g.displayName,
-						mimeType: g.mimeType,
-						size: g.size,
-					})),
-				);
-				if (onFilesSelected)
+				if (!grants.length) {
+					onCancelled?.();
+					return;
+				}
+				if (!useFiles)
+					onSourcesSelected?.(
+						grants.map((g) => ({
+							kind: "content-uri",
+							uri: g.uri,
+							capabilityId: g.capabilityId,
+							grantDisposition: g.grantDisposition,
+							displayName: g.displayName,
+							mimeType: g.mimeType,
+							size: g.size,
+						})),
+					);
+				if (useFiles && onFilesSelected)
 					onFilesSelected(await Promise.all(grants.map(grantAsFile)));
 			} catch (err) {
+				if (onError) {
+					onError(err);
+					return;
+				}
 				console.error("[native-file-upload] Android picker error:", err);
 			}
 			return;
@@ -107,16 +135,35 @@ export const fileUploadSource: FileUploadSourceAdapter = {
 		try {
 			const selected = await open({
 				multiple,
-				filters: import.meta.env.DEV ? undefined : getDialogFilters(),
+				filters: accept
+					?.split(",")
+					.every((entry) => entry.trim().startsWith("."))
+					? [
+							{
+								name: "Files",
+								extensions: accept
+									.split(",")
+									.map((entry) => entry.trim().slice(1)),
+							},
+						]
+					: import.meta.env.DEV
+						? undefined
+						: getDialogFilters(),
 				title: "Import Media",
 			});
-			if (!selected) return;
+			if (!selected || (Array.isArray(selected) && !selected.length)) {
+				onCancelled?.();
+				return;
+			}
 			const paths = (Array.isArray(selected) ? selected : [selected]).map(
 				(p) =>
 					p.startsWith("file://") ? decodeURIComponent(new URL(p).pathname) : p,
 			);
-			onSourcesSelected?.(paths.map((path) => ({ kind: "native-path", path })));
-			if (onFilesSelected)
+			if (!useFiles)
+				onSourcesSelected?.(
+					paths.map((path) => ({ kind: "native-path", path })),
+				);
+			if (useFiles && onFilesSelected)
 				onFilesSelected(
 					await Promise.all(
 						paths.map(
@@ -129,6 +176,10 @@ export const fileUploadSource: FileUploadSourceAdapter = {
 					),
 				);
 		} catch (err) {
+			if (onError) {
+				onError(err);
+				return;
+			}
 			console.error("[native-file-upload] dialog error:", err);
 		}
 	},

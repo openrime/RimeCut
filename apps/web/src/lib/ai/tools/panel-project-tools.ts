@@ -115,6 +115,8 @@ export function createPanelProjectTools(ctx: ToolContext): AgentTool[] {
 				await editor.project.updateSettings({ settings });
 				return editor.project.getActive().settings;
 			},
+			undefined,
+			true,
 		),
 		domainTool(
 			"select_codec_backend",
@@ -302,6 +304,8 @@ export function createPanelProjectTools(ctx: ToolContext): AgentTool[] {
 				if (!trackId) throw new Error("No captions inserted.");
 				return { trackId };
 			},
+			undefined,
+			true,
 		),
 		domainTool(
 			"import_subtitles",
@@ -323,6 +327,8 @@ export function createPanelProjectTools(ctx: ToolContext): AgentTool[] {
 					skippedCueCount: parsed.skippedCueCount,
 				};
 			},
+			undefined,
+			true,
 		),
 		domainTool(
 			"save_snapshot",

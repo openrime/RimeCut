@@ -893,7 +893,10 @@
 		}
 	},
 	"agent": {
-		"recovery": { "error": "???? Agent ?????{message}", "retry": "????" },
+		"recovery": {
+			"error": "無法復原 Agent 工作階段：{message}",
+			"retry": "重試"
+		},
 		"empty_state": "關於您的影片專案，任何問題都可以詢問 AI 助手。",
 		"chat": {
 			"undo": "復原",

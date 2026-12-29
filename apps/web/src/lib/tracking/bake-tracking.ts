@@ -350,6 +350,8 @@ export function clearTrackingFromHostContext(args: {
 	/** Marker/region IDs to wipe from the tracking-store. Host reads them from
 	 *  the same element params the plugin already owns. */
 	markerIds: readonly string[];
+	/** Async hosts defer runtime retirement until canonical writes succeed. */
+	retainRuntimeHistory?: boolean;
 }): { keyframesRemoved: number } {
 	// Panorama position bake owns pan/tilt; legacy result channels remain in
 	// the list so Clear removes artifacts created before the clean cutover.
@@ -391,11 +393,19 @@ export function clearTrackingFromHostContext(args: {
 	//    element. Overlays subscribe to the latest-result store — clearing
 	//    makes cross-hairs and bboxes disappear immediately — while bake
 	//    history lives in the non-reactive accumulator.
-	const store = useTrackingStore.getState();
-	for (const id of args.markerIds) {
-		store.removeResults(args.elementId, id);
-		removeTrackingHistory(args.elementId, id);
-	}
+	if (!args.retainRuntimeHistory)
+		releaseTrackingHistory(args.elementId, args.markerIds);
 
 	return { keyframesRemoved: toRemove.length };
+}
+
+export function releaseTrackingHistory(
+	elementId: string,
+	markerIds: readonly string[],
+): void {
+	const store = useTrackingStore.getState();
+	for (const id of markerIds) {
+		store.removeResults(elementId, id);
+		removeTrackingHistory(elementId, id);
+	}
 }

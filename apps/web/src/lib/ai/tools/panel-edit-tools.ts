@@ -102,6 +102,8 @@ export function createPanelEditTools(ctx: ToolContext): AgentTool[] {
 						),
 					});
 			},
+			undefined,
+			true,
 		),
 		domainTool(
 			"edit_mask",
@@ -139,6 +141,8 @@ export function createPanelEditTools(ctx: ToolContext): AgentTool[] {
 						localTime: ctx.convert.toTicks(0),
 					});
 			},
+			undefined,
+			true,
 		),
 		domainTool(
 			"edit_graphic_params",
@@ -162,6 +166,8 @@ export function createPanelEditTools(ctx: ToolContext): AgentTool[] {
 					],
 				});
 			},
+			undefined,
+			true,
 		),
 		domainTool(
 			"set_text_animation",
@@ -180,6 +186,8 @@ export function createPanelEditTools(ctx: ToolContext): AgentTool[] {
 					} as TimelineEditElementAction,
 				});
 			},
+			undefined,
+			true,
 		),
 		domainTool(
 			"set_template_text",
@@ -204,6 +212,8 @@ export function createPanelEditTools(ctx: ToolContext): AgentTool[] {
 					},
 				});
 			},
+			undefined,
+			true,
 		),
 		domainTool(
 			"edit_transition",
@@ -242,6 +252,8 @@ export function createPanelEditTools(ctx: ToolContext): AgentTool[] {
 				if (result.status === "failed") throw new Error(result.error.message);
 				return { status: result.status };
 			},
+			undefined,
+			true,
 		),
 		domainTool(
 			"edit_movement",
@@ -264,7 +276,8 @@ export function createPanelEditTools(ctx: ToolContext): AgentTool[] {
 				)
 					throw new Error("Movement range not found.");
 				const reference = { ...target, movementId: args.movementId as string };
-				if (args.action === "remove") return removeMovementRange(reference);
+				if (args.action === "remove")
+					return removeMovementRange(reference, ctx.editor());
 				if ((args.startFov === undefined) !== (args.endFov === undefined))
 					throw new Error("Supply both startFov and endFov.");
 				const update: MovementRangeUpdate = {
@@ -286,8 +299,10 @@ export function createPanelEditTools(ctx: ToolContext): AgentTool[] {
 								},
 							}),
 				};
-				return updateMovementRanges({ updates: [update] });
+				return updateMovementRanges({ updates: [update] }, ctx.editor());
 			},
+			undefined,
+			true,
 		),
 		domainTool(
 			"edit_track",
@@ -322,6 +337,7 @@ export function createPanelEditTools(ctx: ToolContext): AgentTool[] {
 				}
 			},
 			APPROVAL_ANNOTATIONS,
+			true,
 		),
 		domainTool(
 			"toggle_source_audio",
@@ -334,6 +350,8 @@ export function createPanelEditTools(ctx: ToolContext): AgentTool[] {
 					throw new Error("Target must be a video.");
 				await ctx.editor().timeline.toggleSourceAudioSeparation(target);
 			},
+			undefined,
+			true,
 		),
 		domainTool(
 			"manage_scene",
@@ -394,6 +412,8 @@ export function createPanelEditTools(ctx: ToolContext): AgentTool[] {
 				return scenes.renameScene({ sceneId: args.sceneId, name: args.name });
 			},
 			APPROVAL_ANNOTATIONS,
+			(args) =>
+				["create", "rename", "reorder", "remove"].includes(String(args.action)),
 		),
 		domainTool(
 			"edit_bookmark",
@@ -432,6 +452,8 @@ export function createPanelEditTools(ctx: ToolContext): AgentTool[] {
 					},
 				});
 			},
+			undefined,
+			(args) => args.action === "set" || args.action === "remove",
 		),
 		domainTool(
 			"control_playback",

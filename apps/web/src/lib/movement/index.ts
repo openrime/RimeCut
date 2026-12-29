@@ -173,12 +173,14 @@ function movementUpdateIntents({
 	return edits;
 }
 
-export async function updateMovementRanges({
-	updates,
-}: {
-	updates: readonly MovementRangeUpdate[];
-}): Promise<MovementRange[]> {
-	const editor = EditorCore.getInstance();
+export async function updateMovementRanges(
+	{
+		updates,
+	}: {
+		updates: readonly MovementRangeUpdate[];
+	},
+	editor: EditorCore = EditorCore.getInstance(),
+): Promise<MovementRange[]> {
 	const origin = movementEditOrigin(editor);
 	await editor.timeline.editMovementIntents({
 		edits: updates.flatMap(movementUpdateIntents),
@@ -190,15 +192,16 @@ export async function updateMovementRanges({
 
 export async function updateMovementRange(
 	update: MovementRangeUpdate,
+	editor: EditorCore = EditorCore.getInstance(),
 ): Promise<MovementRange> {
-	const [movement] = await updateMovementRanges({ updates: [update] });
+	const [movement] = await updateMovementRanges({ updates: [update] }, editor);
 	return movement;
 }
 
 export async function removeMovementRange(
 	reference: MovementReference,
+	editor: EditorCore = EditorCore.getInstance(),
 ): Promise<void> {
-	const editor = EditorCore.getInstance();
 	const origin = movementEditOrigin(editor);
 	await editor.timeline.editMovementIntents({
 		edits: [{ ...reference, action: "remove" }],

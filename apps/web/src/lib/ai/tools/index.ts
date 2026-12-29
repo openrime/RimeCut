@@ -64,6 +64,8 @@ import { createAddSoundToTimelineTool } from "./audio/add-sound-to-timeline";
 import { createGenaiGenerateVideoTool } from "./genai/genai-generate-video";
 import { createGenaiGenerateImageTool } from "./genai/genai-generate-image";
 import { createGenaiWritePromptTool } from "./genai/genai-write-prompt";
+import { createGenaiTaskTools } from "./genai/genai-task-tools";
+import { createGenaiReferenceTools } from "./genai/genai-reference-tools";
 
 export function registerAllTools(): void {
 	ToolRegistry.clear();
@@ -121,6 +123,8 @@ export function registerAllTools(): void {
 		createGenaiGenerateVideoTool(ctx),
 		createGenaiGenerateImageTool(ctx),
 		createGenaiWritePromptTool(),
+		...createGenaiTaskTools(ctx),
+		...createGenaiReferenceTools(ctx),
 	];
 
 	for (const tool of tools) {

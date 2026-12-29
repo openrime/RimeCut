@@ -53,6 +53,11 @@ import { useGenaiSettingsStore } from "@/stores/genai-settings-store";
 import { type GenaiTask, useGenaiTasksStore } from "@/stores/genai-tasks-store";
 import { useAssetsPanelStore } from "@/stores/assets-panel-store";
 import type { EditorCore } from "@/core";
+import {
+	useGenaiReferencesStore,
+	EMPTY_GENAI_REFERENCES,
+	type GenaiReferenceSlot,
+} from "@/stores/genai-references-store";
 
 // -----------------------------------------------------------------------------
 // Helpers
@@ -69,13 +74,7 @@ function makeId(): string {
 		: `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-interface ReferenceSlot {
-	id: string;
-	mediaAssetId: string;
-	role: "first_frame" | "last_frame";
-	name: string;
-	thumbnailUrl?: string;
-}
+type ReferenceSlot = GenaiReferenceSlot;
 
 // -----------------------------------------------------------------------------
 // Top-level view
@@ -95,7 +94,22 @@ export function GenAIView() {
 	const [durationSeconds, setDurationSeconds] =
 		useState<(typeof DURATION_OPTIONS)[number]>(5);
 	const resolution = getDefaultVideoResolution(selectedProvider);
-	const [refs, setRefs] = useState<ReferenceSlot[]>([]);
+	const projectId = useEditor(
+		(current) => current.project.getActiveOrNull()?.metadata.id,
+	);
+	const refs = useGenaiReferencesStore((state) =>
+		projectId
+			? (state.byProject[projectId] ?? EMPTY_GENAI_REFERENCES)
+			: EMPTY_GENAI_REFERENCES,
+	);
+	const setRefs = useCallback(
+		(update: React.SetStateAction<ReferenceSlot[]>) => {
+			if (!projectId)
+				throw new Error("An active project is required for references.");
+			useGenaiReferencesStore.getState().setReferences(projectId, update);
+		},
+		[projectId],
+	);
 	const [isEnhancing, setIsEnhancing] = useState(false);
 
 	const inflightVideoTasks = useMemo(

@@ -11,6 +11,8 @@ depends-on: [web-app, package-api, rust-rimecut-headless, rust-compositor, rust-
 
 ## Responsibilities
 
+The shared native file picker reports cancellation and errors explicitly. Media-source mode returns native locators without materializing whole files; File-only mode reads bytes for operations such as relinking and LUT import.
+
 Desktop updates check once at startup and manually from About, comparing distributor version, build time and supported platform. The status-bar chip opens the shared About UI. On Windows x86_64, Download update stages the ordinary NSIS installer and verifies its declared size and SHA-256; a separate Save, exit and install action flushes the current project before handing off to an acknowledged helper that waits for application exit, verifies the checksum again, then launches the installer in passive update mode and relaunches RimeCut. Failed downloads and handoffs remain retryable. macOS retains manual installation from the distributor-owned Releases page. Older metadata without installer checksums and distributors without a configured download base retain manual installation. Public GitHub releases require HTTPS; self-hosted distributors must explicitly opt into HTTP (`allowHttp`, without HTTPS-to-HTTP downgrades). Build-owned configuration determines release and download URLs; renderer requests never supply URLs or local executable paths. Public GitHub and downstream channels remain independent; lower base versions and stale same-base builds are ignored. No updater plugin, signing key or in-place OTA archive is required.
 
 

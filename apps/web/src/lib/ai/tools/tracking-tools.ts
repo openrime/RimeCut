@@ -1,5 +1,5 @@
 ﻿import type { AgentTool } from "rimeagent";
-import type { EditorCore } from "@/core";
+import { mediaTime } from "@/lib/wasm";
 import type { ToolContext } from "./tool-context";
 import {
 	domainTool,
@@ -11,8 +11,11 @@ import { READ_ANNOTATIONS } from "./annotations";
 import {
 	bakeTrackingFromHostContext,
 	clearTrackingFromHostContext,
+	releaseTrackingHistory,
 } from "@/lib/tracking/bake-tracking";
 import { featureRegistry } from "@/lib/plugins/registry";
+import { resolvePanoramaSourceModel } from "@/lib/tracking/panorama-source-model";
+import { resolvePanoramicMetadata } from "@rimecut/plugin-panorama/runtime";
 
 function ids(element: { params: Record<string, unknown> }): string[] {
 	const result: string[] = [];
@@ -62,17 +65,32 @@ export function createTrackingTools(ctx: ToolContext): AgentTool[] {
 			["elementId", "applyMode"],
 			async (args) => {
 				const resolved = requireElement(ctx, args.elementId);
+				const editor = ctx.editor();
+				if (resolved.element.type !== "video")
+					throw new Error("Tracking requires a video.");
+				const mediaId = resolved.element.mediaId;
+				const asset = editor.media
+					.getAssets()
+					.find((entry) => entry.id === mediaId);
+				const panorama =
+					asset && resolvePanoramicMetadata(asset)
+						? {
+								panoramaSourceModel: resolvePanoramaSourceModel(asset),
+								panoramaElement: resolved.element,
+							}
+						: {};
+				let planned:
+					| Parameters<
+							Parameters<
+								typeof bakeTrackingFromHostContext
+							>[0]["editor"]["timeline"]["upsertKeyframes"]
+					  >[0]
+					| undefined;
 				const result = bakeTrackingFromHostContext({
 					editor: {
 						timeline: {
 							upsertKeyframes: (input) => {
-								void ctx
-									.editor()
-									.timeline.upsertKeyframes(
-										input as unknown as Parameters<
-											EditorCore["timeline"]["upsertKeyframes"]
-										>[0],
-									);
+								planned = input;
 							},
 						},
 					},
@@ -84,11 +102,22 @@ export function createTrackingTools(ctx: ToolContext): AgentTool[] {
 						| "rotation"
 						| "all",
 					markerIds: ids(resolved.element),
+					...panorama,
 				});
 				if (result.keyframesWritten === 0)
 					throw new Error(result.skipped.join("; "));
+				if (planned)
+					await editor.timeline.upsertKeyframes({
+						keyframes: planned.keyframes.map((key) => ({
+							...key,
+							time: mediaTime({ ticks: key.time }),
+							interpolation: "linear" as const,
+						})),
+					});
 				return result;
 			},
+			undefined,
+			true,
 		),
 		domainTool(
 			"clear_tracking",
@@ -97,13 +126,19 @@ export function createTrackingTools(ctx: ToolContext): AgentTool[] {
 			["elementId"],
 			async (args) => {
 				const resolved = requireElement(ctx, args.elementId);
+				const editor = ctx.editor();
+				let planned:
+					| Parameters<
+							Parameters<
+								typeof clearTrackingFromHostContext
+							>[0]["editor"]["timeline"]["removeKeyframes"]
+					  >[0]
+					| undefined;
 				const result = clearTrackingFromHostContext({
 					editor: {
 						timeline: {
-							removeKeyframes: (
-								input: Parameters<EditorCore["timeline"]["removeKeyframes"]>[0],
-							) => {
-								void ctx.editor().timeline.removeKeyframes(input);
+							removeKeyframes: (input) => {
+								planned = input;
 							},
 						},
 					},
@@ -111,8 +146,10 @@ export function createTrackingTools(ctx: ToolContext): AgentTool[] {
 					elementId: resolved.element.id,
 					animations: resolved.element.animations,
 					markerIds: ids(resolved.element),
+					retainRuntimeHistory: true,
 				});
-				await ctx.editor().timeline.updateElements({
+				if (planned) await editor.timeline.removeKeyframes(planned);
+				await editor.timeline.updateElements({
 					updates: [
 						{
 							trackId: resolved.track.id,
@@ -129,8 +166,11 @@ export function createTrackingTools(ctx: ToolContext): AgentTool[] {
 						},
 					],
 				});
+				releaseTrackingHistory(resolved.element.id, ids(resolved.element));
 				return result;
 			},
+			undefined,
+			true,
 		),
 	];
 }

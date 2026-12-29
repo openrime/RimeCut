@@ -1,8 +1,16 @@
-import type { AgentTool, AgentToolAnnotations } from "rimeagent";
+import type {
+	AgentTool,
+	AgentToolAnnotations,
+	AgentToolResult,
+} from "rimeagent";
+
+export type HostUndoCapability =
+	| boolean
+	| ((args: Record<string, unknown>, result?: AgentToolResult) => boolean);
 
 /** Host-only UI capability; stripped before durable engine execution. */
 export type HostAgentTool = AgentTool & {
-	readonly hostUndoable?: boolean;
+	readonly hostUndoable?: HostUndoCapability;
 };
 
 /** Read-only query: parallel-safe, repeatable, no approval. */

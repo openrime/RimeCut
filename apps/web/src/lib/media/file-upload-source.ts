@@ -5,6 +5,10 @@ export interface FileUploadSourceAdapter {
 		accept?: string;
 		multiple: boolean;
 		input: HTMLInputElement;
+		/** Native pickers complete once: locators avoid whole-file reads; files explicitly materialize bytes. */
+		selectionMode?: "sources" | "files";
+		onCancelled?: () => void;
+		onError?: (error: unknown) => void;
 		onFilesSelected?: (files: File[]) => void;
 		onSourcesSelected?: (sources: MediaSource[]) => void;
 	}): void | Promise<void>;

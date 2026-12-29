@@ -1,6 +1,10 @@
-import type { AgentTool, AgentToolAnnotations } from "rimeagent";
+import type { AgentToolAnnotations } from "rimeagent";
 import type { ToolContext } from "./tool-context";
-import { EDIT_ANNOTATIONS } from "./annotations";
+import {
+	EDIT_ANNOTATIONS,
+	type HostAgentTool,
+	type HostUndoCapability,
+} from "./annotations";
 
 export const stringArg = { type: "string", minLength: 1 };
 export const numberArg = { type: "number" };
@@ -68,7 +72,8 @@ export function domainTool(
 	required: string[],
 	execute: (args: Record<string, unknown>) => Promise<unknown> | unknown,
 	annotations: AgentToolAnnotations = EDIT_ANNOTATIONS,
-): AgentTool {
+	hostUndoable: HostUndoCapability = false,
+): HostAgentTool {
 	const parameters = {
 		type: "object",
 		properties,
@@ -80,6 +85,7 @@ export function domainTool(
 		description,
 		parameters,
 		annotations,
+		hostUndoable,
 		async execute(args) {
 			try {
 				validate(parameters, args, "arguments");
