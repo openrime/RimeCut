@@ -18,6 +18,8 @@ undoable/commandCheckpoint in [host-message-types.ts](host-message-types.ts) are
 
 ## Sessions, Context, and Execution Receipts
 
+Recovery and legacy-history restoration capture project/session identity, the exact pending seed record and a monotonic operation revision. Every seed/store/load await is followed by an ownership check before recovery state changes; loads use the captured session ID. A stale success, error or unfinished-run result cannot modify a newer project or restore attempt. Seeds retain their original expert role and messages until their current attempt succeeds, so another project's failed import remains blocked and retryable.
+
 - getAgentStores lazily loads rimeagent Web IndexedDB stores, sharing concurrent Promises and clearing the cache after open failure for retry.
 - Agent database, project documents, Headless command log, and OPFS media persist separately; stable sessionId per project does not constitute cross-database transactions.
 - buildRuntimeConfig generates host authoritativeContext and externalStateBinding from the same Headless descriptor, binding projectId and revision.counter.

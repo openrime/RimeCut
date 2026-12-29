@@ -152,6 +152,77 @@ describe("CodecBackendRouter", () => {
 		);
 	});
 
+	test.each([
+		"unavailable",
+		"probe-throws",
+		"probe-error",
+	])("drains a rejected activated native encoder exactly once and preserves %s diagnosis", async (outcome) => {
+		const events: string[] = [];
+		const cleanupEntered = Promise.withResolvers<void>();
+		const cleanup = Promise.withResolvers<void>();
+		let probes = 0;
+		const router = new CodecBackendRouter({ decode: "web", encode: "native" });
+		router.register(backend("web", events));
+		router.register({
+			...backend("native", events),
+			binding: "native",
+			capabilities() {
+				if (++probes === 2 && outcome === "probe-error")
+					throw new Error("adapter probe failed");
+				if (probes === 2 && outcome === "probe-throws")
+					throw new CodecBackendFailure({
+						code: "native-video-export-unavailable",
+						recoverable: true,
+						platformDetail: "adapter probe failed",
+					});
+				return { ...capabilities(true, false), platform: "windows" };
+			},
+			async deactivate({ operation }) {
+				events.push(`native:cleanup:${operation}`);
+				cleanupEntered.resolve();
+				await cleanup.promise;
+				throw new Error("cleanup failed");
+			},
+		});
+		let settled = false;
+		const selecting = router.initialize().then((value) => {
+			settled = true;
+			return value;
+		});
+		// A missing cleanup reports a failure without hanging on the gate.
+		const finished = await Promise.race([
+			cleanupEntered.promise.then(() => "cleanup"),
+			selecting.then(() => "selection"),
+		]);
+		expect(finished).toBe("cleanup");
+		expect(settled).toBe(false);
+		cleanup.resolve();
+		expect(await selecting).toBe(false);
+		const failure = router.getSnapshot().encode.terminalError;
+		expect(failure?.code).toBe(
+			outcome === "probe-error"
+				? "runtime-initialization-failed"
+				: "native-video-export-unavailable",
+		);
+		expect(failure?.platformDetail).toBe(
+			outcome === "unavailable"
+				? "native encode is unavailable after activation"
+				: "adapter probe failed",
+		);
+		expect(
+			events.filter((event) => event === "native:cleanup:encode"),
+		).toHaveLength(1);
+		await router.terminate("encode", {
+			code: "runtime-initialization-failed",
+			recoverable: true,
+			platformDetail: "later",
+		});
+		await router.selectEncode("web");
+		expect(
+			events.filter((event) => event === "native:cleanup:encode"),
+		).toHaveLength(1);
+	});
+
 	test("surfaces native failure without activating Web", async () => {
 		const events: string[] = [];
 		const router = new CodecBackendRouter({ decode: "native", encode: "web" });

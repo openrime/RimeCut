@@ -622,6 +622,16 @@ export class CodecBackendRouter {
 			return false;
 		}
 
+		let activated = false;
+		const retireCandidate = async () => {
+			if (!activated) return;
+			activated = false;
+			try {
+				await candidate.deactivate?.({ operation, epoch: transitionEpoch });
+			} catch {
+				// Retain the activation/probe failure that triggered this cleanup.
+			}
+		};
 		try {
 			const capabilities = await candidate.capabilities();
 			if (!this.isCurrent(operation, transitionEpoch)) return false;
@@ -645,26 +655,24 @@ export class CodecBackendRouter {
 				return false;
 			}
 			await candidate.activate?.({ operation, epoch: transitionEpoch });
+			activated = true;
 			const activatedCapabilities = requiresPostActivationCapabilityCheck
 				? await candidate.capabilities()
 				: capabilities;
 			if (!this.isCurrent(operation, transitionEpoch)) {
-				await candidate.deactivate?.({ operation, epoch: transitionEpoch });
+				await retireCandidate();
 				return false;
 			}
 			if (
 				requiresPostActivationCapabilityCheck &&
 				!activatedCapabilities[operation].available
 			) {
-				this.fail(
-					operation,
-					transitionEpoch,
+				throw new CodecBackendFailure(
 					terminal(
 						"native-video-export-unavailable",
 						`${preference} ${operation} is unavailable after activation`,
 					),
 				);
-				return false;
 			}
 			this.states = {
 				...this.states,
@@ -679,6 +687,7 @@ export class CodecBackendRouter {
 			this.notify();
 			return true;
 		} catch (error) {
+			await retireCandidate();
 			if (this.isCurrent(operation, transitionEpoch)) {
 				this.fail(
 					operation,

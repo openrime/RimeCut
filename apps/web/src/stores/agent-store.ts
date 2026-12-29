@@ -24,8 +24,12 @@ import type { ToolCall } from "rimeagent";
 import type { AgentSessionEntry } from "rimeagent";
 
 const MAX_SERIALIZED_TURNS = 50;
-let pendingLegacySeed: { sessionId: string; messages: AgentMessage[] } | null =
-	null;
+let pendingLegacySeed: {
+	sessionId: string;
+	messages: AgentMessage[];
+	expertRole: ExpertRole;
+} | null = null;
+let recoveryRevision = 0;
 
 /**
  * Durable pending approval. Persisted in the agent IndexedDB session history
@@ -280,17 +284,29 @@ export const useAgentStore = create<AgentState>()(
 				) {
 					return;
 				}
+				const revision = ++recoveryRevision;
+				const sessionId = currentSessionId(get().sessionEpoch);
+				let expectedSeed = pendingLegacySeed;
+				const isCurrent = () =>
+					recoveryRevision === revision &&
+					currentSessionId(get().sessionEpoch) === sessionId &&
+					pendingLegacySeed === expectedSeed;
 				try {
-					const sessionId = currentSessionId(get().sessionEpoch);
-					if (pendingLegacySeed?.sessionId === sessionId) {
-						await seedRuntimeSession(pendingLegacySeed.messages, sessionId);
+					if (expectedSeed?.sessionId === sessionId) {
+						await seedRuntimeSession(
+							expectedSeed.messages,
+							sessionId,
+							expectedSeed.expertRole,
+						);
+						if (!isCurrent()) return;
 						pendingLegacySeed = null;
+						expectedSeed = null;
 					}
 					const stores = await getAgentStores();
+					if (!isCurrent()) return;
+					const snapshot = await stores.sessionStore.load(sessionId);
+					if (!isCurrent()) return;
 					set({ recoveryError: null });
-					const snapshot = await stores.sessionStore.load(
-						currentSessionId(get().sessionEpoch),
-					);
 					if (!snapshot) return;
 					const unfinished = analyzeUnfinishedRun(snapshot.entries);
 					if (!unfinished) return;
@@ -305,6 +321,7 @@ export const useAgentStore = create<AgentState>()(
 						set({ unfinishedRunId: unfinished.runId });
 					}
 				} catch (error) {
+					if (!isCurrent()) return;
 					set({
 						recoveryError:
 							error instanceof Error ? error.message : String(error),
@@ -456,6 +473,8 @@ export const useAgentStore = create<AgentState>()(
 			},
 
 			restoreHistory: (history: TAgentHistory) => {
+				const revision = ++recoveryRevision;
+				const sessionId = currentSessionId(get().sessionEpoch);
 				const messages: AgentMessage[] = history.messages.map((m) => ({
 					id: m.id,
 					role: m.role,
@@ -471,16 +490,20 @@ export const useAgentStore = create<AgentState>()(
 				set({ messages, expertRole: history.expertRole });
 				// Seed the runtime session store when the durable agent DB has no
 				// history for this project (first open after the runtime migration).
-				const sessionId = currentSessionId(get().sessionEpoch);
-				pendingLegacySeed = { sessionId, messages };
-				void seedRuntimeSession(messages, sessionId).then(
+				const seed = { sessionId, messages, expertRole: history.expertRole };
+				pendingLegacySeed = seed;
+				const isCurrent = () =>
+					recoveryRevision === revision &&
+					currentSessionId(get().sessionEpoch) === sessionId &&
+					pendingLegacySeed === seed;
+				void seedRuntimeSession(messages, sessionId, seed.expertRole).then(
 					() => {
-						if (pendingLegacySeed?.sessionId !== sessionId) return;
+						if (!isCurrent()) return;
 						pendingLegacySeed = null;
 						set({ recoveryError: null });
 					},
 					(error: unknown) => {
-						if (pendingLegacySeed?.sessionId !== sessionId) return;
+						if (!isCurrent()) return;
 						set({
 							recoveryError:
 								error instanceof Error ? error.message : String(error),
@@ -510,13 +533,14 @@ export const useAgentStore = create<AgentState>()(
 async function seedRuntimeSession(
 	messages: AgentMessage[],
 	sessionId: string,
+	expertRole: ExpertRole,
 ): Promise<void> {
 	if (messages.length === 0) return;
 	const stores = await getAgentStores();
 	const existing = await stores.sessionStore.load(sessionId);
 	if (existing && existing.entries.length > 0) return;
 	await createProjectAgentRuntime(sessionId, {
-		expertRole: useAgentStore.getState().expertRole,
+		expertRole,
 		initialMessages: messages,
 	});
 }
