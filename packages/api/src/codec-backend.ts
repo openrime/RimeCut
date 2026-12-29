@@ -625,7 +625,13 @@ export class CodecBackendRouter {
 		try {
 			const capabilities = await candidate.capabilities();
 			if (!this.isCurrent(operation, transitionEpoch)) return false;
-			if (!capabilities[operation].available) {
+			const mayInitializeNativeEncode =
+				operation === "encode" &&
+				candidate.binding === "native" &&
+				capabilities.platform === "windows";
+			const requiresPostActivationCapabilityCheck =
+				!capabilities[operation].available && mayInitializeNativeEncode;
+			if (!capabilities[operation].available && !mayInitializeNativeEncode) {
 				this.fail(
 					operation,
 					transitionEpoch,
@@ -639,8 +645,25 @@ export class CodecBackendRouter {
 				return false;
 			}
 			await candidate.activate?.({ operation, epoch: transitionEpoch });
+			const activatedCapabilities = requiresPostActivationCapabilityCheck
+				? await candidate.capabilities()
+				: capabilities;
 			if (!this.isCurrent(operation, transitionEpoch)) {
 				await candidate.deactivate?.({ operation, epoch: transitionEpoch });
+				return false;
+			}
+			if (
+				requiresPostActivationCapabilityCheck &&
+				!activatedCapabilities[operation].available
+			) {
+				this.fail(
+					operation,
+					transitionEpoch,
+					terminal(
+						"native-video-export-unavailable",
+						`${preference} ${operation} is unavailable after activation`,
+					),
+				);
 				return false;
 			}
 			this.states = {
@@ -650,7 +673,7 @@ export class CodecBackendRouter {
 					selected: preference,
 					epoch: transitionEpoch,
 					terminalError: null,
-					capabilities,
+					capabilities: activatedCapabilities,
 				},
 			};
 			this.notify();

@@ -6,6 +6,7 @@ import type {
 	CodecVideoCacheService,
 	DecodedFrame,
 } from "@rimecut/api";
+import { CodecBackendRouter } from "@rimecut/api";
 import {
 	assertNativeOperationAvailable,
 	createNativeHostFeature,
@@ -72,6 +73,84 @@ test("decoder-only native capability rejects encode activation", () => {
 	expect(() => assertNativeOperationAvailable(capabilities, "encode")).toThrow(
 		"encode is unavailable for native codec provider",
 	);
+});
+
+test("selects native encode from Web decode by binding the Windows adapter before final capability preflight", async () => {
+	let adapterBound = false;
+	let gpuInitializations = 0;
+	let capabilityQueries = 0;
+	const status = spyOn(
+		await import("../tauri/native-plugin"),
+		"getNativePluginStatus",
+	).mockResolvedValue({ loaded: true });
+	const invoke = spyOn(
+		await import("../tauri/native-plugin"),
+		"invokeNative",
+	).mockImplementation((async () => {
+		capabilityQueries++;
+		return {
+			...NATIVE_CAPABILITIES,
+			decode: {
+				...NATIVE_CAPABILITIES.decode,
+				gpuInterop: adapterBound ? "d3d11" : "none",
+			},
+			encode: {
+				...NATIVE_CAPABILITIES.encode,
+				available: adapterBound,
+				codecs: adapterBound ? ["h264"] : [],
+				containers: adapterBound ? ["mp4"] : [],
+				audioMux: adapterBound,
+				gpuInput: adapterBound,
+			},
+		};
+	}) as never);
+	const gpu = spyOn(nativeCompositor, "ensureGpuReady").mockImplementation(
+		async () => {
+			gpuInitializations++;
+			adapterBound = true;
+		},
+	);
+	try {
+		const feature = createNativeHostFeature({
+			id: "org.rimecut.native-host",
+			name: "Native codec",
+			providerId: "org.rimecut.native-windows",
+		});
+		const native = feature.getProviders?.()[0]
+			?.implementation as CodecBackendExtension;
+		expect(native.binding).toBe("native");
+		const router = new CodecBackendRouter({ decode: "web", encode: "native" });
+		expect(
+			router.register({
+				id: "web",
+				apiVersion: 1,
+				binding: "web",
+				capabilities: () => ({ ...NATIVE_CAPABILITIES, platform: "web" }),
+			}),
+		).toBe(true);
+		expect(router.register(native)).toBe(true);
+
+		const initialized = await router.initialize();
+		if (!initialized)
+			throw new Error(
+				JSON.stringify({
+					snapshot: router.getSnapshot(),
+					gpuInitializations,
+					capabilityQueries,
+				}),
+			);
+		expect(initialized).toBe(true);
+		expect(gpuInitializations).toBe(1);
+		expect(router.getSnapshot().decode.selected).toBe("web");
+		expect(router.getSnapshot().encode.selected).toBe("native");
+		expect(router.getSnapshot().encode.capabilities?.encode.available).toBe(
+			true,
+		);
+	} finally {
+		status.mockRestore();
+		invoke.mockRestore();
+		gpu.mockRestore();
+	}
 });
 
 test("an older major native codec protocol is rejected while newer minor versions negotiate cleanly", () => {

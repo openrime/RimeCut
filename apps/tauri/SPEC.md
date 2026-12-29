@@ -18,6 +18,8 @@ This module is the desktop/mobile host for the shared editor. It owns WebView st
 
 The frontend uses `vite.config.ts` to map `@/` to the Web sources and precisely map API sub-entry points, Next.js substitutes, media input (`@/lib/media/input-source` mapped once to `src/shims/native-media-input-source.ts` without duplicate entries), export destinations, and Headless transport, including aliasing `@/lib/media/network-source` to `src/shims/native-network-source.ts` for Tauri-only native `FTP`, `WebDAV`, and `HTTP/HTTPS` directory browsing and static file staging into persistent app media storage while keeping the Web build unchanged; `App.tsx` provides projects/editor routes and loading/error boundaries. The native side assembles RenderState, HeadlessRuntime, NativePluginRegistry, and command dispatch in `src-tauri/src/lib.rs`.
 
+For Windows Native encode selection while decode remains Web, the native codec capability snapshot may initially report no encoder because no adapter LUID is bound. createNativeHostFeature initializes the host GPU for explicit encode activation, refreshes codec_capabilities, then enforces final encode availability and protocol preflight; adapter-scoped Media Foundation probing is authoritative after LUID binding. Native decode still preflights decoder availability before activation.
+
 ## Platform and Resource Boundaries
 
 Direct desktop Vite builds resolve a concrete host platform when TAURI_ENV_PLATFORM is absent or empty, while explicit Tauri cross-compilation targets remain authoritative. The same platform reaches main and Worker factories, preserving exact runtime descriptor identity with the native catalog. Mismatched descriptors still fail with provider/platform diagnostics; no compatibility check is weakened.
