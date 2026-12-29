@@ -9,7 +9,7 @@ depends-on: [package-api, core-wasm]
 
 # Browser Headless and Worker Execution Wiring
 
-Worker export injects one job-owned `CodecExportVideoCacheSession` into both resource ownership and frame evaluation. Source decoding stays independent from live preview, raw thumbnails and project covers. The Rust export controller continues to own job timing, acknowledgements and terminal results; the host cache owns decoder drain and retirement after each consumed frame.
+Worker export injects one job-owned `CodecExportVideoCacheSession` (`VideoCache.createExportSession` imported directly from the Worker-local `../../services/video-cache/service` module rather than the main-thread `@/services/video-cache/service` Tauri router shim) into both resource ownership and frame evaluation. Source decoding stays independent from live preview, raw thumbnails and project covers. The Rust export controller continues to own job timing, acknowledgements and terminal results; the host cache owns decoder drain and retirement after each consumed frame.
 
 ## Ownership and Public Boundaries
 

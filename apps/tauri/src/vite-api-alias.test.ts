@@ -97,7 +97,104 @@ describe("Tauri Vite @rimecut/api source aliases", () => {
 			`/@fs/${capturePath.replaceAll("\\", "/")}`,
 		);
 		expect(capture?.code).toContain("/src/shims/native-media-input-source.ts");
+
+		const runtimeVideoCacheShim = await server.pluginContainer.resolveId(
+			"@/services/video-cache/service",
+		);
+		expect(runtimeVideoCacheShim?.id.replaceAll("\\", "/")).toEndWith(
+			"apps/tauri/src/shims/runtime-video-cache.ts",
+		);
+		const transformedRuntimeShim = await server.transformRequest(
+			`/@fs/${runtimeVideoCacheShim?.id.replaceAll("\\", "/")}`,
+		);
+		expect(transformedRuntimeShim?.code).toContain("VideoCache");
+
+		const workerExporterPath = path.resolve(
+			root,
+			"../web/src/lib/headless/worker-exporter.ts",
+		);
+		const transformedWorkerExporter = await server.transformRequest(
+			`/@fs/${workerExporterPath.replaceAll("\\", "/")}`,
+		);
+		expect(transformedWorkerExporter?.code).toContain(
+			"/web/src/services/video-cache/service.ts",
+		);
+		expect(transformedWorkerExporter?.code).not.toContain(
+			"/src/shims/runtime-video-cache.ts",
+		);
 	}, 15_000);
+});
+
+function collectDeclaredValueExports(source: string): string[] {
+	const names = new Set<string>();
+	for (const match of source.matchAll(
+		/export\s+(?:async\s+)?(?:function|class|const|let|var|enum)\s+([A-Za-z0-9_$]+)/g,
+	)) {
+		names.add(match[1]);
+	}
+	if (/export\s+default\b/.test(source)) {
+		names.add("default");
+	}
+	for (const match of source.matchAll(/export\s*\{([^}]+)\}/g)) {
+		if (/^export\s+type\s*\{/.test(match[0])) continue;
+		for (const part of match[1].split(",")) {
+			const trimmed = part.trim();
+			if (!trimmed || /^type\s+/.test(trimmed)) continue;
+			const aliased = trimmed.match(/\bas\s+([A-Za-z0-9_$]+)$/);
+			names.add(aliased ? aliased[1] : trimmed);
+		}
+	}
+	return [...names].sort();
+}
+
+test("Tauri @/ service shims preserve all value exports of their Web modules", async () => {
+	const tauriRoot = path.resolve(import.meta.dir, "..");
+	const webSrcRoot = path.resolve(tauriRoot, "../web/src");
+	const viteConfigSource = await Bun.file(
+		path.join(tauriRoot, "vite.config.ts"),
+	).text();
+	const aliasPattern =
+		/find:\s*"(@\/[^"]+)"[\s,]+replacement:\s*path\.resolve\([\s\n]*__dirname,[\s\n]*"([^"]+)"[\s\n,]*\)/g;
+	const mismatches: string[] = [];
+	let pairedCount = 0;
+
+	for (const match of viteConfigSource.matchAll(aliasPattern)) {
+		const [, specifier, shimRelativePath] = match;
+		const shimFile = Bun.file(path.join(tauriRoot, shimRelativePath));
+		if (!(await shimFile.exists())) {
+			mismatches.push(`${specifier}: missing Tauri shim ${shimRelativePath}`);
+			continue;
+		}
+		const webBase = path.join(webSrcRoot, specifier.slice(2));
+		const webCandidates = [
+			`${webBase}.ts`,
+			`${webBase}.tsx`,
+			path.join(webBase, "index.ts"),
+			path.join(webBase, "index.tsx"),
+		];
+		let webSource: string | null = null;
+		for (const candidate of webCandidates) {
+			const file = Bun.file(candidate);
+			if (await file.exists()) {
+				webSource = await file.text();
+				break;
+			}
+		}
+		// Tauri-only shims without a corresponding apps/web/src file have no Web surface to shadow.
+		if (webSource === null) continue;
+		pairedCount += 1;
+		const webExports = collectDeclaredValueExports(webSource);
+		const shimExports = collectDeclaredValueExports(await shimFile.text());
+		const missing = webExports.filter((name) => !shimExports.includes(name));
+		if (missing.length > 0) {
+			mismatches.push(
+				`${specifier} (${shimRelativePath}) missing exports: ${missing.join(", ")}`,
+			);
+		}
+	}
+
+	expect(pairedCount).toBeGreaterThanOrEqual(14);
+	expect(mismatches).toEqual([]);
 });
 
 test("web modules import the input-source seam by its @/ specifier", async () => {

@@ -180,6 +180,15 @@ export const videoCache = new Proxy(webVideoCache, {
 	},
 });
 
+export {
+	VideoCache,
+	decodeBackendForCodecProvider,
+	registerCodecProviderPluginId,
+	resolveNativePluginIdForCodecProvider,
+	setVideoCacheDecodeBackend,
+	syncVideoCacheDecodeProvider,
+	videoCacheNativePluginId,
+} from "../../../web/src/services/video-cache/service";
 export type {
 	NativePreviewClock,
 	SeekDurationStats,

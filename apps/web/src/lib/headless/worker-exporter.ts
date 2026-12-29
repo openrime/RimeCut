@@ -32,7 +32,7 @@ import { prepareWorkerSceneFrame } from "./worker-frame-evaluator";
 import { getWorkerExportContext } from "./worker-export-context";
 import type { WorkerExportFrameRuntimes } from "./worker-export-context";
 import { HostTextureRasterizer } from "@/services/renderer/scene-rasterizer";
-import { VideoCache } from "@/services/video-cache/service";
+import { VideoCache } from "../../services/video-cache/service";
 
 interface ExportControllerSnapshot {
 	status: ExportJobStatus;
