@@ -54,6 +54,24 @@ describe("Media file manager", () => {
 		const importButton = await $(MEDIA_IMPORT_BUTTON_SELECTOR);
 		expect(await importButton.getText()).toBe("");
 		expect(await importButton.getAttribute("title")).toBe("Import");
+		const importPrecedesCreate = await browser.execute(
+			(importSel: string, createSel: string) => {
+				const importEl = document.querySelector(importSel);
+				const createEl = document.querySelector(createSel);
+				if (!importEl || !createEl) return false;
+				return (
+					Boolean(
+						importEl.compareDocumentPosition(createEl) &
+							Node.DOCUMENT_POSITION_FOLLOWING,
+					) &&
+					importEl.getBoundingClientRect().left <
+						createEl.getBoundingClientRect().left
+				);
+			},
+			MEDIA_IMPORT_BUTTON_SELECTOR,
+			`${managerSelector} button[title="New folder"]`,
+		);
+		expect(importPrecedesCreate).toBe(true);
 		const importIconClass =
 			(await importButton
 				.$('[data-testid="media-import-icon"]')

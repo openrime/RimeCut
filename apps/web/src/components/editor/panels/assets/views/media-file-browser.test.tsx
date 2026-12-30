@@ -1,12 +1,54 @@
 import { describe, expect, test } from "bun:test";
-import { ChonkyIconName } from "chonky2";
+import { ChonkyActions, ChonkyIconName } from "chonky2";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
+	ADD_NETWORK_SOURCE_ACTION_ID,
 	ADD_NETWORK_SOURCE_ICON,
+	buildMediaBrowserFileActions,
 	getNetworkFolderIcon,
 	MediaBrowserIcon,
 	NetworkFilePreviewTile,
 } from "./media-file-browser";
+
+describe("buildMediaBrowserFileActions", () => {
+	const createActions = (networkSupported: boolean) =>
+		buildMediaBrowserFileActions({
+			t: (key) => key,
+			networkSupported,
+			getEntries: () => new Map(),
+			getMediaViewMode: () => "grid",
+			assetMapByBrowserId: new Map(),
+			setFoldersFirst: () => {},
+			setMediaSort: () => {},
+		});
+
+	const getToolbarActionButtonIds = (networkSupported: boolean) =>
+		createActions(networkSupported)
+			.filter(
+				(action) =>
+					Boolean(action.button?.toolbar) &&
+					!action.button?.group &&
+					!action.fileViewConfig,
+			)
+			.map((action) => action.id);
+
+	test("places Import to the left of New folder in the Web toolbar", () => {
+		expect(getToolbarActionButtonIds(false)).toEqual([
+			ChonkyActions.UploadFiles.id,
+			ChonkyActions.CreateFolder.id,
+			ChonkyActions.DeleteFiles.id,
+		]);
+	});
+
+	test("places Import to the left of New folder in the Tauri toolbar ahead of network source and delete actions", () => {
+		expect(getToolbarActionButtonIds(true)).toEqual([
+			ChonkyActions.UploadFiles.id,
+			ChonkyActions.CreateFolder.id,
+			ADD_NETWORK_SOURCE_ACTION_ID,
+			ChonkyActions.DeleteFiles.id,
+		]);
+	});
+});
 
 describe("MediaBrowserIcon", () => {
 	test("renders an inward Import icon rather than an outward Upload/Export icon for media import", () => {
