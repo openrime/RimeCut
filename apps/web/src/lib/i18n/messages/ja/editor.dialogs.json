@@ -75,14 +75,11 @@
 		"description": "ブラウザー、GPU、コーデック、プラグインの対応状況を確認します。",
 		"close": "閉じる",
 		"no_plugins": "読み込まれているプラグインはありません。",
-		"decode": "デコード",
-		"encode": "エンコード",
 		"codec_mode": {
 			"web": "Web コーデック",
 			"native": "ネイティブコーデック",
 			"auto": "自動"
 		},
-		"codec_mode_split": "{decodeLabel}：{decode} · {encodeLabel}：{encode}",
 		"sections": {
 			"webgpu": "WebGPU",
 			"wasm": "WebAssembly",

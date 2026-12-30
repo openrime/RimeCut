@@ -58,6 +58,7 @@ import { getExportVideoCodec } from "@/lib/export/encoder";
 import {
 	probeExportEncoder,
 	type ExportEncoderAvailability,
+	type ExportWebFallbackReason,
 } from "@/lib/export/availability";
 
 function isExportResolutionHeight(
@@ -84,6 +85,36 @@ export function shouldKeepExportDialogOpen({
 	isExporting: boolean;
 }): boolean {
 	return isExporting;
+}
+
+export function formatExportWebFallbackNotice({
+	reason,
+	format,
+	width,
+	height,
+	t,
+}: {
+	reason: ExportWebFallbackReason;
+	format: ExportFormat;
+	width: number;
+	height: number;
+	t: (key: string, values?: Record<string, unknown>) => string;
+}): string {
+	const encoder = format === "mp4" ? "H.264" : "HEVC";
+	switch (reason) {
+		case "encoder-unavailable":
+			return t("export.encoder.fallback_encoder_unavailable");
+		case "audio-mux-unsupported":
+			return t("export.encoder.fallback_audio_mux_unsupported");
+		case "codec-unsupported":
+			return t("export.encoder.fallback_codec_unsupported", { encoder });
+		case "dimensions-exceeded":
+			return t("export.encoder.fallback_dimensions_exceeded", {
+				encoder,
+				width,
+				height,
+			});
+	}
 }
 
 export function ExportButton({ sceneId }: { sceneId?: string } = {}) {
@@ -199,12 +230,11 @@ function ExportDialog({
 	const [saveTarget, setSaveTarget] = useState<ExportSaveTarget | null>(null);
 	const canvasSize = activeProject.settings.canvasSize;
 	const router = featureRegistry.getCodecBackendRouter();
-	const [encodeEpoch, setEncodeEpoch] = useState(
-		() => router.getSnapshot().encode.epoch,
+	const [codecEpoch, setCodecEpoch] = useState(
+		() => router.getSnapshot().epoch,
 	);
 	useEffect(
-		() =>
-			router.subscribe(() => setEncodeEpoch(router.getSnapshot().encode.epoch)),
+		() => router.subscribe(() => setCodecEpoch(router.getSnapshot().epoch)),
 		[router],
 	);
 	const exportSize = useMemo(
@@ -222,7 +252,7 @@ function ExportDialog({
 	}>({ key: "", values: {} });
 
 	const fps = activeProject.settings.fps;
-	const encoderProbeKey = `${canvasSize.width}x${canvasSize.height}:${fps.numerator}/${fps.denominator}:${quality}:${String(shouldIncludeAudio)}:${encodeEpoch}`;
+	const encoderProbeKey = `${canvasSize.width}x${canvasSize.height}:${fps.numerator}/${fps.denominator}:${quality}:${String(shouldIncludeAudio)}:${codecEpoch}`;
 	useEffect(() => {
 		let current = true;
 		const combos = EXPORT_RESOLUTION_PRESETS.flatMap((preset) => {
@@ -334,11 +364,23 @@ function ExportDialog({
 			currentEncoderAvailability[availabilityKey(resolutionHeight, format)]
 				?.status === "available";
 		if (currentOk) return;
-		const alt = SUPPORTED_EXPORT_FORMATS.find(
-			(candidate) =>
-				currentEncoderAvailability[availabilityKey(resolutionHeight, candidate)]
-					?.status === "available",
-		);
+		const alt =
+			SUPPORTED_EXPORT_FORMATS.find((candidate) => {
+				const availability =
+					currentEncoderAvailability[
+						availabilityKey(resolutionHeight, candidate)
+					];
+				return (
+					availability?.status === "available" &&
+					availability.fallbackReason === null
+				);
+			}) ??
+			SUPPORTED_EXPORT_FORMATS.find(
+				(candidate) =>
+					currentEncoderAvailability[
+						availabilityKey(resolutionHeight, candidate)
+					]?.status === "available",
+			);
 		if (alt && alt !== format) setFormat(alt);
 	}, [resolutionHeight, currentEncoderAvailability, format]);
 
@@ -471,7 +513,9 @@ function ExportDialog({
 														availability.status === "checking"
 															? t("export.encoder.checking")
 															: availability.status === "available"
-																? t("export.encoder.hardware")
+																? availability.fallbackReason !== null
+																	? t("export.encoder.web_fallback")
+																	: t("export.encoder.hardware")
 																: t("export.encoder.unsupported");
 													return (
 														<div
@@ -646,6 +690,23 @@ function ExportDialog({
 										</Section>
 									)}
 								</div>
+
+								{selectedEncoderAvailability.status === "available" &&
+									selectedEncoderAvailability.fallbackReason !== null && (
+										<p
+											role="status"
+											data-testid="export-web-fallback-notice"
+											className="mx-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-xs text-amber-700 dark:text-amber-300"
+										>
+											{formatExportWebFallbackNotice({
+												reason: selectedEncoderAvailability.fallbackReason,
+												format,
+												width: exportSize.width,
+												height: exportSize.height,
+												t,
+											})}
+										</p>
+									)}
 
 								{selectedEncoderAvailability.status === "unsupported" && (
 									<p className="text-destructive px-3 text-xs">

@@ -76,9 +76,9 @@ test("decoder-only native capability rejects encode activation", () => {
 	);
 });
 
-test("selects native encode from Web decode by binding the Windows adapter before final capability preflight", async () => {
+test("activating unified native backend on Windows binds host GPU and refreshes adapter-scoped decode and encode capabilities", async () => {
 	let adapterBound = false;
-	let gpuInitializations = 0;
+	let transportInitializations = 0;
 	let capabilityQueries = 0;
 	const status = spyOn(
 		await import("../tauri/native-plugin"),
@@ -105,12 +105,13 @@ test("selects native encode from Web decode by binding the Windows adapter befor
 			},
 		};
 	}) as never);
-	const gpu = spyOn(nativeCompositor, "ensureGpuReady").mockImplementation(
-		async () => {
-			gpuInitializations++;
-			adapterBound = true;
-		},
-	);
+	const transport = spyOn(
+		nativeCompositor,
+		"ensurePreviewTransport",
+	).mockImplementation(async () => {
+		transportInitializations++;
+		adapterBound = true;
+	});
 	try {
 		const feature = createNativeHostFeature({
 			id: "org.rimecut.native-host",
@@ -120,7 +121,7 @@ test("selects native encode from Web decode by binding the Windows adapter befor
 		const native = feature.getProviders?.()[0]
 			?.implementation as CodecBackendExtension;
 		expect(native.binding).toBe("native");
-		const router = new CodecBackendRouter({ decode: "web", encode: "native" });
+		const router = new CodecBackendRouter("native");
 		expect(
 			router.register({
 				id: "web",
@@ -136,21 +137,20 @@ test("selects native encode from Web decode by binding the Windows adapter befor
 			throw new Error(
 				JSON.stringify({
 					snapshot: router.getSnapshot(),
-					gpuInitializations,
+					transportInitializations,
 					capabilityQueries,
 				}),
 			);
 		expect(initialized).toBe(true);
-		expect(gpuInitializations).toBe(1);
-		expect(router.getSnapshot().decode.selected).toBe("web");
-		expect(router.getSnapshot().encode.selected).toBe("native");
-		expect(router.getSnapshot().encode.capabilities?.encode.available).toBe(
-			true,
-		);
+		expect(transportInitializations).toBe(1);
+		expect(router.getSnapshot().selected).toBe("native");
+		expect(router.getSnapshot().capabilities?.decode.gpuInterop).toBe("d3d11");
+		expect(router.getSnapshot().capabilities?.encode.available).toBe(true);
 	} finally {
 		status.mockRestore();
 		invoke.mockRestore();
-		gpu.mockRestore();
+		transport.mockRestore();
+		nativeCompositor.bindPreviewVideoCache(null);
 	}
 });
 
@@ -213,9 +213,7 @@ test("native backend quiesces preview composition before releasing provider-owne
 		});
 		const backend = feature.getProviders?.()[0]
 			?.implementation as CodecBackendExtension;
-		await backend.deactivate?.({ operation: "decode", epoch: 1 });
-		expect(events).toEqual(["compositor:drain", "cache:suspend", "compositor"]);
-		await backend.deactivate?.({ operation: "encode", epoch: 2 });
+		await backend.deactivate?.({ epoch: 1 });
 		expect(events).toEqual(["compositor:drain", "cache:suspend", "compositor"]);
 	} finally {
 		drain.mockRestore();
@@ -284,7 +282,7 @@ test("third-party native codec provider registers with custom nativePluginId and
 		expect(backend.nativePluginId).toBe("acme-vaapi-native");
 		const before = await backend.capabilities();
 		expect(before.decode.gpuInterop).toBe("none");
-		await backend.activate?.({ operation: "decode", epoch: 1 });
+		await backend.activate?.({ epoch: 1 });
 		const after = await backend.capabilities();
 		expect(after.decode.gpuInterop).toBe("d3d11");
 		expect(after.decode.dualTrack).toBe(true);

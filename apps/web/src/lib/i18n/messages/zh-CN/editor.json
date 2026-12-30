@@ -47,7 +47,12 @@
 			"hardware": "硬件编码",
 			"unsupported": "硬件编码不可用",
 			"probe_failed": "无法验证当前编码器的硬件支持。",
-			"current_config_unsupported": "当前 {encoder} 配置不支持硬件编码，请降低分辨率、帧率或画质。"
+			"current_config_unsupported": "当前 {encoder} 配置不支持硬件编码，请降低分辨率、帧率或画质。",
+			"web_fallback": "WebCodecs 回退",
+			"fallback_encoder_unavailable": "当前设备无可用原生硬件编码器，本次导出将使用 WebCodecs。",
+			"fallback_audio_mux_unsupported": "当前原生后端不支持音频复用，本次导出将使用 WebCodecs。",
+			"fallback_codec_unsupported": "当前原生后端不支持 {encoder} 编码，本次导出将使用 WebCodecs。",
+			"fallback_dimensions_exceeded": "当前原生后端不支持 {width}×{height} 的 {encoder} 编码，本次导出将使用 WebCodecs。"
 		},
 		"save_location": {
 			"default": "下载文件夹（浏览器默认）",

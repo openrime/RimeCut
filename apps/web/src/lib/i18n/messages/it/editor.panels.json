@@ -417,7 +417,7 @@
 				"blur_heavy": "Intensa"
 			},
 			"codecs": {
-				"description": "Backend selection is explicit. If the requested backend is unavailable, the operation stops and reports the terminal error below; it never starts the other backend automatically.",
+				"description": "La selezione del backend codec si applica sia all’anteprima che all’esportazione. Se il backend nativo attivo non può codificare un’esportazione specifica, tale esportazione utilizza WebCodecs con un avviso esplicito nella finestra di esportazione.",
 				"saved": "Saved to {path}",
 				"active": "Active: {value}",
 				"native": "Native",
@@ -439,10 +439,12 @@
 				"operation_decode": "Decodifica",
 				"operation_encode": "Codifica",
 				"selected_none": "nessuno",
-				"prores_web_locked_title": "Impossibile passare la decodifica a Nativo",
-				"prores_web_locked_description": "Le risorse del progetto contengono video ProRes non supportati dalla decodifica nativa su questa piattaforma. WebCodecs rimane attivo.",
-				"prores_native_locked_title": "Impossibile passare la decodifica a WebCodecs",
-				"prores_native_locked_description": "Le risorse del progetto contengono video ProRes, che utilizzano la pipeline di decodifica nativa unificata sulle piattaforme Apple."
+				"prores_web_locked_title": "Impossibile passare il backend codec a Nativo",
+				"prores_web_locked_description": "Le risorse del progetto contengono video ProRes non supportati dal backend nativo su questa piattaforma. WebCodecs rimane attivo per anteprima ed esportazione.",
+				"prores_native_locked_title": "Impossibile passare il backend codec a WebCodecs",
+				"prores_native_locked_description": "Le risorse del progetto contengono video ProRes, che utilizzano la pipeline codec nativa unificata sulle piattaforme Apple.",
+				"backend": "Backend codec",
+				"encode_unavailable_web_fallback": "Non disponibile su questo dispositivo — le esportazioni useranno WebCodecs"
 			},
 			"providers": {
 				"none": "No capability providers are registered.",

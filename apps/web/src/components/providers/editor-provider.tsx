@@ -34,7 +34,7 @@ import { startupTimer } from "@/lib/plugins/startup-timing";
 import { ensureOptionalPlugins } from "@/lib/plugins/loader";
 import { storageService } from "@/services/storage/service";
 import { featureRegistry } from "@/lib/plugins/registry";
-import { projectDecodePreferenceForMedia } from "@/lib/codecs/project-codec-policy";
+import { projectCodecPreferenceForMedia } from "@/lib/codecs/project-codec-policy";
 import { probeVideoCodec } from "@/lib/media/mediabunny";
 import { PanoramaSphereProvider } from "@/components/editor/panels/preview/panorama-sphere-context";
 import { useT } from "@/lib/i18n";
@@ -233,26 +233,21 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 					{ isCancelled: () => cancelled },
 				);
 				if (cancelled) return;
-				const codecPreference = projectDecodePreferenceForMedia({
+				const codecPreference = projectCodecPreferenceForMedia({
 					platform: getCurrentPlatform(),
 					media: allProjectAssets.map((asset) => ({
 						videoCodec: asset.videoCodec,
 					})),
-					configured: usePreferencesStore.getState().codec.decode,
+					configured: usePreferencesStore.getState().codec,
 				});
 				if (
-					featureRegistry.getCodecBackendRouter().getSnapshot().decode
-						.selected !== codecPreference
+					featureRegistry.getCodecBackendRouter().getSnapshot().selected !==
+					codecPreference
 				) {
 					reportProjectLoadingProgress(
-						`Switching decode backend (${codecPreference})...`,
+						`Switching codec backend (${codecPreference})...`,
 					);
-					if (
-						!(await featureRegistry.selectCodecBackend(
-							"decode",
-							codecPreference,
-						))
-					) {
+					if (!(await featureRegistry.selectCodecBackend(codecPreference))) {
 						throw new Error(tRef.current("loading.prores_codec_unavailable"));
 					}
 				}

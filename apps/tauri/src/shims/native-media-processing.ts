@@ -21,7 +21,7 @@ import { ensureAllPlugins } from "@/lib/plugins/loader";
 import { mediaFormatRegistry } from "@/lib/plugins/format-registry";
 import { getCurrentPlatform } from "@/lib/plugins/platform";
 import { featureRegistry } from "@/lib/plugins/registry";
-import { projectDecodePreferenceForMedia } from "@/lib/codecs/project-codec-policy";
+import { projectCodecPreferenceForMedia } from "@/lib/codecs/project-codec-policy";
 import type { MediaAsset, MediaType } from "@/lib/media/types";
 import {
 	probeVideoDisplayGeometry,
@@ -52,15 +52,15 @@ async function applyProjectProresCodecPolicy(
 	videoCodec: string | undefined,
 ): Promise<void> {
 	if (videoCodec !== "prores") return;
-	const decode = featureRegistry.getCodecBackendRouter().getSnapshot().decode;
-	const preference = projectDecodePreferenceForMedia({
+	const state = featureRegistry.getCodecBackendRouter().getSnapshot();
+	const preference = projectCodecPreferenceForMedia({
 		platform: getCurrentPlatform(),
 		media: [{ videoCodec }],
-		configured: decode.configured,
+		configured: state.configured,
 	});
 	if (
-		decode.selected !== preference &&
-		!(await featureRegistry.selectCodecBackend("decode", preference))
+		state.selected !== preference &&
+		!(await featureRegistry.selectCodecBackend(preference))
 	) {
 		throw new Error(
 			"Unable to activate the " +
@@ -124,14 +124,14 @@ export const getMediaDuration = ({ file }: { file: File }): Promise<number> =>
 		mediaType: file.type.startsWith("video/") ? "video" : "audio",
 	});
 
-function selectedDecodeBackend(): "native" | "web" {
-	const state = featureRegistry.getCodecBackendRouter().getSnapshot().decode;
+function selectedCodecBackend(): "native" | "web" {
+	const state = featureRegistry.getCodecBackendRouter().getSnapshot();
 	if (state.selected) return state.selected;
 	throw new CodecBackendFailure(
 		state.terminalError ?? {
 			code: "backend-not-selected",
 			recoverable: false,
-			platformDetail: "No decode backend is selected for media import",
+			platformDetail: "No codec backend is selected for media import",
 		},
 	);
 }
@@ -350,8 +350,8 @@ async function groupRecordingSources(
 	const paths = sources.flatMap((source) =>
 		source.kind === "native-path" ? [source.path] : [],
 	);
-	const decode = featureRegistry.getCodecBackendRouter().getSnapshot().decode;
-	if (paths.length < 2 || decode.selected !== "web") return sources;
+	const state = featureRegistry.getCodecBackendRouter().getSnapshot();
+	if (paths.length < 2 || state.selected !== "web") return sources;
 	try {
 		const recordings = await invoke<PlannedRecording[]>(
 			"media_plan_recordings",
@@ -471,7 +471,7 @@ export async function processMediaAssets({
 				if (
 					nativeSourcePath &&
 					!recording &&
-					selectedDecodeBackend() === "native"
+					selectedCodecBackend() === "native"
 				) {
 					try {
 						const info = await probeVideoNative(nativeSourcePath);
@@ -543,7 +543,7 @@ export async function processMediaAssets({
 							"[processing] native video processing failed:",
 							error,
 						);
-						await featureRegistry.reportCodecFailure("decode", error);
+						await featureRegistry.reportCodecFailure(error);
 						throw error;
 					}
 				} else {

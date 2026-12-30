@@ -417,7 +417,7 @@
 				"blur_heavy": "重度"
 			},
 			"codecs": {
-				"description": "编解码器选择是显式的。如果请求的后端不可用，操作会停止并报告最终错误，不会自动启动另一个后端。",
+				"description": "编解码后端切换同时作用于预览与导出。若当前原生后端不支持某次导出的硬件编码要求，导出弹窗会明确提示并仅在本次导出回退至 WebCodecs。",
 				"saved": "已保存到 {path}",
 				"active": "当前：{value}",
 				"native": "原生",
@@ -439,10 +439,12 @@
 				"operation_decode": "解码",
 				"operation_encode": "编码",
 				"selected_none": "无",
-				"prores_web_locked_title": "无法切换至原生解码",
-				"prores_web_locked_description": "当前项目素材包含 ProRes 视频，本平台原生解码不支持 ProRes，已保持使用 WebCodecs 解码。",
-				"prores_native_locked_title": "无法切换至 WebCodecs 解码",
-				"prores_native_locked_description": "当前项目素材包含 ProRes 视频，Apple 平台需保持统一使用原生解码管线。"
+				"prores_web_locked_title": "无法切换至原生编解码器",
+				"prores_web_locked_description": "当前项目素材包含 ProRes 视频，本平台原生后端不支持 ProRes，已保持统一使用 WebCodecs（预览与导出均生效）。",
+				"prores_native_locked_title": "无法切换至 WebCodecs 编解码器",
+				"prores_native_locked_description": "当前项目素材包含 ProRes 视频，Apple 平台将统一使用原生编解码管线（预览与导出均生效）。",
+				"backend": "编解码后端",
+				"encode_unavailable_web_fallback": "当前设备无可用硬件编码器 — 导出将使用 WebCodecs"
 			},
 			"providers": {
 				"none": "尚未注册能力服务商。",
@@ -893,7 +895,10 @@
 		}
 	},
 	"agent": {
-		"recovery": { "error": "无法恢复 Agent 会话：{message}", "retry": "重试" },
+		"recovery": {
+			"error": "无法恢复 Agent 会话：{message}",
+			"retry": "重试"
+		},
 		"empty_state": "关于你的视频项目，任何问题都可以问 AI 助手。",
 		"chat": {
 			"undo": "撤销",

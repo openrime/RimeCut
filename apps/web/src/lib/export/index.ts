@@ -1,3 +1,4 @@
+import type { CodecBackendPreference } from "@rimecut/api";
 import type { FrameRate } from "rimecut-wasm";
 import type { ExportSaveTarget } from "./save-target";
 import type { StreamingExportOutput } from "./streaming-output";
@@ -31,6 +32,12 @@ export interface ExportOptions {
 	resolutionHeight?: ExportResolutionHeight;
 	/** Pre-picked user save destination; omit to use the default flow. */
 	saveTarget?: ExportSaveTarget | null;
+	/**
+	 * Optional explicit export codec backend override (for diagnostics or
+	 * headless callers). Standard UI exports leave this unset and follow the
+	 * active global codec backend with per-job WebCodecs fallback when needed.
+	 */
+	backend?: CodecBackendPreference;
 }
 
 export interface ExportResult {

@@ -47,7 +47,12 @@
 			"hardware": "Hardwarekodierung",
 			"unsupported": "Hardwarekodierung nicht verfügbar",
 			"probe_failed": "Die Hardwareunterstützung des Encoders konnte nicht überprüft werden.",
-			"current_config_unsupported": "Die aktuelle {encoder}-Konfiguration unterstützt keine Hardwarekodierung. Verringern Sie Auflösung, Bildrate oder Qualität."
+			"current_config_unsupported": "Die aktuelle {encoder}-Konfiguration unterstützt keine Hardwarekodierung. Verringern Sie Auflösung, Bildrate oder Qualität.",
+			"web_fallback": "WebCodecs-Fallback",
+			"fallback_encoder_unavailable": "Native Hardwarekodierung ist auf diesem Gerät nicht verfügbar. Dieser Export verwendet WebCodecs.",
+			"fallback_audio_mux_unsupported": "Das aktive native Backend unterstützt kein Audio-Muxing. Dieser Export verwendet WebCodecs.",
+			"fallback_codec_unsupported": "Das aktive native Backend unterstützt keine {encoder}-Kodierung. Dieser Export verwendet WebCodecs.",
+			"fallback_dimensions_exceeded": "Das aktive native Backend unterstützt {encoder} bei {width}×{height} nicht. Dieser Export verwendet WebCodecs."
 		},
 		"save_location": {
 			"default": "Downloadordner (Browser-Standard)",

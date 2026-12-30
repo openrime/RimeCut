@@ -4,18 +4,18 @@ export type ProjectCodecMedia = {
 	readonly metadata?: Readonly<Record<string, unknown>>;
 };
 
-export type ProresDecodeOverrideReason =
+export type ProresCodecOverrideReason =
 	| "prores-requires-web"
 	| "prores-requires-native";
 
-export interface ProjectDecodeSelectionResolution {
+export interface ProjectCodecSelectionResolution {
 	readonly hasProres: boolean;
 	readonly preference: CodecBackendPreference;
-	readonly overrideReason: ProresDecodeOverrideReason | null;
+	readonly overrideReason: ProresCodecOverrideReason | null;
 }
 
-/** A project uses one complete codec/GPU pair for every timeline clip. */
-export function projectDecodePreference({
+/** A project uses one complete codec/GPU pair across preview and export. */
+export function projectCodecPreference({
 	platform,
 	media,
 	configured,
@@ -30,7 +30,7 @@ export function projectDecodePreference({
 	return platform === "macos" || platform === "ios" ? "native" : "web";
 }
 
-export function projectDecodePreferenceForMedia({
+export function projectCodecPreferenceForMedia({
 	platform,
 	media,
 	configured,
@@ -39,14 +39,14 @@ export function projectDecodePreferenceForMedia({
 	media: readonly { readonly videoCodec?: string }[];
 	configured: CodecBackendPreference;
 }): CodecBackendPreference {
-	return projectDecodePreference({
+	return projectCodecPreference({
 		platform,
 		media: media.map((item) => ({ metadata: { videoCodec: item.videoCodec } })),
 		configured,
 	});
 }
 
-export function resolveProjectDecodeSelection({
+export function resolveProjectCodecSelection({
 	platform,
 	media,
 	requested,
@@ -54,7 +54,7 @@ export function resolveProjectDecodeSelection({
 	platform: RimeCutPlatform;
 	media: readonly { readonly videoCodec?: string }[];
 	requested: CodecBackendPreference;
-}): ProjectDecodeSelectionResolution {
+}): ProjectCodecSelectionResolution {
 	const hasProres = media.some((item) => item.videoCodec === "prores");
 	if (!hasProres) {
 		return {
@@ -63,7 +63,7 @@ export function resolveProjectDecodeSelection({
 			overrideReason: null,
 		};
 	}
-	const preference = projectDecodePreferenceForMedia({
+	const preference = projectCodecPreferenceForMedia({
 		platform,
 		media,
 		configured: requested,

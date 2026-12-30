@@ -417,7 +417,7 @@
 				"blur_heavy": "Stark"
 			},
 			"codecs": {
-				"description": "Backend selection is explicit. If the requested backend is unavailable, the operation stops and reports the terminal error below; it never starts the other backend automatically.",
+				"description": "Die Auswahl des Codec-Backends gilt für Vorschau und Export gemeinsam. Wenn das aktive native Backend einen bestimmten Export nicht kodieren kann, fällt dieser Export mit einem ausdrücklichen Hinweis im Exportdialog auf WebCodecs zurück.",
 				"saved": "Saved to {path}",
 				"active": "Active: {value}",
 				"native": "Native",
@@ -439,10 +439,12 @@
 				"operation_decode": "Dekodierung",
 				"operation_encode": "Kodierung",
 				"selected_none": "keine",
-				"prores_web_locked_title": "Wechsel zur nativen Dekodierung nicht möglich",
-				"prores_web_locked_description": "Projektmedien enthalten ProRes-Videos, die von der nativen Dekodierung auf dieser Plattform nicht unterstützt werden. WebCodecs bleibt aktiv.",
-				"prores_native_locked_title": "Wechsel zu WebCodecs-Dekodierung nicht möglich",
-				"prores_native_locked_description": "Projektmedien enthalten ProRes-Videos, die auf Apple-Plattformen die einheitliche native Dekodierungspipeline verwenden."
+				"prores_web_locked_title": "Wechsel des Codec-Backends zu Nativ nicht möglich",
+				"prores_web_locked_description": "Projektmedien enthalten ProRes-Videos, die vom nativen Backend auf dieser Plattform nicht unterstützt werden. WebCodecs bleibt für Vorschau und Export aktiv.",
+				"prores_native_locked_title": "Wechsel des Codec-Backends zu WebCodecs nicht möglich",
+				"prores_native_locked_description": "Projektmedien enthalten ProRes-Videos, die auf Apple-Plattformen die einheitliche native Codec-Pipeline verwenden.",
+				"backend": "Codec-Backend",
+				"encode_unavailable_web_fallback": "Auf diesem Gerät nicht verfügbar — Exporte verwenden WebCodecs"
 			},
 			"providers": {
 				"none": "No capability providers are registered.",

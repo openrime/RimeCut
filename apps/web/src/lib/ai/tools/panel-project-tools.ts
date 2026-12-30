@@ -15,7 +15,8 @@ import {
 import { featureRegistry } from "@/lib/plugins/registry";
 import { getCurrentPlatform } from "@/lib/plugins/platform";
 import { usePreferencesStore } from "@/stores/preferences-store";
-import { resolveProjectDecodeSelection } from "@/lib/codecs/project-codec-policy";
+import { isCodecBackendPreference } from "@/lib/codecs/preferences";
+import { resolveProjectCodecSelection } from "@/lib/codecs/project-codec-policy";
 import {
 	startHostTask,
 	getHostTask,
@@ -120,32 +121,29 @@ export function createPanelProjectTools(ctx: ToolContext): AgentTool[] {
 		),
 		domainTool(
 			"select_codec_backend",
-			"Select decode/encode preference through the existing provider router, preserving project ProRes overrides and atomic provider selection.",
+			"Select the unified codec/GPU backend preference through the existing provider router, preserving project ProRes overrides and atomic provider selection.",
 			{
-				operation: enumArg("decode", "encode"),
-				preference: enumArg("auto", "web", "native"),
+				preference: str,
 			},
-			["operation", "preference"],
+			["preference"],
 			async (args) => {
-				const operation = args.operation as "decode" | "encode",
-					requested = args.preference as "auto" | "web" | "native";
-				const resolution =
-					operation === "decode"
-						? resolveProjectDecodeSelection({
-								platform: getCurrentPlatform(),
-								media: ctx.editor().media.getAssets(),
-								requested,
-							})
-						: null;
-				const preference = resolution?.preference ?? requested;
-				if (!resolution?.hasProres)
-					usePreferencesStore.getState().setCodecBackend(operation, preference);
-				if (!(await featureRegistry.selectCodecBackend(operation, preference)))
+				const requested = args.preference;
+				if (!isCodecBackendPreference(requested))
+					throw new Error("Invalid codec backend preference.");
+				const resolution = resolveProjectCodecSelection({
+					platform: getCurrentPlatform(),
+					media: ctx.editor().media.getAssets(),
+					requested,
+				});
+				const preference = resolution.preference;
+				if (!resolution.hasProres)
+					usePreferencesStore.getState().setCodecBackend(preference);
+				if (!(await featureRegistry.selectCodecBackend(preference)))
 					throw new Error("Requested codec backend could not be activated.");
 				return {
 					requested,
 					preference,
-					overrideReason: resolution?.overrideReason ?? null,
+					overrideReason: resolution.overrideReason,
 					state: featureRegistry.getCodecBackendRouter().getSnapshot(),
 				};
 			},

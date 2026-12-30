@@ -191,21 +191,18 @@ describe("createHostRuntimeLeaseController", () => {
 			"org.rimecut.web-codec:deactivate",
 		]);
 		expect(contexts[0]).toEqual({
-			operation: "decode",
 			epoch: 7,
 			sessionId: "session-1",
 			leaseId: "lease-web",
 			leaseGeneration: 1,
 		});
 		expect(contexts[1]).toEqual({
-			operation: "decode",
 			epoch: 8,
 			sessionId: "session-1",
 			leaseId: "lease-native",
 			leaseGeneration: 2,
 		});
 		expect(contexts[2]).toEqual({
-			operation: "decode",
 			epoch: 8,
 			sessionId: "session-1",
 			leaseId: "lease-web",

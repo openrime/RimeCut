@@ -361,7 +361,7 @@ describe("Tauri export audio bridge", () => {
 
 		try {
 			// Non-default native backend selected with audioMux=true binds by default.
-			await router.selectEncode("com.acme.vaapi-audio-codec");
+			await router.select("com.acme.vaapi-audio-codec");
 			expect(bridge.shouldBind?.(makeRequest())).toBe(true);
 			expect(bridge.shouldBind?.(makeRequest("web"))).toBe(false);
 			expect(bridge.shouldBind?.(makeRequest("org.rimecut.web-codec"))).toBe(
@@ -369,8 +369,8 @@ describe("Tauri export audio bridge", () => {
 			);
 
 			// Explicit concrete native provider and generic "native" overrides bind
-			// even when the globally selected encode backend is "web".
-			await router.selectEncode("web");
+			// even when the globally selected codec backend is "web".
+			await router.select("web");
 			expect(bridge.shouldBind?.(makeRequest())).toBe(false);
 			expect(
 				bridge.shouldBind?.(makeRequest("com.acme.vaapi-audio-codec")),
@@ -378,13 +378,16 @@ describe("Tauri export audio bridge", () => {
 			expect(bridge.shouldBind?.(makeRequest("native"))).toBe(true);
 
 			// Selected native backend without audioMux must not bind host audio.
-			await router.selectEncode("com.acme.vaapi-no-mux");
+			await router.select("com.acme.vaapi-no-mux");
 			expect(bridge.shouldBind?.(makeRequest())).toBe(false);
 			expect(bridge.shouldBind?.(makeRequest("native"))).toBe(false);
 			expect(bridge.shouldBind?.(makeRequest("com.acme.vaapi-no-mux"))).toBe(
 				false,
 			);
 		} finally {
+			if (router.get("web")) {
+				await router.select("web");
+			}
 			await router.unregister("com.acme.vaapi-audio-codec");
 			await router.unregister("com.acme.vaapi-no-mux");
 		}

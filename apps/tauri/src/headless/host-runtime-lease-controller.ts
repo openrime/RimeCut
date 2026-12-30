@@ -55,7 +55,6 @@ export function createHostRuntimeLeaseController(
 	};
 
 	const contextFor = (record: LeaseRecord): CodecBackendActivationContext => ({
-		operation: "decode",
 		epoch: deps.getDecodeEpoch(),
 		sessionId: record.sessionId,
 		leaseId: record.leaseId,

@@ -148,36 +148,8 @@ export function codecModeLabel(
 	snapshot: CodecRouterSnapshot,
 	t?: (key: string, values?: Record<string, unknown>) => string,
 ): string {
-	const decodeMode = snapshot.decode.selected ?? snapshot.decode.configured;
-	const encodeMode = snapshot.encode.selected ?? snapshot.encode.configured;
-	if (decodeMode === encodeMode) return translateCodecMode(decodeMode, t);
-	const decodeModeText = translateCodecMode(decodeMode, t);
-	const encodeModeText = translateCodecMode(encodeMode, t);
-	if (!t) {
-		return `Decode: ${decodeModeText} · Encode: ${encodeModeText}`;
-	}
-	const decodeLabelRaw = t("capability.decode");
-	const decodeLabel =
-		decodeLabelRaw === "capability.decode" ||
-		decodeLabelRaw === "editor.dialogs.capability.decode"
-			? "Decode"
-			: decodeLabelRaw;
-	const encodeLabelRaw = t("capability.encode");
-	const encodeLabel =
-		encodeLabelRaw === "capability.encode" ||
-		encodeLabelRaw === "editor.dialogs.capability.encode"
-			? "Encode"
-			: encodeLabelRaw;
-	const splitRaw = t("capability.codec_mode_split", {
-		decodeLabel,
-		decode: decodeModeText,
-		encodeLabel,
-		encode: encodeModeText,
-	});
-	return splitRaw === "capability.codec_mode_split" ||
-		splitRaw === "editor.dialogs.capability.codec_mode_split"
-		? `${decodeLabel}: ${decodeModeText} · ${encodeLabel}: ${encodeModeText}`
-		: splitRaw;
+	const mode = snapshot.selected ?? snapshot.configured;
+	return translateCodecMode(mode, t);
 }
 
 function StatusBadge({ ok }: { ok: boolean }) {

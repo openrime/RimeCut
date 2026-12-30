@@ -1,8 +1,13 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
+import {
+	CODEC_BACKEND_API_VERSION,
+	type CodecCapabilities,
+} from "@rimecut/api/plugin";
 import type { ExportJobRequest, ProjectDocument } from "@rimecut/api/headless";
 import { createInMemoryEngine } from "@rimecut/api/headless/host";
 import { EditorCore } from "@/core";
 import { DEFAULT_EXPORT_OPTIONS } from "@/lib/export/defaults";
+import { featureRegistry } from "@/lib/plugins/registry";
 import type { TProject } from "@/lib/project/types";
 import { OPFSAdapter } from "@/services/storage/opfs-adapter";
 import {
@@ -295,4 +300,60 @@ test("a second export cannot replace the status or cancellation owner of a runni
 		await first;
 	}
 	expect(core.project.getExportState().isExporting).toBe(false);
+});
+
+test("exportProject falls back per-job to web when active native backend lacks encode capability, without mutating global selection", async () => {
+	const { manager, session, requests } = await setup(
+		4_000_000,
+		false,
+		false,
+		4,
+	);
+	const router = featureRegistry.getCodecBackendRouter();
+	const capabilities: CodecCapabilities = {
+		protocolVersion: 4,
+		platform: "windows",
+		decode: {
+			available: true,
+			codecs: ["h264", "hevc"],
+			sourceKinds: ["file", "native-path"],
+			gpuInterop: "d3d11",
+			dualTrack: true,
+		},
+		encode: {
+			available: false,
+			codecs: [],
+			containers: [],
+			audioMux: false,
+			gpuInput: false,
+		},
+	};
+	expect(
+		router.register({
+			id: "native",
+			binding: "native",
+			apiVersion: CODEC_BACKEND_API_VERSION,
+			capabilities: () => capabilities,
+		}),
+	).toBe(true);
+	expect(await router.select("native")).toBe(true);
+	try {
+		await manager.exportProject({ options: DEFAULT_EXPORT_OPTIONS });
+		expect(requests).toHaveLength(1);
+		expect(requests[0]?.encoderConfig).toMatchObject({ backend: "web" });
+		expect(router.getSnapshot().selected).toBe("native");
+
+		// Explicit per-job override still passes through for diagnostic/headless callers.
+		await manager.exportProject({
+			options: { ...DEFAULT_EXPORT_OPTIONS, backend: "native" },
+		});
+		expect(requests).toHaveLength(2);
+		expect(requests[1]?.encoderConfig).toMatchObject({ backend: "native" });
+	} finally {
+		if (router.get("web")) {
+			await router.select("web");
+		}
+		await router.unregister("native");
+		await session.dispose();
+	}
 });

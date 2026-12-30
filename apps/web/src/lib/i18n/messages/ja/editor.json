@@ -47,7 +47,12 @@
 			"hardware": "ハードウェアエンコード",
 			"unsupported": "ハードウェアエンコードは利用できません",
 			"probe_failed": "ハードウェアエンコーダーの対応状況を確認できません。",
-			"current_config_unsupported": "現在の {encoder} 設定はハードウェアエンコードに対応していません。解像度、フレームレート、または画質を下げてください。"
+			"current_config_unsupported": "現在の {encoder} 設定はハードウェアエンコードに対応していません。解像度、フレームレート、または画質を下げてください。",
+			"web_fallback": "WebCodecs フォールバック",
+			"fallback_encoder_unavailable": "このデバイスではネイティブハードウェアエンコードを利用できないため、今回の書き出しは WebCodecs を使用します。",
+			"fallback_audio_mux_unsupported": "選択中のネイティブバックエンドは音声の多重化に対応していないため、今回の書き出しは WebCodecs を使用します。",
+			"fallback_codec_unsupported": "選択中のネイティブバックエンドは {encoder} エンコードに対応していないため、今回の書き出しは WebCodecs を使用します。",
+			"fallback_dimensions_exceeded": "選択中のネイティブバックエンドは {width}×{height} の {encoder} エンコードに対応していないため、今回の書き出しは WebCodecs を使用します。"
 		},
 		"save_location": {
 			"default": "ダウンロードフォルダー（ブラウザー既定）",

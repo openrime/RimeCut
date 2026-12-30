@@ -1,20 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import {
-	projectDecodePreferenceForMedia,
-	resolveProjectDecodeSelection,
+	projectCodecPreferenceForMedia,
+	resolveProjectCodecSelection,
 } from "./project-codec-policy";
 
 describe("project codec pair for mixed media", () => {
 	test("Apple keeps mixed HEVC and ProRes on native regardless of preference", () => {
 		expect(
-			projectDecodePreferenceForMedia({
+			projectCodecPreferenceForMedia({
 				platform: "macos",
 				media: [{ videoCodec: "hevc" }, { videoCodec: "prores" }],
 				configured: "web",
 			}),
 		).toBe("native");
 		expect(
-			projectDecodePreferenceForMedia({
+			projectCodecPreferenceForMedia({
 				platform: "ios",
 				media: [{ videoCodec: "prores" }, { videoCodec: "hevc" }],
 				configured: "web",
@@ -25,7 +25,7 @@ describe("project codec pair for mixed media", () => {
 	test("non-Apple platforms keep mixed HEVC and ProRes on the public pair", () => {
 		for (const platform of ["windows", "linux", "android", "web"] as const) {
 			expect(
-				projectDecodePreferenceForMedia({
+				projectCodecPreferenceForMedia({
 					platform,
 					media: [{ videoCodec: "hevc" }, { videoCodec: "prores" }],
 					configured: "native",
@@ -36,7 +36,7 @@ describe("project codec pair for mixed media", () => {
 
 	test("projects without ProRes preserve their configured backend", () => {
 		expect(
-			projectDecodePreferenceForMedia({
+			projectCodecPreferenceForMedia({
 				platform: "windows",
 				media: [{ videoCodec: "hevc" }],
 				configured: "native",
@@ -44,10 +44,10 @@ describe("project codec pair for mixed media", () => {
 		).toBe("native");
 	});
 
-	test("resolveProjectDecodeSelection reports ProRes override reasons only when the requested backend is overridden", () => {
+	test("resolveProjectCodecSelection reports ProRes override reasons only when the requested backend is overridden", () => {
 		for (const platform of ["windows", "linux", "android", "web"] as const) {
 			expect(
-				resolveProjectDecodeSelection({
+				resolveProjectCodecSelection({
 					platform,
 					media: [{ videoCodec: "hevc" }, { videoCodec: "prores" }],
 					requested: "native",
@@ -58,7 +58,7 @@ describe("project codec pair for mixed media", () => {
 				overrideReason: "prores-requires-web",
 			});
 			expect(
-				resolveProjectDecodeSelection({
+				resolveProjectCodecSelection({
 					platform,
 					media: [{ videoCodec: "prores" }],
 					requested: "web",
@@ -72,7 +72,7 @@ describe("project codec pair for mixed media", () => {
 
 		for (const platform of ["macos", "ios"] as const) {
 			expect(
-				resolveProjectDecodeSelection({
+				resolveProjectCodecSelection({
 					platform,
 					media: [{ videoCodec: "prores" }],
 					requested: "web",
@@ -83,7 +83,7 @@ describe("project codec pair for mixed media", () => {
 				overrideReason: "prores-requires-native",
 			});
 			expect(
-				resolveProjectDecodeSelection({
+				resolveProjectCodecSelection({
 					platform,
 					media: [{ videoCodec: "prores" }],
 					requested: "native",
@@ -96,7 +96,7 @@ describe("project codec pair for mixed media", () => {
 		}
 
 		expect(
-			resolveProjectDecodeSelection({
+			resolveProjectCodecSelection({
 				platform: "windows",
 				media: [{ videoCodec: "hevc" }],
 				requested: "native",

@@ -207,43 +207,43 @@ export function createTauriExportAudioBridge({
 			if (explicit === "web" || explicit === WEB_CODEC_PROVIDER_ID)
 				return false;
 			const router = featureRegistry.getCodecBackendRouter();
-			const encodeState = router.getSnapshot().encode;
+			const state = router.getSnapshot();
 			if (explicit && explicit !== "native") {
 				const target =
 					router.findByProviderId(explicit) ?? router.get(explicit);
 				if (!target) return true;
 				if (target.binding !== "native") return false;
 				if (
-					encodeState.selected === target.id &&
-					encodeState.capabilities?.encode.audioMux === false
+					state.selected === target.id &&
+					state.capabilities?.encode.audioMux === false
 				) {
 					return false;
 				}
 				return true;
 			}
 			if (explicit === "native") {
-				if (encodeState.selected && encodeState.selected !== "web") {
-					const selectedBackend = router.get(encodeState.selected);
+				if (state.selected && state.selected !== "web") {
+					const selectedBackend = router.get(state.selected);
 					if (selectedBackend && selectedBackend.binding !== "native") {
 						return false;
 					}
 					return (
-						encodeState.capabilities?.encode.available !== false &&
-						encodeState.capabilities?.encode.audioMux !== false
+						state.capabilities?.encode.available !== false &&
+						state.capabilities?.encode.audioMux !== false
 					);
 				}
 				return router.list().some((entry) => entry.binding === "native");
 			}
-			if (!encodeState.selected || encodeState.selected === "web") {
+			if (!state.selected || state.selected === "web") {
 				return false;
 			}
-			const selectedBackend = router.get(encodeState.selected);
+			const selectedBackend = router.get(state.selected);
 			if (selectedBackend && selectedBackend.binding !== "native") {
 				return false;
 			}
 			return (
-				encodeState.capabilities?.encode.available === true &&
-				encodeState.capabilities.encode.audioMux === true
+				state.capabilities?.encode.available === true &&
+				state.capabilities.encode.audioMux === true
 			);
 		},
 		async open(input) {

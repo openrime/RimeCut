@@ -75,14 +75,11 @@
 		"description": "Inspect browser, GPU, codec, and plugin capabilities.",
 		"close": "Close",
 		"no_plugins": "No plugins loaded.",
-		"decode": "Decode",
-		"encode": "Encode",
 		"codec_mode": {
 			"web": "Web Codec",
 			"native": "Native Codec",
 			"auto": "Auto"
 		},
-		"codec_mode_split": "{decodeLabel}: {decode} · {encodeLabel}: {encode}",
 		"sections": {
 			"webgpu": "WebGPU",
 			"wasm": "WebAssembly",

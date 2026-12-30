@@ -75,14 +75,11 @@
 		"description": "Bekijk browser-, GPU-, codec- en plug-inmogelijkheden.",
 		"close": "Sluiten",
 		"no_plugins": "Geen plug-ins geladen.",
-		"decode": "Decoderen",
-		"encode": "Coderen",
 		"codec_mode": {
 			"web": "Web-codec",
 			"native": "Native codec",
 			"auto": "Automatisch"
 		},
-		"codec_mode_split": "{decodeLabel}: {decode} · {encodeLabel}: {encode}",
 		"sections": {
 			"webgpu": "WebGPU",
 			"wasm": "WebAssembly",
