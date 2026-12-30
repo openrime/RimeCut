@@ -1798,8 +1798,23 @@ export class NativeCompositor {
 		// the pass submission carries what the pass really runs against.
 		const uploaded = this.uploadedSizes.get(submission.sourceTextureId);
 		const { nativeGpuStep, ...programPasses } = submission;
+		const rewrittenPasses =
+			this.nativeTextureIds.size > 0
+				? (() => {
+						let changed = false;
+						const mapped = programPasses.passes.map((pass) => {
+							if (typeof pass.auxTextureId !== "string") return pass;
+							const nativeId = this.nativeTextureIds.get(pass.auxTextureId);
+							if (!nativeId) return pass;
+							changed = true;
+							return { ...pass, auxTextureId: nativeId };
+						});
+						return changed ? mapped : programPasses.passes;
+					})()
+				: programPasses.passes;
 		const rewritten = {
 			...programPasses,
+			passes: rewrittenPasses,
 			...(uploaded
 				? { sourceWidth: uploaded.width, sourceHeight: uploaded.height }
 				: {}),

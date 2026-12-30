@@ -243,7 +243,8 @@ export function createTauriExportFrameBridge({
 	return {
 		shouldBind(request) {
 			const explicit = request?.encoderConfig?.backend;
-			if (explicit === "web") return false;
+			if (explicit === "web" || explicit === WEB_CODEC_PROVIDER_ID)
+				return false;
 			const router = featureRegistry.getCodecBackendRouter();
 			if (explicit && explicit !== "native") {
 				const target =
@@ -357,9 +358,36 @@ export function createTauriExportFrameBridge({
 
 			let closed = false;
 			let disposal: Promise<void> | null = null;
+			let pendingPresented: PreparedSceneFrame | null = null;
+			let eventQueue: Promise<void> = Promise.resolve();
 			const inFlight = new Set<Promise<void>>();
 			const eventName = `rimecut:headless:export-frame:${input.jobId}`;
 			let unlisten: (() => Promise<void> | void) | null = null;
+
+			const dispatchPresentedFor = async (
+				prepared: PreparedSceneFrame,
+				presented: boolean,
+			): Promise<void> => {
+				const nativeTextures = prepared.textures.filter(
+					(texture) => texture.kind === "native-texture",
+				);
+				try {
+					await dispatchFramePresentedAsync(prepared, presented, (submission) =>
+						nativeCompositor.runProgramPasses(submission, nativeTextures),
+					);
+				} finally {
+					prepared.release();
+				}
+			};
+
+			const flushPendingPresented = async (
+				presented: boolean,
+			): Promise<void> => {
+				const pending = pendingPresented;
+				if (!pending) return;
+				pendingPresented = null;
+				await dispatchPresentedFor(pending, presented);
+			};
 
 			const disposeInternal = async (): Promise<void> => {
 				closed = true;
@@ -369,6 +397,11 @@ export function createTauriExportFrameBridge({
 					// Best effort listener teardown.
 				}
 				await Promise.allSettled([...inFlight]);
+				try {
+					await flushPendingPresented(false);
+				} catch {
+					// Best effort teardown of trailing prepared frame.
+				}
 				try {
 					resources.dispose();
 					await resources.whenDisposed();
@@ -391,8 +424,15 @@ export function createTauriExportFrameBridge({
 			try {
 				unlisten = await listen<ExportFrameEvent>(eventName, (req) => {
 					if (closed || req.jobId !== input.jobId) return;
-					const task = (async () => {
+					const task = eventQueue.then(async () => {
+						if (closed) return;
 						try {
+							// Flush the previous frame's presented feedback only after
+							// Rust has submitted `feed(N - 1)` and dispatched frame `N`,
+							// and before frame `N` overwrites or retires its native
+							// GPU source/aux textures.
+							await flushPendingPresented(true);
+							if (closed) return;
 							const mediaAssets = await getMediaAssets();
 							videoCache.beginFrame?.();
 							const prepared = await prepareFrame(
@@ -418,39 +458,31 @@ export function createTauriExportFrameBridge({
 										nativeCompositor.runProgramPasses(submission, textures),
 								},
 							);
-							let portable: PortablePreparedFrame;
+							let completed = false;
 							try {
 								await nativeCompositor.ensurePluginShadersRegistered(
 									prepared.frame,
 								);
-								portable = await materializeFrame(
+								const portable = await materializeFrame(
 									prepared.frame,
 									prepared.textures,
 									uploader,
 									scope,
 								);
-								await dispatchFramePresentedAsync(
-									prepared,
-									true,
-									(submission) => nativeCompositor.runProgramPasses(submission),
-								);
-							} catch (error) {
-								await dispatchFramePresentedAsync(
-									prepared,
-									false,
-									(submission) => nativeCompositor.runProgramPasses(submission),
-								);
-								throw error;
+								await videoCache.retireUnusedAfterFrame?.();
+								await invokeRaw("headless_complete_export_frame", {
+									sessionId: req.sessionId,
+									jobId: req.jobId,
+									requestId: req.requestId,
+									frame: portable,
+								});
+								completed = true;
+								pendingPresented = prepared;
 							} finally {
-								prepared.release();
+								if (!completed) {
+									await dispatchPresentedFor(prepared, false);
+								}
 							}
-							await videoCache.retireUnusedAfterFrame?.();
-							await invokeRaw("headless_complete_export_frame", {
-								sessionId: req.sessionId,
-								jobId: req.jobId,
-								requestId: req.requestId,
-								frame: portable,
-							});
 						} catch (error) {
 							const message =
 								error instanceof Error ? error.message : String(error);
@@ -461,7 +493,8 @@ export function createTauriExportFrameBridge({
 								error: message,
 							}).catch(() => undefined);
 						}
-					})();
+					});
+					eventQueue = task.catch(() => undefined);
 					inFlight.add(task);
 					void task.finally(() => inFlight.delete(task));
 				});

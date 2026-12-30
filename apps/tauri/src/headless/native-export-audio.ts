@@ -181,6 +181,8 @@ function isSceneTracksPayload(
 	return typeof tracks === "object" && tracks !== null && "main" in tracks;
 }
 
+const WEB_CODEC_PROVIDER_ID = "org.rimecut.web-codec";
+
 export function createTauriExportAudioBridge({
 	invokeRaw,
 	listen,
@@ -201,12 +203,45 @@ export function createTauriExportAudioBridge({
 }): TauriExportAudioBridge {
 	return {
 		shouldBind(request) {
-			if (request?.encoderConfig?.backend === "web") return false;
-			const encodeState = featureRegistry
-				.getCodecBackendRouter()
-				.getSnapshot().encode;
+			const explicit = request?.encoderConfig?.backend;
+			if (explicit === "web" || explicit === WEB_CODEC_PROVIDER_ID)
+				return false;
+			const router = featureRegistry.getCodecBackendRouter();
+			const encodeState = router.getSnapshot().encode;
+			if (explicit && explicit !== "native") {
+				const target =
+					router.findByProviderId(explicit) ?? router.get(explicit);
+				if (!target) return true;
+				if (target.binding !== "native") return false;
+				if (
+					encodeState.selected === target.id &&
+					encodeState.capabilities?.encode.audioMux === false
+				) {
+					return false;
+				}
+				return true;
+			}
+			if (explicit === "native") {
+				if (encodeState.selected && encodeState.selected !== "web") {
+					const selectedBackend = router.get(encodeState.selected);
+					if (selectedBackend && selectedBackend.binding !== "native") {
+						return false;
+					}
+					return (
+						encodeState.capabilities?.encode.available !== false &&
+						encodeState.capabilities?.encode.audioMux !== false
+					);
+				}
+				return router.list().some((entry) => entry.binding === "native");
+			}
+			if (!encodeState.selected || encodeState.selected === "web") {
+				return false;
+			}
+			const selectedBackend = router.get(encodeState.selected);
+			if (selectedBackend && selectedBackend.binding !== "native") {
+				return false;
+			}
 			return (
-				encodeState.selected === "native" &&
 				encodeState.capabilities?.encode.available === true &&
 				encodeState.capabilities.encode.audioMux === true
 			);

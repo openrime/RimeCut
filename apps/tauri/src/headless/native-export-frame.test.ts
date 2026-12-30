@@ -4,6 +4,7 @@ import {
 	NATIVE_CODEC_PROTOCOL_MAJOR,
 	type CodecBackendExtension,
 	type CodecExportVideoCacheSession,
+	type ProgramPassSubmission,
 } from "@rimecut/api";
 import type {
 	ExportJobRequest,
@@ -13,7 +14,9 @@ import type {
 	SessionDescriptor,
 } from "@rimecut/api/headless";
 import type { InvokeArgs, InvokeOptions } from "@tauri-apps/api/core";
+import { injectionDispatcher } from "@/lib/plugins/dispatcher";
 import { featureRegistry } from "@/lib/plugins/registry";
+import { TICKS_PER_SECOND } from "@/lib/wasm";
 import { compositorHost } from "@/services/renderer/compositor/compositor-host";
 import {
 	createTauriExportFrameBridge,
@@ -870,6 +873,247 @@ describe("Tauri export frame bridge", () => {
 			await session.dispose();
 		} finally {
 			await router.unregister("com.acme.vaapi-codec");
+		}
+	});
+
+	test("defers render.framePresented until after Rust feeds the prior frame and forwards its native textures to runProgramPasses", async () => {
+		const listeners = new Map<string, (payload: unknown) => void>();
+		const events: string[] = [];
+		const programSubmissions: Array<{
+			submission: ProgramPassSubmission;
+			textures: readonly unknown[];
+		}> = [];
+		const featureId = "native-export-frame-deferred-presented-test";
+		const clipDocument: ProjectDocument = {
+			...documentFixture,
+			scenes: [
+				{
+					sceneId: "scene-main",
+					name: "Main",
+					isMain: true,
+					payload: {
+						tracks: {
+							main: {
+								id: "main-track",
+								name: "Main",
+								type: "video",
+								elements: [
+									{
+										id: "clip-1",
+										name: "Clip 1",
+										type: "video",
+										mediaId: "osv-1",
+										startTime: 0,
+										duration: 2 * TICKS_PER_SECOND,
+										trimStart: 0,
+										trimEnd: 0,
+										params: {},
+									},
+								],
+								isMain: true,
+								muted: false,
+								hidden: false,
+							},
+							overlay: [],
+							audio: [],
+						},
+					},
+				},
+			],
+		};
+
+		const fakeNativeCompositor = {
+			nativeGpu: true as const,
+			async ensurePluginShadersRegistered() {},
+			isFallbackActive() {
+				return false;
+			},
+			isExportActive() {
+				return false;
+			},
+			async beginExport() {},
+			endExport() {},
+			async runProgramPasses(
+				submission: ProgramPassSubmission,
+				textures: readonly unknown[] = [],
+			) {
+				programSubmissions.push({ submission, textures });
+				return [];
+			},
+			async resetProgramResources() {},
+			async releaseProgramResources() {},
+			async renderIndependent() {
+				return null;
+			},
+			async renderIndependentBitmap() {
+				return null;
+			},
+			releaseIndependentNamespace() {},
+		};
+
+		const videoCache: CodecExportVideoCacheSession = {
+			beginFrame() {
+				events.push("beginFrame");
+			},
+			async retireUnusedAfterFrame() {
+				events.push("retireUnusedAfterFrame");
+			},
+			async getFrameAt() {
+				return null;
+			},
+			async getExactFrameAt({ time }) {
+				events.push(`decode:${time.toFixed(3)}`);
+				return {
+					kind: "native-texture",
+					textureId: `video:export-frame:job-defer:osv-1:frame:${Math.round(time * 30)}`,
+					width: 3840,
+					height: 1920,
+					timestamp: time,
+				};
+			},
+			hasSecondaryTrack() {
+				return false;
+			},
+			async releaseSourceOwner() {},
+			async dispose() {
+				events.push("cache-dispose");
+			},
+		};
+
+		injectionDispatcher.register({
+			featureId,
+			point: "render.framePresented",
+			handle: async (ctx) => {
+				events.push(`presented:${ctx.sourcePtsUs}:${ctx.presented}`);
+				if (ctx.presented) {
+					await ctx.submitPasses?.([
+						{ shader: "finalize-state", op: "readback" },
+					]);
+				}
+			},
+		});
+
+		try {
+			const bridge = createTauriExportFrameBridge({
+				invokeRaw: async <T>(cmd: string, args?: InvokeArgs): Promise<T> => {
+					if (cmd === "headless_complete_export_frame") {
+						const record = args as { requestId: string; error?: string };
+						expect(record.error).toBeUndefined();
+						events.push(`complete:${record.requestId}`);
+					}
+					return undefined as T;
+				},
+				listen: async (event, handler) => {
+					listeners.set(event, (payload) => handler(payload as never));
+					return () => {
+						listeners.delete(event);
+					};
+				},
+				nativeCompositor: fakeNativeCompositor,
+				createVideoCache: () => videoCache,
+			});
+
+			const lease = await bridge.open({
+				sessionId: sessionDescriptor.sessionId,
+				jobId: "job-defer",
+				sceneId: "scene-main",
+				backend: "org.rimecut.native-windows",
+				document: clipDocument,
+				mediaSources: [
+					{
+						mediaId: "osv-1",
+						kind: "native-path",
+						locator: "D:/clips/pano.osv",
+						telemetry: { name: "pano.osv", type: "video" },
+					},
+				],
+			});
+
+			const handler = listeners.get("rimecut:headless:export-frame:job-defer");
+			expect(handler).toBeDefined();
+
+			handler?.({
+				requestId: "req-0",
+				sessionId: sessionDescriptor.sessionId,
+				jobId: "job-defer",
+				frameIndex: 0,
+				ticks: 0,
+				ptsUs: 0,
+				width: 3840,
+				height: 1920,
+				positionScale: 1,
+			} satisfies ExportFrameEvent);
+
+			for (let i = 0; i < 40 && !events.includes("complete:req-0"); i += 1) {
+				await new Promise((resolve) => setTimeout(resolve, 5));
+			}
+
+			// Frame 0 has completed to Rust (so Rust can run `feed(0)`), and
+			// `render.framePresented` MUST NOT have fired ahead of `feed(0)`.
+			expect(events).toEqual([
+				"beginFrame",
+				"decode:0.000",
+				"retireUnusedAfterFrame",
+				"complete:req-0",
+			]);
+			expect(programSubmissions).toHaveLength(0);
+
+			// Once Rust finishes `feed(0)` and requests frame 1, frame 0's
+			// presented feedback runs BEFORE frame 1 decodes or overwrites
+			// native textures, forwarding frame 0's native-texture descriptors.
+			handler?.({
+				requestId: "req-1",
+				sessionId: sessionDescriptor.sessionId,
+				jobId: "job-defer",
+				frameIndex: 1,
+				ticks: Math.round(TICKS_PER_SECOND / 30),
+				ptsUs: 33_333,
+				width: 3840,
+				height: 1920,
+				positionScale: 1,
+			} satisfies ExportFrameEvent);
+
+			for (let i = 0; i < 40 && !events.includes("complete:req-1"); i += 1) {
+				await new Promise((resolve) => setTimeout(resolve, 5));
+			}
+
+			expect(events).toEqual([
+				"beginFrame",
+				"decode:0.000",
+				"retireUnusedAfterFrame",
+				"complete:req-0",
+				"presented:0:true",
+				"beginFrame",
+				"decode:0.033",
+				"retireUnusedAfterFrame",
+				"complete:req-1",
+			]);
+			expect(programSubmissions).toHaveLength(1);
+			expect(programSubmissions[0]?.textures).toEqual([
+				expect.objectContaining({
+					kind: "native-texture",
+					textureId: "video:export-frame:job-defer:osv-1:frame:0",
+				}),
+			]);
+
+			// Disposing the job settles the trailing frame with presented=false
+			// before tearing down the video cache.
+			await lease.dispose();
+			expect(events).toEqual([
+				"beginFrame",
+				"decode:0.000",
+				"retireUnusedAfterFrame",
+				"complete:req-0",
+				"presented:0:true",
+				"beginFrame",
+				"decode:0.033",
+				"retireUnusedAfterFrame",
+				"complete:req-1",
+				"presented:33333:false",
+				"cache-dispose",
+			]);
+		} finally {
+			injectionDispatcher.unregisterFeature(featureId);
 		}
 	});
 });
