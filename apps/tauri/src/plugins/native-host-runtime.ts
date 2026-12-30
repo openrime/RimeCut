@@ -133,38 +133,23 @@ export interface NativePlaybackPublicationPicture {
 }
 
 export async function publishGpuPlaybackTextures(
-	instanceNamespace: string,
+	_instanceNamespace: string,
 	pictures: readonly (NativePlaybackPublicationPicture | null | undefined)[],
 ): Promise<void> {
-	const results = await Promise.allSettled(
-		pictures
-			.filter(
-				(picture): picture is NativePlaybackPublicationPicture =>
-					picture !== null && picture !== undefined,
-			)
-			.map((picture) =>
-				invokeCommand("gpu_run_program_passes", {
-					submission: {
-						instanceKey: instanceNamespace,
-						frameIndex: picture.sampleIndex,
-						sourceTextureId: picture.textureId,
-						sourceWidth: picture.width,
-						sourceHeight: picture.height,
-						time: picture.timestamp,
-						passes: [],
-					},
-				}),
-			),
+	const validPictures = pictures.filter(
+		(picture): picture is NativePlaybackPublicationPicture =>
+			picture !== null && picture !== undefined,
 	);
-	const failures = results.flatMap((result) =>
-		result.status === "rejected" ? [result.reason] : [],
-	);
-	if (failures.length > 0) {
-		throw new AggregateError(
-			failures,
-			"native playback pair publication failed",
-		);
+	if (validPictures.length === 0 || getCurrentPlatform() !== "windows") {
+		return;
 	}
+	await invokeCommand("gpu_drain_native_publications", {
+		expectedTextures: validPictures.map(({ textureId, width, height }) => ({
+			textureId,
+			width,
+			height,
+		})),
+	});
 }
 
 export function decodeNativeExportFrame<T = unknown>(
