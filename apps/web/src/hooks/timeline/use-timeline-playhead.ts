@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useEditor } from "@/hooks/use-editor";
 import { useShiftKey } from "@/hooks/use-shift-key";
 import { useEdgeAutoScroll } from "@/hooks/timeline/use-edge-auto-scroll";
@@ -8,6 +8,7 @@ import {
 	type PlayheadConfig,
 } from "@/lib/timeline/controllers/playhead-controller";
 import type { MediaTime } from "@/lib/wasm";
+import { useTimelineStore } from "@/stores/timeline-store";
 
 interface UseTimelinePlayheadProps {
 	zoomLevel: number;
@@ -34,6 +35,7 @@ export function useTimelinePlayhead({
 		zoomLevel,
 		duration: editor.timeline.getTotalDuration(),
 		getActiveProjectFps: () => editor.project.getActive()?.settings.fps ?? null,
+		isSnappingEnabled: () => useTimelineStore.getState().snappingEnabled,
 		isShiftHeld: () => isShiftHeldRef.current,
 		getIsPlaying: () => editor.playback.getIsPlaying(),
 		getRulerEl: () => rulerRef.current,
@@ -72,6 +74,12 @@ export function useTimelinePlayhead({
 		scrollEl.addEventListener("scroll", handler, { passive: true });
 		return () => scrollEl.removeEventListener("scroll", handler);
 	}, [ctrl, editor.playback, rulerScrollRef]);
+
+	// Zoom → keep imperatively-positioned playhead aligned after zoom layout changes.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: zoomLevel changes resize the timeline pixel scale, so reposition the imperative playhead.
+	useLayoutEffect(() => {
+		ctrl.updatePlayheadLeft(editor.playback.getCurrentTime());
+	}, [ctrl, editor.playback, zoomLevel]);
 
 	// Playback events → update playhead position and auto-scroll during playback.
 	useEffect(() => {

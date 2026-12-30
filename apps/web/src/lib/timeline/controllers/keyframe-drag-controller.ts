@@ -9,7 +9,6 @@ import {
 	type MediaTime,
 	mediaTime,
 	roundFrameTicks,
-	snapSeekMediaTime,
 	TICKS_PER_SECOND,
 	ZERO_MEDIA_TIME,
 } from "@/lib/wasm";
@@ -186,21 +185,16 @@ export class KeyframeDragController {
 
 		if (wasDrag) return;
 
-		const { displayedStartTime, getFps, getTotalDuration, seek } = this.config;
-		const fps = getFps();
+		const { displayedStartTime, getTotalDuration, seek } = this.config;
 		const absoluteIndicatorTime = addMediaTime({
 			a: displayedStartTime,
 			b: indicatorTime,
 		});
-		const seekTime =
-			fps != null &&
-			!keyframes.some((keyframe) => keyframe.propertyPath === RETIME_SPEED_PATH)
-				? snapSeekMediaTime({
-						time: absoluteIndicatorTime,
-						duration: getTotalDuration(),
-						fps,
-					})
-				: absoluteIndicatorTime;
+		const seekTime = clampMediaTime({
+			time: absoluteIndicatorTime,
+			min: ZERO_MEDIA_TIME,
+			max: getTotalDuration(),
+		});
 		seek({ time: seekTime });
 
 		if (event.shiftKey) {

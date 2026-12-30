@@ -616,7 +616,13 @@ function PanoramaSliderField({
 						value={[Math.max(scaleMin, Math.min(scaleMax, shownValue))]}
 						disabled={isLocked}
 						onValueChange={([v]) => preview(v)}
-						onPointerUp={() => commit(pendingRef.current)}
+						onValueCommit={([v]) => {
+							if (typeof v === "number") {
+								commit(
+									Math.max(min, Math.min(max, snapToStep(v, effectiveStep))),
+								);
+							}
+						}}
 					/>
 					{/* Separate availability rail: never renormalize the blue value bar. */}
 					{(scaleMin !== min || scaleMax !== max) && (

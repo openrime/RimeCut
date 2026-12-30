@@ -202,5 +202,24 @@ for (const worker of [false, true]) {
 			tick(7);
 			expect(manager.getIsPlaying()).toBe(false);
 		});
+
+		it("emits the exact sub-frame paused tick to update listeners on pause", async () => {
+			const { manager } = await playback(worker, 10, false);
+			const updates: number[] = [];
+			manager.onUpdate((time) => updates.push(time));
+			// Advance into frame 0 (initial frame notification), then advance mid-frame
+			// without crossing to frame 1 (1/30s = 33.33ms).
+			tick(0.005);
+			expect(updates).toEqual([mt(0.005)]);
+			tick(0.015);
+			// Still inside frame 0, so throttled rAF has not notified yet.
+			expect(updates).toEqual([mt(0.005)]);
+			expect(manager.getCurrentTime()).toBe(mt(0.02));
+			manager.pause();
+			expect(updates).toEqual([mt(0.005), mt(0.02)]);
+			// Repeated pause while already paused must not emit duplicate updates.
+			manager.pause();
+			expect(updates).toEqual([mt(0.005), mt(0.02)]);
+		});
 	});
 }

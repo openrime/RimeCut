@@ -4,9 +4,12 @@ import type {
 } from "react";
 import type { FrameRate } from "rimecut-wasm";
 import {
+	clampMediaTime,
 	mediaTime,
+	roundMediaTime,
 	snapSeekMediaTime,
 	TICKS_PER_SECOND,
+	ZERO_MEDIA_TIME,
 	type MediaTime,
 } from "@/lib/wasm";
 import {
@@ -48,6 +51,7 @@ export interface PlayheadConfig {
 	zoomLevel: number;
 	duration: MediaTime;
 	getActiveProjectFps: () => FrameRate | null;
+	isSnappingEnabled?: () => boolean;
 	isShiftHeld: () => boolean;
 	getIsPlaying: () => boolean;
 	getRulerEl: () => HTMLDivElement | null;
@@ -308,7 +312,11 @@ export class PlayheadController {
 		const frameTime = snapSeekMediaTime({ time: rawTime, duration, fps });
 
 		const time = (() => {
-			if (!isElementSnappingEnabled || this.config.isShiftHeld())
+			if (
+				!isElementSnappingEnabled ||
+				!(this.config.isSnappingEnabled?.() ?? true) ||
+				this.config.isShiftHeld()
+			)
 				return frameTime;
 
 			// Build snap points once per scrub session — timeline structure
@@ -317,7 +325,9 @@ export class PlayheadController {
 				this.session.snapPointCache = buildTimelineSnapPoints({
 					sources: [
 						() =>
-							getElementEdgeSnapPoints({ tracks: this.config.getSceneTracks() }),
+							getElementEdgeSnapPoints({
+								tracks: this.config.getSceneTracks(),
+							}),
 						() =>
 							getBookmarkSnapPoints({
 								bookmarks: this.config.getSceneBookmarks(),
@@ -335,7 +345,9 @@ export class PlayheadController {
 					: buildTimelineSnapPoints({
 							sources: [
 								() =>
-									getElementEdgeSnapPoints({ tracks: this.config.getSceneTracks() }),
+									getElementEdgeSnapPoints({
+										tracks: this.config.getSceneTracks(),
+									}),
 								() =>
 									getBookmarkSnapPoints({
 										bookmarks: this.config.getSceneBookmarks(),
@@ -346,12 +358,22 @@ export class PlayheadController {
 									}),
 							],
 						});
+			// Measure snap proximity from the raw pointer time rather than the
+			// frame-quantized time: at high zoom a single frame can exceed 2× the
+			// pixel snap threshold, making sub-frame keyframes unreachable if the
+			// pointer is rounded to a frame boundary first.
 			const result = resolveTimelineSnap({
-				targetTime: frameTime,
+				targetTime: rawTime,
 				snapPoints,
 				maxSnapDistance: getTimelineSnapThresholdInTicks({ zoomLevel }),
 			});
-		return result.snapPoint ? (result.snappedTime as MediaTime) : frameTime;
+			return result.snapPoint
+				? clampMediaTime({
+						time: roundMediaTime({ time: result.snappedTime }),
+						min: ZERO_MEDIA_TIME,
+						max: duration,
+					})
+				: frameTime;
 		})();
 
 		if (this.session.kind === "scrubbing") {

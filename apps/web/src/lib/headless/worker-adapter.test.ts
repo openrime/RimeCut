@@ -3080,3 +3080,48 @@ test("native-invoke-response transfers ArrayBuffer and full-buffer typed array v
 	});
 	expect("telemetry" in renderDescriptor).toBe(false);
 });
+
+test("WorkerSurfaceSession.setPlaybackState ignores transitions after dispose without emitting transport errors", async () => {
+	const posted: unknown[] = [];
+	const scope: HeadlessWorkerScope = {
+		onmessage: null,
+		postMessage(message) {
+			posted.push(message);
+		},
+	};
+	createHeadlessWorkerHandler(scope, createInMemoryEngine());
+	const fakeWorker = {
+		onmessage: null as ((event: MessageEvent) => void) | null,
+		onerror: null,
+		postMessage(message: unknown) {
+			posted.push(message);
+			void scope.onmessage?.({ data: message } as MessageEvent);
+		},
+		terminate() {},
+	};
+	const originalPost = scope.postMessage.bind(scope);
+	scope.postMessage = (message) => {
+		originalPost(message);
+		fakeWorker.onmessage?.({ data: message } as MessageEvent);
+	};
+
+	const engine = await createWorkerHeadlessEngine(
+		fakeWorker as unknown as Worker,
+	);
+	const session = (await engine.openSession({
+		document,
+	})) as unknown as WorkerSurfaceSession;
+	const errors: string[] = [];
+	session.subscribe((event) => {
+		if (event.type === "error") errors.push(event.error.message);
+	});
+	await session.dispose();
+	posted.length = 0;
+
+	expect(() =>
+		session.setPlaybackState({ active: true, scrubbing: false }),
+	).not.toThrow();
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	expect(posted).toEqual([]);
+	expect(errors).toEqual([]);
+});
