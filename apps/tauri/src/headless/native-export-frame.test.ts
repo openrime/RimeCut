@@ -209,7 +209,7 @@ describe("Tauri export frame bridge", () => {
 			},
 		};
 		router.register(thirdPartyBackend);
-		await router.selectEncode("com.acme.vaapi-codec");
+		await router.select("com.acme.vaapi-codec");
 
 		try {
 			const bridge = createTauriExportFrameBridge({
@@ -526,8 +526,7 @@ describe("Tauri export frame bridge", () => {
 		router.register(providerA);
 		router.register(providerB);
 		router.register(providerWithoutExportCache);
-		await router.selectDecode("org.rimecut.native-windows");
-		await router.selectEncode("org.rimecut.native-windows");
+		await router.select("org.rimecut.native-windows");
 
 		try {
 			const bridge = createTauriExportFrameBridge({
@@ -777,8 +776,7 @@ describe("Tauri export frame bridge", () => {
 		};
 
 		router.register(thirdPartyOnly);
-		await router.selectDecode("web");
-		await router.selectEncode("web");
+		await router.select("web");
 
 		try {
 			const bridge = createTauriExportFrameBridge({

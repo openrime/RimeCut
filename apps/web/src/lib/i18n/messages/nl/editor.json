@@ -47,7 +47,12 @@
 			"hardware": "Hardware-encoding",
 			"unsupported": "Hardware-encoding niet beschikbaar",
 			"probe_failed": "Ondersteuning voor de hardware-encoder kon niet worden gecontroleerd.",
-			"current_config_unsupported": "De huidige {encoder}-configuratie ondersteunt geen hardware-encoding. Verlaag de resolutie, framesnelheid of kwaliteit."
+			"current_config_unsupported": "De huidige {encoder}-configuratie ondersteunt geen hardware-encoding. Verlaag de resolutie, framesnelheid of kwaliteit.",
+			"web_fallback": "WebCodecs-terugval",
+			"fallback_encoder_unavailable": "Native hardware-encoding is niet beschikbaar op dit apparaat. Deze export gebruikt WebCodecs.",
+			"fallback_audio_mux_unsupported": "De actieve native backend ondersteunt geen audio-muxing. Deze export gebruikt WebCodecs.",
+			"fallback_codec_unsupported": "De actieve native backend ondersteunt geen {encoder}-encoding. Deze export gebruikt WebCodecs.",
+			"fallback_dimensions_exceeded": "De actieve native backend ondersteunt geen {encoder} op {width}×{height}. Deze export gebruikt WebCodecs."
 		},
 		"save_location": {
 			"default": "Downloadmap (browserstandaard)",

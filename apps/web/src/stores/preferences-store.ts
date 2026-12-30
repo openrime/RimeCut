@@ -11,19 +11,15 @@ import {
 	isSupportedLocalePreference,
 	type LocalePreference,
 } from "@/lib/i18n";
-import type {
-	CodecBackendOperation,
-	CodecBackendPreference,
-} from "@rimecut/api/plugin";
+import type { CodecBackendPreference } from "@rimecut/api/plugin";
 import {
 	DEFAULT_PUBLIC_PROVIDER_SELECTIONS,
 	normalizeProviderId,
 	parseCapabilityId,
 } from "@rimecut/api/shared";
 import {
-	getInitialCodecPreferences,
+	getInitialCodecPreference,
 	isCodecBackendPreference,
-	type CodecPreferences,
 } from "@/lib/codecs/preferences";
 import { getCurrentPlatform } from "@/lib/plugins/platform";
 
@@ -34,9 +30,28 @@ import { getCurrentPlatform } from "@/lib/plugins/platform";
  * mirroring the raw value written to `LOCALE_STORAGE_KEY` (`rimecut-locale`)
  * in localStorage and cookies.
  */
-const DEFAULT_CODEC_PREFERENCES = getInitialCodecPreferences(
+const DEFAULT_CODEC_PREFERENCE = getInitialCodecPreference(
 	getCurrentPlatform(),
 );
+
+/**
+ * Migrate legacy split `{ decode, encode }` codec preferences (v0/v1) onto the
+ * unified v2 `CodecBackendPreference` string. `decode` was the authoritative
+ * session/GPU lock identity, so it wins when split; valid v2 strings pass
+ * through unchanged.
+ */
+export function migratePersistedCodecPreference(
+	value: unknown,
+	fallback: CodecBackendPreference = DEFAULT_CODEC_PREFERENCE,
+): CodecBackendPreference {
+	if (isCodecBackendPreference(value)) return value;
+	if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+		const record = value as { decode?: unknown; encode?: unknown };
+		if (isCodecBackendPreference(record.decode)) return record.decode;
+		if (isCodecBackendPreference(record.encode)) return record.encode;
+	}
+	return fallback;
+}
 
 export type ProviderSelections = Readonly<Record<string, string>>;
 
@@ -112,11 +127,8 @@ interface PreferencesState {
 	setLocale: (next: LocalePreference) => void;
 	mediaInspectorTab: string;
 	setMediaInspectorTab: (id: string) => void;
-	codec: CodecPreferences;
-	setCodecBackend: (
-		operation: CodecBackendOperation,
-		preference: CodecBackendPreference,
-	) => void;
+	codec: CodecBackendPreference;
+	setCodecBackend: (preference: CodecBackendPreference) => void;
 	providerSelections: ProviderSelections;
 	setProviderSelection: (capability: string, providerId: string | null) => void;
 	clearProviderSelections: () => void;
@@ -150,11 +162,8 @@ export const usePreferencesStore = create<PreferencesState>()(
 			setLocale: (next) => set({ locale: next }),
 			mediaInspectorTab: "map",
 			setMediaInspectorTab: (id) => set({ mediaInspectorTab: id }),
-			codec: DEFAULT_CODEC_PREFERENCES,
-			setCodecBackend: (operation, preference) =>
-				set((state) => ({
-					codec: { ...state.codec, [operation]: preference },
-				})),
+			codec: DEFAULT_CODEC_PREFERENCE,
+			setCodecBackend: (preference) => set({ codec: preference }),
 			providerSelections: withDefaultProviderSelections({}),
 			setProviderSelection: (capability, providerId) =>
 				set((state) => {
@@ -168,26 +177,33 @@ export const usePreferencesStore = create<PreferencesState>()(
 		}),
 		{
 			name: PREFERENCES_STORAGE_KEY,
-			version: 1,
+			version: 2,
 			storage: createJSONStorage(getPreferencesStateStorage),
-			// v0 wrote provider ids verbatim. Normalize on upgrade so a
-			// persisted historic pin cannot shadow the canonical identity
-			// after rehydrate; unknown and third-party ids stay untouched.
+			// v0 wrote provider ids verbatim; v0/v1 persisted split
+			// `{ decode, encode }` codec preferences. Normalize provider pins
+			// and collapse split codec preferences onto one unified backend.
 			migrate: (persisted) => {
-				const stored = persisted as Partial<PreferencesState> | undefined;
+				const stored = persisted as
+					| (Partial<Omit<PreferencesState, "codec">> & { codec?: unknown })
+					| undefined;
 				if (!stored) return persisted as PreferencesState;
 				return {
 					...stored,
+					codec: migratePersistedCodecPreference(
+						stored.codec,
+						DEFAULT_CODEC_PREFERENCE,
+					),
 					providerSelections: migratePersistedProviderSelections(stored),
 				} as PreferencesState;
 			},
 			// Migrate: an older `persist` snapshot might have shipped an
-			// unsupported locale (e.g. from a future or removed language).
-			// Falling back to en is safer than a crash on rehydrate.
+			// unsupported locale (e.g. from a future or removed language) or
+			// legacy split codec preferences.
 			merge: (persisted, current) => {
-				const stored = persisted as Partial<PreferencesState> | undefined;
+				const stored = persisted as
+					| (Partial<Omit<PreferencesState, "codec">> & { codec?: unknown })
+					| undefined;
 				const candidate = stored?.locale;
-				const storedCodec = stored?.codec;
 				return {
 					...current,
 					locale: isSupportedLocalePreference(candidate)
@@ -197,14 +213,7 @@ export const usePreferencesStore = create<PreferencesState>()(
 						typeof stored?.mediaInspectorTab === "string"
 							? stored.mediaInspectorTab
 							: current.mediaInspectorTab,
-					codec: {
-						decode: isCodecBackendPreference(storedCodec?.decode)
-							? storedCodec.decode
-							: current.codec.decode,
-						encode: isCodecBackendPreference(storedCodec?.encode)
-							? storedCodec.encode
-							: current.codec.encode,
-					},
+					codec: migratePersistedCodecPreference(stored?.codec, current.codec),
 					providerSelections: withDefaultProviderSelections(
 						stripStalePublicDefaultPins(
 							sanitizeProviderSelections(stored?.providerSelections),

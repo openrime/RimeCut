@@ -75,14 +75,11 @@
 		"description": "Inspectez les capacités du navigateur, du GPU, des codecs et des plugins.",
 		"close": "Fermer",
 		"no_plugins": "Aucun plugin chargé.",
-		"decode": "Décodage",
-		"encode": "Encodage",
 		"codec_mode": {
 			"web": "Codec Web",
 			"native": "Codec natif",
 			"auto": "Auto"
 		},
-		"codec_mode_split": "{decodeLabel} : {decode} · {encodeLabel} : {encode}",
 		"sections": {
 			"webgpu": "WebGPU",
 			"wasm": "WebAssembly",

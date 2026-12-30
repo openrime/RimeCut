@@ -68,7 +68,7 @@ function attachSource(source: VideoCacheSource): void {
 }
 
 function syncSelectedCache(force: boolean): void {
-	const state = featureRegistry.getCodecBackendRouter().getSnapshot().decode;
+	const state = featureRegistry.getCodecBackendRouter().getSnapshot();
 	if (!force && state.selected === null && state.terminalError && activeCache)
 		return;
 	const next = resolveCacheForBackendId(state.selected);
@@ -82,7 +82,7 @@ function syncSelectedCache(force: boolean): void {
 }
 
 function selectedCache(allowTerminalFrame = false): RoutedVideoCache {
-	const state = featureRegistry.getCodecBackendRouter().getSnapshot().decode;
+	const state = featureRegistry.getCodecBackendRouter().getSnapshot();
 	const resolved = resolveCacheForBackendId(state.selected);
 	if (resolved) return resolved;
 	if (allowTerminalFrame && state.terminalError && activeCache)
@@ -91,7 +91,7 @@ function selectedCache(allowTerminalFrame = false): RoutedVideoCache {
 		state.terminalError ?? {
 			code: "runtime-initialization-failed",
 			recoverable: false,
-			platformDetail: "No decode backend is selected",
+			platformDetail: "No codec backend is selected",
 		},
 	);
 }
@@ -167,13 +167,13 @@ export const videoCache = new Proxy(webVideoCache, {
 				const result = Reflect.apply(bound, target, args) as unknown;
 				if (result instanceof Promise) {
 					return result.catch(async (error) => {
-						await featureRegistry.reportCodecFailure("decode", error);
+						await featureRegistry.reportCodecFailure(error);
 						throw error;
 					});
 				}
 				return result;
 			} catch (error) {
-				void featureRegistry.reportCodecFailure("decode", error);
+				void featureRegistry.reportCodecFailure(error);
 				throw error;
 			}
 		};

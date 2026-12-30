@@ -22,10 +22,7 @@ import {
 } from "@rimecut/api/plugin";
 import { compositorHost } from "@/services/renderer/compositor/compositor-host";
 import { setMotionGaugePoseSampler } from "@/services/renderer/motion-gauge";
-import {
-	getDefaultCodecPreferences,
-	type CodecPreferences,
-} from "@/lib/codecs/preferences";
+import { getDefaultCodecPreference } from "@/lib/codecs/preferences";
 import { getCurrentPlatform } from "./platform";
 import {
 	capabilityRegistry,
@@ -89,7 +86,7 @@ class FeatureRegistry {
 	private compositor: CompositorService | null = null;
 	private stabilizer: StabilizerService = nullStabilizerService;
 	private readonly codecBackends = new CodecBackendRouter(
-		getDefaultCodecPreferences(getCurrentPlatform()),
+		getDefaultCodecPreference(getCurrentPlatform()),
 	);
 	private readonly codecBackendOwners = new Map<
 		CodecBackendPreference,
@@ -288,15 +285,13 @@ class FeatureRegistry {
 					// Decode can still publish host textures while it drains. Close
 					// its sessions first, then release the compositor that owned them.
 					await backend.deactivate?.(context);
-					if (context.operation === "decode") {
-						// Only the provider being swapped out owns a session. The Web
-						// backend contributes no compositor, so releasing "whatever is
-						// installed" retired a live native GPU session the selection
-						// was about to reinstall.
-						const owner = backend.services?.compositor;
-						if (owner !== undefined) {
-							await compositorHost.releaseSessionResources(owner);
-						}
+					// Only the provider being swapped out owns a session. The Web
+					// backend contributes no compositor, so releasing "whatever is
+					// installed" retired a live native GPU session the selection
+					// was about to reinstall.
+					const owner = backend.services?.compositor;
+					if (owner !== undefined) {
+						await compositorHost.releaseSessionResources(owner);
 					}
 				},
 			};
@@ -331,45 +326,35 @@ class FeatureRegistry {
 		return this.codecBackends;
 	}
 
-	async initializeCodecBackends(
-		preferences: CodecPreferences,
+	async initializeCodecBackend(
+		preference: CodecBackendPreference,
 	): Promise<boolean> {
 		// A saved preference can come from a build with a different plugin set.
-		const initialize = async (
-			operation: "decode" | "encode",
-			preference: CodecBackendPreference,
-		): Promise<boolean> => {
-			const router = this.codecBackends;
-			const select = (backend: CodecBackendPreference) =>
-				operation === "decode"
-					? router.selectDecode(backend)
-					: router.selectEncode(backend);
-			if (!router.get(preference)) preference = "web";
-			if (await select(preference)) return true;
-			if (preference === "web") return false;
-			const state = router.getSnapshot()[operation];
+		const router = this.codecBackends;
+		let target = router.get(preference) ? preference : "web";
+		let selected = await router.select(target);
+		if (!selected && target !== "web") {
+			const state = router.getSnapshot();
 			console.warn(
-				`[plugins] ${operation} startup failed; selecting Web backend`,
+				"[plugins] codec backend startup failed; selecting Web backend",
 				state.terminalError,
 			);
 			// Activation may allocate resources before failing. The router has
 			// no selected backend to drain on the next selection in this case.
 			try {
-				await router.get(preference)?.deactivate?.({
-					operation,
-					epoch: state.epoch,
-				});
+				await router.get(target)?.deactivate?.({ epoch: state.epoch });
 			} catch (error) {
 				console.error("[plugins] failed to release startup backend", error);
+				this.rebuildProviders();
+				await this.projectCodecSelectionToLocks();
 				return false;
 			}
-			return select("web");
-		};
-		const decode = await initialize("decode", preferences.decode);
-		const encode = await initialize("encode", preferences.encode);
+			target = "web";
+			selected = await router.select(target);
+		}
 		this.rebuildProviders();
 		await this.projectCodecSelectionToLocks();
-		return decode && encode;
+		return selected;
 	}
 
 	/** Project a committed Session selection, including host-driven fallback. */
@@ -389,7 +374,7 @@ class FeatureRegistry {
 			const backend = provider.implementation as CodecBackendExtension;
 			const capabilities = await backend.capabilities();
 			if (isCurrent()) {
-				this.codecBackends.confirmDecodeSelection(backend.id, capabilities);
+				this.codecBackends.confirmSelection(backend.id, capabilities);
 				this.rebuildProviders();
 			}
 			return;
@@ -400,39 +385,35 @@ class FeatureRegistry {
 	}
 
 	async selectCodecBackend(
-		operation: "decode" | "encode",
 		preference: CodecBackendPreference,
 	): Promise<boolean> {
-		if (operation === "decode" && this.providerLockSink) {
+		if (this.providerLockSink) {
 			const router = this.codecBackends;
 			try {
 				const capabilities = await router.get(preference)?.capabilities();
 				if (!capabilities?.decode.available)
-					throw new Error("decode backend is unavailable");
+					throw new Error("codec backend is unavailable");
 				await this.providerLockSink({ preference });
 				const activeCapabilities =
 					(await router.get(preference)?.capabilities()) ?? capabilities;
-				router.confirmDecodeSelection(preference, activeCapabilities);
+				router.confirmSelection(preference, activeCapabilities);
 				this.rebuildProviders();
 				return true;
 			} catch (error) {
-				router.reportDecodeSelectionFailure(preference, error);
+				router.reportSelectionFailure(preference, error);
 				return false;
 			}
 		}
-		const selected =
-			operation === "decode"
-				? await this.codecBackends.selectDecode(preference)
-				: await this.codecBackends.selectEncode(preference);
-		if (operation === "decode") this.rebuildProviders();
+		const selected = await this.codecBackends.select(preference);
+		this.rebuildProviders();
 		return selected;
 	}
 
 	/**
 	 * Project codec backend selection onto the headless provider locks.
 	 * `null` clears both locks back to the public defaults. The sink is
-	 * invoked after every successful decode transition (the pairing
-	 * capability); wiring happens once at editor boot.
+	 * invoked after every successful backend transition; wiring happens once
+	 * at editor boot.
 	 */
 	setProviderLockSink(
 		sink:
@@ -445,8 +426,8 @@ class FeatureRegistry {
 	}
 
 	/**
-	 * Re-project the current decode selection to the provider-lock sink.
-	 * Public so a late-bound session (codec backends initialize before
+	 * Re-project the current codec selection to the provider-lock sink.
+	 * Public so a late-bound session (codec backend initializes before
 	 * `bindHeadlessSession`) can converge the document lock to the live
 	 * selection once at bind time (#16 H1).
 	 */
@@ -455,14 +436,11 @@ class FeatureRegistry {
 	}
 
 	private async projectCodecSelectionToLocks(): Promise<void> {
-		const decode = this.codecBackends.getSnapshot().decode.selected;
-		await this.providerLockSink?.({ preference: decode });
+		const selected = this.codecBackends.getSnapshot().selected;
+		await this.providerLockSink?.({ preference: selected });
 	}
 
-	async reportCodecFailure(
-		operation: "decode" | "encode",
-		error: unknown,
-	): Promise<void> {
+	async reportCodecFailure(error: unknown): Promise<void> {
 		const terminal =
 			error instanceof CodecBackendFailure
 				? error.terminal
@@ -472,7 +450,7 @@ class FeatureRegistry {
 						platformDetail:
 							error instanceof Error ? error.message : String(error),
 					};
-		await this.codecBackends.terminate(operation, terminal);
+		await this.codecBackends.terminate(terminal);
 	}
 
 	async unregister(id: string): Promise<boolean> {
@@ -577,8 +555,8 @@ class FeatureRegistry {
 	}
 
 	private rebuildProviders(): void {
-		const selected = this.codecBackends.getSelected("decode");
-		setWebDecodeBackendEpoch(this.codecBackends.getSnapshot().decode.epoch);
+		const selected = this.codecBackends.getSelected();
+		setWebDecodeBackendEpoch(this.codecBackends.getSnapshot().epoch);
 		const services = selected?.services;
 		this.texture = services?.texture ?? webTexturePipeline;
 		this.media = services?.media ?? webMediaPipeline;

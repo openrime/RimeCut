@@ -337,13 +337,13 @@ export class NativeCompositor {
 			} catch {
 				// Non-UI/test environments may not mount toast consumers.
 			}
-			const selectedDecode = featureRegistry
+			const selectedBackend = featureRegistry
 				.getCodecBackendRouter()
-				.getSnapshot().decode.selected;
+				.getSnapshot().selected;
 			if (
-				selectedDecode !== null &&
-				selectedDecode !== "web" &&
-				!(await featureRegistry.selectCodecBackend("decode", "web"))
+				selectedBackend !== null &&
+				selectedBackend !== "web" &&
+				!(await featureRegistry.selectCodecBackend("web"))
 			)
 				throw new Error("Public codec/GPU pair activation failed");
 		},

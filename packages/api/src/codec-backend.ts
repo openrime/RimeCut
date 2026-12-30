@@ -315,7 +315,6 @@ export interface CodecBackendServices {
 }
 
 export interface CodecBackendActivationContext {
-	readonly operation: CodecBackendOperation;
 	readonly epoch: number;
 	readonly sessionId?: string;
 	readonly leaseId?: string;
@@ -377,9 +376,7 @@ export interface CodecSelectionState {
 	readonly capabilities: CodecCapabilities | null;
 }
 
-export interface CodecRouterSnapshot {
-	readonly decode: CodecSelectionState;
-	readonly encode: CodecSelectionState;
+export interface CodecRouterSnapshot extends CodecSelectionState {
 	readonly autoFallbackCount: 0;
 }
 
@@ -408,16 +405,10 @@ export class CodecBackendRouter {
 	private readonly backends = new Map<CodecBackendId, CodecBackendExtension>();
 	private readonly listeners = new Set<() => void>();
 	private epoch = 0;
-	private states: Record<CodecBackendOperation, CodecSelectionState>;
+	private state: CodecSelectionState;
 
-	constructor(initial: {
-		readonly decode: CodecBackendPreference;
-		readonly encode: CodecBackendPreference;
-	}) {
-		this.states = {
-			decode: emptySelection(initial.decode),
-			encode: emptySelection(initial.encode),
-		};
+	constructor(initial: CodecBackendPreference) {
+		this.state = emptySelection(initial);
 	}
 
 	register(backend: CodecBackendExtension): boolean {
@@ -435,23 +426,18 @@ export class CodecBackendRouter {
 	async unregister(id: CodecBackendId): Promise<boolean> {
 		const backend = this.backends.get(id);
 		if (!backend) return false;
-		for (const operation of ["decode", "encode"] as const) {
-			const state = this.states[operation];
-			if (state.selected !== id) continue;
+		if (this.state.selected === id) {
 			const epoch = ++this.epoch;
-			await backend.deactivate?.({ operation, epoch });
-			this.states = {
-				...this.states,
-				[operation]: {
-					...state,
-					selected: null,
-					epoch,
-					capabilities: null,
-					terminalError: terminal(
-						"plugin-not-loaded",
-						`Codec backend "${id}" was unloaded`,
-					),
-				},
+			await backend.deactivate?.({ epoch });
+			this.state = {
+				...this.state,
+				selected: null,
+				epoch,
+				capabilities: null,
+				terminalError: terminal(
+					"plugin-not-loaded",
+					`Codec backend "${id}" was unloaded`,
+				),
 			};
 		}
 		this.backends.delete(id);
@@ -477,17 +463,15 @@ export class CodecBackendRouter {
 		return undefined;
 	}
 
-	getSelected(
-		operation: CodecBackendOperation,
-	): CodecBackendExtension | undefined {
-		const state = this.states[operation];
-		return state.selected ? this.backends.get(state.selected) : undefined;
+	getSelected(): CodecBackendExtension | undefined {
+		return this.state.selected
+			? this.backends.get(this.state.selected)
+			: undefined;
 	}
 
 	getSnapshot(): CodecRouterSnapshot {
 		return {
-			decode: this.states.decode,
-			encode: this.states.encode,
+			...this.state,
 			autoFallbackCount: 0,
 		};
 	}
@@ -528,82 +512,60 @@ export class CodecBackendRouter {
 	}
 
 	async initialize(): Promise<boolean> {
-		const decode = await this.select("decode", this.states.decode.configured);
-		const encode = await this.select("encode", this.states.encode.configured);
-		return decode && encode;
+		return this.select(this.state.configured);
 	}
 
-	selectDecode(preference: CodecBackendPreference): Promise<boolean> {
-		return this.select("decode", preference);
+	retry(): Promise<boolean> {
+		return this.select(this.state.configured);
 	}
 
-	selectEncode(preference: CodecBackendPreference): Promise<boolean> {
-		return this.select("encode", preference);
-	}
-
-	retry(operation: CodecBackendOperation): Promise<boolean> {
-		return this.select(operation, this.states[operation].configured);
-	}
-	async terminate(
-		operation: CodecBackendOperation,
-		error: CodecTerminalError,
-	): Promise<boolean> {
-		const state = this.states[operation];
-		const selected = state.selected;
+	async terminate(error: CodecTerminalError): Promise<boolean> {
+		const selected = this.state.selected;
 		if (!selected) return false;
 		const backend = this.backends.get(selected);
 		const epoch = ++this.epoch;
-		this.states = {
-			...this.states,
-			[operation]: {
-				...state,
-				selected: null,
-				epoch,
-				capabilities: null,
-				terminalError: error,
-			},
+		this.state = {
+			...this.state,
+			selected: null,
+			epoch,
+			capabilities: null,
+			terminalError: error,
 		};
 		this.notify();
 		try {
-			await backend?.deactivate?.({ operation, epoch });
+			await backend?.deactivate?.({ epoch });
 		} catch {
 			// Preserve the session failure that caused termination; teardown is best effort.
 		}
 		return true;
 	}
 
-	private async select(
-		operation: CodecBackendOperation,
-		preference: CodecBackendPreference,
-	): Promise<boolean> {
-		const current = this.states[operation];
-		if (current.selected === preference && current.terminalError === null) {
+	async select(preference: CodecBackendPreference): Promise<boolean> {
+		if (
+			this.state.selected === preference &&
+			this.state.terminalError === null
+		) {
 			return true;
 		}
 		const transitionEpoch = ++this.epoch;
-		const previousState = this.states[operation];
-		const previous = previousState.selected
-			? this.backends.get(previousState.selected)
+		const previous = this.state.selected
+			? this.backends.get(this.state.selected)
 			: undefined;
-		this.states = {
-			...this.states,
-			[operation]: {
-				configured: preference,
-				selected: null,
-				epoch: transitionEpoch,
-				terminalError: null,
-				capabilities: null,
-			},
+		this.state = {
+			configured: preference,
+			selected: null,
+			epoch: transitionEpoch,
+			terminalError: null,
+			capabilities: null,
 		};
 		this.notify();
 
 		if (previous) {
 			try {
-				await previous.deactivate?.({ operation, epoch: transitionEpoch });
+				await previous.deactivate?.({ epoch: transitionEpoch });
 			} catch (error) {
-				if (this.isCurrent(operation, transitionEpoch)) {
+				if (this.isCurrent(transitionEpoch)) {
 					this.fail(
-						operation,
 						transitionEpoch,
 						toTerminal(error, "runtime-initialization-failed"),
 					);
@@ -615,7 +577,6 @@ export class CodecBackendRouter {
 		const candidate = this.backends.get(preference);
 		if (!candidate) {
 			this.fail(
-				operation,
 				transitionEpoch,
 				terminal(
 					"plugin-not-loaded",
@@ -630,70 +591,54 @@ export class CodecBackendRouter {
 			if (!activated) return;
 			activated = false;
 			try {
-				await candidate.deactivate?.({ operation, epoch: transitionEpoch });
+				await candidate.deactivate?.({ epoch: transitionEpoch });
 			} catch {
 				// Retain the activation/probe failure that triggered this cleanup.
 			}
 		};
 		try {
 			const capabilities = await candidate.capabilities();
-			if (!this.isCurrent(operation, transitionEpoch)) return false;
-			const mayInitializeNativeEncode =
-				operation === "encode" &&
-				candidate.binding === "native" &&
-				capabilities.platform === "windows";
-			const requiresPostActivationCapabilityCheck =
-				!capabilities[operation].available && mayInitializeNativeEncode;
-			if (!capabilities[operation].available && !mayInitializeNativeEncode) {
+			if (!this.isCurrent(transitionEpoch)) return false;
+			if (!capabilities.decode.available) {
 				this.fail(
-					operation,
 					transitionEpoch,
 					terminal(
-						operation === "decode"
-							? "native-media-unavailable"
-							: "native-video-export-unavailable",
-						`${preference} ${operation} is unavailable`,
+						"native-media-unavailable",
+						`${preference} codec backend is unavailable`,
 					),
 				);
 				return false;
 			}
-			await candidate.activate?.({ operation, epoch: transitionEpoch });
+			await candidate.activate?.({ epoch: transitionEpoch });
 			activated = true;
-			const activatedCapabilities = requiresPostActivationCapabilityCheck
+			const activatedCapabilities = candidate.activate
 				? await candidate.capabilities()
 				: capabilities;
-			if (!this.isCurrent(operation, transitionEpoch)) {
+			if (!this.isCurrent(transitionEpoch)) {
 				await retireCandidate();
 				return false;
 			}
-			if (
-				requiresPostActivationCapabilityCheck &&
-				!activatedCapabilities[operation].available
-			) {
+			if (!activatedCapabilities.decode.available) {
 				throw new CodecBackendFailure(
 					terminal(
-						"native-video-export-unavailable",
-						`${preference} ${operation} is unavailable after activation`,
+						"native-media-unavailable",
+						`${preference} codec backend is unavailable after activation`,
 					),
 				);
 			}
-			this.states = {
-				...this.states,
-				[operation]: {
-					configured: preference,
-					selected: preference,
-					epoch: transitionEpoch,
-					terminalError: null,
-					capabilities: activatedCapabilities,
-				},
+			this.state = {
+				configured: preference,
+				selected: preference,
+				epoch: transitionEpoch,
+				terminalError: null,
+				capabilities: activatedCapabilities,
 			};
 			this.notify();
 			return true;
 		} catch (error) {
 			await retireCandidate();
-			if (this.isCurrent(operation, transitionEpoch)) {
+			if (this.isCurrent(transitionEpoch)) {
 				this.fail(
-					operation,
 					transitionEpoch,
 					toTerminal(error, "runtime-initialization-failed"),
 				);
@@ -703,23 +648,21 @@ export class CodecBackendRouter {
 	}
 
 	/** Read model update after the authoritative Session transaction commits. */
-	confirmDecodeSelection(
+	confirmSelection(
 		preference: CodecBackendPreference,
 		capabilities: CodecCapabilities,
 	): void {
-		this.states = {
-			...this.states,
-			decode: {
-				configured: preference,
-				selected: preference,
-				capabilities,
-				terminalError: null,
-				epoch: ++this.epoch,
-			},
+		this.state = {
+			configured: preference,
+			selected: preference,
+			capabilities,
+			terminalError: null,
+			epoch: ++this.epoch,
 		};
 		this.notify();
 	}
-	reportDecodeSelectionFailure(
+
+	reportSelectionFailure(
 		preference: CodecBackendPreference,
 		error: unknown,
 	): void {
@@ -731,36 +674,26 @@ export class CodecBackendRouter {
 			error.detail !== null &&
 			"committed" in error.detail &&
 			error.detail.committed === true;
-		this.states = {
-			...this.states,
-			decode: {
-				...this.states.decode,
-				configured: preference,
-				selected: committed ? preference : this.states.decode.selected,
-				terminalError: toTerminal(error, "runtime-initialization-failed"),
-			},
+		this.state = {
+			...this.state,
+			configured: preference,
+			selected: committed ? preference : this.state.selected,
+			terminalError: toTerminal(error, "runtime-initialization-failed"),
 		};
 		this.notify();
 	}
 
-	private isCurrent(operation: CodecBackendOperation, epoch: number): boolean {
-		return this.states[operation].epoch === epoch;
+	private isCurrent(epoch: number): boolean {
+		return this.state.epoch === epoch;
 	}
 
-	private fail(
-		operation: CodecBackendOperation,
-		epoch: number,
-		error: CodecTerminalError,
-	): void {
-		if (!this.isCurrent(operation, epoch)) return;
-		this.states = {
-			...this.states,
-			[operation]: {
-				...this.states[operation],
-				selected: null,
-				capabilities: null,
-				terminalError: error,
-			},
+	private fail(epoch: number, error: CodecTerminalError): void {
+		if (!this.isCurrent(epoch)) return;
+		this.state = {
+			...this.state,
+			selected: null,
+			capabilities: null,
+			terminalError: error,
 		};
 		this.notify();
 	}

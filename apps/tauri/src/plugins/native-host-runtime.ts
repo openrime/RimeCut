@@ -218,7 +218,6 @@ export function assertNativeOperationAvailable(
 	},
 	operation: "decode" | "encode",
 	requiredProtocolCapabilities: readonly string[] = [],
-	allowUnavailableForInitialization = false,
 ): void {
 	if (
 		!isCompatibleCodecProtocol(
@@ -241,8 +240,7 @@ export function assertNativeOperationAvailable(
 			platformDetail: detail,
 		});
 	}
-	if (capabilities[operation].available || allowUnavailableForInitialization)
-		return;
+	if (capabilities[operation].available) return;
 	throw new CodecBackendFailure({
 		code:
 			operation === "encode"
@@ -330,35 +328,24 @@ export function createNativeHostFeature({
 		binding: "native",
 		label: label ?? name,
 		apiVersion: CODEC_BACKEND_API_VERSION,
-		async activate(context) {
+		async activate() {
 			capabilities = await probeCapabilities();
-			if (context.operation === "decode") {
-				assertNativeOperationAvailable(
-					capabilities,
-					context.operation,
-					requiredProtocolCapabilities,
-				);
-				await nativeCompositor.resumePreviewSession(videoCache);
-				videoCache.resumeSessions?.();
-				await nativeCompositor.ensurePreviewTransport();
-				capabilities = await probeCapabilities(true);
-			} else {
-				assertNativeOperationAvailable(
-					capabilities,
-					context.operation,
-					requiredProtocolCapabilities,
-					capabilities.platform === "windows",
-				);
-				await nativeCompositor.ensureGpuReady();
-				capabilities = await probeCapabilities(true);
-				assertNativeOperationAvailable(
-					capabilities,
-					context.operation,
-					requiredProtocolCapabilities,
-				);
-			}
+			assertNativeOperationAvailable(
+				capabilities,
+				"decode",
+				requiredProtocolCapabilities,
+			);
+			await nativeCompositor.resumePreviewSession(videoCache);
+			videoCache.resumeSessions?.();
+			await nativeCompositor.ensurePreviewTransport();
+			capabilities = await probeCapabilities(true);
+			assertNativeOperationAvailable(
+				capabilities,
+				"decode",
+				requiredProtocolCapabilities,
+			);
 		},
-		async deactivate(context) {
+		async deactivate() {
 			if (nativeCompositor.isExportActive()) {
 				throw new CodecBackendFailure({
 					code: "runtime-initialization-failed",
@@ -367,7 +354,6 @@ export function createNativeHostFeature({
 						"cannot switch the native codec backend while an export owns the GPU session",
 				});
 			}
-			if (context.operation !== "decode") return;
 			await nativeCompositor.drainPreviewSession(videoCache);
 			nativeCompositor.bindPreviewVideoCache(null);
 			await nativeCompositor.releaseSessionResources();

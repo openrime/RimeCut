@@ -47,7 +47,12 @@
 			"hardware": "硬體編碼",
 			"unsupported": "硬體編碼不可用",
 			"probe_failed": "無法驗證目前編碼器的硬體支援。",
-			"current_config_unsupported": "目前 {encoder} 設定不支援硬體編碼，請降低解析度、影格率或畫質。"
+			"current_config_unsupported": "目前 {encoder} 設定不支援硬體編碼，請降低解析度、影格率或畫質。",
+			"web_fallback": "WebCodecs 備援",
+			"fallback_encoder_unavailable": "此裝置無可用原生硬體編碼器，本次匯出將使用 WebCodecs。",
+			"fallback_audio_mux_unsupported": "目前原生後端不支援音訊複用，本次匯出將使用 WebCodecs。",
+			"fallback_codec_unsupported": "目前原生後端不支援 {encoder} 編碼，本次匯出將使用 WebCodecs。",
+			"fallback_dimensions_exceeded": "目前原生後端不支援 {width}×{height} 的 {encoder} 編碼，本次匯出將使用 WebCodecs。"
 		},
 		"save_location": {
 			"default": "下載資料夾（瀏覽器預設）",

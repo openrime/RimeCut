@@ -210,7 +210,7 @@ test("reads WebCodecs video dimensions before deriving gyro metadata", async () 
 		featureRegistry,
 		"getCodecBackendRouter",
 	).mockReturnValue({
-		getSnapshot: () => ({ decode: { selected: "web" } }),
+		getSnapshot: () => ({ selected: "web" }),
 	} as ReturnType<typeof featureRegistry.getCodecBackendRouter>);
 	const statSpy = spyOn(
 		await import("@tauri-apps/plugin-fs"),
@@ -290,7 +290,7 @@ test("caps a web-first import to the duration of its native video pair", async (
 	const snapshot = router.getSnapshot();
 	const selection = spyOn(router, "getSnapshot").mockReturnValue({
 		...snapshot,
-		decode: { ...snapshot.decode, selected: "web" },
+		selected: "web",
 	});
 	const probe = spyOn(
 		await import("@/lib/media/mediabunny"),
@@ -703,7 +703,7 @@ test.each([
 	const snapshot = router.getSnapshot();
 	const selection = spyOn(router, "getSnapshot").mockReturnValue({
 		...snapshot,
-		decode: { ...snapshot.decode, selected: "native" },
+		selected: "native",
 	});
 	const pendingThumbnail = Promise.withResolvers<never>();
 	const commands: string[] = [];

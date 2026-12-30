@@ -47,7 +47,12 @@
 			"hardware": "Encodage matériel",
 			"unsupported": "Encodage matériel indisponible",
 			"probe_failed": "Impossible de vérifier la prise en charge de l’encodeur matériel.",
-			"current_config_unsupported": "La configuration {encoder} actuelle ne prend pas en charge l’encodage matériel. Réduisez la résolution, la fréquence d’images ou la qualité."
+			"current_config_unsupported": "La configuration {encoder} actuelle ne prend pas en charge l’encodage matériel. Réduisez la résolution, la fréquence d’images ou la qualité.",
+			"web_fallback": "Repli WebCodecs",
+			"fallback_encoder_unavailable": "L’encodage matériel natif est indisponible sur cet appareil. Cette exportation utilisera WebCodecs.",
+			"fallback_audio_mux_unsupported": "Le moteur natif actif ne prend pas en charge le multiplexage audio. Cette exportation utilisera WebCodecs.",
+			"fallback_codec_unsupported": "Le moteur natif actif ne prend pas en charge l’encodage {encoder}. Cette exportation utilisera WebCodecs.",
+			"fallback_dimensions_exceeded": "Le moteur natif actif ne prend pas en charge {encoder} en {width}×{height}. Cette exportation utilisera WebCodecs."
 		},
 		"save_location": {
 			"default": "Dossier de téléchargement (par défaut du navigateur)",

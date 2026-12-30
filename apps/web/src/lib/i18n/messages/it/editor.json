@@ -47,7 +47,12 @@
 			"hardware": "Codifica hardware",
 			"unsupported": "Codifica hardware non disponibile",
 			"probe_failed": "Impossibile verificare il supporto del codificatore hardware.",
-			"current_config_unsupported": "La configurazione {encoder} corrente non supporta la codifica hardware. Riduci risoluzione, frequenza fotogrammi o qualità."
+			"current_config_unsupported": "La configurazione {encoder} corrente non supporta la codifica hardware. Riduci risoluzione, frequenza fotogrammi o qualità.",
+			"web_fallback": "Fallback WebCodecs",
+			"fallback_encoder_unavailable": "La codifica hardware nativa non è disponibile su questo dispositivo. Questa esportazione userà WebCodecs.",
+			"fallback_audio_mux_unsupported": "Il backend nativo attivo non supporta il muxing audio. Questa esportazione userà WebCodecs.",
+			"fallback_codec_unsupported": "Il backend nativo attivo non supporta la codifica {encoder}. Questa esportazione userà WebCodecs.",
+			"fallback_dimensions_exceeded": "Il backend nativo attivo non supporta {encoder} a {width}×{height}. Questa esportazione userà WebCodecs."
 		},
 		"save_location": {
 			"default": "Cartella download (predefinita del browser)",

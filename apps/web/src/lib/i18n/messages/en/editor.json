@@ -47,7 +47,12 @@
 			"hardware": "Hardware encoding",
 			"unsupported": "Hardware encoding unavailable",
 			"probe_failed": "Unable to verify hardware encoder support.",
-			"current_config_unsupported": "The current {encoder} configuration does not support hardware encoding. Lower the resolution, frame rate, or quality."
+			"current_config_unsupported": "The current {encoder} configuration does not support hardware encoding. Lower the resolution, frame rate, or quality.",
+			"web_fallback": "WebCodecs fallback",
+			"fallback_encoder_unavailable": "Native hardware encoding is unavailable on this device. This export will use WebCodecs.",
+			"fallback_audio_mux_unsupported": "The active native backend does not support audio muxing. This export will use WebCodecs.",
+			"fallback_codec_unsupported": "The active native backend does not support {encoder} encoding. This export will use WebCodecs.",
+			"fallback_dimensions_exceeded": "The active native backend does not support {encoder} at {width}×{height}. This export will use WebCodecs."
 		},
 		"save_location": {
 			"default": "Download folder (browser default)",

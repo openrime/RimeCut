@@ -75,14 +75,11 @@
 		"description": "檢視瀏覽器、GPU、編解碼器與外掛支援狀況。",
 		"close": "關閉",
 		"no_plugins": "尚未載入任何外掛。",
-		"decode": "解碼",
-		"encode": "編碼",
 		"codec_mode": {
 			"web": "Web 編解碼器",
 			"native": "原生編解碼器",
 			"auto": "自動"
 		},
-		"codec_mode_split": "{decodeLabel}：{decode} · {encodeLabel}：{encode}",
 		"sections": {
 			"webgpu": "WebGPU",
 			"wasm": "WebAssembly",

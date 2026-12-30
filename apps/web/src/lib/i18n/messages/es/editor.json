@@ -47,7 +47,12 @@
 			"hardware": "Codificación por hardware",
 			"unsupported": "Codificación por hardware no disponible",
 			"probe_failed": "No se pudo verificar la compatibilidad del codificador por hardware.",
-			"current_config_unsupported": "La configuración actual de {encoder} no admite codificación por hardware. Reduce la resolución, la velocidad de fotogramas o la calidad."
+			"current_config_unsupported": "La configuración actual de {encoder} no admite codificación por hardware. Reduce la resolución, la velocidad de fotogramas o la calidad.",
+			"web_fallback": "Respaldo de WebCodecs",
+			"fallback_encoder_unavailable": "La codificación nativa por hardware no está disponible en este dispositivo. Esta exportación usará WebCodecs.",
+			"fallback_audio_mux_unsupported": "El motor nativo activo no admite la multiplexación de audio. Esta exportación usará WebCodecs.",
+			"fallback_codec_unsupported": "El motor nativo activo no admite la codificación {encoder}. Esta exportación usará WebCodecs.",
+			"fallback_dimensions_exceeded": "El motor nativo activo no admite {encoder} a {width}×{height}. Esta exportación usará WebCodecs."
 		},
 		"save_location": {
 			"default": "Carpeta de descargas (predeterminada del navegador)",

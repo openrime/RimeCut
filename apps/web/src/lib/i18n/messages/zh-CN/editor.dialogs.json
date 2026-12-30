@@ -75,14 +75,11 @@
 		"description": "查看浏览器、GPU、编解码器与插件支持情况。",
 		"close": "关闭",
 		"no_plugins": "未加载任何插件。",
-		"decode": "解码",
-		"encode": "编码",
 		"codec_mode": {
 			"web": "Web 编解码器",
 			"native": "原生编解码器",
 			"auto": "自动"
 		},
-		"codec_mode_split": "{decodeLabel}：{decode} · {encodeLabel}：{encode}",
 		"sections": {
 			"webgpu": "WebGPU",
 			"wasm": "WebAssembly",

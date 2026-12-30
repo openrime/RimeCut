@@ -1,35 +1,31 @@
 import { describe, expect, test } from "bun:test";
 import {
 	formatCodecMode,
-	getDefaultCodecPreferences,
-	getInitialCodecPreferences,
+	getDefaultCodecPreference,
+	getInitialCodecPreference,
 } from "../preferences";
 
 describe("default codec policy", () => {
 	test.each([
-		["web", { decode: "web", encode: "web" }],
-		["linux", { decode: "web", encode: "web" }],
-		["windows", { decode: "web", encode: "web" }],
-		["macos", { decode: "web", encode: "web" }],
-		["ios", { decode: "web", encode: "web" }],
-		["android", { decode: "web", encode: "web" }],
-	] as const)("uses an explicit candidate on %s", (platform, expected) => {
-		expect(getDefaultCodecPreferences(platform)).toEqual(expected);
+		["web", "web"],
+		["linux", "web"],
+		["windows", "web"],
+		["macos", "web"],
+		["ios", "web"],
+		["android", "web"],
+	] as const)("uses an explicit unified candidate on %s", (platform, expected) => {
+		expect(getDefaultCodecPreference(platform)).toBe(expected);
 	});
 
-	test("uses one first-run override for both operations", () => {
+	test("honors a single first-run backend override and ignores split or invalid values", () => {
 		const previous = process.env.NEXT_PUBLIC_RIMECUT_CODEC;
 		try {
 			process.env.NEXT_PUBLIC_RIMECUT_CODEC = "native";
-			expect(getInitialCodecPreferences("web")).toEqual({
-				decode: "native",
-				encode: "native",
-			});
+			expect(getInitialCodecPreference("web")).toBe("native");
+			process.env.NEXT_PUBLIC_RIMECUT_CODEC = "com.acme.vaapi-codec";
+			expect(getInitialCodecPreference("linux")).toBe("com.acme.vaapi-codec");
 			process.env.NEXT_PUBLIC_RIMECUT_CODEC = "native/web";
-			expect(getInitialCodecPreferences("windows")).toEqual({
-				decode: "native",
-				encode: "web",
-			});
+			expect(getInitialCodecPreference("windows")).toBe("web");
 		} finally {
 			if (previous === undefined) delete process.env.NEXT_PUBLIC_RIMECUT_CODEC;
 			else process.env.NEXT_PUBLIC_RIMECUT_CODEC = previous;

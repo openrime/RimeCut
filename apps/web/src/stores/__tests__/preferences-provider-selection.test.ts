@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { DEFAULT_PUBLIC_PROVIDER_SELECTIONS } from "@rimecut/api";
 import {
+	migratePersistedCodecPreference,
 	sanitizeProviderSelections,
 	stripStalePublicDefaultPins,
 	usePreferencesStore,
@@ -169,7 +170,7 @@ describe("provider selection preferences", () => {
 		};
 		expect(result.first).toEqual(expected);
 		expect(JSON.parse(result.persisted)).toMatchObject({
-			version: 1,
+			version: 2,
 			state: { providerSelections: expected },
 		});
 		expect(result.persisted).not.toContain("com.rimecut.rimeflow-gyro");
@@ -285,6 +286,75 @@ describe("provider selection preferences", () => {
 			pinned: "zh-CN",
 			afterSystemRehydrate: "system",
 			afterInvalidRehydrate: "system",
+		});
+	});
+
+	test("migrates v1 split { decode, encode } codec preferences onto unified v2 codec preference", async () => {
+		expect(
+			migratePersistedCodecPreference(
+				{ decode: "native", encode: "web" },
+				"web",
+			),
+		).toBe("native");
+		expect(
+			migratePersistedCodecPreference(
+				{ decode: "web", encode: "native" },
+				"web",
+			),
+		).toBe("web");
+		expect(migratePersistedCodecPreference({ encode: "native" }, "web")).toBe(
+			"native",
+		);
+		expect(migratePersistedCodecPreference("com.acme.vaapi-codec", "web")).toBe(
+			"com.acme.vaapi-codec",
+		);
+		expect(
+			migratePersistedCodecPreference({ decode: "", encode: "" }, "web"),
+		).toBe("web");
+
+		const source = `
+			const memory = new Map();
+			Object.defineProperty(globalThis, "localStorage", {
+				value: {
+					getItem: (key) => memory.get(key) ?? null,
+					setItem: (key, value) => memory.set(key, value),
+					removeItem: (key) => memory.delete(key),
+				},
+				configurable: true,
+			});
+			const { usePreferencesStore: store } = await import(${JSON.stringify(new URL("../preferences-store.ts", import.meta.url).href)});
+			const name = store.persist.getOptions().name;
+			memory.set(name, JSON.stringify({
+				state: {
+					locale: "en",
+					codec: { decode: "native", encode: "web" },
+				},
+				version: 1,
+			}));
+			await store.persist.rehydrate();
+			const migrated = store.getState().codec;
+			const persisted = JSON.parse(memory.get(name));
+			store.getState().setCodecBackend("com.acme.vaapi-codec");
+			await store.persist.rehydrate();
+			const thirdParty = store.getState().codec;
+			console.log(JSON.stringify({ migrated, version: persisted.version, persistedCodec: persisted.state.codec, thirdParty }));
+		`;
+		const child = Bun.spawn([process.execPath, "--eval", source], {
+			cwd: import.meta.dir,
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		const [exit, stdout, stderr] = await Promise.all([
+			child.exited,
+			new Response(child.stdout).text(),
+			new Response(child.stderr).text(),
+		]);
+		expect(exit, stderr).toBe(0);
+		expect(JSON.parse(stdout)).toEqual({
+			migrated: "native",
+			version: 2,
+			persistedCodec: "native",
+			thirdParty: "com.acme.vaapi-codec",
 		});
 	});
 });

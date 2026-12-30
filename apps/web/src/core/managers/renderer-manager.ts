@@ -4,6 +4,8 @@ import type { RootNode } from "@/services/renderer/nodes/root-node";
 import { buildScene } from "@/services/renderer/scene-builder";
 import { WorkerPreviewSurfaceController } from "@/services/renderer/preview-surface-lifecycle";
 import type { ExportOptions, ExportResult } from "@/lib/export";
+import { resolveExportJobBackend } from "@/lib/export/availability";
+import { calculateExportDimensions } from "@/lib/export/dimensions";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
 import { formatTimecode } from "rimecut-wasm";
 import { writeExportBlob } from "@/lib/export/save-target";
@@ -419,16 +421,25 @@ export class RendererManager {
 		const extension = options.format === "mp4-hevc" ? "mp4" : options.format;
 		const outputKey = `${jobId}.${extension}`;
 		const locator = `${document.projectId}/${outputKey}`;
-		const encodeState = featureRegistry
-			.getCodecBackendRouter()
-			.getSnapshot().encode;
-		const encodeBackend =
-			encodeState.selected !== null &&
-			encodeState.selected !== "web" &&
-			options.includeAudio === true &&
-			encodeState.capabilities?.encode.audioMux === false
-				? "web"
-				: (encodeState.selected ?? undefined);
+		const router = featureRegistry.getCodecBackendRouter();
+		const codecSnapshot = router.getSnapshot();
+		const activeBackend = codecSnapshot.selected
+			? router.get(codecSnapshot.selected)
+			: undefined;
+		const exportDimensions = calculateExportDimensions({
+			resolutionHeight: height,
+			renderWidth: settings.width,
+			renderHeight: settings.height,
+		});
+		const { backend: encodeBackend } = resolveExportJobBackend({
+			snapshot: codecSnapshot,
+			backendBinding: activeBackend?.binding,
+			format: options.format,
+			width: exportDimensions.width,
+			height: exportDimensions.height,
+			includeAudio: options.includeAudio === true,
+			explicitBackend: options.backend,
+		});
 		const request = {
 			sessionId: session.describe().sessionId,
 			jobId,

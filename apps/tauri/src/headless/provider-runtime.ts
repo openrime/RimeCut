@@ -10,7 +10,7 @@ import {
 	normalizeProviderSelections,
 } from "@rimecut/api/headless";
 import { resolveTrackingProviderId } from "../../../web/src/lib/headless/tracking-provider-index";
-import { projectDecodePreference } from "../../../web/src/lib/codecs/project-codec-policy";
+import { projectCodecPreference } from "../../../web/src/lib/codecs/project-codec-policy";
 
 export interface ProviderRuntimeLease {
 	readonly engine: HeadlessEngine;
@@ -122,7 +122,7 @@ export function enforceRuntimeCodecPair(
 	];
 	const platform: RimeCutPlatform =
 		platforms.find((value) => value === platformName) ?? "web";
-	const preference = projectDecodePreference({
+	const preference = projectCodecPreference({
 		platform,
 		media: document.media ?? [],
 		configured,

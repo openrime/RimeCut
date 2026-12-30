@@ -300,8 +300,8 @@ function PreviewCanvas({
 	const { overlays } = usePreviewStore();
 	const scopePanelVisible = usePreviewStore((s) => s.scopePanelVisible);
 	const codecRouter = featureRegistry.getCodecBackendRouter();
-	const [decodeState, setDecodeState] = useState(
-		() => codecRouter.getSnapshot().decode,
+	const [decodeState, setDecodeState] = useState(() =>
+		codecRouter.getSnapshot(),
 	);
 	const previewSessionIdRef = useRef<string | undefined>(undefined);
 	const [previewSessionId, setPreviewSessionId] = useState<string>();
@@ -309,9 +309,9 @@ function PreviewCanvas({
 		usePresentedSourceFrames(overlays.temporalEmaTelemetry);
 	useEffect(() => {
 		const unsubscribe = codecRouter.subscribe(() =>
-			setDecodeState(codecRouter.getSnapshot().decode),
+			setDecodeState(codecRouter.getSnapshot()),
 		);
-		setDecodeState(codecRouter.getSnapshot().decode);
+		setDecodeState(codecRouter.getSnapshot());
 		return unsubscribe;
 	}, [codecRouter]);
 	// Tracking runs worker-locally since the tracking cutover: no main-thread

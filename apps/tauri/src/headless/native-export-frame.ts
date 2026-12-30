@@ -169,13 +169,9 @@ function resolveExportCodecBackend(
 				return fromDoc;
 			}
 		}
-		const selectedEncode = router.getSelected("encode");
-		if (selectedEncode && selectedEncode.binding === "native") {
-			return selectedEncode;
-		}
-		const selectedDecode = router.getSelected("decode");
-		if (selectedDecode && selectedDecode.binding === "native") {
-			return selectedDecode;
+		const selected = router.getSelected();
+		if (selected && selected.binding === "native") {
+			return selected;
 		}
 		const defaultNative = router.get("native");
 		if (defaultNative && defaultNative.binding === "native") {
@@ -199,9 +195,9 @@ function resolveExportCodecBackend(
 				return fromDoc;
 			}
 		}
-		const selectedEncode = router.getSelected("encode");
-		if (selectedEncode && selectedEncode.binding === "native") {
-			return selectedEncode;
+		const selected = router.getSelected();
+		if (selected && selected.binding === "native") {
+			return selected;
 		}
 	}
 
@@ -251,17 +247,17 @@ export function createTauriExportFrameBridge({
 					router.findByProviderId(explicit) ?? router.get(explicit);
 				return target ? target.binding === "native" : true;
 			}
-			const encodeState = router.getSnapshot().encode;
+			const state = router.getSnapshot();
 			if (explicit === "native") {
-				if (encodeState.selected && encodeState.selected !== "web") {
-					return encodeState.capabilities?.encode.available !== false;
+				if (state.selected && state.selected !== "web") {
+					return state.capabilities?.encode.available !== false;
 				}
 				return router.list().some((entry) => entry.binding === "native");
 			}
 			return (
-				encodeState.selected !== null &&
-				encodeState.selected !== "web" &&
-				encodeState.capabilities?.encode.available === true
+				state.selected !== null &&
+				state.selected !== "web" &&
+				state.capabilities?.encode.available === true
 			);
 		},
 		resolveBackend(input) {

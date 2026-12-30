@@ -1,39 +1,32 @@
 import type { CodecBackendPreference, RimeCutPlatform } from "@rimecut/api";
 
-export interface CodecPreferences {
-	readonly decode: CodecBackendPreference;
-	readonly encode: CodecBackendPreference;
-}
-
-export function getDefaultCodecPreferences(
+export function getDefaultCodecPreference(
 	platform: RimeCutPlatform,
-): CodecPreferences {
+): CodecBackendPreference {
 	switch (platform) {
 		case "windows":
 			// Windows native decode remains opt-in until the broader device matrix
 			// is certified. Loading the plugin must not activate it by default.
-			return { decode: "web", encode: "web" };
+			return "web";
 		case "web":
 		case "macos":
 		case "linux":
 		case "ios":
 		case "android":
-			return { decode: "web", encode: "web" };
+			return "web";
 		default:
 			return assertNever(platform);
 	}
 }
 
-export function getInitialCodecPreferences(
+export function getInitialCodecPreference(
 	platform: RimeCutPlatform,
-): CodecPreferences {
-	const override = process.env.NEXT_PUBLIC_RIMECUT_CODEC;
-	const [decode, encode, extra] = override?.split("/") ?? [];
-	if (extra === undefined && isCodecBackendPreference(decode)) {
-		if (encode === undefined) return { decode, encode: decode };
-		if (isCodecBackendPreference(encode)) return { decode, encode };
+): CodecBackendPreference {
+	const override = process.env.NEXT_PUBLIC_RIMECUT_CODEC?.trim();
+	if (isCodecBackendPreference(override)) {
+		return override;
 	}
-	return getDefaultCodecPreferences(platform);
+	return getDefaultCodecPreference(platform);
 }
 
 export function isCodecBackendPreference(

@@ -19,7 +19,7 @@ import { mediaFormatRegistry } from "@/lib/plugins/format-registry";
 import { ensureAllPlugins } from "@/lib/plugins/loader";
 import { generateUUID } from "@/utils/id";
 import { featureRegistry } from "@/lib/plugins/registry";
-import { projectDecodePreferenceForMedia } from "@/lib/codecs/project-codec-policy";
+import { projectCodecPreferenceForMedia } from "@/lib/codecs/project-codec-policy";
 import { getCurrentPlatform } from "@/lib/plugins/platform";
 import { checkMediaAdmission } from "./media-admission";
 import {
@@ -172,17 +172,15 @@ export async function processMediaAssets({
 					hasAudio = videoData.hasAudio;
 					videoCodec = videoData.codec ?? undefined;
 					if (videoCodec === "prores") {
-						const decode = featureRegistry
-							.getCodecBackendRouter()
-							.getSnapshot().decode;
-						const preference = projectDecodePreferenceForMedia({
+						const state = featureRegistry.getCodecBackendRouter().getSnapshot();
+						const preference = projectCodecPreferenceForMedia({
 							platform: getCurrentPlatform(),
 							media: [{ videoCodec }],
-							configured: decode.configured,
+							configured: state.configured,
 						});
 						if (
-							decode.selected !== preference &&
-							!(await featureRegistry.selectCodecBackend("decode", preference))
+							state.selected !== preference &&
+							!(await featureRegistry.selectCodecBackend(preference))
 						) {
 							throw new Error(
 								"Unable to activate the " +

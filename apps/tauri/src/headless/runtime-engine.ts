@@ -34,7 +34,7 @@ export interface RuntimeEngineLease {
 const sharedLeaseController = createHostRuntimeLeaseController({
 	isExportActive: () => nativeCompositor.isExportActive(),
 	getDecodeEpoch: () =>
-		featureRegistry.getCodecBackendRouter().getSnapshot().decode.epoch,
+		featureRegistry.getCodecBackendRouter().getSnapshot().epoch,
 	resolveBackend: (request) => {
 		const router = featureRegistry.getCodecBackendRouter();
 		return (
@@ -128,8 +128,7 @@ export async function createRuntimeEngine(): Promise<RuntimeEngineLease> {
 						),
 		});
 	const useWebCodecRuntime =
-		featureRegistry.getCodecBackendRouter().getSnapshot().decode.selected ===
-		"web";
+		featureRegistry.getCodecBackendRouter().getSnapshot().selected === "web";
 	const worker = new Worker(
 		new URL("./tauri-headless.worker.ts", import.meta.url),
 		{

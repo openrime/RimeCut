@@ -417,7 +417,7 @@
 				"blur_heavy": "強"
 			},
 			"codecs": {
-				"description": "バックエンドは明示的に選択されます。指定したバックエンドが利用できない場合、処理は停止して下にエラーを表示し、別のバックエンドへ自動的に切り替えることはありません。",
+				"description": "コーデックバックエンドの選択はプレビューと書き出しの両方に適用されます。選択中のネイティブバックエンドで特定の書き出しをエンコードできない場合は、書き出しダイアログに明示的に通知したうえでその書き出しのみ WebCodecs を使用します。",
 				"saved": "{path} に保存しました",
 				"active": "有効：{value}",
 				"native": "ネイティブ",
@@ -439,10 +439,12 @@
 				"operation_decode": "デコード",
 				"operation_encode": "エンコード",
 				"selected_none": "なし",
-				"prores_web_locked_title": "ネイティブデコードに切り替えられません",
-				"prores_web_locked_description": "プロジェクト素材に ProRes 動画が含まれており、このプラットフォームのネイティブデコードは ProRes に対応していないため、WebCodecs を維持します。",
-				"prores_native_locked_title": "WebCodecs デコードに切り替えられません",
-				"prores_native_locked_description": "プロジェクト素材に ProRes 動画が含まれているため、Apple プラットフォームではネイティブデコードパイプラインを維持します。"
+				"prores_web_locked_title": "ネイティブバックエンドに切り替えられません",
+				"prores_web_locked_description": "プロジェクト素材に ProRes 動画が含まれており、このプラットフォームのネイティブバックエンドは ProRes に対応していないため、プレビューと書き出しの両方で WebCodecs を維持します。",
+				"prores_native_locked_title": "WebCodecs バックエンドに切り替えられません",
+				"prores_native_locked_description": "プロジェクト素材に ProRes 動画が含まれているため、Apple プラットフォームではプレビューと書き出しの両方でネイティブコーデックパイプラインを維持します。",
+				"backend": "コーデックバックエンド",
+				"encode_unavailable_web_fallback": "このデバイスでは利用できません — 書き出しは WebCodecs を使用します"
 			},
 			"providers": {
 				"none": "機能プロバイダーが登録されていません。",

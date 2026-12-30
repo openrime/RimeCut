@@ -417,7 +417,7 @@
 				"blur_heavy": "Fort"
 			},
 			"codecs": {
-				"description": "La sélection du moteur est explicite. Si le moteur demandé est indisponible, l’opération s’arrête et signale l’erreur finale ci-dessous ; l’autre moteur n’est jamais démarré automatiquement.",
+				"description": "La sélection du moteur de codecs s’applique à l’aperçu et à l’exportation. Si le moteur natif actif ne peut pas encoder une exportation donnée, celle-ci bascule vers WebCodecs avec un avertissement explicite dans la fenêtre d’exportation.",
 				"saved": "Enregistré dans {path}",
 				"active": "Actif : {value}",
 				"native": "Natif",
@@ -439,10 +439,12 @@
 				"operation_decode": "Décodage",
 				"operation_encode": "Encodage",
 				"selected_none": "aucun",
-				"prores_web_locked_title": "Impossible de basculer le décodage sur Natif",
-				"prores_web_locked_description": "Les médias du projet contiennent une vidéo ProRes non prise en charge par le décodage natif sur cette plateforme. WebCodecs reste actif.",
-				"prores_native_locked_title": "Impossible de basculer le décodage sur WebCodecs",
-				"prores_native_locked_description": "Les médias du projet contiennent une vidéo ProRes, qui utilise le pipeline de décodage natif unifié sur les plateformes Apple."
+				"prores_web_locked_title": "Impossible de basculer le moteur de codecs sur Natif",
+				"prores_web_locked_description": "Les médias du projet contiennent une vidéo ProRes non prise en charge par le moteur natif sur cette plateforme. WebCodecs reste actif pour l’aperçu et l’exportation.",
+				"prores_native_locked_title": "Impossible de basculer le moteur de codecs sur WebCodecs",
+				"prores_native_locked_description": "Les médias du projet contiennent une vidéo ProRes, qui utilise le pipeline de codecs natif unifié sur les plateformes Apple.",
+				"backend": "Moteur de codecs",
+				"encode_unavailable_web_fallback": "Indisponible sur cet appareil — les exportations utiliseront WebCodecs"
 			},
 			"providers": {
 				"none": "Aucun fournisseur de capacités n’est enregistré.",

@@ -159,20 +159,17 @@ test("startup drains a native preview activation failure before restoring Web se
 	featureRegistry.setProviderLockSink(({ preference }) => {
 		events.push(`locks:${preference}`);
 	});
-	const startup = featureRegistry.initializeCodecBackends({
-		decode: "native",
-		encode: "web",
-	});
+	const startup = featureRegistry.initializeCodecBackend("native");
 	try {
 		await Promise.race([startup, draining.promise]);
 		expect(events).toEqual(["activate-native", "drain-native"]);
-		expect(router.getSnapshot().decode.selected).toBeNull();
+		expect(router.getSnapshot().selected).toBeNull();
 	} finally {
 		gate.resolve();
 		await startup;
 	}
 	expect(await startup).toBe(true);
-	expect(router.getSnapshot().decode).toMatchObject({
+	expect(router.getSnapshot()).toMatchObject({
 		selected: "web",
 		terminalError: null,
 	});
@@ -183,15 +180,13 @@ test("startup drains a native preview activation failure before restoring Web se
 	expect(native.invalidations()).toBe(0);
 	expect(plugin.invalidations()).toBe(1);
 	featureRegistry.setProviderLockSink(null);
-	expect(await featureRegistry.selectCodecBackend("decode", "native")).toBe(
-		false,
-	);
-	expect(router.getSnapshot().decode.terminalError?.code).toBe(
+	expect(await featureRegistry.selectCodecBackend("native")).toBe(false);
+	expect(router.getSnapshot().terminalError?.code).toBe(
 		"gpu-interop-unavailable",
 	);
 });
 
-test("startup restores Web encode after native capability probing fails", async () => {
+test("startup restores Web after native capability probing fails", async () => {
 	const router = featureRegistry.getCodecBackendRouter();
 	router.register(buildWebCodecBackend("windows"));
 	router.register({
@@ -201,20 +196,13 @@ test("startup restores Web encode after native capability probing fails", async 
 			throw new Error("native codec plugin is not loaded");
 		},
 	});
-	expect(
-		await featureRegistry.initializeCodecBackends({
-			decode: "web",
-			encode: "native",
-		}),
-	).toBe(true);
-	expect(router.getSnapshot().encode).toMatchObject({
+	expect(await featureRegistry.initializeCodecBackend("native")).toBe(true);
+	expect(router.getSnapshot()).toMatchObject({
 		selected: "web",
 		terminalError: null,
 	});
-	expect(await featureRegistry.selectCodecBackend("encode", "native")).toBe(
-		false,
-	);
-	expect(router.getSnapshot().encode.terminalError?.platformDetail).toBe(
+	expect(await featureRegistry.selectCodecBackend("native")).toBe(false);
+	expect(router.getSnapshot().terminalError?.platformDetail).toBe(
 		"native codec plugin is not loaded",
 	);
 });
@@ -224,8 +212,8 @@ test("startup refuses Web fallback when native teardown fails", async () => {
 	let webActivations = 0;
 	router.register({
 		...buildWebCodecBackend("windows"),
-		activate({ operation }) {
-			if (operation === "decode") webActivations++;
+		activate() {
+			webActivations++;
 		},
 	});
 	router.register({
@@ -238,14 +226,9 @@ test("startup refuses Web fallback when native teardown fails", async () => {
 			throw new Error("GPU resources still owned");
 		},
 	});
-	expect(
-		await featureRegistry.initializeCodecBackends({
-			decode: "native",
-			encode: "web",
-		}),
-	).toBe(false);
-	expect(router.getSnapshot().decode.selected).toBeNull();
-	expect(router.getSnapshot().decode.terminalError?.platformDetail).toBe(
+	expect(await featureRegistry.initializeCodecBackend("native")).toBe(false);
+	expect(router.getSnapshot().selected).toBeNull();
+	expect(router.getSnapshot().terminalError?.platformDetail).toBe(
 		"preview unavailable",
 	);
 	expect(webActivations).toBe(0);
@@ -257,19 +240,13 @@ test("startup reports the Web fallback failure when neither backend can activate
 		router.register({
 			...buildWebCodecBackend("windows"),
 			id,
-			activate({ operation }) {
-				if (operation === "decode")
-					throw new Error(`${id} preview unavailable`);
+			activate() {
+				throw new Error(`${id} preview unavailable`);
 			},
 		});
 	}
-	expect(
-		await featureRegistry.initializeCodecBackends({
-			decode: "native",
-			encode: "web",
-		}),
-	).toBe(false);
-	expect(router.getSnapshot().decode).toMatchObject({
+	expect(await featureRegistry.initializeCodecBackend("native")).toBe(false);
+	expect(router.getSnapshot()).toMatchObject({
 		selected: null,
 		configured: "web",
 		terminalError: { platformDetail: "web preview unavailable" },
@@ -279,46 +256,26 @@ test("startup reports the Web fallback failure when neither backend can activate
 test("startup restores Web when a saved codec backend is absent", async () => {
 	const router = featureRegistry.getCodecBackendRouter();
 	router.register(buildWebCodecBackend("windows"));
-	expect(
-		await featureRegistry.initializeCodecBackends({
-			decode: "native",
-			encode: "native",
-		}),
-	).toBe(true);
-	expect(router.getSnapshot().decode).toMatchObject({
-		configured: "web",
-		selected: "web",
-		terminalError: null,
-	});
-	expect(router.getSnapshot().encode).toMatchObject({
+	expect(await featureRegistry.initializeCodecBackend("native")).toBe(true);
+	expect(router.getSnapshot()).toMatchObject({
 		configured: "web",
 		selected: "web",
 		terminalError: null,
 	});
 
-	expect(await featureRegistry.selectCodecBackend("decode", "native")).toBe(
-		false,
-	);
-	expect(router.getSnapshot().decode.terminalError?.code).toBe(
-		"plugin-not-loaded",
-	);
+	expect(await featureRegistry.selectCodecBackend("native")).toBe(false);
+	expect(router.getSnapshot().terminalError?.code).toBe("plugin-not-loaded");
 });
 
 test("startup honors a saved native codec when its backend is registered", async () => {
 	const router = featureRegistry.getCodecBackendRouter();
 	router.register(buildWebCodecBackend("windows"));
 	await registerNative(createServices().services);
-	expect(
-		await featureRegistry.initializeCodecBackends({
-			decode: "native",
-			encode: "web",
-		}),
-	).toBe(true);
-	expect(router.getSnapshot().decode.selected).toBe("native");
-	expect(router.getSnapshot().encode.selected).toBe("web");
+	expect(await featureRegistry.initializeCodecBackend("native")).toBe(true);
+	expect(router.getSnapshot().selected).toBe("native");
 });
 
-test("native decode keeps its complete service bundle and Web restores plugin services", async () => {
+test("native backend keeps its complete service bundle and Web restores plugin services", async () => {
 	const native = createServices();
 	const plugin = createServices();
 	const host = await registerNative(native.services);
@@ -327,16 +284,14 @@ test("native decode keeps its complete service bundle and Web restores plugin se
 		.getCodecBackendRouter()
 		.register(buildWebCodecBackend("windows"));
 
-	expect(await featureRegistry.selectCodecBackend("decode", "native")).toBe(
-		true,
-	);
+	expect(await featureRegistry.selectCodecBackend("native")).toBe(true);
 	expect(host.texture).toBe(native.services.texture);
 	expect(host.media).toBe(native.services.media);
 	compositorHost.invalidateFrameCache();
 	expect(native.invalidations()).toBe(1);
 	expect(plugin.invalidations()).toBe(0);
 
-	expect(await featureRegistry.selectCodecBackend("decode", "web")).toBe(true);
+	expect(await featureRegistry.selectCodecBackend("web")).toBe(true);
 	expect(host.texture).toBe(plugin.services.texture);
 	expect(host.media).toBe(plugin.services.media);
 	compositorHost.invalidateFrameCache();
@@ -347,9 +302,7 @@ test("late plugin registration and removal cannot split the selected native serv
 	const native = createServices();
 	const plugin = createServices();
 	const host = await registerNative(native.services);
-	expect(await featureRegistry.selectCodecBackend("decode", "native")).toBe(
-		true,
-	);
+	expect(await featureRegistry.selectCodecBackend("native")).toBe(true);
 
 	await registerPluginServices(plugin.services);
 	expect(host.texture).toBe(native.services.texture);
@@ -365,7 +318,7 @@ test("late plugin registration and removal cannot split the selected native serv
 	expect(native.invalidations()).toBe(2);
 });
 
-test("decode switching drains the old compositor before publishing Web services", async () => {
+test("backend switching drains the old compositor before publishing Web services", async () => {
 	const native = createServices();
 	const gate = Promise.withResolvers<void>();
 	let released = false;
@@ -377,28 +330,24 @@ test("decode switching drains the old compositor before publishing Web services"
 	featureRegistry
 		.getCodecBackendRouter()
 		.register(buildWebCodecBackend("windows"));
-	expect(await featureRegistry.selectCodecBackend("decode", "native")).toBe(
-		true,
-	);
+	expect(await featureRegistry.selectCodecBackend("native")).toBe(true);
 	let switched = false;
-	const switching = featureRegistry
-		.selectCodecBackend("decode", "web")
-		.then((result) => {
-			switched = true;
-			return result;
-		});
+	const switching = featureRegistry.selectCodecBackend("web").then((result) => {
+		switched = true;
+		return result;
+	});
 	try {
 		for (let tick = 0; tick < 8; tick += 1) await Promise.resolve();
 		expect(switched).toBe(false);
 		expect(
-			featureRegistry.getCodecBackendRouter().getSnapshot().decode.selected,
+			featureRegistry.getCodecBackendRouter().getSnapshot().selected,
 		).toBeNull();
 	} finally {
 		gate.resolve();
 		await switching;
 	}
 	expect(released).toBe(true);
-	expect(
-		featureRegistry.getCodecBackendRouter().getSnapshot().decode.selected,
-	).toBe("web");
+	expect(featureRegistry.getCodecBackendRouter().getSnapshot().selected).toBe(
+		"web",
+	);
 });

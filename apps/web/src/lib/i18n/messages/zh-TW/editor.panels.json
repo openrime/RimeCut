@@ -417,7 +417,7 @@
 				"blur_heavy": "重度"
 			},
 			"codecs": {
-				"description": "後端選擇為明確指定。若所選後端無法使用，操作將會停止並在下方回報終止錯誤，絕不會自動切換至另一後端。",
+				"description": "編解碼後端切換同時套用於預覽與匯出。若目前原生後端不支援某次匯出的硬體編碼需求，匯出視窗會明確提示並僅在該次匯出退回至 WebCodecs。",
 				"saved": "已儲存至 {path}",
 				"active": "使用中：{value}",
 				"native": "原生",
@@ -439,10 +439,12 @@
 				"operation_decode": "解碼",
 				"operation_encode": "編碼",
 				"selected_none": "無",
-				"prores_web_locked_title": "無法切換至原生解碼",
-				"prores_web_locked_description": "目前專案素材包含 ProRes 影片，此平台原生解碼不支援 ProRes，已保持使用 WebCodecs 解碼。",
-				"prores_native_locked_title": "無法切換至 WebCodecs 解碼",
-				"prores_native_locked_description": "目前專案素材包含 ProRes 影片，Apple 平台需保持統一使用原生解碼管線。"
+				"prores_web_locked_title": "無法切換至原生編解碼器",
+				"prores_web_locked_description": "目前專案素材包含 ProRes 影片，此平台原生後端不支援 ProRes，已保持統一使用 WebCodecs（預覽與匯出皆生效）。",
+				"prores_native_locked_title": "無法切換至 WebCodecs 編解碼器",
+				"prores_native_locked_description": "目前專案素材包含 ProRes 影片，Apple 平台將統一使用原生編解碼管線（預覽與匯出皆生效）。",
+				"backend": "編解碼後端",
+				"encode_unavailable_web_fallback": "此裝置無可用硬體編碼器 — 匯出將使用 WebCodecs"
 			},
 			"providers": {
 				"none": "尚未註冊任何能力供應商。",

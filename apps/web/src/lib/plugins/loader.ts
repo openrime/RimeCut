@@ -378,7 +378,7 @@ async function activateCandidates(
 	if (selectCodec) {
 		reportProjectLoadingProgress("Activating codec backend...");
 		await startupTimer.measure("plugins.codec-selection", () =>
-			featureRegistry.initializeCodecBackends(
+			featureRegistry.initializeCodecBackend(
 				usePreferencesStore.getState().codec,
 			),
 		);

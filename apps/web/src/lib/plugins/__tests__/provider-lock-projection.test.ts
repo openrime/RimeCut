@@ -62,7 +62,7 @@ test("sink failures propagate to the selection caller", async () => {
 
 test("a refused Session transaction leaves the executed backend visible and reports failure", async () => {
 	const router = registry.getCodecBackendRouter();
-	router.confirmDecodeSelection("web", {
+	router.confirmSelection("web", {
 		protocolVersion: 4,
 		platform: "web",
 		decode: {
@@ -83,9 +83,9 @@ test("a refused Session transaction leaves the executed backend visible and repo
 	registry.setProviderLockSink(async () => {
 		throw { code: "provider-unavailable", message: "pair is incompatible" };
 	});
-	expect(await registry.selectCodecBackend("decode", "web")).toBe(false);
-	expect(router.getSnapshot().decode.selected).toBe("web");
-	expect(router.getSnapshot().decode.terminalError).not.toBeNull();
+	expect(await registry.selectCodecBackend("web")).toBe(false);
+	expect(router.getSnapshot().selected).toBe("web");
+	expect(router.getSnapshot().terminalError).not.toBeNull();
 });
 
 test("host-driven fallback projects only the current committed provider", async () => {
@@ -137,11 +137,11 @@ test("host-driven fallback projects only the current committed provider", async 
 	);
 	expect(registered).toBe(true);
 	try {
-		const before = router.getSnapshot().decode.epoch;
+		const before = router.getSnapshot().epoch;
 		await registry.confirmSessionCodecProvider(providerId, () => false);
-		expect(router.getSnapshot().decode.epoch).toBe(before);
+		expect(router.getSnapshot().epoch).toBe(before);
 		await registry.confirmSessionCodecProvider(providerId, () => true);
-		expect(router.getSnapshot().decode.selected).toBe("web");
+		expect(router.getSnapshot().selected).toBe("web");
 	} finally {
 		await registry.unregister(providerId);
 	}
