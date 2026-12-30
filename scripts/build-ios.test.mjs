@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -249,6 +249,66 @@ test("fails clearly before attempting an unsupported host or mismatched CLI targ
 		/RIMECUT_IOS_TARGET/,
 	);
 });
+
+test("the existing Tauri iOS package entry remains a debug build", async () => {
+	const packageJson = JSON.parse(
+		await readFile(
+			path.join(import.meta.dirname, "..", "apps/tauri/package.json"),
+			"utf8",
+		),
+	);
+	assert.match(packageJson.scripts["ios:build"], /build-ios\.mjs --debug/);
+});
+
+test("preserves host-owned iOS frameworks and rejects identity conflicts", async () =>
+	fixture(async (root) => {
+		const appConfig = path.join(root, "apps/tauri/src-tauri");
+		await mkdir(appConfig, { recursive: true });
+		await writeFile(
+			path.join(appConfig, "tauri.conf.json"),
+			JSON.stringify({
+				bundle: { iOS: { frameworks: ["Existing.framework"] } },
+			}),
+		);
+		const stage = path.join(appConfig, "resources/plugins");
+		await plugin(stage, { id: "org.example.codec" });
+		const run = (_command, args) => {
+			if (args[0] === "lipo") return "arm64";
+			if (args[0] === "vtool") return "platform IOS";
+			if (args[0] === "otool")
+				return "codec:\n\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0)";
+			return "";
+		};
+		await buildIos({ root, platform: "darwin", run });
+		const generated = JSON.parse(
+			await readFile(
+				path.join(root, ".stage/ios-frameworks/aarch64/tauri.ios.plugins.json"),
+				"utf8",
+			),
+		);
+		assert.deepEqual(generated.bundle.iOS.frameworks, [
+			"Existing.framework",
+			path.join(root, ".stage/ios-frameworks/aarch64/native_codec.framework"),
+		]);
+		await writeFile(
+			path.join(appConfig, "tauri.conf.json"),
+			JSON.stringify({
+				bundle: { iOS: { frameworks: ["native_codec.framework"] } },
+			}),
+		);
+		await assert.rejects(
+			buildIos({ root, platform: "darwin", run }),
+			/Conflicting iOS framework identity/,
+		);
+		await writeFile(
+			path.join(appConfig, "tauri.conf.json"),
+			JSON.stringify({ bundle: { iOS: { frameworks: "Existing.framework" } } }),
+		);
+		await assert.rejects(
+			buildIos({ root, platform: "darwin", run }),
+			/tauri.conf.json bundle.iOS.frameworks must be an array/,
+		);
+	}));
 
 test("fails closed for a non-system dylib dependency absent from the staged manifests", async () =>
 	fixture(async (root) => {

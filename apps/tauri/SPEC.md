@@ -26,7 +26,15 @@ For Windows Native encode selection while decode remains Web, the native codec c
 
 ## Platform and Resource Boundaries
 
+The iOS build entry packages manifest-owned native libraries as target-checked frameworks and regenerates Tauri/Xcode embedding/signing inputs for one device or simulator target. Its iOS 14 app/resource configuration keeps discovery manifests and JS/WASM separate from executable frameworks, excluding loose dylibs from ordinary resources. Info.ios.plist supplies the Photos add permission used by the existing export delivery shim. The Public host accepts zero optional providers and owns no private provider compilation or alternative export UI; see the [native runtime contract](src-tauri/SPEC.md) and [build tooling](../../scripts/SPEC.md).
+
+The packager merges valid host-owned bundle.iOS.frameworks entries with generated plugin frameworks, deduplicates identical identities and fails on same-name/different-path conflicts.
+
+Both base and tauri.ios.conf.json framework lists are read as host inputs. Invalid non-array values fail with a configuration diagnostic instead of being spread into character entries.
+
 Direct desktop Vite builds resolve a concrete host platform when TAURI_ENV_PLATFORM is absent or empty, while explicit Tauri cross-compilation targets remain authoritative. The same platform reaches main and Worker factories, preserving exact runtime descriptor identity with the native catalog. Mismatched descriptors still fail with provider/platform diagnostics; no compatibility check is weakened.
+
+The existing apps/tauri ios:build entry keeps its --debug mode when routed through the shared iOS packager; release packaging requires an explicit separate invocation or option.
 
 Tauri development disables Vite React Fast Refresh because shared TSX modules are also evaluated in the headless Worker realm, where the HTML refresh preamble is absent. This keeps Worker bootstrap independent of `$RefreshSig$` globals and prevents project loading from failing as `host-init-failed`; production bundling is unaffected.
 

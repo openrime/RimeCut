@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+﻿import { spawnSync } from "node:child_process";
 import {
 	cp,
 	mkdir,
@@ -67,6 +67,44 @@ function plist(name, platform) {
 <key>MinimumOSVersion</key><string>14.0</string>
 <key>CFBundleSupportedPlatforms</key><array><string>${platform === "IOS" ? "iPhoneOS" : "iPhoneSimulator"}</string></array>
 </dict></plist>`;
+}
+
+async function readJsonIfPresent(filePath) {
+	try {
+		return JSON.parse(await readFile(filePath, "utf8"));
+	} catch (error) {
+		if (error?.code === "ENOENT") return {};
+		throw error;
+	}
+}
+
+function mergeFrameworks(existing, generated) {
+	const byName = new Map();
+	for (const framework of [...existing, ...generated]) {
+		if (typeof framework !== "string" || framework.length === 0) {
+			throw new Error(
+				"iOS bundle.frameworks entries must be non-empty strings",
+			);
+		}
+		const name = path.basename(framework, ".framework");
+		const previous = byName.get(name);
+		if (previous && previous !== framework) {
+			throw new Error(
+				`Conflicting iOS framework identity ${name}: ${previous} vs ${framework}`,
+			);
+		}
+		byName.set(name, framework);
+	}
+	return [...byName.values()];
+}
+
+function frameworkEntries(bundle, source) {
+	const frameworks = bundle?.iOS?.frameworks ?? bundle?.ios?.frameworks;
+	if (frameworks === undefined || frameworks === null) return [];
+	if (!Array.isArray(frameworks)) {
+		throw new Error(`${source} bundle.iOS.frameworks must be an array`);
+	}
+	return frameworks;
 }
 
 /** Package only manifest-owned staged libraries; never discover private sources. */
@@ -237,13 +275,24 @@ export async function buildIos({
 		}
 	}
 	await removeLooseLibraries(pluginResources);
+	const baseConfig = await readJsonIfPresent(
+		path.join(app, "src-tauri", "tauri.conf.json"),
+	);
+	const iosConfig = await readJsonIfPresent(
+		path.join(app, "src-tauri", "tauri.ios.conf.json"),
+	);
+	const existingFrameworks = [
+		...frameworkEntries(baseConfig.bundle, "tauri.conf.json"),
+		...frameworkEntries(iosConfig.bundle, "tauri.ios.conf.json"),
+	];
+	const allFrameworks = mergeFrameworks(existingFrameworks, frameworks);
 	const config = path.join(output, "tauri.ios.plugins.json");
 	await writeFile(
 		config,
 		JSON.stringify(
 			{
 				bundle: {
-					iOS: { frameworks, minimumSystemVersion: "14.0" },
+					iOS: { frameworks: allFrameworks, minimumSystemVersion: "14.0" },
 					resources: {
 						"resources/plugins/": null,
 						[pluginResources]: "plugins/",
