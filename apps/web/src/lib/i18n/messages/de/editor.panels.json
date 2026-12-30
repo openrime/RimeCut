@@ -902,14 +902,45 @@
 			"undo": "Rückgängig",
 			"undo_turn": "Alle Vorgänge ab diesem Durchlauf rückgängig machen",
 			"thinking": "Denkt nach",
+			"thought_process": "Denkprozess",
 			"show_thinking": "Gedanken anzeigen",
-			"hide_thinking": "Gedanken ausblenden"
+			"hide_thinking": "Gedanken ausblenden",
+			"running_tool": "{tool} wird ausgeführt…",
+			"steps_executed": "{count, plural, one {# Aktion ausgeführt} other {# Aktionen ausgeführt}}",
+			"edits_count": "{count, plural, one {# Änderung} other {# Änderungen}}",
+			"show_steps": "Ausgeführte Aktionen anzeigen",
+			"hide_steps": "Ausgeführte Aktionen ausblenden"
+		},
+		"status": {
+			"thinking": "Denkt nach…",
+			"thinking_step": "Plant nächsten Schritt (Schritt {step})…",
+			"streaming": "Antwort wird erstellt…",
+			"executing_tool": "{tool} wird ausgeführt…",
+			"executing_tools_many": "{tool} (+{more}) wird ausgeführt…",
+			"step_badge": "Schritt {step}"
+		},
+		"turn": {
+			"completed": "Abgeschlossen",
+			"completed_with_edits": "{count, plural, one {Abgeschlossen · # Änderung angewendet} other {Abgeschlossen · # Änderungen angewendet}}",
+			"paused_max_steps": "Pausiert · Schrittlimit erreicht",
+			"cancelled": "Gestoppt",
+			"interrupted": "Unterbrochen",
+			"failed": "Fehlgeschlagen"
+		},
+		"max_iterations": {
+			"title": "Aufgabe pausiert — Schrittlimit pro Durchlauf erreicht",
+			"hint": "Frühere Schritte wurden angewendet. Setzen Sie fort, damit der Assistent die verbleibenden Schritte abschließt.",
+			"continue": "Aufgabe fortsetzen",
+			"continue_prompt": "Bitte setze fort und schließe die verbleibenden Schritte ab."
 		},
 		"input": {
 			"api_key_hint": "Konfigurieren Sie Ihren API-Schlüssel in den Einstellungen, um zu chatten.",
 			"api_key_required": "API-Schlüssel erforderlich…",
 			"placeholder": "Fragen Sie alles…",
-			"cancel": "Abbrechen",
+			"running_placeholder": "Assistent arbeitet — klicken Sie auf Stopp zum Unterbrechen…",
+			"approval_pending_placeholder": "Genehmigen oder lehnen Sie die ausstehende Aktion oben ab…",
+			"interrupted_placeholder": "Oben fortsetzen oder verwerfen, oder Nachricht senden…",
+			"cancel": "Stopp",
 			"send": "Senden"
 		},
 		"header": {
@@ -977,7 +1008,13 @@
 			"digest": "Proposal-Digest"
 		},
 		"continue_run": {
+			"title_cancelled": "Aufgabe gestoppt",
+			"title_interrupted": "Aufgabe unterbrochen",
+			"title_provider": "Aufgabe unterbrochen — Verbindung verloren",
+			"title_context_overflow": "Aufgabe unterbrochen — Kontextlimit erreicht",
+			"title_tool_failure": "Aufgabe unterbrochen — Werkzeugfehler",
 			"hint": "Der letzte Lauf wurde unterbrochen. Fortsetzen, um ihn abzuschließen.",
+			"hint_cancelled": "Sie haben diesen Lauf gestoppt. Ab dem letzten Kontrollpunkt fortsetzen oder verwerfen und neu starten.",
 			"resume": "Lauf fortsetzen",
 			"discard": "Verwerfen & neu starten"
 		}

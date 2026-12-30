@@ -902,14 +902,45 @@
 			"undo": "元に戻す",
 			"undo_turn": "このターン以降のすべての操作を元に戻す",
 			"thinking": "考え中",
+			"thought_process": "思考プロセス",
 			"show_thinking": "思考を表示",
-			"hide_thinking": "思考を非表示"
+			"hide_thinking": "思考を非表示",
+			"running_tool": "{tool} を実行中…",
+			"steps_executed": "{count, plural, one {# 件の操作を実行} other {# 件の操作を実行}}",
+			"edits_count": "{count, plural, one {# 件の編集} other {# 件の編集}}",
+			"show_steps": "実行した操作を表示",
+			"hide_steps": "実行した操作を非表示"
+		},
+		"status": {
+			"thinking": "考え中…",
+			"thinking_step": "次のステップを検討中（ステップ {step}）…",
+			"streaming": "応答を生成中…",
+			"executing_tool": "実行中：{tool}…",
+			"executing_tools_many": "実行中：{tool} ほか（+{more}）…",
+			"step_badge": "ステップ {step}"
+		},
+		"turn": {
+			"completed": "完了",
+			"completed_with_edits": "{count, plural, one {完了 · # 件の変更を適用} other {完了 · # 件の変更を適用}}",
+			"paused_max_steps": "一時停止 · ステップ上限に到達",
+			"cancelled": "停止済み",
+			"interrupted": "中断",
+			"failed": "失敗"
+		},
+		"max_iterations": {
+			"title": "タスク一時停止 — ステップ上限に達しました",
+			"hint": "これまでのステップは適用済みです。残りの作業を続けるには「タスクを続行」をクリックしてください。",
+			"continue": "タスクを続行",
+			"continue_prompt": "先ほど未完了だった残りのステップを続けて完了してください。"
 		},
 		"input": {
 			"api_key_hint": "設定で API キーを設定するとチャットを開始できます。",
 			"api_key_required": "API キーが必要です…",
 			"placeholder": "何でも聞いてください…",
-			"cancel": "キャンセル",
+			"running_placeholder": "AI が処理中です。右のボタンで停止できます…",
+			"approval_pending_placeholder": "上の承認待ち操作を承認または拒否してください…",
+			"interrupted_placeholder": "上で再開または破棄するか、メッセージを送信して続行…",
+			"cancel": "停止",
 			"send": "送信"
 		},
 		"header": {
@@ -977,7 +1008,13 @@
 			"digest": "提案ダイジェスト"
 		},
 		"continue_run": {
+			"title_cancelled": "タスクを停止しました",
+			"title_interrupted": "タスクが中断されました",
+			"title_provider": "タスクが中断されました — 接続エラー",
+			"title_context_overflow": "タスクが中断されました — コンテキスト上限",
+			"title_tool_failure": "タスクが中断されました — ツール実行エラー",
 			"hint": "前回の実行は中断されました。再開して完了させてください。",
+			"hint_cancelled": "実行を停止しました。前回のチェックポイントから再開するか、破棄して新しく開始できます。",
 			"resume": "実行を再開",
 			"discard": "破棄して新規開始"
 		}

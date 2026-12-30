@@ -284,7 +284,7 @@ describe("llm SSE tool-call sanitizer (SSE transform)", () => {
 });
 
 describe("reasoning passthrough", () => {
-	test("reasoning_content deltas are wrapped into content as think tags", async () => {
+	test("reasoning_content deltas wrap into a single closed <think>...</think> block before content", async () => {
 		const fetchFn = createSSEToolCallSanitizingFetch(async () =>
 			sseResponse(REASONING_LINES),
 		);
@@ -299,14 +299,87 @@ describe("reasoning passthrough", () => {
 			"<think>the user wants a panorama",
 		);
 		expect(events[0].choices[0].delta.reasoning_content).toBeUndefined();
+		// Continuation reasoning delta must NOT inject a second <think>.
 		expect(events[1].choices[0].delta.content).toBe(
-			"<think> — call get_timeline first",
+			" — call get_timeline first",
 		);
-		// Normal content passes through untouched.
-		expect(events[2].choices[0].delta.content).toBe("Checking the timeline.");
+		// Transition to visible content closes </think> ahead of the answer.
+		expect(events[2].choices[0].delta.content).toBe(
+			"</think>Checking the timeline.",
+		);
 	});
 
-	test("SDK stream delivers reasoning as visible text, not an empty bubble", async () => {
+	test("closes <think> when reasoning ends directly into tool_calls or [DONE]", async () => {
+		const toolCallAfterReasoning = [
+			`data: ${JSON.stringify({
+				choices: [
+					{
+						index: 0,
+						delta: { reasoning_content: "inspect timeline first" },
+						finish_reason: null,
+					},
+				],
+			})}`,
+			`data: ${JSON.stringify({
+				choices: [
+					{
+						index: 0,
+						delta: {
+							tool_calls: [
+								{
+									id: "call-1",
+									type: "function",
+									index: 0,
+									function: { name: "get_timeline", arguments: "{}" },
+								},
+							],
+						},
+						finish_reason: null,
+					},
+				],
+			})}`,
+			`data: [DONE]`,
+		];
+		const text = await bodyOf(
+			createSSEToolCallSanitizingFetch(async () =>
+				sseResponse(toolCallAfterReasoning),
+			),
+		);
+		const events = text
+			.split("\n")
+			.map((l) => l.trim())
+			.filter((l) => l.startsWith("data:") && !l.includes("[DONE]"))
+			.map((l) => JSON.parse(l.slice(5).trim()));
+		expect(events[0].choices[0].delta.content).toBe(
+			"<think>inspect timeline first",
+		);
+		expect(events[1].choices[0].delta.content).toBe("</think>");
+		expect(events[1].choices[0].delta.tool_calls[0].function.name).toBe(
+			"get_timeline",
+		);
+
+		const doneOnlyAfterReasoning = [
+			`data: ${JSON.stringify({
+				choices: [
+					{
+						index: 0,
+						delta: { reasoning: "unfinished stream" },
+						finish_reason: null,
+					},
+				],
+			})}`,
+			`data: [DONE]`,
+		];
+		const doneText = await bodyOf(
+			createSSEToolCallSanitizingFetch(async () =>
+				sseResponse(doneOnlyAfterReasoning),
+			),
+		);
+		expect(doneText).toContain("<think>unfinished stream");
+		expect(doneText).toContain("</think>");
+	});
+
+	test("SDK stream delivers closed reasoning block followed by intact answer body", async () => {
 		const fetchFn = createSSEToolCallSanitizingFetch(async () =>
 			sseResponse(REASONING_LINES),
 		);
@@ -317,9 +390,9 @@ describe("reasoning passthrough", () => {
 		}).chat("gpt-5.6-luna");
 		const result = streamText({ model, prompt: "plan it" });
 		const text = await result.text;
-		expect(text).toContain("<think>the user wants a panorama");
-		expect(text).toContain("<think> — call get_timeline first");
-		expect(text).toContain("Checking the timeline.");
+		expect(text).toBe(
+			"<think>the user wants a panorama — call get_timeline first</think>Checking the timeline.",
+		);
 	});
 });
 

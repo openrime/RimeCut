@@ -902,14 +902,45 @@
 			"undo": "Undo",
 			"undo_turn": "Undo all operations from this turn onward",
 			"thinking": "Thinking",
+			"thought_process": "Thought process",
 			"show_thinking": "Show thinking",
-			"hide_thinking": "Hide thinking"
+			"hide_thinking": "Hide thinking",
+			"running_tool": "Running {tool}…",
+			"steps_executed": "{count, plural, one {# action executed} other {# actions executed}}",
+			"edits_count": "{count, plural, one {# edit} other {# edits}}",
+			"show_steps": "Show executed actions",
+			"hide_steps": "Hide executed actions"
+		},
+		"status": {
+			"thinking": "Thinking…",
+			"thinking_step": "Thinking next step (step {step})…",
+			"streaming": "Generating response…",
+			"executing_tool": "Running {tool}…",
+			"executing_tools_many": "Running {tool} (+{more})…",
+			"step_badge": "Step {step}"
+		},
+		"turn": {
+			"completed": "Completed",
+			"completed_with_edits": "{count, plural, one {Completed · # edit applied} other {Completed · # edits applied}}",
+			"paused_max_steps": "Paused · Step limit reached",
+			"cancelled": "Stopped",
+			"interrupted": "Interrupted",
+			"failed": "Failed"
+		},
+		"max_iterations": {
+			"title": "Task paused — single-turn step limit reached",
+			"hint": "Earlier steps have been applied. Continue to let the assistant finish the remaining steps.",
+			"continue": "Continue task",
+			"continue_prompt": "Please continue and finish the remaining steps."
 		},
 		"input": {
 			"api_key_hint": "Configure your API key in settings to start chatting.",
 			"api_key_required": "API key required...",
 			"placeholder": "Ask anything...",
-			"cancel": "Cancel",
+			"running_placeholder": "Assistant is working — click Stop to interrupt…",
+			"approval_pending_placeholder": "Approve or deny the pending action above…",
+			"interrupted_placeholder": "Resume or discard above, or send a message to continue…",
+			"cancel": "Stop",
 			"send": "Send"
 		},
 		"header": {
@@ -977,7 +1008,13 @@
 			"digest": "Proposal digest"
 		},
 		"continue_run": {
+			"title_cancelled": "Task stopped",
+			"title_interrupted": "Task interrupted",
+			"title_provider": "Task interrupted — connection lost",
+			"title_context_overflow": "Task interrupted — context limit reached",
+			"title_tool_failure": "Task interrupted — tool execution error",
 			"hint": "The last run was interrupted. Resume it to complete the turn.",
+			"hint_cancelled": "You stopped this run. Resume from the last checkpoint, or discard it to start fresh.",
 			"resume": "Resume run",
 			"discard": "Discard & start fresh"
 		}

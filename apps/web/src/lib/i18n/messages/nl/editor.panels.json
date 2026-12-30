@@ -902,14 +902,45 @@
 			"undo": "Ongedaan maken",
 			"undo_turn": "Alle bewerkingen vanaf deze beurt ongedaan maken",
 			"thinking": "Denkt na",
+			"thought_process": "Denkproces",
 			"show_thinking": "Denken tonen",
-			"hide_thinking": "Denken verbergen"
+			"hide_thinking": "Denken verbergen",
+			"running_tool": "{tool} uitvoeren…",
+			"steps_executed": "{count, plural, one {# actie uitgevoerd} other {# acties uitgevoerd}}",
+			"edits_count": "{count, plural, one {# bewerking} other {# bewerkingen}}",
+			"show_steps": "Uitgevoerde acties tonen",
+			"hide_steps": "Uitgevoerde acties verbergen"
+		},
+		"status": {
+			"thinking": "Denkt na…",
+			"thinking_step": "Volgende stap plannen (stap {step})…",
+			"streaming": "Antwoord genereren…",
+			"executing_tool": "{tool} uitvoeren…",
+			"executing_tools_many": "{tool} (+{more}) uitvoeren…",
+			"step_badge": "Stap {step}"
+		},
+		"turn": {
+			"completed": "Voltooid",
+			"completed_with_edits": "{count, plural, one {Voltooid · # bewerking toegepast} other {Voltooid · # bewerkingen toegepast}}",
+			"paused_max_steps": "Gepauzeerd · Stappenlimiet bereikt",
+			"cancelled": "Gestopt",
+			"interrupted": "Onderbroken",
+			"failed": "Mislukt"
+		},
+		"max_iterations": {
+			"title": "Taak gepauzeerd — stappenlimiet per beurt bereikt",
+			"hint": "Eerdere stappen zijn toegepast. Ga verder zodat de assistent de resterende stappen kan afronden.",
+			"continue": "Taak voortzetten",
+			"continue_prompt": "Ga verder en rond de resterende stappen af."
 		},
 		"input": {
 			"api_key_hint": "Configureer je API-sleutel in de instellingen om te chatten.",
 			"api_key_required": "API-sleutel vereist…",
 			"placeholder": "Vraag maar raak…",
-			"cancel": "Annuleren",
+			"running_placeholder": "Assistent is bezig — klik op Stoppen om te onderbreken…",
+			"approval_pending_placeholder": "Keur de openstaande actie hierboven goed of af…",
+			"interrupted_placeholder": "Hervat of verwijder hierboven, of stuur een bericht om door te gaan…",
+			"cancel": "Stoppen",
 			"send": "Verzenden"
 		},
 		"header": {
@@ -977,7 +1008,13 @@
 			"digest": "Voorstel-digest"
 		},
 		"continue_run": {
+			"title_cancelled": "Taak gestopt",
+			"title_interrupted": "Taak onderbroken",
+			"title_provider": "Taak onderbroken — verbinding verbroken",
+			"title_context_overflow": "Taak onderbroken — contextlimiet bereikt",
+			"title_tool_failure": "Taak onderbroken — toolfout",
 			"hint": "De laatste run is onderbroken. Hervat hem om af te ronden.",
+			"hint_cancelled": "Je hebt deze run gestopt. Hervat vanaf het laatste controlepunt of verwijder om opnieuw te beginnen.",
 			"resume": "Run hervatten",
 			"discard": "Verwijder en start nieuw"
 		}

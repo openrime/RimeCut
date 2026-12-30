@@ -219,6 +219,8 @@ function llmConfigForRole(role: ExpertRole) {
 	};
 }
 
+export const DEFAULT_AGENT_MAX_ITERATIONS = 25;
+
 export function buildRuntimeConfig(
 	sessionId: string,
 	sessionStore: AgentSessionStore,
@@ -253,6 +255,7 @@ export function buildRuntimeConfig(
 	return {
 		sessionId,
 		sessionStore,
+		maxIterations: DEFAULT_AGENT_MAX_ITERATIONS,
 		llmConfig: initialLlmConfig,
 		expertRoleId: options.expertRole,
 		activeRoleId: options.expertRole,

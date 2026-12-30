@@ -3,6 +3,9 @@ import { persist } from "zustand/middleware";
 import { nanoid } from "nanoid";
 import type { AgentStatus, AgentRuntimeEvent, AgentRuntime } from "rimeagent";
 import type {
+	AgentActiveProgress,
+	AgentInterruptedCause,
+	AgentTurnOutcome,
 	HostAgentMessage,
 	HostToolResultSummary,
 } from "@/lib/ai/host-message-types";
@@ -67,6 +70,12 @@ interface AgentState {
 	pendingApproval: PendingApproval | null;
 	/** Interrupted run awaiting explicit user resume; durable in IndexedDB. */
 	unfinishedRunId: string | null;
+	/** Specific interruption cause for the current unfinished run. */
+	interruptedCause: AgentInterruptedCause | null;
+	/** Per-turn terminal status keyed by each turn's start message ID. */
+	turnOutcomes: Record<string, AgentTurnOutcome>;
+	/** Live execution phase/step/tool feedback while a run is active. */
+	activeProgress: AgentActiveProgress | null;
 	/** Session epoch; incremented to abandon an unresumable interrupted run. */
 	sessionEpoch: number;
 	activeRunId: string | null;
@@ -127,10 +136,23 @@ function toolCallSummary(
 
 interface UnfinishedRun {
 	runId: string;
+	interruptedCause?: AgentInterruptedCause;
 	awaitingApproval?: Extract<
 		AgentSessionEntry,
 		{ kind: "run_awaiting_approval" }
 	>;
+}
+
+function findCurrentTurnStartId(
+	messages: readonly AgentMessage[],
+): string | null {
+	for (let i = messages.length - 1; i >= 0; i--) {
+		if (messages[i]?.role === "user") return messages[i].id;
+	}
+	for (const msg of messages) {
+		if (msg.role !== "tool") return msg.id;
+	}
+	return null;
 }
 
 /**
@@ -160,9 +182,19 @@ function analyzeUnfinishedRun(
 				): e is Extract<AgentSessionEntry, { kind: "run_awaiting_approval" }> =>
 					e.kind === "run_awaiting_approval" && e.runId === entry.runId,
 			);
-		return awaiting
-			? { runId: entry.runId, awaitingApproval: awaiting }
-			: { runId: entry.runId };
+		if (awaiting) {
+			return { runId: entry.runId, awaitingApproval: awaiting };
+		}
+		const interrupted = [...entries]
+			.reverse()
+			.find(
+				(e): e is Extract<AgentSessionEntry, { kind: "run_interrupted" }> =>
+					e.kind === "run_interrupted" && e.runId === entry.runId,
+			);
+		return {
+			runId: entry.runId,
+			interruptedCause: interrupted?.cause ?? "interrupted",
+		};
 	}
 	return null;
 }
@@ -179,6 +211,9 @@ export const useAgentStore = create<AgentState>()(
 			abortController: null,
 			pendingApproval: null,
 			unfinishedRunId: null,
+			interruptedCause: null,
+			turnOutcomes: {},
+			activeProgress: null,
 			sessionEpoch: 0,
 			activeRunId: null,
 			recoveryError: null,
@@ -207,10 +242,18 @@ export const useAgentStore = create<AgentState>()(
 					createdAt: Date.now(),
 				};
 				const abortController = new AbortController();
+				const nextTurnOutcomes = { ...get().turnOutcomes };
 				set({
-					messages: [...state.messages, userMessage],
+					messages: [...get().messages, userMessage],
 					status: "thinking",
 					streamingContent: "",
+					interruptedCause: null,
+					turnOutcomes: nextTurnOutcomes,
+					activeProgress: {
+						phase: "thinking",
+						iteration: 1,
+						activeTools: [],
+					},
 					abortController,
 				});
 
@@ -223,14 +266,18 @@ export const useAgentStore = create<AgentState>()(
 						},
 					);
 				} catch (err) {
-					appendMessage(
-						set,
-						get,
-						errorMessage(
-							(err as Error).message ?? "Failed to start agent runtime",
-						),
-					);
-					set({ status: "idle", abortController: null });
+					const message =
+						(err as Error).message ?? "Failed to start agent runtime";
+					appendMessage(set, get, errorMessage(message));
+					set({
+						status: "idle",
+						abortController: null,
+						activeProgress: null,
+						turnOutcomes: {
+							...get().turnOutcomes,
+							[userMessage.id]: { kind: "failed", message },
+						},
+					});
 					return;
 				}
 
@@ -248,7 +295,15 @@ export const useAgentStore = create<AgentState>()(
 				// aborted before resuming from the durable approval state.
 				abortController?.abort();
 				const priorApproval = pendingApproval;
-				set({ status: "thinking", pendingApproval: null });
+				set({
+					status: "thinking",
+					pendingApproval: null,
+					activeProgress: {
+						phase: "executing_tools",
+						iteration: 1,
+						activeTools: [],
+					},
+				});
 				try {
 					const runtime = await createProjectAgentRuntime(
 						currentSessionId(get().sessionEpoch),
@@ -274,6 +329,7 @@ export const useAgentStore = create<AgentState>()(
 					set({
 						status: "idle",
 						abortController: null,
+						activeProgress: null,
 						pendingApproval: priorApproval,
 					});
 				}
@@ -321,7 +377,20 @@ export const useAgentStore = create<AgentState>()(
 							},
 						});
 					} else {
-						set({ unfinishedRunId: unfinished.runId });
+						const cause = unfinished.interruptedCause ?? "interrupted";
+						const startId = findCurrentTurnStartId(get().messages);
+						set({
+							unfinishedRunId: unfinished.runId,
+							interruptedCause: cause,
+							...(startId
+								? {
+										turnOutcomes: {
+											...get().turnOutcomes,
+											[startId]: { kind: "interrupted", cause },
+										},
+									}
+								: {}),
+						});
 					}
 				} catch (error) {
 					if (!isCurrent()) return;
@@ -333,13 +402,23 @@ export const useAgentStore = create<AgentState>()(
 			},
 
 			resumeUnfinishedRun: async () => {
-				const { unfinishedRunId, abortController } = get();
+				const { unfinishedRunId, interruptedCause, abortController } = get();
 				if (!unfinishedRunId) return;
 				// Escape action: independent of `status`. A wedged previous run
 				// (stuck stream) is exactly what this recovers from — abort it,
 				// then resume the durable run.
 				abortController?.abort();
-				set({ status: "thinking", unfinishedRunId: null });
+				const priorCause = interruptedCause ?? "interrupted";
+				set({
+					status: "thinking",
+					unfinishedRunId: null,
+					interruptedCause: null,
+					activeProgress: {
+						phase: "thinking",
+						iteration: 1,
+						activeTools: [],
+					},
+				});
 				try {
 					const runtime = await createProjectAgentRuntime(
 						currentSessionId(get().sessionEpoch),
@@ -364,7 +443,9 @@ export const useAgentStore = create<AgentState>()(
 					set({
 						status: "idle",
 						abortController: null,
+						activeProgress: null,
 						unfinishedRunId,
+						interruptedCause: priorCause,
 					});
 				}
 			},
@@ -380,7 +461,9 @@ export const useAgentStore = create<AgentState>()(
 				set({
 					sessionEpoch: get().sessionEpoch + 1,
 					unfinishedRunId: null,
+					interruptedCause: null,
 					activeRunId: null,
+					activeProgress: null,
 					status: "idle",
 					streamingContent: "",
 					abortController: null,
@@ -388,18 +471,35 @@ export const useAgentStore = create<AgentState>()(
 			},
 
 			cancel: () => {
-				const { abortController, activeRunId } = get();
+				const { abortController, activeRunId, messages, turnOutcomes } = get();
 				abortController?.abort();
+				const startId = findCurrentTurnStartId(messages);
 				set({
 					status: "idle",
 					streamingContent: "",
 					abortController: null,
+					activeProgress: null,
+					interruptedCause: "cancelled",
+					...(startId
+						? {
+								turnOutcomes: {
+									...turnOutcomes,
+									[startId]: { kind: "interrupted", cause: "cancelled" },
+								},
+							}
+						: {}),
 					// The aborted run stays resumable; surface the continue button.
 					unfinishedRunId: activeRunId ?? get().unfinishedRunId,
 				});
 			},
 
-			clearMessages: () => set({ messages: [], streamingContent: "" }),
+			clearMessages: () =>
+				set({
+					messages: [],
+					streamingContent: "",
+					turnOutcomes: {},
+					activeProgress: null,
+				}),
 
 			clearChat: () => {
 				const { recoveryError, abortController, sessionEpoch } = get();
@@ -412,6 +512,9 @@ export const useAgentStore = create<AgentState>()(
 					abortController: null,
 					activeRunId: null,
 					unfinishedRunId: null,
+					interruptedCause: null,
+					turnOutcomes: {},
+					activeProgress: null,
 					pendingApproval: null,
 					sessionEpoch: sessionEpoch + 1,
 				});
@@ -463,7 +566,13 @@ export const useAgentStore = create<AgentState>()(
 
 				const cutIndex = messages.findIndex((m) => m.id === turnStartMessageId);
 				if (cutIndex >= 0) {
-					set({ messages: messages.slice(0, cutIndex) });
+					const keptMessages = messages.slice(0, cutIndex);
+					const keptIds = new Set(keptMessages.map((m) => m.id));
+					const nextOutcomes: Record<string, AgentTurnOutcome> = {};
+					for (const [id, outcome] of Object.entries(get().turnOutcomes)) {
+						if (keptIds.has(id)) nextOutcomes[id] = outcome;
+					}
+					set({ messages: keptMessages, turnOutcomes: nextOutcomes });
 				}
 			},
 
@@ -506,7 +615,13 @@ export const useAgentStore = create<AgentState>()(
 					commandCheckpoint: undefined,
 					createdAt: m.createdAt,
 				}));
-				set({ messages, expertRole: history.expertRole });
+				set({
+					messages,
+					expertRole: history.expertRole,
+					turnOutcomes: {},
+					interruptedCause: null,
+					activeProgress: null,
+				});
 				// Seed the runtime session store when the durable agent DB has no
 				// history for this project (first open after the runtime migration).
 				const seed = { sessionId, messages, expertRole: history.expertRole };
@@ -569,6 +684,7 @@ function errorMessage(message: string): AgentMessage {
 		id: nanoid(),
 		role: "assistant",
 		content: `Error: ${message}`,
+		isError: true,
 		createdAt: Date.now(),
 	};
 }
@@ -578,8 +694,26 @@ function errorMessage(message: string): AgentMessage {
  */
 export async function consumeRunEventsForTest(
 	events: AsyncGenerator<AgentRuntimeEvent>,
-): Promise<{ messages: AgentMessage[] }> {
-	const state: { messages: AgentMessage[] } = { messages: [] };
+): Promise<{
+	messages: AgentMessage[];
+	turnOutcomes: Record<string, AgentTurnOutcome>;
+	interruptedCause: AgentInterruptedCause | null;
+	unfinishedRunId: string | null;
+	activeProgress: AgentActiveProgress | null;
+}> {
+	const state: {
+		messages: AgentMessage[];
+		turnOutcomes: Record<string, AgentTurnOutcome>;
+		interruptedCause: AgentInterruptedCause | null;
+		unfinishedRunId: string | null;
+		activeProgress: AgentActiveProgress | null;
+	} = {
+		messages: [],
+		turnOutcomes: {},
+		interruptedCause: null,
+		unfinishedRunId: null,
+		activeProgress: null,
+	};
 	const set = (partial: Partial<AgentState>) => {
 		Object.assign(state, partial);
 	};
@@ -595,16 +729,37 @@ async function consumeRunEvents(
 ): Promise<void> {
 	let accumulated = "";
 	let pendingToolCalls: ToolCall[] = [];
+	let activeToolCallIds = new Map<string, string>();
+	let currentIteration = 1;
+	let lastErrorText: string | null = null;
 	let rafId: number | null = null;
 	const flushStreaming = () => {
 		rafId = null;
-		set({ status: "streaming", streamingContent: accumulated });
+		set({
+			status: "streaming",
+			streamingContent: accumulated,
+			activeProgress: {
+				phase: "streaming",
+				iteration: currentIteration,
+				activeTools: [],
+			},
+		});
 	};
 	const cancelPendingFlush = () => {
 		if (rafId !== null) {
 			cancelAnimationFrame(rafId);
 			rafId = null;
 		}
+	};
+	const setTurnOutcome = (outcome: AgentTurnOutcome) => {
+		const startId = findCurrentTurnStartId(get().messages);
+		if (!startId) return;
+		set({
+			turnOutcomes: {
+				...(get().turnOutcomes ?? {}),
+				[startId]: outcome,
+			},
+		});
 	};
 
 	const finish = () => {
@@ -613,6 +768,7 @@ async function consumeRunEvents(
 			status: "idle",
 			streamingContent: "",
 			abortController: null,
+			activeProgress: null,
 		});
 	};
 
@@ -621,7 +777,26 @@ async function consumeRunEvents(
 			switch (event.type) {
 				case "run_started":
 				case "run_resumed":
-					set({ activeRunId: event.runId });
+					set({
+						activeRunId: event.runId,
+						interruptedCause: null,
+						activeProgress: {
+							phase: "thinking",
+							iteration: currentIteration,
+							activeTools: [],
+						},
+					});
+					break;
+
+				case "iteration_start":
+					currentIteration = event.payload.iteration + 1;
+					set({
+						activeProgress: {
+							phase: "thinking",
+							iteration: currentIteration,
+							activeTools: [],
+						},
+					});
 					break;
 
 				case "text_delta":
@@ -636,6 +811,11 @@ async function consumeRunEvents(
 				case "message_end": {
 					cancelPendingFlush();
 					const hasToolCalls = pendingToolCalls.length > 0;
+					activeToolCallIds = new Map(
+						pendingToolCalls
+							.filter((tc) => tc.function.name !== SWITCH_ROLE_TOOL_NAME)
+							.map((tc) => [tc.id, tc.function.name]),
+					);
 					const assistantMsg: AgentMessage = {
 						id: nanoid(),
 						role: "assistant",
@@ -651,12 +831,28 @@ async function consumeRunEvents(
 					appendMessage(set, get, assistantMsg);
 					accumulated = "";
 					pendingToolCalls = [];
-					set({ status: "thinking", streamingContent: "" });
+					set({
+						status: "thinking",
+						streamingContent: "",
+						activeProgress:
+							activeToolCallIds.size > 0
+								? {
+										phase: "executing_tools",
+										iteration: currentIteration,
+										activeTools: [...activeToolCallIds.values()],
+									}
+								: {
+										phase: "thinking",
+										iteration: currentIteration,
+										activeTools: [],
+									},
+					});
 					break;
 				}
 
 				case "tool_result": {
 					const { toolCall, result } = event.payload;
+					activeToolCallIds.delete(toolCall.id);
 					const summaryResult = {
 						...result,
 						undoable:
@@ -700,6 +896,20 @@ async function consumeRunEvents(
 							),
 						});
 					}
+					set({
+						activeProgress:
+							activeToolCallIds.size > 0
+								? {
+										phase: "executing_tools",
+										iteration: currentIteration,
+										activeTools: [...activeToolCallIds.values()],
+									}
+								: {
+										phase: "thinking",
+										iteration: currentIteration,
+										activeTools: [],
+									},
+					});
 					if (summaryResult.undoable) {
 						const editor = EditorCore.getInstance();
 						queueMicrotask(() => {
@@ -716,6 +926,7 @@ async function consumeRunEvents(
 
 				case "run_awaiting_approval":
 					set({
+						activeRunId: null,
 						pendingApproval: {
 							runId: event.runId,
 							toolCallId: event.payload.toolCallId,
@@ -728,28 +939,64 @@ async function consumeRunEvents(
 					// Proposal artifacts render from artifactStore on demand; no-op here.
 					break;
 
-				case "run_completed":
-				case "run_failed":
+				case "run_completed": {
+					const isMaxIterations = event.payload.reason === "max_iterations";
+					setTurnOutcome(
+						isMaxIterations
+							? { kind: "max_iterations", iterations: event.payload.iterations }
+							: { kind: "completed", iterations: event.payload.iterations },
+					);
 					set({
 						activeRunId: null,
 						pendingApproval: null,
 						unfinishedRunId: null,
+						interruptedCause: null,
 					});
 					finish();
 					return;
+				}
 
-				case "run_interrupted":
-					// Interrupted runs stay resumable (durable run_interrupted is not
-					// terminal in rimeagent); surface the continue button.
-					set({ activeRunId: null, unfinishedRunId: event.runId });
+				case "run_failed": {
+					const failureText = event.payload.error.message;
+					if (lastErrorText !== failureText) {
+						appendMessage(set, get, errorMessage(failureText));
+						lastErrorText = failureText;
+					}
+					setTurnOutcome({ kind: "failed", message: failureText });
+					set({
+						activeRunId: null,
+						pendingApproval: null,
+						unfinishedRunId: null,
+						interruptedCause: null,
+					});
 					finish();
 					return;
+				}
+
+				case "run_interrupted": {
+					// Interrupted runs stay resumable (durable run_interrupted is not
+					// terminal in rimeagent); surface the continue button.
+					const cause: AgentInterruptedCause =
+						get().interruptedCause === "cancelled" &&
+						event.payload.cause === "interrupted"
+							? "cancelled"
+							: event.payload.cause;
+					setTurnOutcome({ kind: "interrupted", cause });
+					set({
+						activeRunId: null,
+						unfinishedRunId: event.runId,
+						interruptedCause: cause,
+					});
+					finish();
+					return;
+				}
 
 				case "error":
 					// Provider/stream errors surface as a chat message but are NOT
 					// terminal here: rimeagent follows with run_interrupted (or
 					// run_failed) which owns the recovery semantics. Returning now
 					// would swallow that event and hide the resume button.
+					lastErrorText = event.payload.message;
 					appendMessage(set, get, errorMessage(event.payload.message));
 					break;
 			}
@@ -758,21 +1005,43 @@ async function consumeRunEvents(
 		// treat the active run as interrupted so the resume button surfaces.
 		const { activeRunId } = get();
 		if (activeRunId) {
-			set({ activeRunId: null, unfinishedRunId: activeRunId });
+			const cause: AgentInterruptedCause =
+				get().interruptedCause === "cancelled" ? "cancelled" : "interrupted";
+			setTurnOutcome({ kind: "interrupted", cause });
+			set({
+				activeRunId: null,
+				unfinishedRunId: activeRunId,
+				interruptedCause: cause,
+			});
 		}
 		finish();
 	} catch (err) {
 		if ((err as Error).name !== "AbortError") {
-			appendMessage(
-				set,
-				get,
-				errorMessage((err as Error).message ?? "Unknown error"),
-			);
+			const message = (err as Error).message ?? "Unknown error";
+			if (lastErrorText !== message) {
+				appendMessage(set, get, errorMessage(message));
+				lastErrorText = message;
+			}
 			// Generator threw before a terminal event; keep the run resumable.
 			const { activeRunId } = get();
 			if (activeRunId) {
-				set({ activeRunId: null, unfinishedRunId: activeRunId });
+				setTurnOutcome({ kind: "interrupted", cause: "provider" });
+				set({
+					activeRunId: null,
+					unfinishedRunId: activeRunId,
+					interruptedCause: "provider",
+				});
+			} else {
+				setTurnOutcome({ kind: "failed", message });
 			}
+		} else if (get().activeRunId) {
+			const { activeRunId } = get();
+			setTurnOutcome({ kind: "interrupted", cause: "cancelled" });
+			set({
+				activeRunId: null,
+				unfinishedRunId: activeRunId,
+				interruptedCause: "cancelled",
+			});
 		}
 		finish();
 	}

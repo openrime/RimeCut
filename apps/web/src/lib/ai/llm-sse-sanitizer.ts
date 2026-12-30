@@ -31,7 +31,10 @@
  * responses pass through unchanged.
  */
 
-function sanitizeChunk(event: unknown): boolean {
+function sanitizeChunk(
+	event: unknown,
+	openReasoningChoices: Set<number>,
+): boolean {
 	if (
 		typeof event !== "object" ||
 		event === null ||
@@ -46,92 +49,158 @@ function sanitizeChunk(event: unknown): boolean {
 		if (typeof choice !== "object" || choice === null || !("delta" in choice)) {
 			continue;
 		}
-		const { delta } = choice;
+		const choiceRecord = choice as {
+			index?: unknown;
+			delta: Record<string, unknown> | null;
+			finish_reason?: unknown;
+		};
+		const { delta } = choiceRecord;
 		if (typeof delta !== "object" || delta === null) continue;
+		const choiceIndex =
+			typeof choiceRecord.index === "number" ? choiceRecord.index : 0;
+
+		let hasKeptToolCalls = false;
+		if (
+			"tool_calls" in delta &&
+			Array.isArray(delta.tool_calls) &&
+			delta.tool_calls.length > 0
+		) {
+			const toolCalls: unknown[] = delta.tool_calls;
+			const kept: unknown[] = [];
+			for (const entry of toolCalls) {
+				if (typeof entry !== "object" || entry === null) {
+					kept.push(entry);
+					continue;
+				}
+				const typed = entry as { type?: unknown };
+				if (typed.type !== "") {
+					// Absent type (continuation delta) or a valid "function": legal.
+					kept.push(entry);
+					continue;
+				}
+				// Empty-string type: read identity fields via guards.
+				let fn: { name?: unknown; arguments?: unknown } | null = null;
+				if ("function" in entry) {
+					const raw = entry.function;
+					if (typeof raw === "object" && raw !== null) fn = raw;
+				}
+				const args = typeof fn?.arguments === "string" ? fn.arguments : "";
+				const id =
+					"id" in entry && typeof entry.id === "string" ? entry.id : "";
+				const name = typeof fn?.name === "string" ? fn.name : "";
+				if (id !== "" || name !== "" || (args !== "" && args !== "{}")) {
+					// Malformed but informative: keep the data, fix the tag.
+					typed.type = "function";
+					kept.push(entry);
+				}
+				// else: degenerate placeholder — drop.
+				changed = true;
+			}
+
+			if (kept.length !== toolCalls.length) {
+				if (kept.length === 0) delete delta.tool_calls;
+				else delta.tool_calls = kept;
+			}
+			hasKeptToolCalls = kept.length > 0;
+		}
 
 		// Reasoning passthrough: DeepSeek-style `reasoning_content` and
 		// OpenRouter-style `reasoning` deltas are stripped by the provider's
-		// Zod schema, silently losing the model's thinking. Wrap it into the
-		// content stream as <think>…</think>, which the chat UI already
-		// renders as a collapsible thinking block.
-		const reasoning =
+		// Zod schema, silently losing the model's thinking. Wrap consecutive
+		// reasoning deltas into a single <think>…</think> block and close it as
+		// soon as answer content, tool calls, or finish_reason arrives so the
+		// visible answer is never swallowed into an unclosed thinking block.
+		const rawReasoning =
 			typeof delta.reasoning_content === "string"
 				? delta.reasoning_content
 				: typeof delta.reasoning === "string"
 					? delta.reasoning
-					: null;
-		if (reasoning) {
-			const content = typeof delta.content === "string" ? delta.content : "";
-			delta.content = `${content}<think>${reasoning}`;
+					: "";
+		const hasStringReasoningField =
+			typeof delta.reasoning_content === "string" ||
+			typeof delta.reasoning === "string";
+		const existingContent =
+			typeof delta.content === "string" ? delta.content : "";
+		const hasFinishReason =
+			choiceRecord.finish_reason !== null &&
+			choiceRecord.finish_reason !== undefined;
+
+		if (rawReasoning.length > 0) {
+			const openPrefix = openReasoningChoices.has(choiceIndex) ? "" : "<think>";
 			delete delta.reasoning_content;
 			delete delta.reasoning;
+			if (existingContent.length > 0) {
+				delta.content = `${openPrefix}${rawReasoning}</think>${existingContent}`;
+				openReasoningChoices.delete(choiceIndex);
+			} else if (hasKeptToolCalls || hasFinishReason) {
+				delta.content = `${openPrefix}${rawReasoning}</think>`;
+				openReasoningChoices.delete(choiceIndex);
+			} else {
+				delta.content = `${openPrefix}${rawReasoning}`;
+				openReasoningChoices.add(choiceIndex);
+			}
 			changed = true;
-		}
-
-		if (
-			!("tool_calls" in delta) ||
-			!Array.isArray(delta.tool_calls) ||
-			delta.tool_calls.length === 0
-		) {
-			continue;
-		}
-		const toolCalls: unknown[] = delta.tool_calls;
-
-		const kept: unknown[] = [];
-		for (const entry of toolCalls) {
-			if (typeof entry !== "object" || entry === null) {
-				kept.push(entry);
-				continue;
+		} else {
+			if (hasStringReasoningField) {
+				delete delta.reasoning_content;
+				delete delta.reasoning;
+				changed = true;
 			}
-			const typed = entry as { type?: unknown };
-			if (typed.type !== "") {
-				// Absent type (continuation delta) or a valid "function": legal.
-				kept.push(entry);
-				continue;
+			if (
+				openReasoningChoices.has(choiceIndex) &&
+				(existingContent.length > 0 || hasKeptToolCalls || hasFinishReason)
+			) {
+				delete delta.reasoning_content;
+				delete delta.reasoning;
+				delta.content = `</think>${existingContent}`;
+				openReasoningChoices.delete(choiceIndex);
+				changed = true;
 			}
-			// Empty-string type: read identity fields via guards.
-			let fn: { name?: unknown; arguments?: unknown } | null = null;
-			if ("function" in entry) {
-				const raw = entry.function;
-				if (typeof raw === "object" && raw !== null) fn = raw;
-			}
-			const args = typeof fn?.arguments === "string" ? fn.arguments : "";
-			const id = "id" in entry && typeof entry.id === "string" ? entry.id : "";
-			const name = typeof fn?.name === "string" ? fn.name : "";
-			if (id !== "" || name !== "" || (args !== "" && args !== "{}")) {
-				// Malformed but informative: keep the data, fix the tag.
-				typed.type = "function";
-				kept.push(entry);
-			}
-			// else: degenerate placeholder — drop.
-			changed = true;
-		}
-
-		if (kept.length !== toolCalls.length) {
-			if (kept.length === 0) delete delta.tool_calls;
-			else delta.tool_calls = kept;
 		}
 	}
 	return changed;
 }
 
-function sanitizeSSELine(line: string): string {
+function buildClosingThinkChunks(
+	openReasoningChoices: Set<number>,
+	cr = "",
+): string {
+	if (openReasoningChoices.size === 0) return "";
+	const chunks: string[] = [];
+	for (const index of openReasoningChoices) {
+		const payload = JSON.stringify({
+			choices: [{ index, delta: { content: "</think>" }, finish_reason: null }],
+		});
+		chunks.push(`data: ${payload}${cr}\n\n`);
+	}
+	openReasoningChoices.clear();
+	return chunks.join("");
+}
+
+function sanitizeSSELine(
+	line: string,
+	openReasoningChoices: Set<number>,
+): string {
 	// Tolerate CRLF framing: preserve the carriage return on passthrough.
 	const cr = line.endsWith("\r") ? "\r" : "";
 	const base = cr ? line.slice(0, -1) : line;
-	if (!base.startsWith("data:")) return line;
+	if (!base.startsWith("data:")) return `${line}\n`;
 
 	const payload = base.slice("data:".length).trimStart();
-	if (payload === "" || payload === "[DONE]") return line;
+	if (payload === "") return `${line}\n`;
+	if (payload === "[DONE]") {
+		const closing = buildClosingThinkChunks(openReasoningChoices, cr);
+		return `${closing}${line}\n`;
+	}
 
 	let event: unknown;
 	try {
 		event = JSON.parse(payload);
 	} catch {
-		return line;
+		return `${line}\n`;
 	}
-	if (!sanitizeChunk(event)) return line;
-	return `data: ${JSON.stringify(event)}${cr}`;
+	if (!sanitizeChunk(event, openReasoningChoices)) return `${line}\n`;
+	return `data: ${JSON.stringify(event)}${cr}\n`;
 }
 
 function sanitizeOpenAISSEStream(
@@ -139,6 +208,7 @@ function sanitizeOpenAISSEStream(
 ): ReadableStream<Uint8Array> {
 	const decoder = new TextDecoder();
 	const encoder = new TextEncoder();
+	const openReasoningChoices = new Set<number>();
 	let buffer = "";
 	let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
 
@@ -154,12 +224,20 @@ function sanitizeOpenAISSEStream(
 					while (newlineIndex >= 0) {
 						const line = buffer.slice(0, newlineIndex);
 						buffer = buffer.slice(newlineIndex + 1);
-						controller.enqueue(encoder.encode(`${sanitizeSSELine(line)}\n`));
+						controller.enqueue(
+							encoder.encode(sanitizeSSELine(line, openReasoningChoices)),
+						);
 						newlineIndex = buffer.indexOf("\n");
 					}
 				}
 				if (buffer.length > 0) {
-					controller.enqueue(encoder.encode(`${sanitizeSSELine(buffer)}\n`));
+					controller.enqueue(
+						encoder.encode(sanitizeSSELine(buffer, openReasoningChoices)),
+					);
+				}
+				const trailingClose = buildClosingThinkChunks(openReasoningChoices);
+				if (trailingClose) {
+					controller.enqueue(encoder.encode(trailingClose));
 				}
 				controller.close();
 			} catch (cause) {

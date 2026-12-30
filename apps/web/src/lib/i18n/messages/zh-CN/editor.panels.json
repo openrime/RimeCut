@@ -899,14 +899,45 @@
 			"undo": "撤销",
 			"undo_turn": "撤销从本轮开始的所有操作",
 			"thinking": "思考中",
+			"thought_process": "已思考",
 			"show_thinking": "显示思考过程",
-			"hide_thinking": "隐藏思考过程"
+			"hide_thinking": "隐藏思考过程",
+			"running_tool": "正在执行 {tool}…",
+			"steps_executed": "{count, plural, one {已执行 # 步操作} other {已执行 # 步操作}}",
+			"edits_count": "{count, plural, one {# 项修改} other {# 项修改}}",
+			"show_steps": "展开操作记录",
+			"hide_steps": "收起操作记录"
+		},
+		"status": {
+			"thinking": "正在思考…",
+			"thinking_step": "正在思考下一步（第 {step} 步）…",
+			"streaming": "正在生成回复…",
+			"executing_tool": "正在执行：{tool}…",
+			"executing_tools_many": "正在执行：{tool} 等（+{more}）…",
+			"step_badge": "第 {step} 步"
+		},
+		"turn": {
+			"completed": "已完成",
+			"completed_with_edits": "{count, plural, one {已完成 · 已应用 # 项修改} other {已完成 · 已应用 # 项修改}}",
+			"paused_max_steps": "未完成 · 已达步数上限",
+			"cancelled": "已手动停止",
+			"interrupted": "已中断",
+			"failed": "执行失败"
+		},
+		"max_iterations": {
+			"title": "任务暂停 — 已达单轮步数上限",
+			"hint": "前面的步骤已生效。点击“继续完成”让助手接着处理剩余操作。",
+			"continue": "继续完成",
+			"continue_prompt": "请继续完成刚才未完成的剩余步骤。"
 		},
 		"input": {
 			"api_key_hint": "请在设置中配置 API 密钥后开始聊天。",
 			"api_key_required": "需要 API 密钥……",
 			"placeholder": "随便问点什么……",
-			"cancel": "取消",
+			"running_placeholder": "AI 正在处理中，点击右侧按钮可停止…",
+			"approval_pending_placeholder": "请先在上方批准或拒绝待确认操作…",
+			"interrupted_placeholder": "可在上方选择继续或放弃，或直接发送新消息继续…",
+			"cancel": "停止",
 			"send": "发送"
 		},
 		"header": {
@@ -974,7 +1005,13 @@
 			"digest": "提案摘要"
 		},
 		"continue_run": {
+			"title_cancelled": "任务已停止",
+			"title_interrupted": "任务已中断",
+			"title_provider": "任务已中断 — 模型连接异常",
+			"title_context_overflow": "任务已中断 — 上下文超出上限",
+			"title_tool_failure": "任务已中断 — 工具执行异常",
 			"hint": "上次运行被中断。继续运行以完成它，或先处理待办事项。",
+			"hint_cancelled": "你已手动停止本次运行。可从上次进度继续运行，或放弃后开始新对话。",
 			"resume": "继续运行",
 			"discard": "放弃并开新会话"
 		}
