@@ -906,7 +906,11 @@
 			"show_thinking": "顯示思考過程",
 			"hide_thinking": "隱藏思考過程",
 			"running_tool": "正在執行 {tool}…",
+			"awaiting_approval_tool": "等待審批：{tool}",
 			"steps_executed": "{count, plural, one {已執行 # 步操作} other {已執行 # 步操作}}",
+			"steps_not_executed": "{count, plural, one {# 步操作未執行} other {# 步操作未執行}}",
+			"steps_unexecuted_badge": "{count, plural, one {# 步未執行} other {# 步未執行}}",
+			"step_not_executed": "未執行",
 			"edits_count": "{count, plural, one {# 項修改} other {# 項修改}}",
 			"show_steps": "展開操作記錄",
 			"hide_steps": "收合操作記錄"

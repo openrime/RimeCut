@@ -906,7 +906,11 @@
 			"show_thinking": "思考を表示",
 			"hide_thinking": "思考を非表示",
 			"running_tool": "{tool} を実行中…",
+			"awaiting_approval_tool": "承認待ち：{tool}",
 			"steps_executed": "{count, plural, one {# 件の操作を実行} other {# 件の操作を実行}}",
+			"steps_not_executed": "{count, plural, one {# 件の操作が未実行} other {# 件の操作が未実行}}",
+			"steps_unexecuted_badge": "{count, plural, one {# 件未実行} other {# 件未実行}}",
+			"step_not_executed": "未実行",
 			"edits_count": "{count, plural, one {# 件の編集} other {# 件の編集}}",
 			"show_steps": "実行した操作を表示",
 			"hide_steps": "実行した操作を非表示"

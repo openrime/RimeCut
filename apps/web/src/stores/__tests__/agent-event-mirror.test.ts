@@ -72,8 +72,9 @@ describe("runtime event → UI mirror contract", () => {
 		// Undo button requires both:
 		expect(assistant?.toolCalls?.[0]?.id).toBe("call-1");
 		expect(assistant?.commandCheckpoint).toBeDefined();
-		// Tool summary attaches to the owner message:
+		// Tool summary attaches to the owner message with its exact toolCallId:
 		expect(assistant?.toolResults?.[0]).toMatchObject({
+			toolCallId: "call-1",
 			name: "split_element",
 			success: true,
 			undoable: true,

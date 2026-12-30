@@ -2,6 +2,7 @@ import type { AgentMessage, ToolCall } from "rimeagent";
 
 /** UI-owned metadata intentionally kept outside durable engine records. */
 export interface HostToolResultSummary {
+	readonly toolCallId?: string;
 	readonly name: string;
 	readonly success: boolean;
 	readonly message: string;

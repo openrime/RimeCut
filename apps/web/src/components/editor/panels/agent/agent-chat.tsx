@@ -23,11 +23,13 @@ import {
 	Check,
 	CheckCircle2,
 	ChevronRight,
+	Clock,
 	Loader2,
 	OctagonPause,
 	PauseCircle,
 	Play,
 	RotateCcw,
+	ShieldAlert,
 	Undo2,
 	Wrench,
 	X,
@@ -54,8 +56,27 @@ function ToolActivityGroup({
 }) {
 	const [expanded, setExpanded] = useState(false);
 	const runningStep = steps.find((step) => step.status === "running");
-	const editCount = steps.filter((step) => step.undoable).length;
+	const awaitingApprovalStep = steps.find(
+		(step) => step.status === "awaiting_approval",
+	);
+	const executedCount = steps.filter(
+		(step) => step.status === "succeeded" || step.status === "failed",
+	).length;
+	const unexecutedCount = steps.length - executedCount;
+	const editCount = steps.filter(
+		(step) => step.status === "succeeded" && step.undoable,
+	).length;
 	const failedCount = steps.filter((step) => step.status === "failed").length;
+
+	const summaryLabel = runningStep
+		? t("agent.chat.running_tool", { tool: runningStep.name })
+		: awaitingApprovalStep && executedCount === 0
+			? t("agent.chat.awaiting_approval_tool", {
+					tool: awaitingApprovalStep.name,
+				})
+			: executedCount > 0
+				? t("agent.chat.steps_executed", { count: executedCount })
+				: t("agent.chat.steps_not_executed", { count: unexecutedCount });
 
 	return (
 		<div className="flex flex-col gap-1">
@@ -71,6 +92,8 @@ function ToolActivityGroup({
 				>
 					{runningStep ? (
 						<Loader2 className="h-3 w-3 shrink-0 animate-spin text-primary" />
+					) : awaitingApprovalStep && executedCount === 0 ? (
+						<ShieldAlert className="h-3 w-3 shrink-0 text-amber-600 dark:text-amber-400" />
 					) : (
 						<ChevronRight
 							className={cn(
@@ -80,16 +103,27 @@ function ToolActivityGroup({
 						/>
 					)}
 					<Wrench className="h-3 w-3 shrink-0 opacity-70" />
-					<span className="truncate">
-						{runningStep
-							? t("agent.chat.running_tool", { tool: runningStep.name })
-							: t("agent.chat.steps_executed", { count: steps.length })}
-					</span>
+					<span className="truncate">{summaryLabel}</span>
 					{!runningStep && editCount > 0 && (
 						<span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.2 text-[10px] font-medium text-primary">
 							{t("agent.chat.edits_count", { count: editCount })}
 						</span>
 					)}
+					{!runningStep && awaitingApprovalStep && executedCount > 0 && (
+						<span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.2 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+							{t("agent.approval.pending")}
+						</span>
+					)}
+					{!runningStep &&
+						!awaitingApprovalStep &&
+						executedCount > 0 &&
+						unexecutedCount > 0 && (
+							<span className="shrink-0 rounded bg-muted px-1.5 py-0.2 text-[10px] font-medium text-muted-foreground">
+								{t("agent.chat.steps_unexecuted_badge", {
+									count: unexecutedCount,
+								})}
+							</span>
+						)}
 					{!runningStep && failedCount > 0 && (
 						<AlertTriangle className="h-3 w-3 shrink-0 text-amber-500" />
 					)}
@@ -104,20 +138,33 @@ function ToolActivityGroup({
 						>
 							{step.status === "running" ? (
 								<Loader2 className="mt-0.5 h-3 w-3 shrink-0 animate-spin text-primary" />
+							) : step.status === "awaiting_approval" ? (
+								<ShieldAlert className="mt-0.5 h-3 w-3 shrink-0 text-amber-600 dark:text-amber-400" />
 							) : step.status === "succeeded" ? (
 								<Check className="mt-0.5 h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
-							) : (
+							) : step.status === "failed" ? (
 								<X className="mt-0.5 h-3 w-3 shrink-0 text-amber-600 dark:text-amber-400" />
+							) : (
+								<Clock className="mt-0.5 h-3 w-3 shrink-0 text-muted-foreground" />
 							)}
 							<div className="min-w-0 flex-1">
 								<code className="rounded bg-muted px-1 py-0.5 font-mono text-[10px] text-foreground">
 									{step.name}
 								</code>
-								{step.message && (
+								{step.message ? (
 									<span className="ml-1.5 break-words text-[10px] text-muted-foreground">
 										{step.message}
 									</span>
-								)}
+								) : step.status === "awaiting_approval" ? (
+									<span className="ml-1.5 text-[10px] text-amber-600 dark:text-amber-400">
+										{t("agent.approval.pending")}
+									</span>
+								) : step.status === "interrupted" ||
+									step.status === "pending" ? (
+									<span className="ml-1.5 text-[10px] text-muted-foreground">
+										{t("agent.chat.step_not_executed")}
+									</span>
+								) : null}
 							</div>
 						</div>
 					))}
@@ -383,8 +430,13 @@ export function AgentChat() {
 
 	const isRunning = status === "streaming" || status === "thinking";
 	const turns = useMemo(
-		() => groupTurnsForView(messages, isRunning),
-		[messages, isRunning],
+		() =>
+			groupTurnsForView(messages, {
+				isRunning,
+				pendingApprovalToolCallId: pendingApproval?.toolCallId ?? null,
+				isInterrupted: Boolean(unfinishedRunId),
+			}),
+		[messages, isRunning, pendingApproval?.toolCallId, unfinishedRunId],
 	);
 
 	const handleUndo = useCallback(

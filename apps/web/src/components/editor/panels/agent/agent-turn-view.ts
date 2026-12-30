@@ -6,10 +6,18 @@ import type {
 	HostToolResultSummary,
 } from "@/lib/ai/host-message-types";
 
+export type TurnToolStepStatus =
+	| "running"
+	| "awaiting_approval"
+	| "interrupted"
+	| "pending"
+	| "succeeded"
+	| "failed";
+
 export interface TurnToolStep {
 	readonly id: string;
 	readonly name: string;
-	readonly status: "running" | "succeeded" | "failed";
+	readonly status: TurnToolStepStatus;
 	readonly message?: string;
 	readonly undoable: boolean;
 }
@@ -40,31 +48,67 @@ export interface TurnView {
 	readonly hasAssistantActivity: boolean;
 }
 
+export interface GroupTurnsOptions {
+	readonly isRunning?: boolean;
+	readonly pendingApprovalToolCallId?: string | null;
+	readonly isInterrupted?: boolean;
+}
+
+interface TurnExtractionContext {
+	readonly isTurnRunning: boolean;
+	readonly pendingApprovalToolCallId: string | null;
+	readonly isTurnInterrupted: boolean;
+}
+
+function resolveUnmatchedStepStatus(
+	toolCallId: string,
+	context: TurnExtractionContext,
+): TurnToolStepStatus {
+	if (context.pendingApprovalToolCallId === toolCallId) {
+		return "awaiting_approval";
+	}
+	if (context.isTurnRunning) {
+		return "running";
+	}
+	if (context.pendingApprovalToolCallId) {
+		return "pending";
+	}
+	if (context.isTurnInterrupted) {
+		return "interrupted";
+	}
+	return "pending";
+}
+
 function extractMessageToolSteps(
 	msg: HostAgentMessage,
-	isTurnRunning: boolean,
+	context: TurnExtractionContext,
 ): TurnToolStep[] {
 	const nonRoleCalls = (msg.toolCalls ?? []).filter(
 		(tc) => tc.function.name !== SWITCH_ROLE_TOOL_NAME,
 	);
-	const remainingResults: HostToolResultSummary[] = [
-		...(msg.toolResults ?? []),
-	];
+	const remainingResults: HostToolResultSummary[] = (
+		msg.toolResults ?? []
+	).filter((r) => r.name !== SWITCH_ROLE_TOOL_NAME);
 
 	if (nonRoleCalls.length > 0) {
 		return nonRoleCalls.map((tc) => {
-			const matchIndex = remainingResults.findIndex(
-				(r) => r.name === tc.function.name,
+			let matchIndex = remainingResults.findIndex(
+				(r) => r.toolCallId !== undefined && r.toolCallId === tc.id,
 			);
+			if (matchIndex === -1) {
+				// Legacy serialized histories predating `toolCallId` match strictly by
+				// identical tool name without stealing ID-bound or differently named results.
+				matchIndex = remainingResults.findIndex(
+					(r) => r.toolCallId === undefined && r.name === tc.function.name,
+				);
+			}
 			const matched =
-				matchIndex >= 0
-					? remainingResults.splice(matchIndex, 1)[0]
-					: remainingResults.shift();
+				matchIndex >= 0 ? remainingResults.splice(matchIndex, 1)[0] : undefined;
 			if (!matched) {
 				return {
 					id: tc.id,
 					name: tc.function.name,
-					status: isTurnRunning ? "running" : "succeeded",
+					status: resolveUnmatchedStepStatus(tc.id, context),
 					undoable: false,
 				};
 			}
@@ -80,7 +124,7 @@ function extractMessageToolSteps(
 
 	if (remainingResults.length > 0) {
 		return remainingResults.map((res, index) => ({
-			id: `${msg.id}:result:${index}`,
+			id: res.toolCallId ?? `${msg.id}:result:${index}`,
 			name: res.name,
 			status: res.success ? "succeeded" : "failed",
 			message: res.message,
@@ -93,7 +137,7 @@ function extractMessageToolSteps(
 
 function buildTurnView(
 	msgs: HostAgentMessage[],
-	isTurnRunning: boolean,
+	context: TurnExtractionContext,
 ): TurnView {
 	const firstUndoable = msgs.find(
 		(m) =>
@@ -146,7 +190,7 @@ function buildTurnView(
 			});
 		}
 
-		const toolSteps = extractMessageToolSteps(msg, isTurnRunning);
+		const toolSteps = extractMessageToolSteps(msg, context);
 		if (toolSteps.length > 0) {
 			hasAssistantActivity = true;
 			const previous = items[items.length - 1];
@@ -174,8 +218,12 @@ function buildTurnView(
 
 export function groupTurnsForView(
 	messages: readonly HostAgentMessage[],
-	isRunning: boolean,
+	optionsOrRunning: boolean | GroupTurnsOptions = false,
 ): TurnView[] {
+	const normalized: GroupTurnsOptions =
+		typeof optionsOrRunning === "boolean"
+			? { isRunning: optionsOrRunning }
+			: optionsOrRunning;
 	const rawTurns: HostAgentMessage[][] = [];
 	let current: HostAgentMessage[] = [];
 
@@ -189,9 +237,16 @@ export function groupTurnsForView(
 	}
 	if (current.length > 0) rawTurns.push(current);
 
-	return rawTurns.map((msgs, index) =>
-		buildTurnView(msgs, isRunning && index === rawTurns.length - 1),
-	);
+	return rawTurns.map((msgs, index) => {
+		const isLastTurn = index === rawTurns.length - 1;
+		return buildTurnView(msgs, {
+			isTurnRunning: Boolean(normalized.isRunning) && isLastTurn,
+			pendingApprovalToolCallId: isLastTurn
+				? (normalized.pendingApprovalToolCallId ?? null)
+				: null,
+			isTurnInterrupted: Boolean(normalized.isInterrupted) && isLastTurn,
+		});
+	});
 }
 
 export function resolveTurnOutcome(options: {

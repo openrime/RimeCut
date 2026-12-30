@@ -903,7 +903,11 @@
 			"show_thinking": "显示思考过程",
 			"hide_thinking": "隐藏思考过程",
 			"running_tool": "正在执行 {tool}…",
+			"awaiting_approval_tool": "等待审批：{tool}",
 			"steps_executed": "{count, plural, one {已执行 # 步操作} other {已执行 # 步操作}}",
+			"steps_not_executed": "{count, plural, one {# 步操作未执行} other {# 步操作未执行}}",
+			"steps_unexecuted_badge": "{count, plural, one {# 步未执行} other {# 步未执行}}",
+			"step_not_executed": "未执行",
 			"edits_count": "{count, plural, one {# 项修改} other {# 项修改}}",
 			"show_steps": "展开操作记录",
 			"hide_steps": "收起操作记录"

@@ -906,7 +906,11 @@
 			"show_thinking": "Denken tonen",
 			"hide_thinking": "Denken verbergen",
 			"running_tool": "{tool} uitvoeren…",
+			"awaiting_approval_tool": "Wacht op goedkeuring: {tool}",
 			"steps_executed": "{count, plural, one {# actie uitgevoerd} other {# acties uitgevoerd}}",
+			"steps_not_executed": "{count, plural, one {# actie niet uitgevoerd} other {# acties niet uitgevoerd}}",
+			"steps_unexecuted_badge": "{count, plural, one {# niet uitgevoerd} other {# niet uitgevoerd}}",
+			"step_not_executed": "Niet uitgevoerd",
 			"edits_count": "{count, plural, one {# bewerking} other {# bewerkingen}}",
 			"show_steps": "Uitgevoerde acties tonen",
 			"hide_steps": "Uitgevoerde acties verbergen"

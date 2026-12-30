@@ -123,10 +123,12 @@ function appendMessage(
 }
 
 function toolCallSummary(
+	toolCallId: string,
 	name: string,
 	result: { success: boolean; message: string; undoable?: boolean },
 ): HostToolResultSummary {
 	return {
+		toolCallId,
 		name,
 		success: result.success,
 		message: result.message,
@@ -889,7 +891,11 @@ async function consumeRunEvents(
 											toolCalls: m.toolCalls,
 											toolResults: [
 												...(m.toolResults ?? []),
-												toolCallSummary(toolCall.function.name, summaryResult),
+												toolCallSummary(
+													toolCall.id,
+													toolCall.function.name,
+													summaryResult,
+												),
 											],
 										}
 									: m,

@@ -340,4 +340,255 @@ describe("Agent chat panel UX (Issue #199)", () => {
 			).toBe("interrupted");
 		}
 	});
+
+	test("marks unexecuted approval-gated and cancelled tool calls as non-succeeded and counts only confirmed results", async () => {
+		// 1. Approval-required tool paused at run_awaiting_approval (status = idle)
+		const approvalMessages = [
+			{ id: "u-app", role: "user" as const, content: "导出视频", createdAt: 1 },
+			{
+				id: "a-app",
+				role: "assistant" as const,
+				content: "",
+				toolCalls: [
+					{
+						id: "call-export",
+						type: "function" as const,
+						function: { name: "start_export", arguments: "{}" },
+					},
+					{
+						id: "call-after",
+						type: "function" as const,
+						function: { name: "get_host_task", arguments: "{}" },
+					},
+				],
+				createdAt: 2,
+			},
+		];
+		const approvalTurns = groupTurnsForView(approvalMessages, {
+			isRunning: false,
+			pendingApprovalToolCallId: "call-export",
+			isInterrupted: false,
+		});
+		const approvalGroup = approvalTurns[0]?.items.find(
+			(i) => i.kind === "tool_group",
+		);
+		expect(approvalGroup?.kind).toBe("tool_group");
+		if (approvalGroup?.kind === "tool_group") {
+			expect(approvalGroup.steps.map((s) => s.status)).toEqual([
+				"awaiting_approval",
+				"pending",
+			]);
+		}
+
+		useAgentStore.setState({
+			messages: approvalMessages,
+			status: "idle",
+			pendingApproval: { runId: "run-app", toolCallId: "call-export" },
+		});
+		const approvalHtml = await renderWithLocale("zh-CN", <AgentChat />);
+		expect(approvalHtml).toContain("等待审批：start_export");
+		expect(approvalHtml).not.toContain("已执行");
+
+		// 2. Cancelled mid-batch: call-1 succeeded, call-2 never executed
+		const cancelledMessages = [
+			{
+				id: "u-cancel",
+				role: "user" as const,
+				content: "裁剪并添加字幕",
+				createdAt: 1,
+			},
+			{
+				id: "a-cancel",
+				role: "assistant" as const,
+				content: "",
+				toolCalls: [
+					{
+						id: "call-1",
+						type: "function" as const,
+						function: { name: "trim_element", arguments: "{}" },
+					},
+					{
+						id: "call-2",
+						type: "function" as const,
+						function: { name: "add_text", arguments: "{}" },
+					},
+				],
+				toolResults: [
+					{
+						toolCallId: "call-1",
+						name: "trim_element",
+						success: true,
+						message: "trimmed",
+						undoable: true,
+					},
+				],
+				createdAt: 2,
+			},
+		];
+		const cancelledTurns = groupTurnsForView(cancelledMessages, {
+			isRunning: false,
+			isInterrupted: true,
+		});
+		const cancelledGroup = cancelledTurns[0]?.items.find(
+			(i) => i.kind === "tool_group",
+		);
+		if (cancelledGroup?.kind === "tool_group") {
+			expect(cancelledGroup.steps).toMatchObject([
+				{ id: "call-1", status: "succeeded" },
+				{ id: "call-2", status: "interrupted" },
+			]);
+		}
+
+		useAgentStore.setState({
+			messages: cancelledMessages,
+			status: "idle",
+			pendingApproval: null,
+			unfinishedRunId: "run-cancel",
+			interruptedCause: "cancelled",
+			turnOutcomes: {
+				"u-cancel": { kind: "interrupted", cause: "cancelled" },
+			},
+		});
+		const cancelledHtml = await renderWithLocale("zh-CN", <AgentChat />);
+		// Only 1 confirmed result is counted as executed; unexecuted call-2 is flagged separately.
+		expect(cancelledHtml).toContain("已执行 1 步操作");
+		expect(cancelledHtml).not.toContain("已执行 2 步操作");
+		expect(cancelledHtml).toContain("1 步未执行");
+
+		// 3. Cancelled before ANY queued tool call executed
+		useAgentStore.setState({
+			messages: [
+				{ id: "u-zero", role: "user", content: "裁剪", createdAt: 1 },
+				{
+					id: "a-zero",
+					role: "assistant",
+					content: "",
+					toolCalls: [
+						{
+							id: "call-unrun",
+							type: "function",
+							function: { name: "trim_element", arguments: "{}" },
+						},
+					],
+					createdAt: 2,
+				},
+			],
+			status: "idle",
+			pendingApproval: null,
+			unfinishedRunId: "run-zero",
+			interruptedCause: "cancelled",
+			turnOutcomes: {
+				"u-zero": { kind: "interrupted", cause: "cancelled" },
+			},
+		});
+		const zeroExecutedHtml = await renderWithLocale("zh-CN", <AgentChat />);
+		expect(zeroExecutedHtml).toContain("1 步操作未执行");
+		expect(zeroExecutedHtml).not.toContain("已执行 1 步操作");
+	});
+
+	test("matches out-of-order parallel tool results strictly by toolCallId without cross-consuming results", () => {
+		const parallelMessages = [
+			{ id: "u-par", role: "user" as const, content: "检查项目", createdAt: 1 },
+			{
+				id: "a-par",
+				role: "assistant" as const,
+				content: "",
+				toolCalls: [
+					{
+						id: "call-role",
+						type: "function" as const,
+						function: {
+							name: "switch_expert_role",
+							arguments: '{"role":"editing"}',
+						},
+					},
+					{
+						id: "call-a",
+						type: "function" as const,
+						function: { name: "get_timeline", arguments: "{}" },
+					},
+					{
+						id: "call-b",
+						type: "function" as const,
+						function: { name: "list_media", arguments: "{}" },
+					},
+					{
+						id: "call-dup-1",
+						type: "function" as const,
+						function: {
+							name: "get_element_properties",
+							arguments: '{"id":"clip-1"}',
+						},
+					},
+					{
+						id: "call-dup-2",
+						type: "function" as const,
+						function: {
+							name: "get_element_properties",
+							arguments: '{"id":"clip-2"}',
+						},
+					},
+				],
+				// Out-of-order: call-b and call-dup-2 finished first, plus a role-switch summary.
+				toolResults: [
+					{
+						toolCallId: "call-role",
+						name: "switch_expert_role",
+						success: true,
+						message: "Switched to editing",
+						undoable: false,
+					},
+					{
+						toolCallId: "call-b",
+						name: "list_media",
+						success: false,
+						message: "media catalog busy",
+						undoable: false,
+					},
+					{
+						toolCallId: "call-dup-2",
+						name: "get_element_properties",
+						success: true,
+						message: "clip-2 props",
+						undoable: false,
+					},
+				],
+				createdAt: 2,
+			},
+		];
+
+		const turns = groupTurnsForView(parallelMessages, { isRunning: true });
+		const group = turns[0]?.items.find((i) => i.kind === "tool_group");
+		expect(group?.kind).toBe("tool_group");
+		if (group?.kind === "tool_group") {
+			expect(group.steps).toEqual([
+				{
+					id: "call-a",
+					name: "get_timeline",
+					status: "running",
+					undoable: false,
+				},
+				{
+					id: "call-b",
+					name: "list_media",
+					status: "failed",
+					message: "media catalog busy",
+					undoable: false,
+				},
+				{
+					id: "call-dup-1",
+					name: "get_element_properties",
+					status: "running",
+					undoable: false,
+				},
+				{
+					id: "call-dup-2",
+					name: "get_element_properties",
+					status: "succeeded",
+					message: "clip-2 props",
+					undoable: false,
+				},
+			]);
+		}
+	});
 });

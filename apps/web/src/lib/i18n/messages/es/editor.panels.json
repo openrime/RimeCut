@@ -906,7 +906,11 @@
 			"show_thinking": "Mostrar razonamiento",
 			"hide_thinking": "Ocultar razonamiento",
 			"running_tool": "Ejecutando {tool}…",
+			"awaiting_approval_tool": "Esperando aprobación: {tool}",
 			"steps_executed": "{count, plural, one {# acción ejecutada} other {# acciones ejecutadas}}",
+			"steps_not_executed": "{count, plural, one {# acción no ejecutada} other {# acciones no ejecutadas}}",
+			"steps_unexecuted_badge": "{count, plural, one {# sin ejecutar} other {# sin ejecutar}}",
+			"step_not_executed": "No ejecutado",
 			"edits_count": "{count, plural, one {# edición} other {# ediciones}}",
 			"show_steps": "Mostrar acciones ejecutadas",
 			"hide_steps": "Ocultar acciones ejecutadas"
