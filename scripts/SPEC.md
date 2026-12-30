@@ -97,3 +97,5 @@ The API consumer probe copies plugin source/configuration but omits the reposito
 
 
 GitHub CI lints the migration integration entry points. Incremental lint chunks large file lists below process argument limits. The historical imported tree retains pre-existing whole-repository Biome diagnostics and is not reformatted as part of the migration.
+
+The iOS build entry packages manifest-owned staged native libraries as device/simulator-checked frameworks, rewrites their install identities and declared runtime-library dependencies to @rpath framework paths, rejects unbundled non-system dependencies, and regenerates Tauri iOS init/build with the exact framework list for Xcode embedding/signing. Zero optional providers remains valid. Info.ios.plist owns the Photos add permission; this source-level packaging contract is not device-signing evidence.
