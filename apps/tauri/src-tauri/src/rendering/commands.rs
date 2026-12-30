@@ -917,15 +917,65 @@ pub(crate) fn drain_windows_publications(
     state.windows_publications.drain(runtime)
 }
 
-#[tauri::command]
-pub fn gpu_drain_native_publications(state: State<'_, RenderState>) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    {
-        let mut guard = state.gpu.lock();
-        if let Some(runtime) = guard.as_mut() {
-            drain_windows_publications(&state, runtime)?;
+#[derive(Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ExpectedPublicationTexture {
+    pub texture_id: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn validate_expected_publication_textures_with(
+    expected: &[ExpectedPublicationTexture],
+    mut has_texture: impl FnMut(&str, u32, u32) -> bool,
+) -> Result<(), String> {
+    for entry in expected {
+        if !has_texture(&entry.texture_id, entry.width, entry.height) {
+            return Err(format!(
+                "native playback publication texture '{}' ({}x{}) is missing or has mismatched dimensions",
+                entry.texture_id, entry.width, entry.height
+            ));
         }
     }
+    Ok(())
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn drain_native_publications_inner(
+    state: &RenderState,
+    expected_textures: Option<Vec<ExpectedPublicationTexture>>,
+) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let expected = expected_textures.unwrap_or_default();
+        let mut guard = state.gpu.lock();
+        if let Some(runtime) = guard.as_mut() {
+            drain_windows_publications(state, runtime)?;
+            let compositor = &runtime.compositor;
+            validate_expected_publication_textures_with(&expected, |id, width, height| {
+                compositor.reuse_texture(id, width, height).is_some()
+            })?;
+        } else if !expected.is_empty() {
+            return Err(state.missing_runtime("gpu_drain_native_publications"));
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = (state, expected_textures);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn gpu_drain_native_publications(
+    state: State<'_, RenderState>,
+    expected_textures: Option<Vec<ExpectedPublicationTexture>>,
+) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        drain_native_publications_inner(&state, expected_textures)?;
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = (state, expected_textures);
     Ok(())
 }
 
@@ -1742,5 +1792,68 @@ mod tests {
             &[255, 255, 255, 255]
         );
         assert_eq!(&pixels[0..4], &[0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn expected_publication_texture_deserializes_camel_case() {
+        let parsed: Vec<super::ExpectedPublicationTexture> = serde_json::from_str(
+            r#"[{"textureId":"video:front:frame:0","width":3840,"height":1920}]"#,
+        )
+        .expect("parse expected publication textures");
+        assert_eq!(
+            parsed,
+            vec![super::ExpectedPublicationTexture {
+                texture_id: "video:front:frame:0".to_owned(),
+                width: 3840,
+                height: 1920,
+            }]
+        );
+    }
+
+    #[test]
+    fn validate_expected_publication_textures_reports_missing_or_mismatched_dimensions() {
+        let expected = vec![
+            super::ExpectedPublicationTexture {
+                texture_id: "video:front:frame:0".to_owned(),
+                width: 3840,
+                height: 1920,
+            },
+            super::ExpectedPublicationTexture {
+                texture_id: "video:rear:frame:0".to_owned(),
+                width: 3840,
+                height: 1920,
+            },
+        ];
+        super::validate_expected_publication_textures_with(&expected, |id, w, h| {
+            (id == "video:front:frame:0" || id == "video:rear:frame:0") && w == 3840 && h == 1920
+        })
+        .expect("matching stereo textures pass");
+
+        let error = super::validate_expected_publication_textures_with(&expected, |id, w, h| {
+            id == "video:front:frame:0" && w == 3840 && h == 1920
+        })
+        .expect_err("missing rear texture must fail");
+        assert!(error.contains("video:rear:frame:0"));
+        assert!(error.contains("3840x1920"));
+    }
+
+    #[test]
+    fn drain_native_publications_allows_empty_without_runtime_and_rejects_expected() {
+        let state = crate::rendering::state::RenderState::new();
+        super::drain_native_publications_inner(&state, None).expect("none stays no-op");
+        super::drain_native_publications_inner(&state, Some(Vec::new()))
+            .expect("empty stays no-op");
+
+        #[cfg(target_os = "windows")]
+        {
+            let expected = vec![super::ExpectedPublicationTexture {
+                texture_id: "video:front:frame:0".to_owned(),
+                width: 1920,
+                height: 1080,
+            }];
+            let error = super::drain_native_publications_inner(&state, Some(expected))
+                .expect_err("expected textures without GPU runtime must fail on Windows");
+            assert!(error.contains("GPU not initialized"));
+        }
     }
 }

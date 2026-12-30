@@ -10,6 +10,7 @@ import { CodecBackendRouter } from "@rimecut/api";
 import {
 	assertNativeOperationAvailable,
 	createNativeHostFeature,
+	publishGpuPlaybackTextures,
 } from "./native-host-runtime";
 import { NATIVE_CODEC_PROTOCOL_MAJOR } from "../tauri/native-codec-protocol.generated";
 
@@ -298,5 +299,104 @@ test("third-party native codec provider registers with custom nativePluginId and
 		gpuSpy.mockRestore();
 		transportSpy.mockRestore();
 		nativeCompositor.bindPreviewVideoCache(null);
+	}
+});
+
+test("publishGpuPlaybackTextures drains Windows stereo publications in one IPC without empty program passes", async () => {
+	const platformSpy = spyOn(
+		await import("@/lib/plugins/platform"),
+		"getCurrentPlatform",
+	).mockReturnValue("windows");
+	const invokeSpy = spyOn(
+		await import("../tauri/commands"),
+		"invokeCommand",
+	).mockResolvedValue(undefined);
+	try {
+		await publishGpuPlaybackTextures("preview-owner", [
+			{
+				textureId: "video:front:frame:0",
+				width: 3840,
+				height: 1920,
+				timestamp: 0.04,
+				sampleIndex: 1,
+			},
+			null,
+			{
+				textureId: "video:rear:frame:0",
+				width: 3840,
+				height: 1920,
+				timestamp: 0.04,
+				sampleIndex: 1,
+			},
+			undefined,
+		]);
+		expect(invokeSpy).toHaveBeenCalledTimes(1);
+		expect(invokeSpy).toHaveBeenCalledWith("gpu_drain_native_publications", {
+			expectedTextures: [
+				{ textureId: "video:front:frame:0", width: 3840, height: 1920 },
+				{ textureId: "video:rear:frame:0", width: 3840, height: 1920 },
+			],
+		});
+		expect(
+			invokeSpy.mock.calls.some(([cmd]) => cmd === "gpu_run_program_passes"),
+		).toBe(false);
+	} finally {
+		platformSpy.mockRestore();
+		invokeSpy.mockRestore();
+	}
+});
+
+test("publishGpuPlaybackTextures propagates drain errors for pair retirement", async () => {
+	const platformSpy = spyOn(
+		await import("@/lib/plugins/platform"),
+		"getCurrentPlatform",
+	).mockReturnValue("windows");
+	const invokeSpy = spyOn(
+		await import("../tauri/commands"),
+		"invokeCommand",
+	).mockRejectedValue(new Error("publication texture missing"));
+	try {
+		await expect(
+			publishGpuPlaybackTextures("preview-owner", [
+				{
+					textureId: "video:front:frame:0",
+					width: 1920,
+					height: 1080,
+					timestamp: 0.04,
+				},
+			]),
+		).rejects.toThrow("publication texture missing");
+	} finally {
+		platformSpy.mockRestore();
+		invokeSpy.mockRestore();
+	}
+});
+
+test("publishGpuPlaybackTextures skips IPC when empty or on non-Windows platforms", async () => {
+	const platformSpy = spyOn(
+		await import("@/lib/plugins/platform"),
+		"getCurrentPlatform",
+	).mockReturnValue("windows");
+	const invokeSpy = spyOn(
+		await import("../tauri/commands"),
+		"invokeCommand",
+	).mockResolvedValue(undefined);
+	try {
+		await publishGpuPlaybackTextures("preview-owner", [null, undefined]);
+		expect(invokeSpy).not.toHaveBeenCalled();
+
+		platformSpy.mockReturnValue("macos");
+		await publishGpuPlaybackTextures("preview-owner", [
+			{
+				textureId: "video:front:frame:0",
+				width: 1920,
+				height: 1080,
+				timestamp: 0.04,
+			},
+		]);
+		expect(invokeSpy).not.toHaveBeenCalled();
+	} finally {
+		platformSpy.mockRestore();
+		invokeSpy.mockRestore();
 	}
 });
