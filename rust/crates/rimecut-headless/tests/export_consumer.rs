@@ -796,3 +796,180 @@ async fn explicit_native_backend_permits_native_driver_with_web_decode_session()
     );
     assert_eq!(result.output.expect("output").byte_length, 128);
 }
+
+#[tokio::test]
+async fn explicit_concrete_native_backend_permits_matching_driver_with_web_decode_session() {
+    for provider_id in ["org.rimecut.native-windows", "com.acme.vaapi-codec"] {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let driver = Arc::new(Driver {
+            provider_id: provider_id.into(),
+            entered: Semaphore::new(0),
+            release: Semaphore::new(0),
+            gate: false,
+            drain_error: false,
+            gate_finalize: AtomicBool::new(false),
+            events: Arc::clone(&events),
+        });
+        let lease: Arc<dyn ProviderLease> = Arc::new(Lease {
+            descriptor: ProviderDefinitionDescriptor {
+                provider_id: "org.rimecut.web-codec".into(),
+                capability: "runtime.media.codec/v1".into(),
+                capability_version: "v1".into(),
+                priority: "fallback".into(),
+                platforms: vec!["test".into()],
+                compatibility: None,
+            },
+            events: Arc::clone(&events),
+            deactivate_entered: None,
+            deactivate_release: None,
+        });
+        let provider_set = ProviderSetLease::from_leases(HashMap::from([(
+            "runtime.media.codec/v1".into(),
+            lease,
+        )]));
+        let mut snapshot = document_value();
+        snapshot["providers"] = json!({
+            "runtime.media.codec/v1": { "providerId": "org.rimecut.web-codec", "capabilityVersion": "v1" }
+        });
+        let mut req = request();
+        if let Some(cfg) = req.encoder_config.as_mut().and_then(Value::as_object_mut) {
+            cfg.insert("backend".into(), json!(provider_id));
+        }
+        let job = InMemoryExportJob::with_async_driver(
+            req,
+            export_plan(),
+            snapshot,
+            4,
+            Some(provider_set),
+            driver,
+        );
+        let result = job.result().await.expect("result");
+        assert_eq!(
+            result.status,
+            ExportResultStatus::Succeeded,
+            "provider {provider_id} failed unexpectedly: {:?}",
+            result.error
+        );
+        let output = result.output.expect("output");
+        assert_eq!(output.byte_length, 128);
+        assert_eq!(output.provider_id, provider_id);
+    }
+}
+
+#[tokio::test]
+async fn explicit_concrete_native_backend_rejects_mismatched_driver_before_initialize() {
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let driver = Arc::new(Driver {
+        provider_id: "org.rimecut.native-windows".into(),
+        entered: Semaphore::new(0),
+        release: Semaphore::new(0),
+        gate: false,
+        drain_error: false,
+        gate_finalize: AtomicBool::new(false),
+        events: Arc::clone(&events),
+    });
+    let lease: Arc<dyn ProviderLease> = Arc::new(Lease {
+        descriptor: ProviderDefinitionDescriptor {
+            provider_id: "org.rimecut.web-codec".into(),
+            capability: "runtime.media.codec/v1".into(),
+            capability_version: "v1".into(),
+            priority: "fallback".into(),
+            platforms: vec!["test".into()],
+            compatibility: None,
+        },
+        events: Arc::clone(&events),
+        deactivate_entered: None,
+        deactivate_release: None,
+    });
+    let provider_set =
+        ProviderSetLease::from_leases(HashMap::from([("runtime.media.codec/v1".into(), lease)]));
+    let mut snapshot = document_value();
+    snapshot["providers"] = json!({
+        "runtime.media.codec/v1": { "providerId": "org.rimecut.web-codec", "capabilityVersion": "v1" }
+    });
+    let mut req = request();
+    if let Some(cfg) = req.encoder_config.as_mut().and_then(Value::as_object_mut) {
+        cfg.insert("backend".into(), json!("com.acme.requested"));
+    }
+    let job = InMemoryExportJob::with_async_driver(
+        req,
+        export_plan(),
+        snapshot,
+        4,
+        Some(provider_set),
+        driver.clone(),
+    );
+    let result = job.result().await.expect("result");
+    assert_eq!(result.status, ExportResultStatus::Failed);
+    let error = result.error.expect("mismatch error");
+    assert_eq!(error.code, EngineErrorCode::ProviderUnavailable);
+    assert!(
+        error
+            .message
+            .contains("does not match requested codec provider"),
+        "unexpected error message: {}",
+        error.message
+    );
+    assert!(!driver.events.lock().contains(&"initialize"));
+    assert_eq!(
+        &*driver.events.lock(),
+        &["lease-drain", "lease-deactivate", "lease-dispose"]
+    );
+}
+
+#[tokio::test]
+async fn explicit_web_backend_retains_document_and_lease_parity_check() {
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let driver = Arc::new(Driver {
+        provider_id: "org.rimecut.native-windows".into(),
+        entered: Semaphore::new(0),
+        release: Semaphore::new(0),
+        gate: false,
+        drain_error: false,
+        gate_finalize: AtomicBool::new(false),
+        events: Arc::clone(&events),
+    });
+    let lease: Arc<dyn ProviderLease> = Arc::new(Lease {
+        descriptor: ProviderDefinitionDescriptor {
+            provider_id: "org.rimecut.web-codec".into(),
+            capability: "runtime.media.codec/v1".into(),
+            capability_version: "v1".into(),
+            priority: "fallback".into(),
+            platforms: vec!["test".into()],
+            compatibility: None,
+        },
+        events: Arc::clone(&events),
+        deactivate_entered: None,
+        deactivate_release: None,
+    });
+    let provider_set =
+        ProviderSetLease::from_leases(HashMap::from([("runtime.media.codec/v1".into(), lease)]));
+    let mut snapshot = document_value();
+    snapshot["providers"] = json!({
+        "runtime.media.codec/v1": { "providerId": "org.rimecut.web-codec", "capabilityVersion": "v1" }
+    });
+    let mut req = request();
+    if let Some(cfg) = req.encoder_config.as_mut().and_then(Value::as_object_mut) {
+        cfg.insert("backend".into(), json!("web"));
+    }
+    let job = InMemoryExportJob::with_async_driver(
+        req,
+        export_plan(),
+        snapshot,
+        4,
+        Some(provider_set),
+        driver.clone(),
+    );
+    let result = job.result().await.expect("result");
+    assert_eq!(result.status, ExportResultStatus::Failed);
+    let error = result.error.expect("web parity error");
+    assert_eq!(error.code, EngineErrorCode::ProviderUnavailable);
+    assert!(
+        error
+            .message
+            .contains("does not match selected codec provider"),
+        "unexpected error message: {}",
+        error.message
+    );
+    assert!(!driver.events.lock().contains(&"initialize"));
+}

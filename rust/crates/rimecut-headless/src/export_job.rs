@@ -187,23 +187,39 @@ fn selected_codec_provider(document_snapshot: &Value) -> Option<&str> {
 /// The driver, the document selection and the supplied codec lease must name
 /// one identity before the driver is initialized. A host that deliberately
 /// injects an explicit driver without a document selection is accepted when
-/// there is nothing to compare. Explicit `encoderConfig.backend = "native"`
-/// permits native hardware encoding independently of the session's decode
-/// provider (for example Decode = WebCodecs + Encode = Native).
+/// there is nothing to compare. An explicit non-web `encoderConfig.backend`
+/// (`"native"` or a concrete provider ID such as
+/// `"org.rimecut.native-windows"`) permits independent hardware encoding while
+/// the session's decode provider stays on WebCodecs (or another codec); when a
+/// concrete provider ID is requested, the driver must match that requested
+/// identity.
 fn provider_identity_mismatch(
     request: &ExportJobRequest,
     document_snapshot: &Value,
     provider_set: Option<&ProviderSetLease>,
     driver_provider_id: &str,
 ) -> Option<EngineError> {
-    if request
+    let requested_backend = request
         .encoder_config
         .as_ref()
         .and_then(|config| config.get("backend"))
         .and_then(Value::as_str)
-        == Some("native")
-    {
-        return None;
+        .map(str::trim)
+        .filter(|backend| !backend.is_empty());
+    match requested_backend {
+        Some("native") => return None,
+        Some(requested) if requested != "web" => {
+            if requested != driver_provider_id {
+                return Some(EngineError::new(
+                    EngineErrorCode::ProviderUnavailable,
+                    format!(
+                        "export driver provider \"{driver_provider_id}\" does not match requested codec provider \"{requested}\""
+                    ),
+                ));
+            }
+            return None;
+        }
+        _ => {}
     }
     if let Some(selected) = selected_codec_provider(document_snapshot) {
         if selected != driver_provider_id {
