@@ -74,7 +74,10 @@ interface AgentState {
 
 	sendMessage: (content: string) => Promise<void>;
 	cancel: () => void;
+	/** Reset UI messages only (e.g. when closing a project without changing session epoch). */
 	clearMessages: () => void;
+	/** User-driven chat reset: clears UI messages and starts a fresh session epoch unless blocked by recoveryError. */
+	clearChat: () => void;
 	setExpertRole: (role: ExpertRole) => void;
 	setIsOpen: (open: boolean) => void;
 	toggleOpen: () => void;
@@ -397,6 +400,22 @@ export const useAgentStore = create<AgentState>()(
 			},
 
 			clearMessages: () => set({ messages: [], streamingContent: "" }),
+
+			clearChat: () => {
+				const { recoveryError, abortController, sessionEpoch } = get();
+				if (recoveryError) return;
+				abortController?.abort();
+				set({
+					messages: [],
+					streamingContent: "",
+					status: "idle",
+					abortController: null,
+					activeRunId: null,
+					unfinishedRunId: null,
+					pendingApproval: null,
+					sessionEpoch: sessionEpoch + 1,
+				});
+			},
 
 			setExpertRole: (role) => set({ expertRole: role }),
 

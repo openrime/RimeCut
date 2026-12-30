@@ -69,4 +69,55 @@ describe("agent recovery affordances", () => {
 		expect(s.unfinishedRunId).toBeNull();
 		expect(s.sessionEpoch).toBe(1);
 	});
+
+	test("clearChat aborts active runs, clears messages, and starts a fresh session epoch", () => {
+		const controller = new AbortController();
+		useAgentStore.setState({
+			messages: [{ id: "m1", role: "user", content: "old", createdAt: 1 }],
+			streamingContent: "partial",
+			status: "streaming",
+			abortController: controller,
+			activeRunId: "run-1",
+			unfinishedRunId: "run-1",
+			pendingApproval: { runId: "run-1", toolCallId: "tc-1" },
+			recoveryError: null,
+			sessionEpoch: 2,
+		});
+		useAgentStore.getState().clearChat();
+		const s = useAgentStore.getState();
+		expect(controller.signal.aborted).toBe(true);
+		expect(s.messages).toEqual([]);
+		expect(s.streamingContent).toBe("");
+		expect(s.status).toBe("idle");
+		expect(s.activeRunId).toBeNull();
+		expect(s.unfinishedRunId).toBeNull();
+		expect(s.pendingApproval).toBeNull();
+		expect(s.sessionEpoch).toBe(3);
+	});
+
+	test("clearChat does not bypass recoveryError schema blocking", () => {
+		useAgentStore.setState({
+			messages: [{ id: "m1", role: "user", content: "keep", createdAt: 1 }],
+			recoveryError: "Schema upgrade blocked",
+			sessionEpoch: 5,
+		});
+		useAgentStore.getState().clearChat();
+		const s = useAgentStore.getState();
+		expect(s.messages).toHaveLength(1);
+		expect(s.recoveryError).toBe("Schema upgrade blocked");
+		expect(s.sessionEpoch).toBe(5);
+	});
+
+	test("clearMessages resets UI messages without bumping sessionEpoch", () => {
+		useAgentStore.setState({
+			messages: [{ id: "m1", role: "user", content: "old", createdAt: 1 }],
+			streamingContent: "partial",
+			sessionEpoch: 7,
+		});
+		useAgentStore.getState().clearMessages();
+		const s = useAgentStore.getState();
+		expect(s.messages).toEqual([]);
+		expect(s.streamingContent).toBe("");
+		expect(s.sessionEpoch).toBe(7);
+	});
 });
