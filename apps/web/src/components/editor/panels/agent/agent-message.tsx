@@ -1,12 +1,13 @@
 "use client";
 
 import { Component, useState, type ReactNode } from "react";
-import type { AgentMessage } from "rimeagent";
+import type { HostAgentMessage } from "@/lib/ai/host-message-types";
 import { ReactMarkdownWrapper } from "@/components/ui/react-markdown-wrapper";
 import { cn } from "@/utils/ui";
-import { ChevronRight } from "lucide-react";
+import { AlertCircle, ChevronRight, Loader2 } from "lucide-react";
 
 import { parseThinkingContent } from "./agent-thinking-content";
+import { extractThinkingPreview } from "./agent-turn-view";
 import { useT } from "@/lib/i18n";
 
 class MarkdownErrorBoundary extends Component<
@@ -30,40 +31,66 @@ class MarkdownErrorBoundary extends Component<
 }
 
 interface AgentMessageProps {
-	message: AgentMessage;
+	message: HostAgentMessage;
 	isStreaming?: boolean;
 }
 
 function ThinkingBlock({
 	content,
+	isThinkingActive,
 	t,
 }: {
 	content: string;
+	isThinkingActive: boolean;
 	t: (key: string) => string;
 }) {
 	const [expanded, setExpanded] = useState(false);
+	const preview = isThinkingActive ? extractThinkingPreview(content) : "";
+	const headerLabel = isThinkingActive
+		? `${t("agent.chat.thinking")}…`
+		: t("agent.chat.thought_process");
 
 	return (
-		<button
-			aria-label={
-				expanded ? t("agent.chat.hide_thinking") : t("agent.chat.show_thinking")
-			}
-			type="button"
-			onClick={() => setExpanded((v) => !v)}
-			className="mb-1.5 flex w-full items-start gap-1 rounded-md bg-white/5 px-2 py-1 text-left text-[10px] text-muted-foreground hover:bg-white/10 transition-colors"
-		>
-			<ChevronRight
-				className={cn(
-					"mt-0.5 h-3 w-3 shrink-0 transition-transform",
-					expanded && "rotate-90",
+		<div className="mb-1.5 flex flex-col gap-1">
+			<button
+				aria-expanded={expanded}
+				aria-label={
+					expanded
+						? t("agent.chat.hide_thinking")
+						: t("agent.chat.show_thinking")
+				}
+				type="button"
+				onClick={() => setExpanded((v) => !v)}
+				className="flex w-full items-center gap-1.5 rounded-md bg-foreground/5 px-2 py-1 text-left text-[11px] text-muted-foreground hover:bg-foreground/10 hover:text-foreground transition-colors"
+			>
+				{isThinkingActive ? (
+					<Loader2 className="h-3 w-3 shrink-0 animate-spin text-primary" />
+				) : (
+					<ChevronRight
+						className={cn(
+							"h-3 w-3 shrink-0 transition-transform",
+							expanded && "rotate-90",
+						)}
+					/>
 				)}
-			/>
-			{expanded ? (
-				<span className="whitespace-pre-wrap select-text">{content}</span>
-			) : (
-				<span className="truncate">{t("agent.chat.thinking")}...</span>
+				<span className="shrink-0 font-medium">{headerLabel}</span>
+				{!expanded && preview && (
+					<span className="truncate text-[10px] text-muted-foreground/80">
+						{preview}
+					</span>
+				)}
+			</button>
+			{expanded && content && (
+				<div className="rounded-md border-l-2 border-border bg-foreground/[0.03] px-2.5 py-1.5 text-[11px] leading-relaxed text-muted-foreground select-text">
+					<MarkdownErrorBoundary
+						fallback={content}
+						isStreaming={isThinkingActive}
+					>
+						<ReactMarkdownWrapper>{content}</ReactMarkdownWrapper>
+					</MarkdownErrorBoundary>
+				</div>
 			)}
-		</button>
+		</div>
 	);
 }
 
@@ -73,25 +100,56 @@ export function AgentMessageBubble({
 }: AgentMessageProps) {
 	const t = useT("editor.panels");
 	const isUser = message.role === "user";
-	const { thinking, body } = isUser
-		? { thinking: null, body: message.content }
-		: parseThinkingContent(message.content, isStreaming);
+	const isError =
+		!isUser &&
+		(Boolean(message.isError) || message.content.startsWith("Error: "));
+
+	const { thinking, body } =
+		isUser || isError
+			? { thinking: null, body: message.content }
+			: parseThinkingContent(message.content, isStreaming);
+
+	const showThinkingBlock =
+		thinking !== null && (thinking.length > 0 || Boolean(isStreaming));
+	const isThinkingActive = Boolean(isStreaming && thinking !== null && !body);
+
+	if (!isUser && !isError && !showThinkingBlock && !body && !isStreaming) {
+		return null;
+	}
 
 	return (
 		<div
 			className={cn("flex w-full", isUser ? "justify-end" : "justify-start")}
 		>
 			<div
+				role={isError ? "alert" : undefined}
 				className={cn(
-					"max-w-[85%] rounded-lg px-3 py-2 text-sm",
-					isUser ? "bg-primary/10" : "bg-muted",
+					"max-w-[88%] rounded-lg px-3 py-2 text-sm",
+					isUser
+						? "bg-primary/10 text-foreground"
+						: isError
+							? "border border-destructive/40 bg-destructive/10 text-destructive"
+							: "bg-muted text-foreground",
 				)}
 			>
 				{isUser ? (
-					<p className="select-text whitespace-pre-wrap">{message.content}</p>
+					<p className="select-text whitespace-pre-wrap text-xs leading-relaxed">
+						{message.content}
+					</p>
+				) : isError ? (
+					<div className="flex items-start gap-2 text-xs leading-relaxed select-text">
+						<AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+						<p className="whitespace-pre-wrap break-words">{message.content}</p>
+					</div>
 				) : (
 					<div className="prose prose-xs dark:prose-invert max-w-none select-text text-xs [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
-						{thinking && <ThinkingBlock content={thinking} t={t} />}
+						{showThinkingBlock && (
+							<ThinkingBlock
+								content={thinking ?? ""}
+								isThinkingActive={isThinkingActive}
+								t={t}
+							/>
+						)}
 						{body ? (
 							<>
 								<MarkdownErrorBoundary
@@ -104,9 +162,9 @@ export function AgentMessageBubble({
 									<span className="ml-0.5 inline-block animate-pulse">▍</span>
 								)}
 							</>
-						) : isStreaming ? (
+						) : isStreaming && !showThinkingBlock ? (
 							<span className="ml-0.5 inline-block animate-pulse">▍</span>
-						) : !thinking ? null : null}
+						) : null}
 					</div>
 				)}
 			</div>

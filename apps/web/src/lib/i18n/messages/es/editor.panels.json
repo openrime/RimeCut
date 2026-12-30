@@ -902,14 +902,49 @@
 			"undo": "Deshacer",
 			"undo_turn": "Deshacer todas las operaciones desde este turno",
 			"thinking": "Pensando",
+			"thought_process": "Proceso de razonamiento",
 			"show_thinking": "Mostrar razonamiento",
-			"hide_thinking": "Ocultar razonamiento"
+			"hide_thinking": "Ocultar razonamiento",
+			"running_tool": "Ejecutando {tool}…",
+			"awaiting_approval_tool": "Esperando aprobación: {tool}",
+			"steps_executed": "{count, plural, one {# acción ejecutada} other {# acciones ejecutadas}}",
+			"steps_not_executed": "{count, plural, one {# acción no ejecutada} other {# acciones no ejecutadas}}",
+			"steps_unexecuted_badge": "{count, plural, one {# sin ejecutar} other {# sin ejecutar}}",
+			"step_not_executed": "No ejecutado",
+			"edits_count": "{count, plural, one {# edición} other {# ediciones}}",
+			"show_steps": "Mostrar acciones ejecutadas",
+			"hide_steps": "Ocultar acciones ejecutadas"
+		},
+		"status": {
+			"thinking": "Pensando…",
+			"thinking_step": "Pensando siguiente paso (paso {step})…",
+			"streaming": "Generando respuesta…",
+			"executing_tool": "Ejecutando {tool}…",
+			"executing_tools_many": "Ejecutando {tool} (+{more})…",
+			"step_badge": "Paso {step}"
+		},
+		"turn": {
+			"completed": "Completado",
+			"completed_with_edits": "{count, plural, one {Completado · # cambio aplicado} other {Completado · # cambios aplicados}}",
+			"paused_max_steps": "En pausa · Límite de pasos alcanzado",
+			"cancelled": "Detenido",
+			"interrupted": "Interrumpido",
+			"failed": "Falló"
+		},
+		"max_iterations": {
+			"title": "Tarea en pausa — límite de pasos por turno alcanzado",
+			"hint": "Los pasos anteriores ya se aplicaron. Continúa para que el asistente complete los pasos restantes.",
+			"continue": "Continuar tarea",
+			"continue_prompt": "Continúa y completa los pasos restantes."
 		},
 		"input": {
 			"api_key_hint": "Configura tu clave API en los ajustes para empezar a chatear.",
 			"api_key_required": "Se necesita una clave API…",
 			"placeholder": "Pregunta lo que quieras…",
-			"cancel": "Cancelar",
+			"running_placeholder": "El asistente está trabajando — pulsa Detener para interrumpir…",
+			"approval_pending_placeholder": "Aprueba o deniega la acción pendiente arriba…",
+			"interrupted_placeholder": "Reanuda o descarta arriba, o envía un mensaje para continuar…",
+			"cancel": "Detener",
 			"send": "Enviar"
 		},
 		"header": {
@@ -928,6 +963,10 @@
 			"base_url": "URL base",
 			"api_key": "Clave API",
 			"model": "Modelo",
+			"context_window": "Ventana de contexto",
+			"context_window_auto": "Automático ({tokens})",
+			"context_window_custom": "Personalizado…",
+			"context_window_custom_placeholder": "Tokens (p. ej., 1000000)",
 			"using_default": "Usando la configuración predeterminada",
 			"provider_placeholder": "https://api.openai.com/v1",
 			"model_placeholder": "gpt-4.1",
@@ -977,7 +1016,13 @@
 			"digest": "Digest de propuesta"
 		},
 		"continue_run": {
+			"title_cancelled": "Tarea detenida",
+			"title_interrupted": "Tarea interrumpida",
+			"title_provider": "Tarea interrumpida — pérdida de conexión",
+			"title_context_overflow": "Tarea interrumpida — límite de contexto alcanzado",
+			"title_tool_failure": "Tarea interrumpida — error en herramienta",
 			"hint": "La última ejecución fue interrumpida. Reanúdala para completarla.",
+			"hint_cancelled": "Detuviste esta ejecución. Reanúdala desde el último punto de control o descártala para empezar de nuevo.",
 			"resume": "Reanudar ejecución",
 			"discard": "Descartar y empezar de nuevo"
 		}

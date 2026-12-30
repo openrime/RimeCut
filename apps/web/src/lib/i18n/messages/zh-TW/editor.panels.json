@@ -902,14 +902,49 @@
 			"undo": "復原",
 			"undo_turn": "復原本輪之後的所有操作",
 			"thinking": "思考中",
+			"thought_process": "已思考",
 			"show_thinking": "顯示思考過程",
-			"hide_thinking": "隱藏思考過程"
+			"hide_thinking": "隱藏思考過程",
+			"running_tool": "正在執行 {tool}…",
+			"awaiting_approval_tool": "等待審批：{tool}",
+			"steps_executed": "{count, plural, one {已執行 # 步操作} other {已執行 # 步操作}}",
+			"steps_not_executed": "{count, plural, one {# 步操作未執行} other {# 步操作未執行}}",
+			"steps_unexecuted_badge": "{count, plural, one {# 步未執行} other {# 步未執行}}",
+			"step_not_executed": "未執行",
+			"edits_count": "{count, plural, one {# 項修改} other {# 項修改}}",
+			"show_steps": "展開操作記錄",
+			"hide_steps": "收合操作記錄"
+		},
+		"status": {
+			"thinking": "正在思考…",
+			"thinking_step": "正在思考下一步（第 {step} 步）…",
+			"streaming": "正在產生回覆…",
+			"executing_tool": "正在執行：{tool}…",
+			"executing_tools_many": "正在執行：{tool} 等（+{more}）…",
+			"step_badge": "第 {step} 步"
+		},
+		"turn": {
+			"completed": "已完成",
+			"completed_with_edits": "{count, plural, one {已完成 · 已套用 # 項修改} other {已完成 · 已套用 # 項修改}}",
+			"paused_max_steps": "未完成 · 已達步數上限",
+			"cancelled": "已手動停止",
+			"interrupted": "已中斷",
+			"failed": "執行失敗"
+		},
+		"max_iterations": {
+			"title": "任務暫停 — 已達單輪步數上限",
+			"hint": "前面的步驟已生效。點擊「繼續完成」讓助手接著處理剩餘操作。",
+			"continue": "繼續完成",
+			"continue_prompt": "請繼續完成剛才未完成的剩餘步驟。"
 		},
 		"input": {
 			"api_key_hint": "請在設定中設定 API 金鑰後開始聊天。",
 			"api_key_required": "需要 API 金鑰……",
 			"placeholder": "隨意問問……",
-			"cancel": "取消",
+			"running_placeholder": "AI 正在處理中，點擊右側按鈕可停止…",
+			"approval_pending_placeholder": "請先在上方核准或拒絕待確認操作…",
+			"interrupted_placeholder": "可在上方選擇繼續或放棄，或直接傳送新訊息繼續…",
+			"cancel": "停止",
 			"send": "傳送"
 		},
 		"header": {
@@ -928,6 +963,10 @@
 			"base_url": "基礎 URL",
 			"api_key": "API 金鑰",
 			"model": "模型",
+			"context_window": "上下文視窗大小",
+			"context_window_auto": "自動（預設 {tokens}）",
+			"context_window_custom": "自訂…",
+			"context_window_custom_placeholder": "輸入 Token 數（如 1000000）",
 			"using_default": "使用預設設定",
 			"provider_placeholder": "https://api.openai.com/v1",
 			"model_placeholder": "gpt-4.1",
@@ -977,7 +1016,13 @@
 			"digest": "提案摘要"
 		},
 		"continue_run": {
+			"title_cancelled": "任務已停止",
+			"title_interrupted": "任務已中斷",
+			"title_provider": "任務已中斷 — 模型連線異常",
+			"title_context_overflow": "任務已中斷 — 上下文超出上限",
+			"title_tool_failure": "任務已中斷 — 工具執行異常",
 			"hint": "上次執行被中斷。繼續執行以完成它。",
+			"hint_cancelled": "你已手動停止本次執行。可從上次進度繼續執行，或放棄後開始新對話。",
 			"resume": "繼續執行",
 			"discard": "放棄並開新會話"
 		}

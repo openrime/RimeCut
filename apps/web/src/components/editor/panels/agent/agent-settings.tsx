@@ -5,6 +5,7 @@ import {
 	useAISettingsStore,
 	type RoleLLMOverride,
 } from "@/stores/ai-settings-store";
+import { resolveModelContextLength } from "@/lib/ai/context/context-management";
 import { EXPERT_ROLES, type ExpertRole } from "@/lib/ai/roles/expert-roles";
 import type { LLMProvider } from "rimeagent";
 import { Input } from "@/components/ui/input";
@@ -28,6 +29,35 @@ import { useT } from "@/lib/i18n";
 const OVERRIDABLE_ROLES = (Object.keys(EXPERT_ROLES) as ExpertRole[]).filter(
 	(r) => r !== "director",
 );
+
+export const CONTEXT_WINDOW_PRESETS = [
+	{ value: 8_192, label: "8K (8,192)" },
+	{ value: 16_384, label: "16K (16,384)" },
+	{ value: 32_768, label: "32K (32,768)" },
+	{ value: 64_000, label: "64K (64,000)" },
+	{ value: 128_000, label: "128K (128,000)" },
+	{ value: 200_000, label: "200K (200,000)" },
+	{ value: 256_000, label: "256K (256,000)" },
+	{ value: 512_000, label: "512K (512,000)" },
+	{ value: 1_000_000, label: "1M (1,000,000)" },
+	{ value: 2_000_000, label: "2M (2,000,000)" },
+] as const;
+
+const MIN_CUSTOM_CONTEXT_TOKENS = 1_024;
+const DEFAULT_FALLBACK_CONTEXT_TOKENS = 32_768;
+
+function formatCompactTokens(tokens: number): string {
+	if (tokens >= 1_000_000 && tokens % 1_000_000 === 0) {
+		return `${tokens / 1_000_000}M`;
+	}
+	if (tokens === 8_192) return "8K";
+	if (tokens === 16_384) return "16K";
+	if (tokens === 32_768) return "32K";
+	if (tokens >= 1_000 && tokens % 1_000 === 0) {
+		return `${tokens / 1_000}K`;
+	}
+	return String(tokens);
+}
 
 const PROVIDER_OPTIONS: {
 	value: LLMProvider;
@@ -76,23 +106,57 @@ function LLMConfigFields({
 	baseUrl,
 	apiKey,
 	model,
+	contextLength,
 	onProviderChange,
 	onBaseUrlChange,
 	onApiKeyChange,
 	onModelChange,
+	onContextLengthChange,
 }: {
 	prefix: string;
 	provider: LLMProvider;
 	baseUrl: string;
 	apiKey: string;
 	model: string;
+	contextLength?: number;
 	onProviderChange: (v: LLMProvider) => void;
 	onBaseUrlChange: (v: string) => void;
 	onApiKeyChange: (v: string) => void;
 	onModelChange: (v: string) => void;
+	onContextLengthChange: (v: number | undefined) => void;
 }) {
 	const t = useT("editor.panels");
 	const [showKey, setShowKey] = useState(false);
+	const isPresetValue =
+		contextLength !== undefined &&
+		CONTEXT_WINDOW_PRESETS.some((preset) => preset.value === contextLength);
+	const [customMode, setCustomMode] = useState(
+		contextLength !== undefined && !isPresetValue,
+	);
+
+	const autoTokens =
+		resolveModelContextLength({ provider, model }) ??
+		DEFAULT_FALLBACK_CONTEXT_TOKENS;
+
+	const selectValue =
+		customMode || (contextLength !== undefined && !isPresetValue)
+			? "custom"
+			: contextLength === undefined
+				? "auto"
+				: String(contextLength);
+
+	const autoLabel = t("agent.settings.context_window_auto", {
+		tokens: formatCompactTokens(autoTokens),
+	});
+	const matchedPreset = CONTEXT_WINDOW_PRESETS.find(
+		(preset) => preset.value === contextLength,
+	);
+	const selectedContextLabel =
+		selectValue === "auto"
+			? autoLabel
+			: selectValue === "custom"
+				? t("agent.settings.context_window_custom")
+				: (matchedPreset?.label ?? autoLabel);
 
 	const handleProviderChange = (v: LLMProvider) => {
 		onProviderChange(v);
@@ -100,6 +164,39 @@ function LLMConfigFields({
 		if (opt) {
 			onBaseUrlChange(opt.defaultUrl);
 			onModelChange(opt.defaultModel);
+		}
+	};
+
+	const handleContextSelectChange = (value: string) => {
+		if (value === "auto") {
+			setCustomMode(false);
+			onContextLengthChange(undefined);
+			return;
+		}
+		if (value === "custom") {
+			setCustomMode(true);
+			if (contextLength === undefined) {
+				onContextLengthChange(autoTokens);
+			}
+			return;
+		}
+		const parsed = Number.parseInt(value, 10);
+		if (Number.isSafeInteger(parsed) && parsed >= MIN_CUSTOM_CONTEXT_TOKENS) {
+			setCustomMode(false);
+			onContextLengthChange(parsed);
+		}
+	};
+
+	const commitCustomContextLength = (raw: string) => {
+		const trimmed = raw.trim();
+		if (!trimmed) {
+			setCustomMode(false);
+			onContextLengthChange(undefined);
+			return;
+		}
+		const parsed = Number.parseInt(trimmed, 10);
+		if (Number.isSafeInteger(parsed) && parsed >= MIN_CUSTOM_CONTEXT_TOKENS) {
+			onContextLengthChange(parsed);
 		}
 	};
 
@@ -190,6 +287,56 @@ function LLMConfigFields({
 					className="h-7 text-xs"
 				/>
 			</div>
+
+			<div className="flex flex-col gap-1.5">
+				<Label htmlFor={`${prefix}-context-window`} className="text-xs">
+					{t("agent.settings.context_window")}
+				</Label>
+				<Select value={selectValue} onValueChange={handleContextSelectChange}>
+					<SelectTrigger
+						id={`${prefix}-context-window`}
+						className="h-7 text-xs"
+					>
+						<SelectValue>{selectedContextLabel}</SelectValue>
+					</SelectTrigger>
+					<SelectContent>
+						<SelectItem value="auto" className="text-xs">
+							{autoLabel}
+						</SelectItem>
+						{CONTEXT_WINDOW_PRESETS.map((preset) => (
+							<SelectItem
+								key={preset.value}
+								value={String(preset.value)}
+								className="text-xs"
+							>
+								{preset.label}
+							</SelectItem>
+						))}
+						<SelectItem value="custom" className="text-xs">
+							{t("agent.settings.context_window_custom")}
+						</SelectItem>
+					</SelectContent>
+				</Select>
+				{selectValue === "custom" && (
+					<Input
+						id={`${prefix}-context-window-custom`}
+						key={`${prefix}-context-window-custom-${contextLength ?? "auto"}`}
+						type="number"
+						min={MIN_CUSTOM_CONTEXT_TOKENS}
+						step={1024}
+						defaultValue={contextLength ?? autoTokens}
+						placeholder={t("agent.settings.context_window_custom_placeholder")}
+						aria-label={t("agent.settings.context_window_custom_placeholder")}
+						onBlur={(e) => commitCustomContextLength(e.target.value)}
+						onKeyDown={(e) => {
+							if (e.key === "Enter") {
+								e.currentTarget.blur();
+							}
+						}}
+						className="h-7 text-xs"
+					/>
+				)}
+			</div>
 		</div>
 	);
 }
@@ -233,12 +380,16 @@ function RoleOverrideItem({ role }: { role: ExpertRole }) {
 						baseUrl={override.baseUrl}
 						apiKey={override.apiKey}
 						model={override.model}
+						contextLength={override.contextLength}
 						onProviderChange={(v) =>
 							setRoleOverrideConfig(role, { provider: v })
 						}
 						onBaseUrlChange={(v) => setRoleOverrideConfig(role, { baseUrl: v })}
 						onApiKeyChange={(v) => setRoleOverrideConfig(role, { apiKey: v })}
 						onModelChange={(v) => setRoleOverrideConfig(role, { model: v })}
+						onContextLengthChange={(v) =>
+							setRoleOverrideConfig(role, { contextLength: v })
+						}
 					/>
 				</div>
 			)}
@@ -257,10 +408,15 @@ export function AgentSettings() {
 		llmBaseUrl,
 		llmApiKey,
 		llmModel,
+		llmContextLength,
 		setLLMConfig,
 		resetLLMConfig,
 	} = useAISettingsStore();
 	const t = useT("editor.panels");
+
+	const handleResetDefaults = () => {
+		resetLLMConfig();
+	};
 
 	return (
 		<ScrollArea className="flex-1">
@@ -281,10 +437,12 @@ export function AgentSettings() {
 						baseUrl={llmBaseUrl}
 						apiKey={llmApiKey}
 						model={llmModel}
+						contextLength={llmContextLength}
 						onProviderChange={(v) => setLLMConfig({ provider: v })}
 						onBaseUrlChange={(v) => setLLMConfig({ baseUrl: v })}
 						onApiKeyChange={(v) => setLLMConfig({ apiKey: v })}
 						onModelChange={(v) => setLLMConfig({ model: v })}
+						onContextLengthChange={(v) => setLLMConfig({ contextLength: v })}
 					/>
 				</div>
 
@@ -311,7 +469,7 @@ export function AgentSettings() {
 					variant="outline"
 					size="sm"
 					className="text-xs"
-					onClick={resetLLMConfig}
+					onClick={handleResetDefaults}
 				>
 					{t("agent.settings.reset_defaults")}
 				</Button>

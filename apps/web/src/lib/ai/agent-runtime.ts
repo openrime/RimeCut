@@ -206,10 +206,18 @@ export function asDurableTool(tool: HostAgentTool): DurableAgentTool {
 }
 
 function llmConfigForRole(role: ExpertRole) {
-	const { baseUrl, apiKey, model, provider } = useAISettingsStore
-		.getState()
-		.getConfigForRole(role);
-	const contextLength = resolveModelContextLength({ provider, model });
+	const {
+		baseUrl,
+		apiKey,
+		model,
+		provider,
+		contextLength: configuredContextLength,
+	} = useAISettingsStore.getState().getConfigForRole(role);
+	const contextLength = resolveModelContextLength({
+		provider,
+		model,
+		contextLength: configuredContextLength,
+	});
 	return {
 		baseUrl,
 		apiKey,
@@ -218,6 +226,13 @@ function llmConfigForRole(role: ExpertRole) {
 		...(contextLength === undefined ? {} : { contextLength }),
 	};
 }
+
+/**
+ * Unbounded iteration budget (`Number.MAX_SAFE_INTEGER` satisfies rimeagent's
+ * `Number.isSafeInteger(maxIterations)` contract while letting long-horizon
+ * editing sessions run until completion, approval, error, or user stop).
+ */
+export const DEFAULT_AGENT_MAX_ITERATIONS = Number.MAX_SAFE_INTEGER;
 
 export function buildRuntimeConfig(
 	sessionId: string,
@@ -239,6 +254,9 @@ export function buildRuntimeConfig(
 		if (length <= 32_768) {
 			return { timeline: 1600, skill: 1200, rag: 2200, tools: 3500 };
 		}
+		if (length >= 500_000) {
+			return { timeline: 6000, skill: 4000, rag: 8000, tools: 10000 };
+		}
 		return { timeline: 3000, skill: 2400, rag: 4500, tools: 5000 };
 	};
 
@@ -253,6 +271,7 @@ export function buildRuntimeConfig(
 	return {
 		sessionId,
 		sessionStore,
+		maxIterations: DEFAULT_AGENT_MAX_ITERATIONS,
 		llmConfig: initialLlmConfig,
 		expertRoleId: options.expertRole,
 		activeRoleId: options.expertRole,

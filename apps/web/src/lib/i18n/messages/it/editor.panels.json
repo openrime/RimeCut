@@ -902,14 +902,49 @@
 			"undo": "Annulla",
 			"undo_turn": "Annulla tutte le operazioni a partire da questo turno",
 			"thinking": "Ragionamento",
+			"thought_process": "Processo di ragionamento",
 			"show_thinking": "Mostra ragionamento",
-			"hide_thinking": "Nascondi ragionamento"
+			"hide_thinking": "Nascondi ragionamento",
+			"running_tool": "Esecuzione di {tool}…",
+			"awaiting_approval_tool": "In attesa di approvazione: {tool}",
+			"steps_executed": "{count, plural, one {# azione eseguita} other {# azioni eseguite}}",
+			"steps_not_executed": "{count, plural, one {# azione non eseguita} other {# azioni non eseguite}}",
+			"steps_unexecuted_badge": "{count, plural, one {# non eseguita} other {# non eseguite}}",
+			"step_not_executed": "Non eseguito",
+			"edits_count": "{count, plural, one {# modifica} other {# modifiche}}",
+			"show_steps": "Mostra azioni eseguite",
+			"hide_steps": "Nascondi azioni eseguite"
+		},
+		"status": {
+			"thinking": "Ragionamento…",
+			"thinking_step": "Pianificazione del passo successivo (passo {step})…",
+			"streaming": "Generazione risposta…",
+			"executing_tool": "Esecuzione di {tool}…",
+			"executing_tools_many": "Esecuzione di {tool} (+{more})…",
+			"step_badge": "Passo {step}"
+		},
+		"turn": {
+			"completed": "Completato",
+			"completed_with_edits": "{count, plural, one {Completato · # modifica applicata} other {Completato · # modifiche applicate}}",
+			"paused_max_steps": "In pausa · Limite di passi raggiunto",
+			"cancelled": "Fermato",
+			"interrupted": "Interrotto",
+			"failed": "Non riuscito"
+		},
+		"max_iterations": {
+			"title": "Attività in pausa — limite di passi per turno raggiunto",
+			"hint": "I passi precedenti sono stati applicati. Continua per far completare all’assistente i passi rimanenti.",
+			"continue": "Continua attività",
+			"continue_prompt": "Continua e completa i passi rimanenti."
 		},
 		"input": {
 			"api_key_hint": "Configura la chiave API nelle impostazioni per iniziare a chattare.",
 			"api_key_required": "Chiave API richiesta…",
 			"placeholder": "Chiedi qualsiasi cosa…",
-			"cancel": "Annulla",
+			"running_placeholder": "L’assistente sta lavorando — fai clic su Ferma per interrompere…",
+			"approval_pending_placeholder": "Approva o nega l’azione in sospeso sopra…",
+			"interrupted_placeholder": "Riprendi o scarta sopra, oppure invia un messaggio per continuare…",
+			"cancel": "Ferma",
 			"send": "Invia"
 		},
 		"header": {
@@ -928,6 +963,10 @@
 			"base_url": "URL di base",
 			"api_key": "Chiave API",
 			"model": "Modello",
+			"context_window": "Finestra di contesto",
+			"context_window_auto": "Automatico ({tokens})",
+			"context_window_custom": "Personalizzato…",
+			"context_window_custom_placeholder": "Token (es. 1000000)",
 			"using_default": "Uso della configurazione predefinita",
 			"provider_placeholder": "https://api.openai.com/v1",
 			"model_placeholder": "gpt-4.1",
@@ -977,7 +1016,13 @@
 			"digest": "Digest della proposta"
 		},
 		"continue_run": {
+			"title_cancelled": "Attività fermata",
+			"title_interrupted": "Attività interrotta",
+			"title_provider": "Attività interrotta — connessione persa",
+			"title_context_overflow": "Attività interrotta — limite di contesto raggiunto",
+			"title_tool_failure": "Attività interrotta — errore dello strumento",
 			"hint": "L'ultima esecuzione è stata interrotta. Riprendila per completarla.",
+			"hint_cancelled": "Hai fermato questa esecuzione. Riprendila dall’ultimo punto di controllo oppure scartala per ricominciare.",
 			"resume": "Riprendi esecuzione",
 			"discard": "Scarta e ricomincia"
 		}

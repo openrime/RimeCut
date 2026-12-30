@@ -64,15 +64,17 @@ async function* events(): AsyncGenerator<AgentRuntimeEvent> {
 }
 
 describe("runtime event → UI mirror contract", () => {
-	test("assistant message carries toolCalls + commandCheckpoint; tool result attaches", async () => {
-		const { messages } = await consumeRunEventsForTest(events());
+	test("assistant message carries toolCalls + commandCheckpoint; tool result attaches and records completed outcome", async () => {
+		const { messages, turnOutcomes, activeProgress } =
+			await consumeRunEventsForTest(events());
 		const assistant = messages.find((m) => m.role === "assistant");
 		expect(assistant).toBeDefined();
 		// Undo button requires both:
 		expect(assistant?.toolCalls?.[0]?.id).toBe("call-1");
 		expect(assistant?.commandCheckpoint).toBeDefined();
-		// Tool summary attaches to the owner message:
+		// Tool summary attaches to the owner message with its exact toolCallId:
 		expect(assistant?.toolResults?.[0]).toMatchObject({
+			toolCallId: "call-1",
 			name: "split_element",
 			success: true,
 			undoable: true,
@@ -80,5 +82,130 @@ describe("runtime event → UI mirror contract", () => {
 		// Tool message present with the call id:
 		const tool = messages.find((m) => m.role === "tool");
 		expect(tool?.toolCallId).toBe("call-1");
+		expect(assistant && turnOutcomes[assistant.id]).toEqual({
+			kind: "completed",
+			iterations: 1,
+		});
+		expect(activeProgress).toBeNull();
+	});
+
+	test("records max_iterations outcome distinctly from normal completion", async () => {
+		async function* maxIterEvents(): AsyncGenerator<AgentRuntimeEvent> {
+			yield {
+				v: 2,
+				runId: "run-max",
+				seq: 1,
+				ts: 1,
+				type: "run_started",
+				payload: { kind: "run_started", sessionId: "s" },
+			} as AgentRuntimeEvent;
+			yield {
+				v: 2,
+				runId: "run-max",
+				seq: 2,
+				ts: 2,
+				type: "message_end",
+				payload: { type: "message_end" },
+			} as AgentRuntimeEvent;
+			yield {
+				v: 2,
+				runId: "run-max",
+				seq: 3,
+				ts: 3,
+				type: "run_completed",
+				payload: {
+					kind: "run_completed",
+					reason: "max_iterations",
+					iterations: 25,
+				},
+			} as AgentRuntimeEvent;
+		}
+		const { messages, turnOutcomes } = await consumeRunEventsForTest(
+			maxIterEvents(),
+		);
+		const startId = messages[0]?.id ?? "";
+		expect(turnOutcomes[startId]).toEqual({
+			kind: "max_iterations",
+			iterations: 25,
+		});
+	});
+
+	test("records interrupted cause and surfaces run_failed error without duplication", async () => {
+		async function* interruptedEvents(): AsyncGenerator<AgentRuntimeEvent> {
+			yield {
+				v: 2,
+				runId: "run-int",
+				seq: 1,
+				ts: 1,
+				type: "run_started",
+				payload: { kind: "run_started", sessionId: "s" },
+			} as AgentRuntimeEvent;
+			yield {
+				v: 2,
+				runId: "run-int",
+				seq: 2,
+				ts: 2,
+				type: "message_end",
+				payload: { type: "message_end" },
+			} as AgentRuntimeEvent;
+			yield {
+				v: 2,
+				runId: "run-int",
+				seq: 3,
+				ts: 3,
+				type: "run_interrupted",
+				payload: { kind: "run_interrupted", cause: "provider" },
+			} as AgentRuntimeEvent;
+		}
+		const interrupted = await consumeRunEventsForTest(interruptedEvents());
+		expect(interrupted.unfinishedRunId).toBe("run-int");
+		expect(interrupted.interruptedCause).toBe("provider");
+		const interruptedStartId = interrupted.messages[0]?.id ?? "";
+		expect(interrupted.turnOutcomes[interruptedStartId]).toEqual({
+			kind: "interrupted",
+			cause: "provider",
+		});
+
+		async function* failedEvents(): AsyncGenerator<AgentRuntimeEvent> {
+			yield {
+				v: 2,
+				runId: "run-fail",
+				seq: 1,
+				ts: 1,
+				type: "run_started",
+				payload: { kind: "run_started", sessionId: "s" },
+			} as AgentRuntimeEvent;
+			yield {
+				v: 2,
+				runId: "run-fail",
+				seq: 2,
+				ts: 2,
+				type: "error",
+				payload: { type: "error", message: "Upstream 401" },
+			} as AgentRuntimeEvent;
+			yield {
+				v: 2,
+				runId: "run-fail",
+				seq: 3,
+				ts: 3,
+				type: "run_failed",
+				payload: {
+					kind: "run_failed",
+					error: {
+						category: "provider",
+						message: "Upstream 401",
+						retryable: false,
+					},
+				},
+			} as AgentRuntimeEvent;
+		}
+		const failed = await consumeRunEventsForTest(failedEvents());
+		expect(failed.messages).toHaveLength(1);
+		expect(failed.messages[0]?.isError).toBe(true);
+		const failedStartId = failed.messages[0]?.id ?? "";
+		expect(failed.turnOutcomes[failedStartId]).toEqual({
+			kind: "failed",
+			message: "Upstream 401",
+		});
 	});
 });

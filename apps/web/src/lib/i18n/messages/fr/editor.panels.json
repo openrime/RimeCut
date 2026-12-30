@@ -902,14 +902,49 @@
 			"undo": "Annuler",
 			"undo_turn": "Annuler toutes les opérations à partir de ce tour",
 			"thinking": "Réflexion",
+			"thought_process": "Processus de réflexion",
 			"show_thinking": "Afficher la réflexion",
-			"hide_thinking": "Masquer la réflexion"
+			"hide_thinking": "Masquer la réflexion",
+			"running_tool": "Exécution de {tool}…",
+			"awaiting_approval_tool": "En attente d’approbation : {tool}",
+			"steps_executed": "{count, plural, one {# action exécutée} other {# actions exécutées}}",
+			"steps_not_executed": "{count, plural, one {# action non exécutée} other {# actions non exécutées}}",
+			"steps_unexecuted_badge": "{count, plural, one {# non exécutée} other {# non exécutées}}",
+			"step_not_executed": "Non exécuté",
+			"edits_count": "{count, plural, one {# modification} other {# modifications}}",
+			"show_steps": "Afficher les actions exécutées",
+			"hide_steps": "Masquer les actions exécutées"
+		},
+		"status": {
+			"thinking": "Réflexion…",
+			"thinking_step": "Préparation de l’étape suivante (étape {step})…",
+			"streaming": "Génération de la réponse…",
+			"executing_tool": "Exécution de {tool}…",
+			"executing_tools_many": "Exécution de {tool} (+{more})…",
+			"step_badge": "Étape {step}"
+		},
+		"turn": {
+			"completed": "Terminé",
+			"completed_with_edits": "{count, plural, one {Terminé · # modification appliquée} other {Terminé · # modifications appliquées}}",
+			"paused_max_steps": "En pause · Limite d’étapes atteinte",
+			"cancelled": "Arrêté",
+			"interrupted": "Interrompu",
+			"failed": "Échec"
+		},
+		"max_iterations": {
+			"title": "Tâche en pause — limite d’étapes par tour atteinte",
+			"hint": "Les étapes précédentes ont été appliquées. Continuez pour laisser l’assistant terminer les étapes restantes.",
+			"continue": "Continuer la tâche",
+			"continue_prompt": "Continue et termine les étapes restantes."
 		},
 		"input": {
 			"api_key_hint": "Configurez votre clé API dans les paramètres pour commencer à discuter.",
 			"api_key_required": "Clé API requise…",
 			"placeholder": "Demandez n’importe quoi…",
-			"cancel": "Annuler",
+			"running_placeholder": "L’assistant travaille — cliquez sur Arrêter pour interrompre…",
+			"approval_pending_placeholder": "Approuvez ou refusez l’action en attente ci-dessus…",
+			"interrupted_placeholder": "Reprenez ou abandonnez ci-dessus, ou envoyez un message…",
+			"cancel": "Arrêter",
 			"send": "Envoyer"
 		},
 		"header": {
@@ -928,6 +963,10 @@
 			"base_url": "URL de base",
 			"api_key": "Clé API",
 			"model": "Modèle",
+			"context_window": "Fenêtre de contexte",
+			"context_window_auto": "Automatique ({tokens})",
+			"context_window_custom": "Personnalisé…",
+			"context_window_custom_placeholder": "Jetons (ex. 1000000)",
 			"using_default": "Configuration par défaut utilisée",
 			"provider_placeholder": "https://api.openai.com/v1",
 			"model_placeholder": "gpt-4.1",
@@ -977,7 +1016,13 @@
 			"digest": "Digest de proposition"
 		},
 		"continue_run": {
+			"title_cancelled": "Tâche arrêtée",
+			"title_interrupted": "Tâche interrompue",
+			"title_provider": "Tâche interrompue — connexion perdue",
+			"title_context_overflow": "Tâche interrompue — limite de contexte atteinte",
+			"title_tool_failure": "Tâche interrompue — erreur d’outil",
 			"hint": "La dernière exécution a été interrompue. Reprenez-la pour la terminer.",
+			"hint_cancelled": "Vous avez arrêté cette exécution. Reprenez depuis le dernier point de contrôle ou abandonnez pour recommencer.",
 			"resume": "Reprendre l'exécution",
 			"discard": "Abandonner et recommencer"
 		}
