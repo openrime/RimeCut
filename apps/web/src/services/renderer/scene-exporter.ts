@@ -262,7 +262,9 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 										lease.release();
 									}
 								} else {
-									await this.renderer.renderPrepared(prepared);
+									await this.renderer.renderPrepared(prepared, undefined, {
+										awaitPresented: true,
+									});
 									await (videoSource as CanvasSource).add(timestamp, duration);
 								}
 							} finally {
