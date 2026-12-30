@@ -528,3 +528,131 @@ test("deferred timeline insert, move, split, and delete do not publish after Ses
 		expect(editor.command.historyLength).toBe(0);
 	}
 });
+
+test("getPreviewTracks overlays onto latest committed keyframes and tracks instead of returning a stale snapshot", () => {
+	const editor = makeEditor();
+	const adapter = {
+		describeRevision: () => 0,
+		executeTimelineEdit: async () => ({ status: "applied" }),
+	} as unknown as HeadlessProjectAdapter;
+	let activeScene = {
+		...sceneWithElement(),
+		tracks: {
+			overlay: [],
+			audio: [],
+			main: {
+				id: "main",
+				type: "video",
+				name: "Main",
+				muted: false,
+				hidden: false,
+				elements: [
+					{
+						id: "el-1",
+						type: "video",
+						name: "Clip",
+						mediaId: "media-1",
+						startTime: 0,
+						duration: 1_200_000,
+						trimStart: 0,
+						trimEnd: 0,
+						params: { opacity: 1, "panorama.fov": 120 },
+						animations: {
+							"panorama.fov": {
+								keys: [
+									{
+										id: "kf-old",
+										time: 600_000,
+										value: 120,
+										segmentToNext: "linear",
+										tangentMode: "flat",
+									},
+								],
+							},
+						},
+					},
+				],
+			},
+		},
+	};
+	editor.scenes.getHeadlessAdapter = () => adapter;
+	editor.scenes.getActiveSceneOrNull = () => activeScene as never;
+	Object.assign(editor, {
+		selection: new SelectionManager(editor),
+	});
+	const manager = new TimelineManager(editor);
+
+	// Start an uncommitted param preview (like a slider drag).
+	manager.previewAnimationIntents({
+		updates: [
+			{
+				trackId: "main",
+				elementId: "el-1",
+				updates: { params: { "panorama.fov": 135 } },
+			},
+		],
+		intents: [
+			{
+				kind: "animation",
+				action: "property-value",
+				trackId: "main",
+				elementId: "el-1",
+				propertyPath: "panorama.fov",
+				capturedTime: 600_000,
+				value: 135,
+				keyframeId: "kf-old",
+				gestureToken: "tok-1",
+			},
+		],
+	});
+	const firstPreview = manager.getPreviewTracks();
+	expect(manager.getPreviewTracks()).toBe(firstPreview);
+	expect(firstPreview?.main.elements[0].params["panorama.fov"]).toBe(135);
+
+	// A separate canonical commit adds a new keyframe at 1_088_000 (00:09:02)
+	// while the param preview overlay is still present.
+	activeScene = {
+		...activeScene,
+		tracks: {
+			...activeScene.tracks,
+			main: {
+				...activeScene.tracks.main,
+				elements: [
+					{
+						...activeScene.tracks.main.elements[0],
+						animations: {
+							"panorama.fov": {
+								keys: [
+									...activeScene.tracks.main.elements[0].animations[
+										"panorama.fov"
+									].keys,
+									{
+										id: "kf-new",
+										time: 1_088_000,
+										value: 281.4,
+										segmentToNext: "linear",
+										tangentMode: "flat",
+									},
+								],
+							},
+						},
+					},
+				],
+			},
+		},
+	};
+	const updatedPreview = manager.getPreviewTracks();
+	expect(updatedPreview).not.toBe(firstPreview);
+	expect(manager.getPreviewTracks()).toBe(updatedPreview);
+	const keys = (
+		updatedPreview?.main.elements[0].animations?.["panorama.fov"] as {
+			keys: Array<{ id: string; time: number }>;
+		}
+	)?.keys;
+	expect(keys.map((k) => k.id)).toEqual(["kf-old", "kf-new"]);
+	expect(updatedPreview?.main.elements[0].params["panorama.fov"]).toBe(135);
+
+	// Switching scenes never leaks the previous scene's previewTracks snapshot.
+	activeScene = { ...activeScene, id: "scene-2" };
+	expect(manager.getPreviewTracks()).toBe(activeScene.tracks as never);
+});

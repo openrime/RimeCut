@@ -23,7 +23,8 @@ Dragging freezes selection and intra-group time offsets and reserves stable IDs 
 [group-move](group-move/index.ts) computes candidate moves/createTracks; the manager is called only on pointer release.
 [group-resize](group-resize/compute-resize.ts) calls computeGroupResizeJson; Rust computes boundaries, frame alignment, and retime mapping.
 [resize-controller](controllers/resize-controller.ts) separates previewElements, discardPreview, and commitResize.
-The [keyframe controller](controllers/keyframe-drag-controller.ts) outputs animation/retime intents without directly modifying keyframe arrays.
+The [keyframe controller](controllers/keyframe-drag-controller.ts) outputs animation/retime intents without directly modifying keyframe arrays, and `onKeyframeClick` seeks directly to the exact clamped keyframe tick (`clampMediaTime`) across all keyframe types so clicking sub-frame keyframes aligns the playhead with exact-tick property lookup.
+The [playhead controller](controllers/playhead-controller.ts) resolves timeline snap proximity from raw pointer time (clamped to `[0, duration]`) when snapping is enabled (`isSnappingEnabled` and Shift not held) before falling back to frame-quantized seek times, keeping closely spaced and sub-frame keyframes reachable at high zoom; [use-timeline-playhead.ts](../../hooks/timeline/use-timeline-playhead.ts) wires `useTimelineStore.snappingEnabled` and re-synchronizes the playhead DOM position when zoom changes.
 The [drag-drop controller](controllers/drag-drop-controller.ts) processes and saves external files before inserting them sequentially.
 Replacing media on targetElement is currently unimplemented and must not be considered supported.
 
@@ -33,7 +34,7 @@ Time uses integer MediaTime ticks; pixels/seconds are viewport conversions only,
 Display track order is overlay → main → audio; the earliest main-track element starts at zero, and audio tracks sit below the main track.
 [placement](placement/index.ts) supplies compatible-track/new-track-position candidates; explicit does not provide complete overlap rejection.
 [Group move resolution](group-move/resolve-move.ts) preserves intra-group offsets and checks overlap on existing tracks, returning null when placement is impossible.
-[snap-utils.ts](snap-utils.ts) combines snapping sources; moving groups exclude themselves, and Shift temporarily disables snapping.
+[snap-utils.ts](snap-utils.ts) and [timeline-snap-points.ts](../animation/timeline-snap-points.ts) combine snapping sources while filtering out-of-range keyframes (`keyframe.time < 0 || keyframe.time > element.duration`); moving groups exclude themselves, and Shift temporarily disables snapping.
 JS still performs placement, group-move, and [update-pipeline](update-pipeline.ts) derivation/constraint calculations; these have not all migrated to Rust.
 These UI adapters/previews are not another host editing authority and must not bypass final transaction decisions.
 [TimelineManager](../../core/managers/timeline-manager.ts) connects to the Headless session and checks active project/scene identity.
@@ -62,5 +63,6 @@ Cancellation does not commit; resize.cancel discards preview while destroy only 
 [Update tests](__tests__/update-pipeline.test.ts) cover retime duration, animation, and movement constraints.
 [Resize tests](group-resize/__tests__/curve-resize.test.ts) cover source in/out mapping.
 [Drag tests](controllers/__tests__/retime-keyframe-drag.test.ts) cover frozen mappings and no commit on cancellation.
+[Playhead tests](controllers/__tests__/playhead-controller.test.ts) cover high-zoom raw-time sub-frame keyframe snapping, snapping toggle and Shift suppression, out-of-range keyframe filtering, and exact sub-frame click seeking in `KeyframeDragController`.
 This review checked entry points, implementation, manager consumption paths, and test source only; builds and tests were not run.
 Real Web/Tauri dragging, snapping, cancellation, undo, and project switches still require execution evidence; unit tests do not prove host consistency.

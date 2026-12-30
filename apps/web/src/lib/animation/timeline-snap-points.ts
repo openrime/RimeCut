@@ -21,6 +21,9 @@ export function getAnimationKeyframeSnapPointsForTimeline({
 			for (const keyframe of getElementKeyframes({
 				element,
 			})) {
+				if (keyframe.time < 0 || keyframe.time > element.duration) {
+					continue;
+				}
 				snapPoints.push({
 					time: (element.startTime + keyframe.time) as unknown as number,
 					type: "keyframe",

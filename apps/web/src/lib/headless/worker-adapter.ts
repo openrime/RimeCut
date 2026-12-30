@@ -2826,7 +2826,7 @@ class WorkerSession implements HeadlessSession {
 			this.playbackState.active !== state.active ||
 			this.playbackState.scrubbing !== state.scrubbing;
 		this.playbackState = { ...state };
-		if (!changed) return;
+		if (!changed || this.disposed) return;
 		void this.call("thumbnailPlayback", {
 			sessionId: this.descriptorValue.sessionId,
 			active: state.active || state.scrubbing,

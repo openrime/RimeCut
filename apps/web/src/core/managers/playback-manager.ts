@@ -103,10 +103,16 @@ export class PlaybackManager {
 	}
 
 	pause(): void {
+		const wasPlaying = this.isPlaying;
 		this.isPlaying = false;
 		videoCache.setPlaybackActive(false);
 		this.stopTimer();
 		this.notify();
+		if (wasPlaying) {
+			const pausedTime = this.getCurrentTime();
+			this.notifyUpdate(pausedTime);
+			this.dispatchUpdateEvent(pausedTime);
+		}
 	}
 
 	toggle(): void {

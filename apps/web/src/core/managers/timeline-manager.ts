@@ -326,8 +326,7 @@ export class TimelineManager {
 		return { fov: next[0], distortion: next[1] };
 	}
 	private committingPanoramaElements = new Set<string>();
-	private previewTracks: SceneTracks | null = null;
-	private effectPreviewSnapshot: {
+	private previewTracksSnapshot: {
 		tracks: SceneTracks;
 		version: number;
 		value: SceneTracks;
@@ -2564,7 +2563,6 @@ export class TimelineManager {
 			{ maskId, params: mergedParams, localTime: time, keyframeIds },
 		]);
 		this.effectPreviewOverlay.set(key, entry);
-		this.previewTracks = null;
 		this.notify();
 	}
 
@@ -2603,7 +2601,6 @@ export class TimelineManager {
 			if (origin) this.effectPreviewOrigins.set(retained, origin);
 			this.effectPreviewOverlay.set(key, retained);
 		}
-		this.previewTracks = null;
 		this.notify();
 	}
 
@@ -2665,7 +2662,6 @@ export class TimelineManager {
 			}
 		}
 		if (!changed) return;
-		this.previewTracks = null;
 		this.notify();
 	}
 
@@ -2710,7 +2706,6 @@ export class TimelineManager {
 			changed = true;
 		}
 		if (!changed) return;
-		this.previewTracks = null;
 		this.notify();
 	}
 
@@ -4254,9 +4249,6 @@ export class TimelineManager {
 			this.animationPreviewOrigins.set(next, { adapter, sceneId });
 			this.animationPreviewOverlay.set(overlayKey, next);
 		}
-		const committedTracks = this.editor.scenes.getActiveSceneOrNull()?.tracks;
-		if (committedTracks)
-			this.previewTracks = this.applyPreviewOverlay(committedTracks);
 		this.notify();
 	}
 	previewElements({
@@ -4271,7 +4263,7 @@ export class TimelineManager {
 		for (const [key, patch] of this.effectPreviewOverlay) {
 			if (!this.isCurrentEffectPreview(patch)) {
 				this.effectPreviewOverlay.delete(key);
-				this.previewTracks = null;
+				this.previewTracksSnapshot = null;
 			}
 		}
 		let changedOverlayCount = 0;
@@ -4354,7 +4346,6 @@ export class TimelineManager {
 		if (changedOverlayCount === 0) {
 			return;
 		}
-		this.previewTracks = this.applyPreviewOverlay(committedTracks);
 		this.notify();
 	}
 	private async commitPreviewAnimationIntents(): Promise<void> {
@@ -4386,7 +4377,6 @@ export class TimelineManager {
 			textOverrides: [],
 		});
 		this.refreshCommittingPreviews();
-		this.previewTracks = null;
 		this.notify();
 		try {
 			const operations = semanticIntents.map((intent) =>
@@ -4533,7 +4523,6 @@ export class TimelineManager {
 		const elementPatches: PreviewElementPatch[] = [...legacy, ...contributions];
 		if (elementPatches.length === 0) {
 			this.effectPreviewOverlay.clear();
-			this.previewTracks = null;
 			this.notify();
 			return;
 		}
@@ -4566,7 +4555,7 @@ export class TimelineManager {
 		this.refreshCommittingPreviews();
 		this.previewOverlay.clear();
 		this.effectPreviewOverlay.clear();
-		this.previewTracks = null;
+		this.previewTracksSnapshot = null;
 		try {
 			await this.commitContributionPreviews(contributions, updates);
 		} finally {
@@ -4714,13 +4703,11 @@ export class TimelineManager {
 			this.previewOverlay.size === 0 &&
 			this.effectPreviewOverlay.size === 0
 		) {
-			this.previewTracks = null;
 			this.notify();
 			return;
 		}
 		this.previewOverlay.clear();
 		this.effectPreviewOverlay.clear();
-		this.previewTracks = null;
 		this.notify();
 	}
 
@@ -4754,14 +4741,6 @@ export class TimelineManager {
 			changed = true;
 		}
 		if (!changed) return;
-		const tracks =
-			this.previewOverlay.size === 0 &&
-			this.effectPreviewOverlay.size === 0 &&
-			this.animationPreviewOverlay.size === 0 &&
-			this.animationPreviewIntents.size === 0
-				? null
-				: this.editor.scenes.getActiveSceneOrNull()?.tracks;
-		this.previewTracks = tracks ? this.applyPreviewOverlay(tracks) : null;
 		this.notify();
 	}
 
@@ -5069,35 +5048,34 @@ export class TimelineManager {
 
 	getPreviewTracks(): SceneTracks | null {
 		const committed = this.editor.scenes.getActiveSceneOrNull()?.tracks;
+		if (!committed) return null;
+		const hasOverlay =
+			this.previewOverlay.size > 0 ||
+			this.effectPreviewOverlay.size > 0 ||
+			this.animationPreviewOverlay.size > 0 ||
+			this.committingElementPatches.some(
+				(patch) => patch.trackId !== undefined,
+			);
+		if (!hasOverlay) return committed;
 		if (
-			committed &&
-			(this.effectPreviewOverlay.size > 0 ||
-				this.committingElementPatches.some(
-					(patch) => patch.trackId !== undefined,
-				))
-		) {
-			if (
-				!this.getPreviewElementPatches().some(
-					(patch) => patch.trackId !== undefined,
-				)
+			this.previewOverlay.size === 0 &&
+			!this.getPreviewElementPatches().some(
+				(patch) => patch.trackId !== undefined,
 			)
-				return committed;
-			const cached = this.effectPreviewSnapshot;
-			if (cached?.tracks === committed && cached.version === this._version)
-				return cached.value;
-			const value = this.applyPreviewOverlay(committed);
-			this.effectPreviewSnapshot = {
-				tracks: committed,
-				version: this._version,
-				value,
-			};
-			return value;
+		) {
+			return committed;
 		}
-		return (
-			this.previewTracks ??
-			this.editor.scenes.getActiveSceneOrNull()?.tracks ??
-			null
-		);
+		const cached = this.previewTracksSnapshot;
+		if (cached?.tracks === committed && cached.version === this._version) {
+			return cached.value;
+		}
+		const value = this.applyPreviewOverlay(committed);
+		this.previewTracksSnapshot = {
+			tracks: committed,
+			version: this._version,
+			value,
+		};
+		return value;
 	}
 
 	/** Camera-only samples can advance while an earlier preview frame prepares. */
@@ -5175,7 +5153,7 @@ export class TimelineManager {
 		this.animationPreviewIntents.clear();
 		this.animationPreviewOverlay.clear();
 		this.animationPreviewBases.clear();
-		this.previewTracks = null;
+		this.previewTracksSnapshot = null;
 		this.editor.scenes.updateSceneTracks({ tracks: newTracks });
 		this.notify();
 	}
