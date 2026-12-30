@@ -33,7 +33,8 @@ export function AgentHeader({
 	const t = useT("editor.panels");
 	const expertRole = useAgentStore((s) => s.expertRole);
 	const setExpertRole = useAgentStore((s) => s.setExpertRole);
-	const clearMessages = useAgentStore((s) => s.clearMessages);
+	const clearChat = useAgentStore((s) => s.clearChat);
+	const recoveryError = useAgentStore((s) => s.recoveryError);
 	const status = useAgentStore((s) => s.status);
 	const unfinishedRunId = useAgentStore((s) => s.unfinishedRunId);
 	const resumeUnfinishedRun = useAgentStore((s) => s.resumeUnfinishedRun);
@@ -98,7 +99,8 @@ export function AgentHeader({
 				className="size-7"
 				aria-label={t("agent.header.clear")}
 				title={t("agent.header.clear")}
-				onClick={clearMessages}
+				disabled={!!recoveryError}
+				onClick={clearChat}
 			>
 				<HugeiconsIcon icon={Delete02Icon} className="size-3.5" />
 			</Button>

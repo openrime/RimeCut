@@ -25,6 +25,15 @@ import { registerAllSkills, registerPluginSkills } from "@/lib/ai/skills";
 import { registerAllRoles } from "@/lib/ai/roles/expert-roles";
 import { buildTimelineContext } from "@/lib/ai/context/timeline-context";
 import {
+	boundTimelineContext,
+	buildCompactSkillCatalogLayer,
+	combineSkillAndRagContext,
+	filterAgentToolsForBudget,
+	resolveModelContextLength,
+	selectRelevantSkillPromptLayers,
+	summarizeAgentContext,
+} from "@/lib/ai/context/context-management";
+import {
 	buildRagContext,
 	buildErrorRecoveryContext,
 } from "@/lib/ai/rag/retrieval";
@@ -200,7 +209,14 @@ function llmConfigForRole(role: ExpertRole) {
 	const { baseUrl, apiKey, model, provider } = useAISettingsStore
 		.getState()
 		.getConfigForRole(role);
-	return { baseUrl, apiKey, model, provider };
+	const contextLength = resolveModelContextLength({ provider, model });
+	return {
+		baseUrl,
+		apiKey,
+		model,
+		provider,
+		...(contextLength === undefined ? {} : { contextLength }),
+	};
 }
 
 export function buildRuntimeConfig(
@@ -211,33 +227,78 @@ export function buildRuntimeConfig(
 		initialMessages?: AgentRuntimeConfig["initialMessages"];
 	},
 ): AgentRuntimeConfig {
+	const initialLlmConfig = llmConfigForRole(options.expertRole);
+	let activeRoleId: ExpertRole = options.expertRole;
+	let activeContextLength = initialLlmConfig.contextLength;
+	let lastUserMessage = "";
+	const budgetTier = () => {
+		const length = activeContextLength ?? 32_768;
+		if (length < 32_768) {
+			return { timeline: 800, skill: 600, rag: 1000, tools: 2000 };
+		}
+		if (length <= 32_768) {
+			return { timeline: 1600, skill: 1200, rag: 2200, tools: 3500 };
+		}
+		return { timeline: 3000, skill: 2400, rag: 4500, tools: 5000 };
+	};
+
+	const tools = assembleAgentTools().map((tool) =>
+		asDurableTool({
+			...tool,
+			hostUndoable:
+				(tool as HostAgentTool).hostUndoable ?? isHostToolUndoable(tool.name),
+		}),
+	);
+
 	return {
 		sessionId,
 		sessionStore,
-		llmConfig: llmConfigForRole(options.expertRole),
+		llmConfig: initialLlmConfig,
 		expertRoleId: options.expertRole,
 		activeRoleId: options.expertRole,
-		tools: assembleAgentTools().map((tool) =>
-			asDurableTool({
-				...tool,
-				hostUndoable:
-					(tool as HostAgentTool).hostUndoable ?? isHostToolUndoable(tool.name),
-			}),
-		),
+		tools,
 		executor: { parallelReadOnly: true },
 		identityPrompt: RIMECUT_IDENTITY,
 		workRules: RIMECUT_WORK_RULES,
-		customLayers: SkillRegistry.getAllPromptLayers(),
+		customLayers: buildCompactSkillCatalogLayer(SkillRegistry.getAll()),
 		initialMessages: options.initialMessages,
 		hooks: {
 			getHostSnapshot,
-			buildDynamicContext: () => buildTimelineContext(),
-			buildRagContext: (message, options) =>
-				buildRagContext(message, options) ?? "",
+			buildDynamicContext: () =>
+				boundTimelineContext(buildTimelineContext(), budgetTier().timeline),
+			buildRagContext: (message, ragOptions) => {
+				lastUserMessage = message;
+				const tier = budgetTier();
+				const skillContext = selectRelevantSkillPromptLayers(
+					SkillRegistry.getAll(),
+					{
+						userMessage: message,
+						activeRoleId,
+						failedTools: ragOptions?.failedTools,
+						appState: ragOptions?.appState,
+						maxTokens: tier.skill,
+					},
+				);
+				const ragContext = buildRagContext(message, ragOptions) ?? "";
+				return combineSkillAndRagContext(skillContext, ragContext, tier.rag);
+			},
 			buildErrorRecovery: (failures: readonly ToolFailure[]) =>
 				buildErrorRecoveryContext([...failures]) ?? "",
-			onRoleSwitch: (roleId) =>
-				llmConfigForRole(roleId as ExpertRole) || undefined,
+			summarizeContext: summarizeAgentContext,
+			filterTools: (registeredTools, context) =>
+				filterAgentToolsForBudget(registeredTools, {
+					activeRoleId: context.activeRoleId,
+					failures: context.failures,
+					userMessage: lastUserMessage,
+					skills: SkillRegistry.getAll(),
+					maxTokens: budgetTier().tools,
+				}),
+			onRoleSwitch: (roleId) => {
+				activeRoleId = roleId as ExpertRole;
+				const nextConfig = llmConfigForRole(activeRoleId);
+				activeContextLength = nextConfig.contextLength;
+				return nextConfig;
+			},
 		},
 	};
 }
