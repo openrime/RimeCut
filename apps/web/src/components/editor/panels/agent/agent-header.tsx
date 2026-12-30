@@ -130,7 +130,7 @@ export function AgentHeader({
 				aria-label={t("agent.header.clear")}
 				title={t("agent.header.clear")}
 				disabled={Boolean(recoveryError)}
-				onClick={clearChat}
+				onClick={() => clearChat()}
 			>
 				<HugeiconsIcon icon={Delete02Icon} className="size-3.5" />
 			</Button>

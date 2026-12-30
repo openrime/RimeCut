@@ -15,8 +15,9 @@ const CHARS_PER_TOKEN = 4;
 
 const SUMMARY_GOAL_MAX_CHARS = 200;
 const SUMMARY_ITEM_MAX_CHARS = 120;
+const USER_REQUEST_PREFIX = "User request: ";
 const SUMMARY_LIMITS = {
-	constraints: 6,
+	constraints: 8,
 	completedWork: 10,
 	decisions: 5,
 	failedTools: 6,
@@ -582,16 +583,14 @@ export function summarizeAgentContext(
 	}
 
 	const toolNamesByCallId = new Map<string, string>();
-	let firstUserRequest = "";
-	let latestUserRequest = "";
+	const userRequests: string[] = [];
 
 	for (const message of input.messages) {
 		input.signal?.throwIfAborted();
 		if (message.role === "user") {
 			const trimmed = message.content.trim();
 			if (trimmed) {
-				if (!firstUserRequest) firstUserRequest = trimmed;
-				latestUserRequest = trimmed;
+				userRequests.push(trimmed);
 			}
 			continue;
 		}
@@ -662,21 +661,59 @@ export function summarizeAgentContext(
 		}
 	}
 
-	const goal = prev?.goal?.trim()
-		? clipText(prev.goal, SUMMARY_GOAL_MAX_CHARS)
-		: firstUserRequest
-			? clipText(firstUserRequest, SUMMARY_GOAL_MAX_CHARS)
+	const prevGoal = prev?.goal?.trim();
+	const goal = prevGoal
+		? clipText(prevGoal, SUMMARY_GOAL_MAX_CHARS)
+		: userRequests[0]
+			? clipText(userRequests[0], SUMMARY_GOAL_MAX_CHARS)
 			: "Continue video editing session";
 
-	if (
-		latestUserRequest &&
-		clipText(latestUserRequest, SUMMARY_GOAL_MAX_CHARS) !== goal
-	) {
-		appendUniqueBounded(
-			nextSteps,
-			clipText(`User request: ${latestUserRequest}`, SUMMARY_ITEM_MAX_CHARS),
-			SUMMARY_LIMITS.nextSteps,
-		);
+	const followUpUserRequests = prevGoal ? userRequests : userRequests.slice(1);
+	if (followUpUserRequests.length > 0) {
+		// Any prior latest user request in nextSteps is superseded once newer user
+		// turns are compacted; promote it into constraints so repeated compactions
+		// preserve intervening user restrictions and corrections.
+		for (let i = 0; i < nextSteps.length; ) {
+			const step = nextSteps[i];
+			if (step?.startsWith(USER_REQUEST_PREFIX)) {
+				const priorRequest = step.slice(USER_REQUEST_PREFIX.length).trim();
+				nextSteps.splice(i, 1);
+				if (priorRequest && priorRequest !== goal) {
+					appendUniqueBounded(
+						constraints,
+						clipText(priorRequest, SUMMARY_ITEM_MAX_CHARS),
+						SUMMARY_LIMITS.constraints,
+					);
+				}
+				continue;
+			}
+			i++;
+		}
+
+		for (const request of followUpUserRequests.slice(0, -1)) {
+			if (clipText(request, SUMMARY_GOAL_MAX_CHARS) === goal) continue;
+			appendUniqueBounded(
+				constraints,
+				clipText(request, SUMMARY_ITEM_MAX_CHARS),
+				SUMMARY_LIMITS.constraints,
+			);
+		}
+
+		const latestUserRequest =
+			followUpUserRequests[followUpUserRequests.length - 1];
+		if (
+			latestUserRequest &&
+			clipText(latestUserRequest, SUMMARY_GOAL_MAX_CHARS) !== goal
+		) {
+			appendUniqueBounded(
+				nextSteps,
+				clipText(
+					`${USER_REQUEST_PREFIX}${latestUserRequest}`,
+					SUMMARY_ITEM_MAX_CHARS,
+				),
+				SUMMARY_LIMITS.nextSteps,
+			);
+		}
 	}
 
 	return {

@@ -267,6 +267,126 @@ describe("summarizeAgentContext", () => {
 		]);
 	});
 
+	test("retains intervening user instructions across 3+ user messages and repeated compactions within bounded constraints", () => {
+		const pass1 = summarizeAgentContext({
+			messages: [
+				{
+					id: "u1",
+					role: "user",
+					content: "Edit this video",
+					createdAt: 1,
+				},
+				{
+					id: "a1",
+					role: "assistant",
+					content: "Loaded timeline.",
+					createdAt: 2,
+				},
+				{
+					id: "u2",
+					role: "user",
+					content: "Keep the original audio unchanged",
+					createdAt: 3,
+				},
+				{
+					id: "a2",
+					role: "assistant",
+					content: "Understood.",
+					createdAt: 4,
+				},
+				{
+					id: "u3",
+					role: "user",
+					content: "Use short transitions",
+					createdAt: 5,
+				},
+			],
+		});
+
+		expect(pass1.goal).toBe("Edit this video");
+		expect(pass1.constraints).toEqual(["Keep the original audio unchanged"]);
+		expect(pass1.nextSteps).toEqual(["User request: Use short transitions"]);
+
+		// Repeated compaction promotes the prior latest user request into constraints
+		// while preserving new intervening user restrictions and the new latest request.
+		const pass2 = summarizeAgentContext({
+			previousSummary: pass1,
+			messages: [
+				{
+					id: "u4",
+					role: "user",
+					content: "Do not crop the 16:9 frame",
+					createdAt: 6,
+				},
+				{
+					id: "u5",
+					role: "user",
+					content: "Add a subtle fade out at the end",
+					createdAt: 7,
+				},
+			],
+		});
+
+		expect(pass2.goal).toBe("Edit this video");
+		expect(pass2.constraints).toEqual([
+			"Keep the original audio unchanged",
+			"Use short transitions",
+			"Do not crop the 16:9 frame",
+		]);
+		expect(pass2.nextSteps).toEqual([
+			"User request: Add a subtle fade out at the end",
+		]);
+
+		// Incremental one-turn-per-compaction produces the exact same summary.
+		const allRequests = [
+			"Edit this video",
+			"Keep the original audio unchanged",
+			"Use short transitions",
+			"Do not crop the 16:9 frame",
+			"Add a subtle fade out at the end",
+		];
+		let incremental = summarizeAgentContext({
+			messages: [
+				{ id: "inc-0", role: "user", content: allRequests[0], createdAt: 1 },
+			],
+		});
+		for (let i = 1; i < allRequests.length; i++) {
+			incremental = summarizeAgentContext({
+				previousSummary: incremental,
+				messages: [
+					{
+						id: `inc-${i}`,
+						role: "user",
+						content: allRequests[i],
+						createdAt: i + 1,
+					},
+				],
+			});
+		}
+		expect(incremental.goal).toBe(pass2.goal);
+		expect(incremental.constraints).toEqual(pass2.constraints);
+		expect(incremental.nextSteps).toEqual(pass2.nextSteps);
+
+		// Many intervening instructions stay bounded to SUMMARY_LIMITS.constraints (8).
+		let rolling = pass2;
+		for (let i = 1; i <= 10; i++) {
+			rolling = summarizeAgentContext({
+				previousSummary: rolling,
+				messages: [
+					{
+						id: `extra-${i}`,
+						role: "user",
+						content: `Constraint number ${i}`,
+						createdAt: 100 + i,
+					},
+				],
+			});
+		}
+		expect(rolling.constraints.length).toBeLessThanOrEqual(8);
+		expect(rolling.constraints).toContain("Constraint number 9");
+		expect(rolling.nextSteps).toEqual(["User request: Constraint number 10"]);
+	});
+
 	test("respects abort signal", () => {
 		const controller = new AbortController();
 		controller.abort();
@@ -522,6 +642,82 @@ describe("end-to-end rimeagent context budget regression (32k default window)", 
 			expect(
 				snapshot?.entries.some((entry) => entry.kind === "compaction"),
 			).toBe(true);
+		} finally {
+			dispose();
+		}
+	});
+
+	test("retains intervening user instructions across repeated automatic runtime compactions", async () => {
+		const baseUrl = "http://context-compaction-constraints.invalid/v1";
+		useAISettingsStore.setState({
+			llmProvider: "custom",
+			llmBaseUrl: baseUrl,
+			llmApiKey: "test-key",
+			llmModel: "unknown-32k-model",
+			roleOverrides: {},
+		});
+
+		let latestMessages: OpenAIMessage[] = [];
+		let turnIndex = 0;
+		const dispose = registerLLMBackendFor(
+			(config: AgentLLMConfig) => config.baseUrl === baseUrl,
+			{
+				type: "context-compaction-constraints-test",
+				async *streamChat(
+					_config: AgentLLMConfig,
+					messages: OpenAIMessage[],
+				): AsyncGenerator<StreamChunk> {
+					turnIndex++;
+					latestMessages = messages;
+					yield {
+						type: "content_delta",
+						delta: `Step ${turnIndex}: ${"timeline adjustment notes ".repeat(1100)}`,
+					};
+					yield { type: "done" };
+				},
+			},
+		);
+
+		try {
+			const sessionStore = new InMemorySessionStore();
+			const artifactStore = new InMemoryArtifactStore();
+			const ledger = new InMemoryLedger();
+			const makeRuntime = () =>
+				createAgentRuntime({
+					...buildRuntimeConfig("compaction-constraints", sessionStore, {
+						expertRole: "director",
+					}),
+					artifactStore,
+					ledger,
+				});
+
+			const prompts = [
+				"Edit this video",
+				"Keep the original audio unchanged",
+				"Keep captions centered at the bottom",
+				"Use short transitions",
+				"Finalize the timeline polish",
+			];
+			let compactionEvents = 0;
+			for (const prompt of prompts) {
+				const events = await collectEvents(makeRuntime().run(prompt));
+				expect(events.at(-1)?.type).toBe("run_completed");
+				compactionEvents += events.filter(
+					(event) => event.type === "compaction_completed",
+				).length;
+			}
+
+			expect(compactionEvents).toBeGreaterThanOrEqual(2);
+			const serializedProjection = JSON.stringify(latestMessages);
+			expect(serializedProjection).toContain("Edit this video");
+			expect(serializedProjection).toContain(
+				"Keep the original audio unchanged",
+			);
+			expect(serializedProjection).toContain(
+				"Keep captions centered at the bottom",
+			);
+			expect(serializedProjection).toContain("Use short transitions");
+			expect(serializedProjection).toContain("Finalize the timeline polish");
 		} finally {
 			dispose();
 		}

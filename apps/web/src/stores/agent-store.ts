@@ -33,6 +33,7 @@ let pendingLegacySeed: {
 	expertRole: ExpertRole;
 } | null = null;
 let recoveryRevision = 0;
+let runOperationRevision = 0;
 
 /**
  * Durable pending approval. Persisted in the agent IndexedDB session history
@@ -229,13 +230,36 @@ export const useAgentStore = create<AgentState>()(
 				)
 					return;
 
+				const initialSessionId = currentSessionId(state.sessionEpoch);
+				const initialOpRevision = runOperationRevision;
+
 				// rimeagent rejects a new run while the last one lacks a terminal
 				// record (abort/crash leaves run_interrupted, which is NOT terminal).
 				// Heal by resuming the interrupted run to completion first.
 				if (state.unfinishedRunId) {
+					const expectedResumeOpRevision = initialOpRevision + 1;
 					await get().resumeUnfinishedRun();
-					if (get().unfinishedRunId) return;
+					const afterResume = get();
+					if (
+						runOperationRevision !== expectedResumeOpRevision ||
+						currentSessionId(afterResume.sessionEpoch) !== initialSessionId ||
+						afterResume.unfinishedRunId ||
+						afterResume.status !== "idle" ||
+						afterResume.pendingApproval ||
+						afterResume.recoveryError
+					) {
+						return;
+					}
 				}
+
+				const opRevision = ++runOperationRevision;
+				const opSessionId = currentSessionId(get().sessionEpoch);
+				if (opSessionId !== initialSessionId) return;
+				const opExpertRole = get().expertRole;
+				const abortController = new AbortController();
+				const isCurrentOp = () =>
+					runOperationRevision === opRevision &&
+					currentSessionId(get().sessionEpoch) === opSessionId;
 
 				const userMessage: AgentMessage = {
 					id: nanoid(),
@@ -243,7 +267,6 @@ export const useAgentStore = create<AgentState>()(
 					content,
 					createdAt: Date.now(),
 				};
-				const abortController = new AbortController();
 				const nextTurnOutcomes = { ...get().turnOutcomes };
 				set({
 					messages: [...get().messages, userMessage],
@@ -261,19 +284,18 @@ export const useAgentStore = create<AgentState>()(
 
 				let runtime: AgentRuntime;
 				try {
-					runtime = await createProjectAgentRuntime(
-						currentSessionId(get().sessionEpoch),
-						{
-							expertRole: get().expertRole,
-						},
-					);
+					runtime = await createProjectAgentRuntime(opSessionId, {
+						expertRole: opExpertRole,
+					});
 				} catch (err) {
+					if (!isCurrentOp()) return;
 					const message =
 						(err as Error).message ?? "Failed to start agent runtime";
 					appendMessage(set, get, errorMessage(message));
 					set({
 						status: "idle",
 						abortController: null,
+						activeRunId: null,
 						activeProgress: null,
 						turnOutcomes: {
 							...get().turnOutcomes,
@@ -283,56 +305,125 @@ export const useAgentStore = create<AgentState>()(
 					return;
 				}
 
+				if (!isCurrentOp()) {
+					abortController.abort();
+					return;
+				}
+				if (abortController.signal.aborted) {
+					set({
+						status: "idle",
+						abortController: null,
+						activeRunId: null,
+						activeProgress: null,
+						interruptedCause: null,
+						turnOutcomes: {
+							...get().turnOutcomes,
+							[userMessage.id]: { kind: "interrupted", cause: "cancelled" },
+						},
+					});
+					return;
+				}
+
 				await consumeRunEvents(
 					set,
 					get,
 					runtime.run(content, abortController.signal),
+					{
+						isCurrentOp,
+						signal: abortController.signal,
+						turnStartMessageId: userMessage.id,
+					},
 				);
 			},
 
 			decideApproval: async (decision: "allow" | "deny") => {
 				const { pendingApproval, abortController } = get();
 				if (!pendingApproval) return;
+				const opRevision = ++runOperationRevision;
+				const opSessionId = currentSessionId(get().sessionEpoch);
+				const opExpertRole = get().expertRole;
+				const opController = new AbortController();
+				const isCurrentOp = () =>
+					runOperationRevision === opRevision &&
+					currentSessionId(get().sessionEpoch) === opSessionId;
+
 				// Escape action: independent of `status`; a wedged stream is
 				// aborted before resuming from the durable approval state.
 				abortController?.abort();
 				const priorApproval = pendingApproval;
 				set({
 					status: "thinking",
+					activeRunId: priorApproval.runId,
 					pendingApproval: null,
+					abortController: opController,
 					activeProgress: {
 						phase: "executing_tools",
 						iteration: 1,
 						activeTools: [],
 					},
 				});
+				let approvalResolved = false;
 				try {
-					const runtime = await createProjectAgentRuntime(
-						currentSessionId(get().sessionEpoch),
-						{
-							expertRole: get().expertRole,
-						},
-					);
+					const runtime = await createProjectAgentRuntime(opSessionId, {
+						expertRole: opExpertRole,
+					});
+					if (!isCurrentOp()) {
+						opController.abort();
+						return;
+					}
+					if (opController.signal.aborted) {
+						set({
+							status: "idle",
+							abortController: null,
+							activeRunId: null,
+							activeProgress: null,
+							pendingApproval: priorApproval,
+						});
+						return;
+					}
 					await runtime.resolveApproval(priorApproval.toolCallId, decision);
-					const freshController = new AbortController();
-					set({ abortController: freshController });
+					approvalResolved = true;
+					if (!isCurrentOp()) {
+						opController.abort();
+						return;
+					}
+					if (opController.signal.aborted) {
+						set({
+							status: "idle",
+							abortController: null,
+							activeRunId: null,
+							activeProgress: null,
+							unfinishedRunId: priorApproval.runId,
+							interruptedCause: "cancelled",
+						});
+						return;
+					}
 					await consumeRunEvents(
 						set,
 						get,
-						runtime.resume(priorApproval.runId, freshController.signal),
+						runtime.resume(priorApproval.runId, opController.signal),
+						{ isCurrentOp, signal: opController.signal },
 					);
 				} catch (err) {
+					if (!isCurrentOp()) return;
 					appendMessage(
 						set,
 						get,
 						errorMessage((err as Error).message ?? "Approval failed"),
 					);
-					// Restore the card so the decision can be retried.
+					// Restore the card when resolveApproval has not mutated durable
+					// state; otherwise surface the run as resumable.
 					set({
 						status: "idle",
 						abortController: null,
+						activeRunId: null,
 						activeProgress: null,
-						pendingApproval: priorApproval,
+						...(approvalResolved
+							? {
+									unfinishedRunId: priorApproval.runId,
+									interruptedCause: "interrupted" as const,
+								}
+							: { pendingApproval: priorApproval }),
 					});
 				}
 			},
@@ -406,6 +497,14 @@ export const useAgentStore = create<AgentState>()(
 			resumeUnfinishedRun: async () => {
 				const { unfinishedRunId, interruptedCause, abortController } = get();
 				if (!unfinishedRunId) return;
+				const opRevision = ++runOperationRevision;
+				const opSessionId = currentSessionId(get().sessionEpoch);
+				const opExpertRole = get().expertRole;
+				const opController = new AbortController();
+				const isCurrentOp = () =>
+					runOperationRevision === opRevision &&
+					currentSessionId(get().sessionEpoch) === opSessionId;
+
 				// Escape action: independent of `status`. A wedged previous run
 				// (stuck stream) is exactly what this recovers from — abort it,
 				// then resume the durable run.
@@ -413,8 +512,10 @@ export const useAgentStore = create<AgentState>()(
 				const priorCause = interruptedCause ?? "interrupted";
 				set({
 					status: "thinking",
+					activeRunId: unfinishedRunId,
 					unfinishedRunId: null,
 					interruptedCause: null,
+					abortController: opController,
 					activeProgress: {
 						phase: "thinking",
 						iteration: 1,
@@ -422,20 +523,46 @@ export const useAgentStore = create<AgentState>()(
 					},
 				});
 				try {
-					const runtime = await createProjectAgentRuntime(
-						currentSessionId(get().sessionEpoch),
-						{
-							expertRole: get().expertRole,
-						},
-					);
-					const freshController = new AbortController();
-					set({ abortController: freshController });
+					const runtime = await createProjectAgentRuntime(opSessionId, {
+						expertRole: opExpertRole,
+					});
+					if (!isCurrentOp()) {
+						opController.abort();
+						return;
+					}
+					if (opController.signal.aborted) {
+						set({
+							status: "idle",
+							abortController: null,
+							activeRunId: null,
+							activeProgress: null,
+							unfinishedRunId,
+							interruptedCause: "cancelled",
+						});
+						return;
+					}
 					await consumeRunEvents(
 						set,
 						get,
-						runtime.resume(unfinishedRunId, freshController.signal),
+						runtime.resume(unfinishedRunId, opController.signal),
+						{ isCurrentOp, signal: opController.signal },
 					);
 				} catch (err) {
+					if (!isCurrentOp()) return;
+					if (
+						opController.signal.aborted &&
+						(err as Error)?.name === "AbortError"
+					) {
+						set({
+							status: "idle",
+							abortController: null,
+							activeRunId: null,
+							activeProgress: null,
+							unfinishedRunId,
+							interruptedCause: "cancelled",
+						});
+						return;
+					}
 					appendMessage(
 						set,
 						get,
@@ -445,6 +572,7 @@ export const useAgentStore = create<AgentState>()(
 					set({
 						status: "idle",
 						abortController: null,
+						activeRunId: null,
 						activeProgress: null,
 						unfinishedRunId,
 						interruptedCause: priorCause,
@@ -459,6 +587,8 @@ export const useAgentStore = create<AgentState>()(
 				// "cancel run" — an unresumable interrupted run blocks the session
 				// forever. Abort any wedged stream, bump the epoch, and the next
 				// runtime opens a fresh session ID; UI history is preserved.
+				runOperationRevision += 1;
+				recoveryRevision += 1;
 				abortController?.abort();
 				set({
 					sessionEpoch: get().sessionEpoch + 1,
@@ -495,17 +625,30 @@ export const useAgentStore = create<AgentState>()(
 				});
 			},
 
-			clearMessages: () =>
+			clearMessages: () => {
+				const { abortController } = get();
+				runOperationRevision += 1;
+				recoveryRevision += 1;
+				abortController?.abort();
 				set({
 					messages: [],
 					streamingContent: "",
+					status: "idle",
+					abortController: null,
+					activeRunId: null,
+					unfinishedRunId: null,
+					interruptedCause: null,
+					pendingApproval: null,
 					turnOutcomes: {},
 					activeProgress: null,
-				}),
+				});
+			},
 
 			clearChat: () => {
 				const { recoveryError, abortController, sessionEpoch } = get();
 				if (recoveryError) return;
+				runOperationRevision += 1;
+				recoveryRevision += 1;
 				abortController?.abort();
 				set({
 					messages: [],
@@ -604,6 +747,8 @@ export const useAgentStore = create<AgentState>()(
 
 			restoreHistory: (history: TAgentHistory) => {
 				const revision = ++recoveryRevision;
+				runOperationRevision += 1;
+				get().abortController?.abort();
 				const sessionId = currentSessionId(get().sessionEpoch);
 				const messages: AgentMessage[] = history.messages.map((m) => ({
 					id: m.id,
@@ -620,6 +765,12 @@ export const useAgentStore = create<AgentState>()(
 				set({
 					messages,
 					expertRole: history.expertRole,
+					status: "idle",
+					streamingContent: "",
+					abortController: null,
+					activeRunId: null,
+					unfinishedRunId: null,
+					pendingApproval: null,
 					turnOutcomes: {},
 					interruptedCause: null,
 					activeProgress: null,
@@ -724,11 +875,42 @@ export async function consumeRunEventsForTest(
 	return state;
 }
 
+interface RunConsumerContext {
+	isCurrentOp?: () => boolean;
+	signal?: AbortSignal;
+	turnStartMessageId?: string | null;
+}
+
 async function consumeRunEvents(
 	set: (partial: Partial<AgentState>) => void,
 	get: () => AgentState,
 	events: AsyncGenerator<AgentRuntimeEvent>,
+	context?: RunConsumerContext,
 ): Promise<void> {
+	const isCurrentOp = context?.isCurrentOp ?? (() => true);
+	const signal = context?.signal;
+	const guardedSet = (partial: Partial<AgentState>) => {
+		if (!isCurrentOp()) return;
+		set(partial);
+	};
+	const guardedAppendMessage = (message: AgentMessage) => {
+		if (!isCurrentOp()) return;
+		appendMessage(set, get, message);
+	};
+	const scheduleFlush = (cb: FrameRequestCallback): number => {
+		if (typeof requestAnimationFrame === "function") {
+			return requestAnimationFrame(cb);
+		}
+		return Number(setTimeout(() => cb(Date.now()), 16));
+	};
+	const cancelScheduledFlush = (id: number) => {
+		if (typeof cancelAnimationFrame === "function") {
+			cancelAnimationFrame(id);
+			return;
+		}
+		clearTimeout(id);
+	};
+
 	let accumulated = "";
 	let pendingToolCalls: ToolCall[] = [];
 	let activeToolCallIds = new Map<string, string>();
@@ -737,7 +919,8 @@ async function consumeRunEvents(
 	let rafId: number | null = null;
 	const flushStreaming = () => {
 		rafId = null;
-		set({
+		if (!isCurrentOp() || signal?.aborted) return;
+		guardedSet({
 			status: "streaming",
 			streamingContent: accumulated,
 			activeProgress: {
@@ -749,14 +932,19 @@ async function consumeRunEvents(
 	};
 	const cancelPendingFlush = () => {
 		if (rafId !== null) {
-			cancelAnimationFrame(rafId);
+			cancelScheduledFlush(rafId);
 			rafId = null;
 		}
 	};
+	const onAbort = () => cancelPendingFlush();
+	signal?.addEventListener("abort", onAbort, { once: true });
+
 	const setTurnOutcome = (outcome: AgentTurnOutcome) => {
-		const startId = findCurrentTurnStartId(get().messages);
+		if (!isCurrentOp()) return;
+		const startId =
+			context?.turnStartMessageId ?? findCurrentTurnStartId(get().messages);
 		if (!startId) return;
-		set({
+		guardedSet({
 			turnOutcomes: {
 				...(get().turnOutcomes ?? {}),
 				[startId]: outcome,
@@ -766,7 +954,8 @@ async function consumeRunEvents(
 
 	const finish = () => {
 		cancelPendingFlush();
-		set({
+		if (!isCurrentOp()) return;
+		guardedSet({
 			status: "idle",
 			streamingContent: "",
 			abortController: null,
@@ -776,10 +965,14 @@ async function consumeRunEvents(
 
 	try {
 		for await (const event of events) {
+			if (!isCurrentOp()) {
+				cancelPendingFlush();
+				return;
+			}
 			switch (event.type) {
 				case "run_started":
 				case "run_resumed":
-					set({
+					guardedSet({
 						activeRunId: event.runId,
 						interruptedCause: null,
 						activeProgress: {
@@ -792,7 +985,7 @@ async function consumeRunEvents(
 
 				case "iteration_start":
 					currentIteration = event.payload.iteration + 1;
-					set({
+					guardedSet({
 						activeProgress: {
 							phase: "thinking",
 							iteration: currentIteration,
@@ -803,7 +996,9 @@ async function consumeRunEvents(
 
 				case "text_delta":
 					accumulated += event.payload.content;
-					if (rafId === null) rafId = requestAnimationFrame(flushStreaming);
+					if (rafId === null && !signal?.aborted) {
+						rafId = scheduleFlush(flushStreaming);
+					}
 					break;
 
 				case "tool_calls_complete":
@@ -830,10 +1025,10 @@ async function consumeRunEvents(
 							: undefined,
 						createdAt: Date.now(),
 					};
-					appendMessage(set, get, assistantMsg);
+					guardedAppendMessage(assistantMsg);
 					accumulated = "";
 					pendingToolCalls = [];
-					set({
+					guardedSet({
 						status: "thinking",
 						streamingContent: "",
 						activeProgress:
@@ -872,37 +1067,39 @@ async function consumeRunEvents(
 						toolCallId: toolCall.id,
 						createdAt: Date.now(),
 					};
-					appendMessage(set, get, toolMsg);
+					guardedAppendMessage(toolMsg);
 					// Attach the summary to the assistant message carrying the call.
-					const { messages } = get();
-					const owner = [...messages]
-						.reverse()
-						.find(
-							(m) =>
-								m.role === "assistant" &&
-								m.toolCalls?.some((tc) => tc.id === toolCall.id),
-						);
-					if (owner) {
-						set({
-							messages: messages.map((m) =>
-								m.id === owner.id
-									? {
-											...m,
-											toolCalls: m.toolCalls,
-											toolResults: [
-												...(m.toolResults ?? []),
-												toolCallSummary(
-													toolCall.id,
-													toolCall.function.name,
-													summaryResult,
-												),
-											],
-										}
-									: m,
-							),
-						});
+					if (isCurrentOp()) {
+						const { messages } = get();
+						const owner = [...messages]
+							.reverse()
+							.find(
+								(m) =>
+									m.role === "assistant" &&
+									m.toolCalls?.some((tc) => tc.id === toolCall.id),
+							);
+						if (owner) {
+							guardedSet({
+								messages: messages.map((m) =>
+									m.id === owner.id
+										? {
+												...m,
+												toolCalls: m.toolCalls,
+												toolResults: [
+													...(m.toolResults ?? []),
+													toolCallSummary(
+														toolCall.id,
+														toolCall.function.name,
+														summaryResult,
+													),
+												],
+											}
+										: m,
+								),
+							});
+						}
 					}
-					set({
+					guardedSet({
 						activeProgress:
 							activeToolCallIds.size > 0
 								? {
@@ -916,9 +1113,10 @@ async function consumeRunEvents(
 										activeTools: [],
 									},
 					});
-					if (summaryResult.undoable) {
+					if (summaryResult.undoable && isCurrentOp()) {
 						const editor = EditorCore.getInstance();
 						queueMicrotask(() => {
+							if (!isCurrentOp()) return;
 							editor.scenes.forceNotify();
 							editor.timeline.forceNotify();
 						});
@@ -931,7 +1129,7 @@ async function consumeRunEvents(
 					break;
 
 				case "run_awaiting_approval":
-					set({
+					guardedSet({
 						activeRunId: null,
 						pendingApproval: {
 							runId: event.runId,
@@ -952,7 +1150,7 @@ async function consumeRunEvents(
 							? { kind: "max_iterations", iterations: event.payload.iterations }
 							: { kind: "completed", iterations: event.payload.iterations },
 					);
-					set({
+					guardedSet({
 						activeRunId: null,
 						pendingApproval: null,
 						unfinishedRunId: null,
@@ -965,11 +1163,11 @@ async function consumeRunEvents(
 				case "run_failed": {
 					const failureText = event.payload.error.message;
 					if (lastErrorText !== failureText) {
-						appendMessage(set, get, errorMessage(failureText));
+						guardedAppendMessage(errorMessage(failureText));
 						lastErrorText = failureText;
 					}
 					setTurnOutcome({ kind: "failed", message: failureText });
-					set({
+					guardedSet({
 						activeRunId: null,
 						pendingApproval: null,
 						unfinishedRunId: null,
@@ -988,7 +1186,7 @@ async function consumeRunEvents(
 							? "cancelled"
 							: event.payload.cause;
 					setTurnOutcome({ kind: "interrupted", cause });
-					set({
+					guardedSet({
 						activeRunId: null,
 						unfinishedRunId: event.runId,
 						interruptedCause: cause,
@@ -1003,9 +1201,13 @@ async function consumeRunEvents(
 					// run_failed) which owns the recovery semantics. Returning now
 					// would swallow that event and hide the resume button.
 					lastErrorText = event.payload.message;
-					appendMessage(set, get, errorMessage(event.payload.message));
+					guardedAppendMessage(errorMessage(event.payload.message));
 					break;
 			}
+		}
+		if (!isCurrentOp()) {
+			cancelPendingFlush();
+			return;
 		}
 		// Stream exhausted without a terminal run event (unexpected close):
 		// treat the active run as interrupted so the resume button surfaces.
@@ -1014,7 +1216,7 @@ async function consumeRunEvents(
 			const cause: AgentInterruptedCause =
 				get().interruptedCause === "cancelled" ? "cancelled" : "interrupted";
 			setTurnOutcome({ kind: "interrupted", cause });
-			set({
+			guardedSet({
 				activeRunId: null,
 				unfinishedRunId: activeRunId,
 				interruptedCause: cause,
@@ -1022,17 +1224,21 @@ async function consumeRunEvents(
 		}
 		finish();
 	} catch (err) {
+		if (!isCurrentOp()) {
+			cancelPendingFlush();
+			return;
+		}
 		if ((err as Error).name !== "AbortError") {
 			const message = (err as Error).message ?? "Unknown error";
 			if (lastErrorText !== message) {
-				appendMessage(set, get, errorMessage(message));
+				guardedAppendMessage(errorMessage(message));
 				lastErrorText = message;
 			}
 			// Generator threw before a terminal event; keep the run resumable.
 			const { activeRunId } = get();
 			if (activeRunId) {
 				setTurnOutcome({ kind: "interrupted", cause: "provider" });
-				set({
+				guardedSet({
 					activeRunId: null,
 					unfinishedRunId: activeRunId,
 					interruptedCause: "provider",
@@ -1043,13 +1249,16 @@ async function consumeRunEvents(
 		} else if (get().activeRunId) {
 			const { activeRunId } = get();
 			setTurnOutcome({ kind: "interrupted", cause: "cancelled" });
-			set({
+			guardedSet({
 				activeRunId: null,
 				unfinishedRunId: activeRunId,
 				interruptedCause: "cancelled",
 			});
 		}
 		finish();
+	} finally {
+		signal?.removeEventListener("abort", onAbort);
+		cancelPendingFlush();
 	}
 }
 
