@@ -7,13 +7,18 @@ import {
 	loadLocaleWithFallback,
 	type Locale,
 } from "@/lib/i18n";
-import { DEFAULT_AGENT_MAX_ITERATIONS } from "@/lib/ai/agent-runtime";
-import { useAgentStore } from "@/stores/agent-store";
-import { useAISettingsStore } from "@/stores/ai-settings-store";
 import { AgentChat } from "../agent-chat";
 import { AgentHeader } from "../agent-header";
 import { AgentInput } from "../agent-input";
 import { AgentMessageBubble } from "../agent-message";
+import { AgentSettings } from "../agent-settings";
+import {
+	buildRuntimeConfig,
+	DEFAULT_AGENT_MAX_ITERATIONS,
+} from "@/lib/ai/agent-runtime";
+import { createAgentRuntime, InMemorySessionStore } from "rimeagent";
+import { useAgentStore } from "@/stores/agent-store";
+import { useAISettingsStore } from "@/stores/ai-settings-store";
 import {
 	extractThinkingPreview,
 	groupTurnsForView,
@@ -65,8 +70,63 @@ afterEach(() => {
 });
 
 describe("Agent chat panel UX (Issue #199)", () => {
-	test("raises default single-turn iteration budget above 10 for multi-phase editing", () => {
-		expect(DEFAULT_AGENT_MAX_ITERATIONS).toBeGreaterThanOrEqual(25);
+	test("uses an unbounded safe-integer iteration budget for long-horizon coding-agent-style sessions", () => {
+		expect(DEFAULT_AGENT_MAX_ITERATIONS).toBe(Number.MAX_SAFE_INTEGER);
+		expect(Number.isSafeInteger(DEFAULT_AGENT_MAX_ITERATIONS)).toBe(true);
+		const config = buildRuntimeConfig(
+			"session-unbounded",
+			new InMemorySessionStore(),
+			{ expertRole: "director" },
+		);
+		expect(config.maxIterations).toBe(Number.MAX_SAFE_INTEGER);
+		expect(() => createAgentRuntime(config)).not.toThrow();
+	});
+
+	test("exposes optional Context Window configuration across default and per-role AgentSettings", async () => {
+		// Default Auto resolves gpt-4.1 -> 128K
+		const defaultHtml = await renderWithLocale("zh-CN", <AgentSettings />);
+		expect(defaultHtml).toContain("上下文窗口大小");
+		expect(defaultHtml).toContain("自动（默认 128K）");
+
+		// Explicit 1M preset overrides model heuristic (even on custom/local models)
+		useAISettingsStore.getState().setLLMConfig({
+			provider: "custom",
+			model: "my-private-1m-model",
+			contextLength: 1_000_000,
+		});
+		expect(
+			useAISettingsStore.getState().getConfigForRole("director").contextLength,
+		).toBe(1_000_000);
+		const preset1mConfig = buildRuntimeConfig(
+			"session-1m",
+			new InMemorySessionStore(),
+			{ expertRole: "director" },
+		);
+		expect(preset1mConfig.llmConfig.contextLength).toBe(1_000_000);
+		const preset1mHtml = await renderWithLocale("zh-CN", <AgentSettings />);
+		expect(preset1mHtml).toContain("1M (1,000,000)");
+
+		// Non-preset custom token count renders custom numeric input
+		useAISettingsStore.getState().setLLMConfig({ contextLength: 400_000 });
+		const customHtml = await renderWithLocale("zh-CN", <AgentSettings />);
+		expect(customHtml).toContain("自定义…");
+		expect(customHtml).toContain('value="400000"');
+
+		// Per-role override carries independent contextLength and resets cleanly to Auto
+		useAISettingsStore.getState().toggleRoleOverride("editing", true);
+		useAISettingsStore
+			.getState()
+			.setRoleOverrideConfig("editing", { contextLength: 200_000 });
+		expect(
+			useAISettingsStore.getState().getConfigForRole("editing").contextLength,
+		).toBe(200_000);
+		const switched = preset1mConfig.hooks?.onRoleSwitch?.("editing");
+		expect(switched?.contextLength).toBe(200_000);
+
+		useAISettingsStore.getState().setLLMConfig({ contextLength: undefined });
+		expect(
+			useAISettingsStore.getState().getConfigForRole("director").contextLength,
+		).toBeUndefined();
 	});
 
 	test("distinguishes active thinking preview from settled thought-process header", async () => {

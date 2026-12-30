@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { ExpertRole } from "@/lib/ai/roles/expert-roles";
-import type { LLMProvider } from "rimeagent"
+import type { LLMProvider } from "rimeagent";
 
 export interface RoleLLMOverride {
 	enabled: boolean;
@@ -9,6 +9,24 @@ export interface RoleLLMOverride {
 	baseUrl: string;
 	apiKey: string;
 	model: string;
+	contextLength?: number;
+}
+
+interface LLMConfigPatch {
+	provider?: LLMProvider;
+	baseUrl?: string;
+	apiKey?: string;
+	model?: string;
+	contextLength?: number | null;
+}
+
+function normalizeContextLength(
+	value: number | null | undefined,
+): number | undefined {
+	if (typeof value === "number" && Number.isSafeInteger(value) && value >= 2) {
+		return value;
+	}
+	return undefined;
 }
 
 interface AISettingsState {
@@ -16,30 +34,19 @@ interface AISettingsState {
 	llmBaseUrl: string;
 	llmApiKey: string;
 	llmModel: string;
+	llmContextLength?: number;
 	roleOverrides: Partial<Record<ExpertRole, RoleLLMOverride>>;
-	setLLMConfig: (config: {
-		provider?: LLMProvider;
-		baseUrl?: string;
-		apiKey?: string;
-		model?: string;
-	}) => void;
+	setLLMConfig: (config: LLMConfigPatch) => void;
 	resetLLMConfig: () => void;
 	toggleRoleOverride: (role: ExpertRole, enabled: boolean) => void;
-	setRoleOverrideConfig: (
-		role: ExpertRole,
-		config: {
-			provider?: LLMProvider;
-			baseUrl?: string;
-			apiKey?: string;
-			model?: string;
-		},
-	) => void;
+	setRoleOverrideConfig: (role: ExpertRole, config: LLMConfigPatch) => void;
 	resetRoleOverride: (role: ExpertRole) => void;
 	getConfigForRole: (role: ExpertRole) => {
 		provider: LLMProvider;
 		baseUrl: string;
 		apiKey: string;
 		model: string;
+		contextLength?: number;
 	};
 }
 
@@ -48,6 +55,7 @@ const DEFAULTS = {
 	llmBaseUrl: "https://api.openai.com/v1",
 	llmApiKey: "",
 	llmModel: "gpt-4.1",
+	llmContextLength: undefined as number | undefined,
 };
 
 export const useAISettingsStore = create<AISettingsState>()(
@@ -61,6 +69,10 @@ export const useAISettingsStore = create<AISettingsState>()(
 					llmBaseUrl: config.baseUrl ?? state.llmBaseUrl,
 					llmApiKey: config.apiKey ?? state.llmApiKey,
 					llmModel: config.model ?? state.llmModel,
+					llmContextLength:
+						"contextLength" in config
+							? normalizeContextLength(config.contextLength)
+							: state.llmContextLength,
 				})),
 			resetLLMConfig: () => set({ ...DEFAULTS, roleOverrides: {} }),
 			toggleRoleOverride: (role, enabled) =>
@@ -75,6 +87,9 @@ export const useAISettingsStore = create<AISettingsState>()(
 								baseUrl: existing?.baseUrl ?? state.llmBaseUrl,
 								apiKey: existing?.apiKey ?? state.llmApiKey,
 								model: existing?.model ?? state.llmModel,
+								contextLength: existing
+									? existing.contextLength
+									: state.llmContextLength,
 							},
 						},
 					};
@@ -92,6 +107,10 @@ export const useAISettingsStore = create<AISettingsState>()(
 								baseUrl: config.baseUrl ?? existing.baseUrl,
 								apiKey: config.apiKey ?? existing.apiKey,
 								model: config.model ?? existing.model,
+								contextLength:
+									"contextLength" in config
+										? normalizeContextLength(config.contextLength)
+										: existing.contextLength,
 							},
 						},
 					};
@@ -105,18 +124,22 @@ export const useAISettingsStore = create<AISettingsState>()(
 				const state = get();
 				const override = state.roleOverrides[role];
 				if (override?.enabled) {
+					const contextLength = normalizeContextLength(override.contextLength);
 					return {
 						provider: override.provider,
 						baseUrl: override.baseUrl,
 						apiKey: override.apiKey,
 						model: override.model,
+						...(contextLength === undefined ? {} : { contextLength }),
 					};
 				}
+				const contextLength = normalizeContextLength(state.llmContextLength);
 				return {
 					provider: state.llmProvider,
 					baseUrl: state.llmBaseUrl,
 					apiKey: state.llmApiKey,
 					model: state.llmModel,
+					...(contextLength === undefined ? {} : { contextLength }),
 				};
 			},
 		}),
@@ -127,6 +150,7 @@ export const useAISettingsStore = create<AISettingsState>()(
 				llmBaseUrl: state.llmBaseUrl,
 				llmApiKey: state.llmApiKey,
 				llmModel: state.llmModel,
+				llmContextLength: state.llmContextLength,
 				roleOverrides: state.roleOverrides,
 			}),
 		},
