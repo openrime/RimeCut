@@ -92,7 +92,7 @@ import "./media-file-browser.css";
 const SHOW_FOLDERS_FIRST_OPTION_ID = "rimecut_show_folders_first";
 export const ADD_NETWORK_SOURCE_ICON = "rimecut-network-add";
 export const REFRESH_NETWORK_SOURCE_ICON = "rimecut-network-refresh";
-const ADD_NETWORK_SOURCE_ACTION_ID = "rimecut-add-network-source";
+export const ADD_NETWORK_SOURCE_ACTION_ID = "rimecut-add-network-source";
 const IMPORT_NETWORK_FILES_ACTION_ID = "rimecut-import-network-files";
 const REFRESH_NETWORK_SOURCE_ACTION_ID = "rimecut-refresh-network-source";
 const EDIT_NETWORK_SOURCE_ACTION_ID = "rimecut-edit-network-source";
@@ -333,6 +333,262 @@ export interface SelectedNetworkFileImport {
 	readonly name: string;
 }
 
+export function buildMediaBrowserFileActions({
+	t,
+	networkSupported,
+	getEntries,
+	getMediaViewMode,
+	assetMapByBrowserId,
+	setFoldersFirst,
+	setMediaSort,
+}: {
+	t: (key: string) => string;
+	networkSupported: boolean;
+	getEntries: () => ReadonlyMap<string, MediaBrowserEntry>;
+	getMediaViewMode: () => MediaViewMode;
+	assetMapByBrowserId: ReadonlyMap<string, MediaAsset>;
+	setFoldersFirst: (value: boolean) => void;
+	setMediaSort: (key: MediaSortKey, order: "asc" | "desc") => void;
+}): FileAction[] {
+	const networkToolbarActions: FileAction[] = networkSupported
+		? [
+				{
+					id: ADD_NETWORK_SOURCE_ACTION_ID,
+					button: {
+						name: t("assets.network.add_button"),
+						tooltip: t("assets.network.add_button"),
+						icon: ADD_NETWORK_SOURCE_ICON,
+						iconOnly: true,
+						toolbar: true,
+						contextMenu: false,
+					},
+				},
+			]
+		: [];
+	const networkContextActions: FileAction[] = networkSupported
+		? [
+				{
+					id: IMPORT_NETWORK_FILES_ACTION_ID,
+					requiresSelection: true,
+					fileFilter: (file) =>
+						Boolean(file && getEntries().get(file.id)?.kind === "network-file"),
+					button: {
+						name: t("assets.network.import_selected"),
+						icon: ChonkyIconName.upload,
+						toolbar: false,
+						contextMenu: true,
+					},
+				},
+				{
+					id: REFRESH_NETWORK_SOURCE_ACTION_ID,
+					requiresSelection: true,
+					fileFilter: (file) => {
+						const entry = file && getEntries().get(file.id);
+						return Boolean(
+							entry?.kind === "network-folder" ||
+								entry?.kind === "network-file",
+						);
+					},
+					button: {
+						name: t("assets.network.refresh"),
+						icon: REFRESH_NETWORK_SOURCE_ICON,
+						toolbar: false,
+						contextMenu: true,
+					},
+				},
+				{
+					id: EDIT_NETWORK_SOURCE_ACTION_ID,
+					requiresSelection: true,
+					fileFilter: (file) => {
+						const entry = file && getEntries().get(file.id);
+						return Boolean(
+							entry?.kind === "network-folder" && entry.isNetworkRoot,
+						);
+					},
+					button: {
+						name: t("assets.network.edit_button"),
+						icon: ChonkyIconName.rename,
+						toolbar: false,
+						contextMenu: true,
+					},
+				},
+			]
+		: [];
+
+	return [
+		ChonkyActions.UploadFiles,
+		ChonkyActions.CreateFolder,
+		...networkToolbarActions,
+		{
+			...ChonkyActions.RenameFile,
+			button: { ...ChonkyActions.RenameFile.button, toolbar: false },
+		},
+		{
+			...ChonkyActions.DeleteFiles,
+			fileFilter: (file) => {
+				const entry = file && getEntries().get(file.id);
+				if (!entry) return false;
+				if (entry.kind === "folder") {
+					return entry.sourceId !== MEDIA_ROOT_FOLDER_ID;
+				}
+				if (entry.kind === "asset") return true;
+				if (entry.kind === "network-folder") {
+					return Boolean(entry.isNetworkRoot);
+				}
+				return false;
+			},
+			button: {
+				name: t("assets.browser.delete"),
+				tooltip: t("assets.browser.delete"),
+				icon: ChonkyIconName.trash,
+				iconOnly: true,
+				toolbar: true,
+				contextMenu: true,
+			},
+		},
+		...networkContextActions,
+		{
+			...ChonkyActions.CutFiles,
+			fileFilter: (file) => {
+				const entry = file && getEntries().get(file.id);
+				return Boolean(
+					entry &&
+						((entry.kind === "folder" &&
+							entry.sourceId !== MEDIA_ROOT_FOLDER_ID) ||
+							entry.kind === "asset"),
+				);
+			},
+			effect: ({ state, reduxDispatch }) => {
+				const files = state.selectedFilesForAction;
+				if (files.length === 0) return;
+				const entries = getEntries();
+				const parentIds = new Set(
+					files.map((file) => entries.get(file.id)?.parentFolderId),
+				);
+				const commonParentId =
+					parentIds.size === 1 ? [...parentIds][0] : undefined;
+				const source = commonParentId
+					? (entries.get(mediaBrowserId("folder", commonParentId)) ?? null)
+					: null;
+				reduxDispatch(
+					reduxActions.setClipboard({
+						mode: "cut",
+						files,
+						source,
+					}),
+				);
+			},
+		},
+		{
+			...ChonkyActions.PasteFiles,
+			effect: ({ state, reduxDispatch, getReduxState }) => {
+				const reduxState = getReduxState();
+				const clipboard = selectClipboard(reduxState);
+				if (!clipboard) return true;
+				const currentFolder = selectCurrentFolder(reduxState) ?? null;
+				const trigger = state.contextMenuTriggerFile;
+				const selectedSingle =
+					getMediaViewMode() === "tree" && state.selectedFiles.length === 1
+						? state.selectedFiles[0]
+						: null;
+				const candidate =
+					trigger?.isDir && FileHelper.isDroppable(trigger)
+						? trigger
+						: selectedSingle?.isDir &&
+								FileHelper.isDroppable(selectedSingle) &&
+								!clipboard.files.some((file) => file.id === selectedSingle.id)
+							? selectedSingle
+							: currentFolder;
+				if (!FileHelper.isDroppable(candidate) || !candidate) return true;
+				const filesToMove = clipboard.files.filter(
+					(file) => file.id !== candidate.id,
+				);
+				if (filesToMove.length === 0) return true;
+				if (clipboard.mode === "cut" && clipboard.source?.id === candidate.id) {
+					reduxDispatch(reduxActions.setClipboard(null));
+					return true;
+				}
+				reduxDispatch(reduxActions.setClipboard(null));
+				reduxDispatch(
+					thunkRequestFileAction(ChonkyActions.MoveFiles, {
+						sourceInstanceId: selectInstanceId(reduxState),
+						source: clipboard.source ?? null,
+						draggedFile: filesToMove[0],
+						selectedFiles: filesToMove,
+						destination: candidate,
+						copy: false,
+						files: filesToMove,
+					}),
+				);
+				return true;
+			},
+		},
+		{
+			...ChonkyActions.EnableGridView,
+			fileViewConfig: {
+				...ChonkyActions.EnableGridView.fileViewConfig,
+				entryWidth: 112,
+				entryHeight: 128,
+			},
+		},
+		{
+			...ChonkyActions.EnableListView,
+			fileViewConfig: {
+				...ChonkyActions.EnableListView.fileViewConfig,
+				entryHeight: 64,
+			},
+		},
+		{
+			id: ChonkyActions.ToggleShowFoldersFirst.id,
+			option: {
+				id: SHOW_FOLDERS_FIRST_OPTION_ID,
+				defaultValue: true,
+			},
+			button: {
+				...ChonkyActions.ToggleShowFoldersFirst.button,
+			},
+			effect: ({ getReduxState }) => {
+				setFoldersFirst(
+					Boolean(
+						selectOptionValue(SHOW_FOLDERS_FIRST_OPTION_ID)(getReduxState()),
+					),
+				);
+			},
+		},
+		...(["name", "size", "type", "duration"] as const).map(
+			(key): FileAction => ({
+				id: sortActionIds[key],
+				// Entries are hierarchically sorted per directory level in buildMediaBrowser.
+				sortKeySelector: () => 0,
+				button: {
+					name: t(`assets.sort_key.${key}`),
+					toolbar: true,
+					group: "Options",
+				},
+				effect: ({ getReduxState }) => {
+					setMediaSort(
+						key,
+						selectSortOrder(getReduxState()) === "desc" ? "desc" : "asc",
+					);
+				},
+			}),
+		),
+		{
+			...ChonkyActions.DownloadFiles,
+			fileFilter: (file) => {
+				const asset = file && assetMapByBrowserId.get(file.id);
+				return Boolean(
+					asset?.type === "image" && isExportSaveTargetPickerSupported(),
+				);
+			},
+			button: {
+				...ChonkyActions.DownloadFiles.button,
+				name: t("assets.context_menu.export_clips"),
+			},
+		},
+	];
+}
+
 export function MediaFileBrowser({
 	organization,
 	assets,
@@ -554,253 +810,19 @@ export function MediaFileBrowser({
 		],
 	);
 	const busy = isProcessing || isMutating;
-	const fileActions = useMemo<FileAction[]>(() => {
-		const networkToolbarActions: FileAction[] = networkSupported
-			? [
-					{
-						id: ADD_NETWORK_SOURCE_ACTION_ID,
-						button: {
-							name: t("assets.network.add_button"),
-							tooltip: t("assets.network.add_button"),
-							icon: ADD_NETWORK_SOURCE_ICON,
-							iconOnly: true,
-							toolbar: true,
-							contextMenu: false,
-						},
-					},
-				]
-			: [];
-		const networkContextActions: FileAction[] = networkSupported
-			? [
-					{
-						id: IMPORT_NETWORK_FILES_ACTION_ID,
-						requiresSelection: true,
-						fileFilter: (file) =>
-							Boolean(
-								file &&
-									modelRef.current.entries.get(file.id)?.kind ===
-										"network-file",
-							),
-						button: {
-							name: t("assets.network.import_selected"),
-							icon: ChonkyIconName.upload,
-							toolbar: false,
-							contextMenu: true,
-						},
-					},
-					{
-						id: REFRESH_NETWORK_SOURCE_ACTION_ID,
-						requiresSelection: true,
-						fileFilter: (file) => {
-							const entry = file && modelRef.current.entries.get(file.id);
-							return Boolean(
-								entry?.kind === "network-folder" ||
-									entry?.kind === "network-file",
-							);
-						},
-						button: {
-							name: t("assets.network.refresh"),
-							icon: REFRESH_NETWORK_SOURCE_ICON,
-							toolbar: false,
-							contextMenu: true,
-						},
-					},
-					{
-						id: EDIT_NETWORK_SOURCE_ACTION_ID,
-						requiresSelection: true,
-						fileFilter: (file) => {
-							const entry = file && modelRef.current.entries.get(file.id);
-							return Boolean(
-								entry?.kind === "network-folder" && entry.isNetworkRoot,
-							);
-						},
-						button: {
-							name: t("assets.network.edit_button"),
-							icon: ChonkyIconName.rename,
-							toolbar: false,
-							contextMenu: true,
-						},
-					},
-				]
-			: [];
-
-		return [
-			ChonkyActions.CreateFolder,
-			ChonkyActions.UploadFiles,
-			...networkToolbarActions,
-			{
-				...ChonkyActions.RenameFile,
-				button: { ...ChonkyActions.RenameFile.button, toolbar: false },
-			},
-			{
-				...ChonkyActions.DeleteFiles,
-				fileFilter: (file) => {
-					const entry = file && modelRef.current.entries.get(file.id);
-					if (!entry) return false;
-					if (entry.kind === "folder") {
-						return entry.sourceId !== MEDIA_ROOT_FOLDER_ID;
-					}
-					if (entry.kind === "asset") return true;
-					if (entry.kind === "network-folder") {
-						return Boolean(entry.isNetworkRoot);
-					}
-					return false;
-				},
-				button: {
-					name: t("assets.browser.delete"),
-					tooltip: t("assets.browser.delete"),
-					icon: ChonkyIconName.trash,
-					iconOnly: true,
-					toolbar: true,
-					contextMenu: true,
-				},
-			},
-			...networkContextActions,
-			{
-				...ChonkyActions.CutFiles,
-				fileFilter: (file) => {
-					const entry = file && modelRef.current.entries.get(file.id);
-					return Boolean(
-						entry &&
-							((entry.kind === "folder" &&
-								entry.sourceId !== MEDIA_ROOT_FOLDER_ID) ||
-								entry.kind === "asset"),
-					);
-				},
-				effect: ({ state, reduxDispatch }) => {
-					const files = state.selectedFilesForAction;
-					if (files.length === 0) return;
-					const entries = modelRef.current.entries;
-					const parentIds = new Set(
-						files.map((file) => entries.get(file.id)?.parentFolderId),
-					);
-					const commonParentId =
-						parentIds.size === 1 ? [...parentIds][0] : undefined;
-					const source = commonParentId
-						? (entries.get(mediaBrowserId("folder", commonParentId)) ?? null)
-						: null;
-					reduxDispatch(
-						reduxActions.setClipboard({
-							mode: "cut",
-							files,
-							source,
-						}),
-					);
-				},
-			},
-			{
-				...ChonkyActions.PasteFiles,
-				effect: ({ state, reduxDispatch, getReduxState }) => {
-					const reduxState = getReduxState();
-					const clipboard = selectClipboard(reduxState);
-					if (!clipboard) return true;
-					const currentFolder = selectCurrentFolder(reduxState) ?? null;
-					const trigger = state.contextMenuTriggerFile;
-					const selectedSingle =
-						mediaViewModeRef.current === "tree" &&
-						state.selectedFiles.length === 1
-							? state.selectedFiles[0]
-							: null;
-					const candidate =
-						trigger?.isDir && FileHelper.isDroppable(trigger)
-							? trigger
-							: selectedSingle?.isDir &&
-									FileHelper.isDroppable(selectedSingle) &&
-									!clipboard.files.some((file) => file.id === selectedSingle.id)
-								? selectedSingle
-								: currentFolder;
-					if (!FileHelper.isDroppable(candidate) || !candidate) return true;
-					const filesToMove = clipboard.files.filter(
-						(file) => file.id !== candidate.id,
-					);
-					if (filesToMove.length === 0) return true;
-					if (
-						clipboard.mode === "cut" &&
-						clipboard.source?.id === candidate.id
-					) {
-						reduxDispatch(reduxActions.setClipboard(null));
-						return true;
-					}
-					reduxDispatch(reduxActions.setClipboard(null));
-					reduxDispatch(
-						thunkRequestFileAction(ChonkyActions.MoveFiles, {
-							sourceInstanceId: selectInstanceId(reduxState),
-							source: clipboard.source ?? null,
-							draggedFile: filesToMove[0],
-							selectedFiles: filesToMove,
-							destination: candidate,
-							copy: false,
-							files: filesToMove,
-						}),
-					);
-					return true;
-				},
-			},
-			{
-				...ChonkyActions.EnableGridView,
-				fileViewConfig: {
-					...ChonkyActions.EnableGridView.fileViewConfig,
-					entryWidth: 112,
-					entryHeight: 128,
-				},
-			},
-			{
-				...ChonkyActions.EnableListView,
-				fileViewConfig: {
-					...ChonkyActions.EnableListView.fileViewConfig,
-					entryHeight: 64,
-				},
-			},
-			{
-				id: ChonkyActions.ToggleShowFoldersFirst.id,
-				option: {
-					id: SHOW_FOLDERS_FIRST_OPTION_ID,
-					defaultValue: true,
-				},
-				button: {
-					...ChonkyActions.ToggleShowFoldersFirst.button,
-				},
-				effect: ({ getReduxState }) => {
-					setFoldersFirst(
-						Boolean(
-							selectOptionValue(SHOW_FOLDERS_FIRST_OPTION_ID)(getReduxState()),
-						),
-					);
-				},
-			},
-			...(["name", "size", "type", "duration"] as const).map(
-				(key): FileAction => ({
-					id: sortActionIds[key],
-					// Entries are hierarchically sorted per directory level in buildMediaBrowser.
-					sortKeySelector: () => 0,
-					button: {
-						name: t(`assets.sort_key.${key}`),
-						toolbar: true,
-						group: "Options",
-					},
-					effect: ({ getReduxState }) => {
-						setMediaSort(
-							key,
-							selectSortOrder(getReduxState()) === "desc" ? "desc" : "asc",
-						);
-					},
-				}),
-			),
-			{
-				...ChonkyActions.DownloadFiles,
-				fileFilter: (file) => {
-					const asset = file && assetMapByBrowserId.get(file.id);
-					return Boolean(
-						asset?.type === "image" && isExportSaveTargetPickerSupported(),
-					);
-				},
-				button: {
-					...ChonkyActions.DownloadFiles.button,
-					name: t("assets.context_menu.export_clips"),
-				},
-			},
-		];
-	}, [t, networkSupported, assetMapByBrowserId, setMediaSort]);
+	const fileActions = useMemo<FileAction[]>(
+		() =>
+			buildMediaBrowserFileActions({
+				t,
+				networkSupported,
+				getEntries: () => modelRef.current.entries,
+				getMediaViewMode: () => mediaViewModeRef.current,
+				assetMapByBrowserId,
+				setFoldersFirst,
+				setMediaSort,
+			}),
+		[t, networkSupported, assetMapByBrowserId, setMediaSort],
+	);
 
 	useEffect(() => {
 		if (didRestoreSort.current || !browserRef.current) return;
