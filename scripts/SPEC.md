@@ -48,6 +48,14 @@ On a fresh checkout, `rust/wasm/pkg` must exist before frontend installation can
 `build-export-bundle.mjs` generates `dist/cli-export` from the existing Headless export page, copying WASM vendors and rewriting browser-loading glue.
 Successful export-bundle generation does not prove encoding/download success; glue export parsing and runtime loading still need verification.
 
+### iOS Native Framework Packaging
+
+build-ios.mjs accepts staged plugin manifests, one RIMECUT_IOS_TARGET and a configured Xcode environment. It resolves declared dylibs inside each plugin's dist/native, checks the selected architecture and iOS/device-versus-simulator build platform, rejects duplicate names, and generates iOS 14 framework metadata. Library identities and references to other declared runtime dylibs become framework @rpath paths; an unbundled non-system dependency is a build error.
+
+The script preserves the source stage and creates a separate resource copy without loose dylib/so/DLL files. Its derived Tauri configuration supplies that resource mapping, the exact framework list and the app's iOS 14 minimum version to ios init/build. Regeneration updates embedding/signing inputs when plugins change; Xcode performs signing with the caller's configured team. A missing stage is allowed for zero optional providers, but missing declared files, target mismatches and failed tools do not silently downgrade to another packaging path. Info.ios.plist supplies Photos add-only permission text; native compilation and export algorithms are outside this script's ownership. Generated framework trees, configuration and Xcode projects remain untracked artifacts.
+
+The packager reads base and iOS-specific Tauri configuration before writing its override. Each host framework field must be an array or absent/null; other shapes fail before project generation. Existing host framework paths are preserved and merged with generated plugin frameworks; duplicate identical paths collapse, while equal identities at different paths fail closed. The apps/tauri debug entry passes --debug explicitly.
+
 ## Staging and Cleanup Boundaries
 
 `stage-plugins.mjs` first rebuilds the target staging directory; there is no default built-in plugin-directory list.

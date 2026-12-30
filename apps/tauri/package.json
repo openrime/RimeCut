@@ -16,7 +16,7 @@
 		"android:dev": "bun run stage:plugins:core && tauri android dev",
 		"android:build": "bun run stage:plugins:core && tauri android build",
 		"ios:dev": "bun run stage:plugins:core && tauri ios dev --open",
-		"ios:build": "bun run stage:plugins:core && node ../../scripts/build-ios.mjs",
+		"ios:build": "bun run stage:plugins:core && node ../../scripts/build-ios.mjs --debug",
 		"dev:tauri": "bun run stage:plugins:core && bunx tauri dev",
 		"dev:tauri:core": "bun run stage:plugins:core && NEXT_PUBLIC_DISABLE_PLUGINS=1 bunx tauri dev",
 		"build:tauri": "bun run stage:plugins:core && bunx tauri build"
