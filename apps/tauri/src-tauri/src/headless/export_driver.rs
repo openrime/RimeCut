@@ -5654,6 +5654,158 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn panoramic_web_decode_with_resolved_native_provider_succeeds_through_export_job() {
+        use rimecut_headless::ExportJob;
+
+        let output_path = std::env::temp_dir().join(format!(
+            "rimecut-export-pano-web-decode-native-encode-{}.mp4",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&output_path);
+        let output_path_text = output_path.to_string_lossy().into_owned();
+        let mut request = request_at(MediaSourceKind::NativePath, Some(output_path_text.clone()));
+        if let Some(cfg) = request
+            .encoder_config
+            .as_mut()
+            .and_then(Value::as_object_mut)
+        {
+            cfg.remove("width");
+            cfg.remove("height");
+            cfg.insert("resolutionHeight".into(), Value::from(2160));
+            cfg.insert("backend".into(), Value::from("org.rimecut.native-windows"));
+            cfg.insert("format".into(), Value::from("mp4-hevc"));
+        }
+        let mut snapshot = document_json("unused", false);
+        snapshot["providers"] = json!({
+            "runtime.media.codec/v1": {
+                "providerId": "org.rimecut.web-codec",
+                "capabilityVersion": "v1"
+            },
+            "runtime.gpu.device/v1": {
+                "providerId": "org.rimecut.web-gpu",
+                "capabilityVersion": "v1"
+            }
+        });
+        snapshot["renderSettings"]["width"] = json!(7680);
+        snapshot["renderSettings"]["height"] = json!(3840);
+        snapshot["media"] = json!([{
+            "mediaId": "pano-8k",
+            "descriptorVersion": 1,
+            "metadata": {
+                "type": "video",
+                "width": 7680,
+                "height": 3840,
+                "panoramic": {
+                    "projection": "equirectangular"
+                }
+            }
+        }]);
+        snapshot["scenes"][0]["payload"]["tracks"]["main"]["elements"] = json!([{
+            "id": "el-pano-8k",
+            "type": "video",
+            "mediaId": "pano-8k",
+            "startTime": 0,
+            "duration": 120_000,
+            "trimStart": 0,
+            "trimEnd": 0,
+            "params": {
+                "panorama.mode": "rectilinear",
+                "panorama.pan": 45.0,
+                "panorama.tilt": -10.0,
+                "panorama.fov": 90.0
+            }
+        }]);
+        let export_plan = plan(1);
+        let config = Arc::new(
+            resolve_native_export_config_with_options(
+                &request,
+                &export_plan,
+                &snapshot,
+                "org.rimecut.native-windows",
+                None,
+                None,
+                false,
+            )
+            .expect("resolve concrete native export config on Web-decoded document"),
+        );
+        let frame_bridge = Arc::new(ExportFrameBridge::default());
+        let bridge_cb = frame_bridge.clone();
+        frame_bridge
+            .bind(
+                config.request.session_id.clone(),
+                config.request.job_id.clone(),
+                Arc::new(move |req| {
+                    let bridge = bridge_cb.clone();
+                    Box::pin(async move {
+                        bridge.complete(
+                            &req.session_id,
+                            &req.job_id,
+                            &req.request_id,
+                            Ok(serde_json::from_value(json!({
+                                "frame": {
+                                    "width": req.width,
+                                    "height": req.height,
+                                    "clear": { "color": [0.0, 0.0, 0.0, 1.0] },
+                                    "items": [],
+                                    "time": 0.0,
+                                    "frameIndex": req.frame_index
+                                },
+                                "textures": []
+                            }))
+                            .expect("portable prepared frame")),
+                        )
+                    })
+                }),
+            )
+            .expect("bind frame bridge");
+        let output_for_sink = output_path.clone();
+        let io = Arc::new(NativeExportIo::with_codec_and_bridges(
+            config.clone(),
+            HashMap::new(),
+            NativeCodecClient::Test(Arc::new(move |command, _payload| match command {
+                "codec_capabilities" => Ok(json!({
+                    "encode": {
+                        "available": true,
+                        "codecs": ["h264", "hevc"],
+                        "containers": ["mp4"],
+                        "audioMux": true
+                    }
+                })),
+                "export_begin" | "export_feed_frame" => Ok(Value::Null),
+                "export_finish" => {
+                    std::fs::write(&output_for_sink, b"mp4-bytes")
+                        .map_err(|error| error.to_string())?;
+                    Ok(json!({ "byteLength": 9 }))
+                }
+                other => Err(format!("unexpected command {other}")),
+            })),
+            crate::rendering::state::RenderState::new(),
+            None,
+            Some(frame_bridge),
+        ));
+        let driver = Arc::new(NativeExportDriver::with_io(config, io));
+        let job = rimecut_headless::InMemoryExportJob::with_async_driver(
+            request,
+            export_plan,
+            snapshot,
+            0,
+            None,
+            driver,
+        );
+        let result = job.result().await.expect("export job result");
+        let _ = std::fs::remove_file(&output_path);
+        assert_eq!(
+            result.status,
+            rimecut_headless::ExportResultStatus::Succeeded,
+            "unexpected error: {:?}",
+            result.error
+        );
+        let output = result.output.expect("export output");
+        assert_eq!(output.provider_id, "org.rimecut.native-windows");
+        assert_eq!(output.byte_length, 9);
+    }
+
+    #[tokio::test]
     async fn explicit_native_backend_fails_closed_without_public_web_fallback() {
         let mut request = request_at(MediaSourceKind::NativePath, None);
         request.encoder_config = Some(json!({

@@ -511,3 +511,108 @@ test.each([
 		restoreCanvas();
 	}
 });
+
+test("renderPreparedExport awaits async render.framePresented before returning the export lease", async () => {
+	const restoreCanvas = installCanvasStubs();
+	const renderer = createRenderer();
+	const prepared = await prepareTestFrame();
+	const lease: ExportFrameLease = {
+		canvas: {} as OffscreenCanvas,
+		release: () => undefined,
+	};
+	const exportFrame = spyOn(
+		compositorHost,
+		"renderExportFrame",
+	).mockResolvedValue(lease);
+	const runner = spyOn(compositorHost, "runProgramPasses").mockResolvedValue(
+		[],
+	);
+	const finalizeGate = Promise.withResolvers<void>();
+	const events: string[] = [];
+	injectionDispatcher.register({
+		featureId: FEATURE_ID,
+		point: "render.framePresented",
+		handle: async (ctx) => {
+			events.push("presented-start");
+			await finalizeGate.promise;
+			await ctx.submitPasses?.([{ op: "readback", shader: "finalize" }]);
+			events.push("presented-done");
+		},
+	});
+	try {
+		let resolved = false;
+		const pending = renderer.renderPreparedExport(prepared).then((result) => {
+			resolved = true;
+			events.push("export-resolved");
+			return result;
+		});
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(events).toEqual(["presented-start"]);
+		expect(resolved).toBe(false);
+		finalizeGate.resolve();
+		expect(await pending).toBe(lease);
+		expect(events).toEqual([
+			"presented-start",
+			"presented-done",
+			"export-resolved",
+		]);
+		expect(runner).toHaveBeenCalledTimes(1);
+	} finally {
+		finalizeGate.resolve();
+		runner.mockRestore();
+		exportFrame.mockRestore();
+		prepared.release();
+		renderer.dispose();
+		restoreCanvas();
+	}
+});
+
+test("renderPrepared awaits async render.framePresented when awaitPresented is set for export", async () => {
+	const restoreCanvas = installCanvasStubs();
+	const renderer = createRenderer();
+	const prepared = await prepareTestFrame();
+	const ensure = spyOn(compositorHost, "ensureInitialized").mockReturnValue(
+		undefined,
+	);
+	const render = spyOn(compositorHost, "render").mockReturnValue(true);
+	const finalizeGate = Promise.withResolvers<void>();
+	const events: string[] = [];
+	injectionDispatcher.register({
+		featureId: FEATURE_ID,
+		point: "render.framePresented",
+		handle: async () => {
+			events.push("presented-start");
+			await finalizeGate.promise;
+			events.push("presented-done");
+		},
+	});
+	try {
+		let resolved = false;
+		const pending = Promise.resolve(
+			renderer.renderPrepared(prepared, undefined, { awaitPresented: true }),
+		).then((result) => {
+			resolved = true;
+			events.push("render-resolved");
+			return result;
+		});
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(events).toEqual(["presented-start"]);
+		expect(resolved).toBe(false);
+		finalizeGate.resolve();
+		expect(await pending).toBe(true);
+		expect(events).toEqual([
+			"presented-start",
+			"presented-done",
+			"render-resolved",
+		]);
+	} finally {
+		finalizeGate.resolve();
+		render.mockRestore();
+		ensure.mockRestore();
+		prepared.release();
+		renderer.dispose();
+		restoreCanvas();
+	}
+});

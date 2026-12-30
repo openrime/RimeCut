@@ -78,6 +78,7 @@ export interface WorkerPanoramaRuntime {
 }
 
 interface FrameInput {
+	sourceFrame?: DecodedFrame | null;
 	localTime: number;
 	elementLocalTime: number;
 	instanceKey: string;
@@ -228,13 +229,19 @@ export function buildWorkerPanoramaFrame({
 		: input.localTime / 120_000;
 	const rear =
 		rearOverride ??
-		(panoramic.needsStitching && mediaId
-			? runtime.getRearFrame(
-					mediaId,
-					sampleTimeSeconds,
-					input.sourceInstanceKey,
-				)
-			: null);
+		(!panoramic.needsStitching
+			? null
+			: input.sourceFrame === null
+				? null
+				: input.sourceFrame?.pairedRear !== undefined
+					? input.sourceFrame.pairedRear
+					: mediaId
+						? runtime.getRearFrame(
+								mediaId,
+								sampleTimeSeconds,
+								input.sourceInstanceKey,
+							)
+						: null);
 	const timestampUs = Math.round(
 		Number.isFinite(input.sourcePtsUs)
 			? input.sourcePtsUs
@@ -503,6 +510,7 @@ export function createWorkerPanoramaPrepare({
 			runtime,
 			providers,
 			input: {
+				sourceFrame: ctx.sourceFrame,
 				localTime: ctx.localTime,
 				elementLocalTime: ctx.elementLocalTime,
 				instanceKey: ctx.instanceKey,

@@ -421,3 +421,266 @@ test("worker panorama contribution renders single-channel FOV keyframes and >720
 		expect(passes?.[0]?.packedParams?.[2]).toBeCloseTo(expectedPanRad, 8);
 	}
 });
+
+test("Worker panorama contribution uses sourceFrame.pairedRear for isolated export sessions without querying global videoCache", () => {
+	let rearLookupCalls = 0;
+	const frontVideoFrame = {
+		displayWidth: 3840,
+		displayHeight: 3840,
+		timestamp: 1_000_000,
+	} as unknown as VideoFrame;
+	const rearVideoFrame = {
+		displayWidth: 3840,
+		displayHeight: 3840,
+		timestamp: 1_000_000,
+	} as unknown as VideoFrame;
+	const exportRear: DecodedFrame = {
+		kind: "video-frame",
+		source: rearVideoFrame,
+		width: 3840,
+		height: 3840,
+		timestamp: 1,
+	};
+	const contribution = createWorkerPanoramaContribution(
+		{
+			params: {},
+			mediaAsset: {
+				id: "osv",
+				name: "clip.OSV",
+				panoramic: {
+					projection: "fisheye",
+					needsStitching: true,
+					sourceDevice: "dji",
+					trackCount: 2,
+				},
+			},
+			outputWidth: 3840,
+			outputHeight: 1920,
+			resolveParam: (_key, _time, fallback) => fallback,
+			resolveDiscreteParam: (_key, _time, fallback) => fallback,
+		},
+		{
+			getRearFrame: () => {
+				rearLookupCalls += 1;
+				return null;
+			},
+		},
+	);
+	const resolver = contribution.preTransformPassResolver;
+	if (typeof resolver !== "function") throw new Error("resolver missing");
+
+	const passes = resolver({
+		sourceFrame: {
+			kind: "video-frame",
+			source: frontVideoFrame,
+			width: 3840,
+			height: 3840,
+			timestamp: 1,
+			pairedRear: exportRear,
+		},
+		localTime: 120_000,
+		elementLocalTime: 120_000,
+		instanceKey: "clip",
+		sourceInstanceKey: "__scene:9:|clip",
+		sourceTextureId: "front",
+		sourcePtsUs: 1_000_000,
+		sourceWidth: 3840,
+		sourceHeight: 3840,
+	});
+
+	expect(rearLookupCalls).toBe(0);
+	expect(passes).toHaveLength(1);
+	expect(passes[0]).toMatchObject({
+		shader: "panorama-direct",
+		auxTextureId: "pano-rear:front",
+		auxTextureSource: exportRear,
+	});
+
+	// Placeholder (null) or explicitly single-track (pairedRear: null) front samples
+	// must not pull a mismatched rear frame from the shared preview cache.
+	let fallbackRearCalls = 0;
+	const staleFallbackContribution = createWorkerPanoramaContribution(
+		{
+			params: {},
+			mediaAsset: {
+				id: "osv",
+				name: "clip.OSV",
+				panoramic: {
+					projection: "fisheye",
+					needsStitching: true,
+					sourceDevice: "dji",
+					trackCount: 2,
+				},
+			},
+			outputWidth: 3840,
+			outputHeight: 1920,
+			resolveParam: (_key, _time, fallback) => fallback,
+			resolveDiscreteParam: (_key, _time, fallback) => fallback,
+		},
+		{
+			getRearFrame: () => {
+				fallbackRearCalls += 1;
+				return rear;
+			},
+		},
+	);
+	const staleResolver = staleFallbackContribution.preTransformPassResolver;
+	if (typeof staleResolver !== "function") throw new Error("resolver missing");
+
+	const placeholderPasses = staleResolver({
+		sourceFrame: null,
+		localTime: 120_000,
+		elementLocalTime: 120_000,
+		instanceKey: "clip",
+		sourceInstanceKey: "__scene:9:|clip",
+		sourceTextureId: "front",
+		sourcePtsUs: 1_000_000,
+		sourceWidth: 3840,
+		sourceHeight: 3840,
+	});
+	expect(fallbackRearCalls).toBe(0);
+	expect(placeholderPasses).toEqual([]);
+
+	const missingRearPasses = staleResolver({
+		sourceFrame: {
+			kind: "video-frame",
+			source: frontVideoFrame,
+			width: 3840,
+			height: 3840,
+			timestamp: 1,
+			pairedRear: null,
+		},
+		localTime: 120_000,
+		elementLocalTime: 120_000,
+		instanceKey: "clip",
+		sourceInstanceKey: "__scene:9:|clip",
+		sourceTextureId: "front",
+		sourcePtsUs: 1_000_000,
+		sourceWidth: 3840,
+		sourceHeight: 3840,
+	});
+	expect(fallbackRearCalls).toBe(0);
+	expect(missingRearPasses).toEqual([]);
+});
+
+test("Worker panorama prepare forwards sourceFrame.pairedRear and decodedStereoFrames for isolated exports", async () => {
+	const { createWorkerPanoramaPrepare } = await import(
+		"./worker-panorama-runtime"
+	);
+	let rearLookupCalls = 0;
+	const frontVideoFrame = {
+		displayWidth: 2880,
+		displayHeight: 2880,
+		timestamp: 1_000_000,
+	} as unknown as VideoFrame;
+	const rearVideoFrame = {
+		displayWidth: 2880,
+		displayHeight: 2880,
+		timestamp: 1_000_000,
+	} as unknown as VideoFrame;
+	const exportRear: DecodedFrame = {
+		kind: "video-frame",
+		source: rearVideoFrame,
+		width: 2880,
+		height: 2880,
+		timestamp: 1,
+	};
+	const prepared: Array<{
+		auxTextureId?: string;
+		hasSecondaryFrame?: boolean;
+		decodedStereoFrames?: PanoramaStitchPrepareContext["decodedStereoFrames"];
+	}> = [];
+	const runtime = {
+		stitchModes: ["nn-features"],
+		isAvailable: () => true,
+		prepareFrame: (ctx: PanoramaStitchPrepareContext) => {
+			prepared.push({
+				auxTextureId: ctx.frame?.auxTextureId,
+				hasSecondaryFrame: ctx.frame?.hasSecondaryFrame,
+				decodedStereoFrames: ctx.decodedStereoFrames,
+			});
+			return Promise.resolve();
+		},
+		dispose: () => Promise.resolve(),
+	};
+	const provider: PanoramaStitchProvider = {
+		id: "org.example.adaptive",
+		label: "adaptive",
+		stitchModes: ["nn-features"],
+		outputCameraContract: PANORAMA_OUTPUT_CAMERA_CONTRACT,
+		renderPlacement: { realms: ["worker"] as const },
+		createCalibration: () => ({ kind: "equirectangular" as const, packed: [] }),
+		registerShaders: () => [],
+		buildStitchPasses: () => [],
+		buildRenderFrame: () => ({ passes: [] }),
+	};
+	const registrations: Array<{ id: string; frame: DecodedFrame }> = [];
+	const prepare = createWorkerPanoramaPrepare({
+		providers: {
+			modes: new Map([["nn-features", { provider, runtime }]]),
+			providers: [provider],
+			shaders: [],
+			initializeRuntimes: () => Promise.resolve(),
+			resetRuntimes: () => Promise.resolve(),
+			dispose: () => Promise.resolve(),
+		},
+		runtime: {
+			getRearFrame: () => {
+				rearLookupCalls += 1;
+				return null;
+			},
+			supportsGpuPrograms: () => true,
+		},
+		continuity: new PanoramaContinuity(),
+	});
+
+	await prepare({
+		sourceFrame: {
+			kind: "video-frame",
+			source: frontVideoFrame,
+			width: 2880,
+			height: 2880,
+			timestamp: 1,
+			pairedRear: exportRear,
+		},
+		sourceVideoFrame: frontVideoFrame,
+		instanceKey: "clip",
+		sourceInstanceKey: "__scene:9:|clip",
+		surfaceId: "__scene:9:",
+		mediaAsset: {
+			id: "asset",
+			panoramic: { projection: "fisheye", needsStitching: true },
+		},
+		params: {
+			"panorama.stitchMode": "nn-features",
+		},
+		localTime: 120_000,
+		elementLocalTime: 120_000,
+		sourcePtsUs: 1_000_000,
+		sourceTextureId: "video",
+		sourceWidth: 2880,
+		sourceHeight: 2880,
+		outputWidth: 2880,
+		outputHeight: 2880,
+		frameIndex: 11,
+		resolveParam: (_key: string, _time: number, fallback: number) => fallback,
+		resolveDiscreteParam: (
+			_key: string,
+			_time: number,
+			fallback: string | boolean | number,
+		) => fallback,
+		registerPrepareTexture: (texture: { id: string; frame: DecodedFrame }) => {
+			registrations.push(texture);
+		},
+	} as never);
+
+	expect(rearLookupCalls).toBe(0);
+	expect(registrations).toEqual([{ id: "pano-rear:video", frame: exportRear }]);
+	expect(prepared).toEqual([
+		{
+			auxTextureId: "pano-rear:video",
+			hasSecondaryFrame: true,
+			decodedStereoFrames: [frontVideoFrame, rearVideoFrame],
+		},
+	]);
+});

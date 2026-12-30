@@ -3,6 +3,7 @@ import type { PreparedSceneFrame } from "./scene-frame-adapter";
 import {
 	HostSceneResources,
 	dispatchFramePresented,
+	dispatchFramePresentedAsync,
 	type PrepareHostSceneFrameOptions,
 	prepareHostSceneFrame,
 } from "./scene-frame-host";
@@ -45,6 +46,16 @@ export function presentPreparedFrame(
 	presented: boolean,
 ): boolean {
 	dispatchFramePresented(preparedFrame, presented, (submission) =>
+		compositorHost.runProgramPasses(submission),
+	);
+	return presented;
+}
+
+export async function presentPreparedFrameAsync(
+	preparedFrame: PreparedCanvasFrame,
+	presented: boolean,
+): Promise<boolean> {
+	await dispatchFramePresentedAsync(preparedFrame, presented, (submission) =>
 		compositorHost.runProgramPasses(submission),
 	);
 	return presented;
@@ -167,9 +178,13 @@ export class CanvasRenderer {
 	renderPrepared(
 		preparedFrame: PreparedCanvasFrame,
 		onSubmitted?: () => void,
+		options?: { readonly awaitPresented?: boolean },
 	): CanvasRenderResult {
+		const dispatchPresented = options?.awaitPresented
+			? presentPreparedFrameAsync
+			: presentPreparedFrame;
 		if (this.isStalePreparation(preparedFrame)) {
-			return presentPreparedFrame(preparedFrame, false);
+			return dispatchPresented(preparedFrame, false);
 		}
 		try {
 			const { frame, textures } = preparedFrame;
@@ -180,15 +195,20 @@ export class CanvasRenderer {
 			const result = compositorHost.render(frame, textures, onSubmitted);
 			if (result instanceof Promise) {
 				return result.then(
-					(presented) => presentPreparedFrame(preparedFrame, presented),
-					(error) => {
-						presentPreparedFrame(preparedFrame, false);
+					(presented) => dispatchPresented(preparedFrame, presented),
+					async (error) => {
+						await dispatchPresented(preparedFrame, false);
 						throw error;
 					},
 				);
 			}
-			return presentPreparedFrame(preparedFrame, result);
+			return dispatchPresented(preparedFrame, result);
 		} catch (error) {
+			if (options?.awaitPresented) {
+				return presentPreparedFrameAsync(preparedFrame, false).then(() => {
+					throw error;
+				});
+			}
 			presentPreparedFrame(preparedFrame, false);
 			throw error;
 		}
@@ -219,7 +239,9 @@ export class CanvasRenderer {
 		);
 		// The owned export surface resolves only once the frame reached it;
 		// any failure rejects instead, so a resolved lease did present.
-		presentPreparedFrame(preparedFrame, true);
+		// Await async presented feedback before returning so provider finalize
+		// passes complete before SceneExporter retires export frames/decoders.
+		await presentPreparedFrameAsync(preparedFrame, true);
 		return lease;
 	}
 

@@ -1,4 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import {
+	CODEC_BACKEND_API_VERSION,
+	NATIVE_CODEC_PROTOCOL_MAJOR,
+	type CodecBackendExtension,
+} from "@rimecut/api";
 import type {
 	ExportJobRequest,
 	ExportResult,
@@ -7,6 +12,7 @@ import type {
 	SessionDescriptor,
 } from "@rimecut/api/headless";
 import type { InvokeArgs, InvokeOptions } from "@tauri-apps/api/core";
+import { featureRegistry } from "@/lib/plugins/registry";
 import {
 	createTauriExportAudioBridge,
 	encodeRca1AudioPacket,
@@ -289,5 +295,98 @@ describe("Tauri export audio bridge", () => {
 		expect(sourceDisposed).toBe(1);
 		expect(listeners.size).toBe(0);
 		await session.dispose();
+	});
+
+	test("shouldBind supports concrete native provider overrides and non-default native encode backends while respecting web and audioMux=false", async () => {
+		const router = featureRegistry.getCodecBackendRouter();
+		const bridge = createTauriExportAudioBridge({
+			invokeRaw: async <T>(): Promise<T> => undefined as T,
+			listen: async () => () => {},
+		});
+		const makeRequest = (backend?: string): ExportJobRequest => ({
+			sessionId: sessionDescriptor.sessionId,
+			jobId: "job-audio-should-bind",
+			sceneId: "scene-main",
+			destination: {
+				mediaId: "out",
+				kind: "pool",
+				locator: "exports/out.mp4",
+			},
+			startMicroseconds: 0,
+			endMicroseconds: 1_000_000,
+			encoderConfig: {
+				includeAudio: true,
+				...(backend ? { backend } : {}),
+			},
+		});
+
+		const makeNativeBackend = (
+			id: string,
+			audioMux: boolean,
+		): CodecBackendExtension => ({
+			id,
+			providerId: id,
+			binding: "native",
+			apiVersion: CODEC_BACKEND_API_VERSION,
+			capabilities: () => ({
+				protocolVersion: NATIVE_CODEC_PROTOCOL_MAJOR,
+				protocol: { major: NATIVE_CODEC_PROTOCOL_MAJOR, minor: 2 },
+				platform: "windows",
+				decode: {
+					available: true,
+					codecs: ["h264"],
+					sourceKinds: ["native-path"],
+					gpuInterop: "d3d11",
+					dualTrack: true,
+				},
+				encode: {
+					available: true,
+					codecs: ["h264"],
+					containers: ["mp4"],
+					audioMux,
+					gpuInput: true,
+				},
+			}),
+			services: {
+				media: {} as never,
+				texture: {} as never,
+				compositor: {} as never,
+			},
+		});
+
+		const vaapiMux = makeNativeBackend("com.acme.vaapi-audio-codec", true);
+		const vaapiNoMux = makeNativeBackend("com.acme.vaapi-no-mux", false);
+		router.register(vaapiMux);
+		router.register(vaapiNoMux);
+
+		try {
+			// Non-default native backend selected with audioMux=true binds by default.
+			await router.selectEncode("com.acme.vaapi-audio-codec");
+			expect(bridge.shouldBind?.(makeRequest())).toBe(true);
+			expect(bridge.shouldBind?.(makeRequest("web"))).toBe(false);
+			expect(bridge.shouldBind?.(makeRequest("org.rimecut.web-codec"))).toBe(
+				false,
+			);
+
+			// Explicit concrete native provider and generic "native" overrides bind
+			// even when the globally selected encode backend is "web".
+			await router.selectEncode("web");
+			expect(bridge.shouldBind?.(makeRequest())).toBe(false);
+			expect(
+				bridge.shouldBind?.(makeRequest("com.acme.vaapi-audio-codec")),
+			).toBe(true);
+			expect(bridge.shouldBind?.(makeRequest("native"))).toBe(true);
+
+			// Selected native backend without audioMux must not bind host audio.
+			await router.selectEncode("com.acme.vaapi-no-mux");
+			expect(bridge.shouldBind?.(makeRequest())).toBe(false);
+			expect(bridge.shouldBind?.(makeRequest("native"))).toBe(false);
+			expect(bridge.shouldBind?.(makeRequest("com.acme.vaapi-no-mux"))).toBe(
+				false,
+			);
+		} finally {
+			await router.unregister("com.acme.vaapi-audio-codec");
+			await router.unregister("com.acme.vaapi-no-mux");
+		}
 	});
 });

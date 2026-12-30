@@ -1350,3 +1350,64 @@ test("drainPreviewSession quiesces in-flight gpu_preview_stream_present before r
 	).toBe(true);
 	expect(previewFailures).toEqual([]);
 });
+
+test("runProgramPasses rewrites per-pass auxTextureId aliases alongside submission source and aux texture IDs", async () => {
+	let capturedSubmission: ProgramPassSubmission | undefined;
+	const harness = await createHarness(
+		async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
+			if (command === "gpu_run_program_passes") {
+				capturedSubmission = args?.submission as ProgramPassSubmission;
+				return emptyReadbackPacket() as T;
+			}
+			return true as T;
+		},
+	);
+	const textures: TextureUploadDescriptor[] = [
+		{
+			kind: "native-texture",
+			id: "__scene:1:video:occ",
+			textureId: "video:export-frame:job:occ:frame",
+			width: 3840,
+			height: 3840,
+		},
+		{
+			kind: "native-texture",
+			id: "__scene:1:video:occ:rear",
+			textureId: "video:export-frame:job:occ:rear:frame",
+			width: 3840,
+			height: 3840,
+		},
+	];
+	const submission: ProgramPassSubmission = {
+		instanceKey: "occ",
+		frameIndex: 4,
+		sourceTextureId: "__scene:1:video:occ",
+		sourceWidth: 3840,
+		sourceHeight: 3840,
+		auxTextureId: "__scene:1:video:occ:rear",
+		passes: [
+			{
+				shader: "adaptive-color",
+				auxTextureId: "__scene:1:video:occ:rear",
+			},
+			{
+				shader: "adaptive-local",
+				auxTextureId: "program-local-aux",
+			},
+		],
+	};
+
+	await harness.compositor.runProgramPasses(submission, textures);
+
+	expect(capturedSubmission).toBeDefined();
+	expect(capturedSubmission?.sourceTextureId).toBe(
+		"video:export-frame:job:occ:frame",
+	);
+	expect(capturedSubmission?.auxTextureId).toBe(
+		"video:export-frame:job:occ:rear:frame",
+	);
+	expect(capturedSubmission?.passes[0]?.auxTextureId).toBe(
+		"video:export-frame:job:occ:rear:frame",
+	);
+	expect(capturedSubmission?.passes[1]?.auxTextureId).toBe("program-local-aux");
+});

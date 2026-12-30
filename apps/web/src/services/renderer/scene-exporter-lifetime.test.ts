@@ -54,10 +54,12 @@ test.each([
 		compositorHost,
 		"ensureInitialized",
 	).mockImplementation(() => {});
+	let observedAwaitPresented: boolean | undefined;
 	const render = spyOn(
 		CanvasRenderer.prototype,
 		"renderPrepared",
-	).mockImplementation(async () => {
+	).mockImplementation(async (_prepared, _onSubmitted, options) => {
+		observedAwaitPresented = options?.awaitPresented;
 		events.push("compose");
 		return true;
 	});
@@ -128,6 +130,7 @@ test.each([
 			"prepared",
 			"retire",
 		]);
+		expect(observedAwaitPresented).toBe(true);
 		expect(errors).toHaveLength(outcome === "success" ? 0 : 1);
 	} finally {
 		surface.mockRestore();
