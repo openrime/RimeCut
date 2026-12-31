@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
+import { injectionDispatcher } from "@/lib/plugins/dispatcher";
+import { getPropertySourceTime } from "@/lib/plugins/property-source-time";
+import { getClipTimeAtSourceTime } from "@/lib/retime";
+import { TICKS_PER_SECOND } from "@/lib/wasm";
+import { PreparationNotice } from "./preparation-notice";
+import type { ClipStatusRange } from "@rimecut/api";
+import { preparationTicks } from "./panels/timeline/clip-status-layout";
 import { TransitionTopIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -396,7 +403,83 @@ function ExportDialog({
 		if (target) setSaveTarget(target);
 	};
 
+	const [pending, setPending] = useState<
+		ReturnType<typeof preparationTicks> | "error" | null
+	>(null);
+	const [checking, setChecking] = useState(false);
+	const scan = useRef<AbortController | null>(null);
+	useEffect(() => {
+		if (!targetScene) return;
+		setPending(null);
+		setChecking(false);
+		return () => {
+			scan.current?.abort();
+			scan.current = null;
+		};
+	}, [targetScene]);
 	const handleExport = async () => {
+		if (!targetScene || scan.current) return;
+		const controller = new AbortController();
+		scan.current = controller;
+		setChecking(true);
+		setPending(null);
+		try {
+			const assets = editor.media.getAssets();
+			const total = { pending: 0, unsupported: 0, failed: 0 };
+			for (const track of [
+				targetScene.tracks.main,
+				...targetScene.tracks.overlay,
+			]) {
+				if (track.type !== "video" || track.hidden) continue;
+				for (const element of track.elements) {
+					if (element.type !== "video" || element.hidden) continue;
+					const mediaAsset = assets.find((a) => a.id === element.mediaId);
+					const sources = injectionDispatcher.dispatch(
+						"timeline.clipStatusRanges",
+						{
+							elementType: "video",
+							element,
+							selected: false,
+							mediaAsset: mediaAsset as Record<string, unknown> | undefined,
+							sourceTimeAtTimeline: (t) => getPropertySourceTime(element, t),
+						},
+					);
+					const jobs: (readonly ClipStatusRange[])[] = [];
+					for (const source of sources) {
+						if (!source?.inspect) continue;
+						const spans = await source.inspect(controller.signal);
+						if (controller.signal.aborted) return;
+						jobs.push(spans);
+					}
+					const gap = preparationTicks(jobs, element.duration, (t) =>
+						getClipTimeAtSourceTime({
+							sourceTime: Math.max(0, t - element.trimStart),
+							sourceStart: element.trimStart,
+							retime: element.retime,
+						}),
+					);
+					total.pending += gap.pending;
+					total.unsupported += gap.unsupported;
+					total.failed += gap.failed;
+				}
+			}
+			if (total.pending + total.failed + total.unsupported > 0) {
+				setPending(total);
+				return;
+			}
+		} catch {
+			if (!controller.signal.aborted) setPending("error");
+			return;
+		} finally {
+			if (scan.current === controller) {
+				scan.current = null;
+				setChecking(false);
+			}
+		}
+		if (!controller.signal.aborted) await beginExport();
+	};
+	const beginExport = async () => {
+		setPending(null);
 		if (!activeProject || !selectedEncoderSupported) return;
 		delete document.body.dataset.testExportDone;
 		document.body.dataset.testExportStarted = "true";
@@ -719,14 +802,40 @@ function ExportDialog({
 								)}
 
 								<div className="p-3 pt-0">
+									{pending !== null && (
+										<div role="alert" className="mb-3 grid gap-2 text-sm">
+											<PreparationNotice
+												ticksPerSecond={TICKS_PER_SECOND}
+												pending={pending}
+												t={t}
+											/>
+											<Button
+												variant="outline"
+												disabled={checking || !selectedEncoderSupported}
+												onClick={beginExport}
+											>
+												{t("export.accept_original")}
+											</Button>
+											<Button
+												variant="ghost"
+												onClick={() => onOpenChange(false)}
+											>
+												{t("export.back_timeline")}
+											</Button>
+										</div>
+									)}
 									<Button
 										onClick={handleExport}
-										disabled={!selectedEncoderSupported}
+										disabled={!selectedEncoderSupported || checking}
 										className="w-full gap-2"
 										data-testid="export-confirm-button"
 									>
 										<Download className="size-4" />
-										{t("export.button")}
+										{checking
+											? t("export.checking")
+											: pending !== null
+												? t("export.check_again")
+												: t("export.button")}
 									</Button>
 								</div>
 							</>

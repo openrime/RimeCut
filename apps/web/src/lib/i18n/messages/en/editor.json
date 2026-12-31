@@ -9,6 +9,17 @@
 		"generic_retry": "Please try again"
 	},
 	"export": {
+		"band_pending": "Not yet ready",
+		"band_running": "Processing",
+		"band_ready": "Ready",
+		"band_unsupported": "Original retained",
+		"band_failed": "Processing failed",
+		"checking": "Checking clips…",
+		"incomplete": "Clip effects are pending or unavailable for {seconds} s in total. The original may appear in the export.",
+		"check_failed": "Could not verify clip effects.",
+		"accept_original": "Allow original footage and export",
+		"back_timeline": "Back to timeline",
+		"check_again": "Check again and export",
 		"button": "Export",
 		"scene_title": "Export scene: {name}",
 		"scene_title_active": "Exporting scene: {name}",

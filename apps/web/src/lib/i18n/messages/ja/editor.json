@@ -9,6 +9,17 @@
 		"generic_retry": "もう一度お試しください"
 	},
 	"export": {
+		"band_pending": "未処理または処理中",
+		"band_running": "処理中",
+		"band_ready": "準備完了",
+		"band_unsupported": "元の映像を保持",
+		"band_failed": "処理に失敗",
+		"checking": "クリップを確認中…",
+		"incomplete": "合計 {seconds} 秒の効果が未処理または利用できません。書き出し時に元の映像が表示される場合があります。",
+		"check_failed": "クリップの効果を確認できません。",
+		"accept_original": "元の映像を許可して書き出す",
+		"back_timeline": "タイムラインに戻る",
+		"check_again": "再確認して書き出す",
 		"button": "書き出し",
 		"scene_title": "シーンを書き出す：{name}",
 		"scene_title_active": "シーンを書き出し中：{name}",

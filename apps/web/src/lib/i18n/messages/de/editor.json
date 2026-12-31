@@ -9,6 +9,17 @@
 		"generic_retry": "Bitte erneut versuchen"
 	},
 	"export": {
+		"band_pending": "Ausstehend oder in Bearbeitung",
+		"band_running": "In Arbeit",
+		"band_ready": "Bereit",
+		"band_unsupported": "Original bleibt erhalten",
+		"band_failed": "Verarbeitung fehlgeschlagen",
+		"checking": "Clips werden geprüft…",
+		"incomplete": "Für insgesamt {seconds} s fehlen Clip-Effekte. Das Original kann im Export sichtbar sein.",
+		"check_failed": "Clip-Effekte konnten nicht geprüft werden.",
+		"accept_original": "Mit Originalmaterial exportieren",
+		"back_timeline": "Zur Zeitleiste",
+		"check_again": "Erneut prüfen und exportieren",
 		"button": "Exportieren",
 		"scene_title": "Szene exportieren: {name}",
 		"scene_title_active": "Szene wird exportiert: {name}",

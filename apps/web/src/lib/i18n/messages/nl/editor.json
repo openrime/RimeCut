@@ -9,6 +9,17 @@
 		"generic_retry": "Probeer het opnieuw"
 	},
 	"export": {
+		"band_pending": "In de wachtrij of bezig",
+		"band_running": "Bezig",
+		"band_ready": "Gereed",
+		"band_unsupported": "Origineel behouden",
+		"band_failed": "Verwerking mislukt",
+		"checking": "Clips controleren…",
+		"incomplete": "Gedurende in totaal {seconds} s zijn effecten nog niet gereed of niet beschikbaar. Het origineel kan zichtbaar zijn in de export.",
+		"check_failed": "Controle van clipeffecten mislukt.",
+		"accept_original": "Origineel accepteren en exporteren",
+		"back_timeline": "Terug naar tijdlijn",
+		"check_again": "Opnieuw controleren en exporteren",
 		"button": "Exporteren",
 		"scene_title": "Scène exporteren: {name}",
 		"scene_title_active": "Scène wordt geëxporteerd: {name}",

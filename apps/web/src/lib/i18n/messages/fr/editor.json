@@ -9,6 +9,17 @@
 		"generic_retry": "Veuillez réessayer"
 	},
 	"export": {
+		"band_pending": "En attente ou en cours",
+		"band_running": "Traitement en cours",
+		"band_ready": "Prêt",
+		"band_unsupported": "Original conservé",
+		"band_failed": "Échec du traitement",
+		"checking": "Vérification des clips…",
+		"incomplete": "Des effets manquent sur {seconds} s au total. Les images originales peuvent apparaître dans l’export.",
+		"check_failed": "Impossible de vérifier les effets des clips.",
+		"accept_original": "Accepter les images originales et exporter",
+		"back_timeline": "Retour au montage",
+		"check_again": "Vérifier à nouveau et exporter",
 		"button": "Exporter",
 		"scene_title": "Exporter la scène : {name}",
 		"scene_title_active": "Exportation de la scène : {name}",

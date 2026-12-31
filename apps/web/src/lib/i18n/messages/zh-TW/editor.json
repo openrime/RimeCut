@@ -9,6 +9,17 @@
 		"generic_retry": "請再試一次"
 	},
 	"export": {
+		"band_pending": "尚待處理或處理中",
+		"band_running": "處理中",
+		"band_ready": "處理完成",
+		"band_unsupported": "此段保留原畫面",
+		"band_failed": "處理失敗",
+		"checking": "檢查片段中…",
+		"incomplete": "共有 {seconds} 秒片段效果尚未就緒或無法使用，匯出時可能保留原畫面。",
+		"check_failed": "無法確認片段效果是否完整。",
+		"accept_original": "接受原畫面並匯出",
+		"back_timeline": "返回時間軸",
+		"check_again": "重新檢查並匯出",
 		"button": "匯出",
 		"scene_title": "匯出場景：{name}",
 		"scene_title_active": "正在匯出場景：{name}",
