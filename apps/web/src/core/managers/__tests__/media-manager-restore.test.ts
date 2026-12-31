@@ -14,6 +14,7 @@ import { injectionDispatcher } from "@/lib/plugins/dispatcher";
 import { clearValidatedSources } from "@/lib/media/media-admission";
 import { useMediaAdmissionStore } from "@/stores/media-admission-store";
 import { storageService } from "@/services/storage/service";
+import * as projectFileIO from "@/services/storage/project-file-io";
 import { MediaManager } from "../media-manager";
 
 describe("MediaManager persisted project restore and admission", () => {
@@ -224,6 +225,73 @@ describe("MediaManager persisted project restore and admission", () => {
 				);
 			} else {
 				delete mediaInputSourceAdapter.isSourceAvailable;
+			}
+		}
+	});
+
+	test("batch-authorizes persisted local media paths on project restore and skips recording/content URIs", async () => {
+		const localAsset: MediaAsset = {
+			id: "asset-local",
+			name: "legacy.mp4",
+			type: "video",
+			size: 1024,
+			lastModified: 1000,
+			source: { kind: "app-container-path", path: "D:/legacy/clip.mp4" },
+		};
+		const recordingAsset: MediaAsset = {
+			id: "asset-rec",
+			name: "rec.webm",
+			type: "video",
+			size: 512,
+			lastModified: 2000,
+			source: {
+				kind: "app-container-path",
+				path: "recording://session-1/clip",
+			},
+		};
+		const loadAllSpy = spyOn(
+			storageService,
+			"loadAllMediaAssets",
+		).mockResolvedValue([localAsset, recordingAsset]);
+		const authorizeSpy = spyOn(
+			projectFileIO,
+			"authorizeProjectMediaLocator",
+		).mockResolvedValue(true);
+		const originalPrepare = Object.getOwnPropertyDescriptor(
+			mediaInputSourceAdapter,
+			"prepareWorkerSource",
+		);
+		const prepareSpy = mock(async (path: string) => path);
+		Object.defineProperty(mediaInputSourceAdapter, "prepareWorkerSource", {
+			configurable: true,
+			value: prepareSpy,
+		});
+		try {
+			const manager = new MediaManager({
+				project: {
+					getActiveOrNull: () => ({ metadata: { id: "proj-legacy" } }),
+				},
+			} as unknown as EditorCore);
+			await manager.loadProjectMedia({ projectId: "proj-legacy" });
+
+			expect(authorizeSpy).toHaveBeenCalledTimes(1);
+			expect(authorizeSpy).toHaveBeenCalledWith(["D:/legacy/clip.mp4"]);
+			expect(prepareSpy).toHaveBeenCalledWith("D:/legacy/clip.mp4");
+			expect(manager.getAssets().map((asset) => asset.id)).toEqual([
+				"asset-local",
+				"asset-rec",
+			]);
+		} finally {
+			loadAllSpy.mockRestore();
+			authorizeSpy.mockRestore();
+			if (originalPrepare) {
+				Object.defineProperty(
+					mediaInputSourceAdapter,
+					"prepareWorkerSource",
+					originalPrepare,
+				);
+			} else {
+				delete mediaInputSourceAdapter.prepareWorkerSource;
 			}
 		}
 	});

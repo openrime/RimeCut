@@ -21,12 +21,8 @@ export const metadata = baseMetaData;
 
 const protectedRoutes = [
 	{
-		path: "/api/ai/chat",
-		method: "POST",
-	},
-	{
-		path: "/api/genai/proxy",
-		method: "POST",
+		path: "/none",
+		method: "GET",
 	},
 ];
 

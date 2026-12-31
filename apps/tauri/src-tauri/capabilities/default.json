@@ -5,36 +5,32 @@
 	"windows": ["main"],
 	"permissions": [
 		"core:default",
-		"fs:default",
-		"fs:allow-temp-write-recursive",
-		"fs:allow-temp-read-recursive",
+		"fs:read-files",
+		"fs:write-files",
+		"fs:deny-default",
+		{
+			"identifier": "fs:scope",
+			"allow": [
+				"$TEMP/rimecut_media_*",
+				"$TEMP/export_*",
+				"$CACHE/rimecut_media_*",
+				"$CACHE/export_*",
+				"$APPDATA/media/**",
+				"$APPLOCALDATA/media/**"
+			],
+			"deny": [
+				"$APPDATA/network_sources.json",
+				"$APPLOCALDATA/network_sources.json",
+				"$APPCONFIG/network_sources.json",
+				"$APPDATA/authorized-media-paths.json",
+				"$APPLOCALDATA/authorized-media-paths.json",
+				"$APPCONFIG/authorized-media-paths.json"
+			]
+		},
 		"dialog:default",
 		{
 			"identifier": "http:default",
-			"allow": [
-				{ "url": "https://*:*" },
-				{ "url": "http://localhost:*" },
-				{ "url": "http://127.0.0.1:*" },
-				{ "url": "http://[::1]:*" },
-				{ "url": "http://10.*:*" },
-				{ "url": "http://192.168.*:*" },
-				{ "url": "http://172.16.*:*" },
-				{ "url": "http://172.17.*:*" },
-				{ "url": "http://172.18.*:*" },
-				{ "url": "http://172.19.*:*" },
-				{ "url": "http://172.20.*:*" },
-				{ "url": "http://172.21.*:*" },
-				{ "url": "http://172.22.*:*" },
-				{ "url": "http://172.23.*:*" },
-				{ "url": "http://172.24.*:*" },
-				{ "url": "http://172.25.*:*" },
-				{ "url": "http://172.26.*:*" },
-				{ "url": "http://172.27.*:*" },
-				{ "url": "http://172.28.*:*" },
-				{ "url": "http://172.29.*:*" },
-				{ "url": "http://172.30.*:*" },
-				{ "url": "http://172.31.*:*" }
-			]
+			"allow": [{ "url": "http://*:*" }, { "url": "https://*:*" }]
 		},
 		"shell:allow-open"
 	]

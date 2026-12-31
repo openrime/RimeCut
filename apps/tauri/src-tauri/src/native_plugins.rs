@@ -1326,6 +1326,48 @@ fn copy_plugin_result(
     })
 }
 
+fn collect_authorized_input_dirs(raw_path: &Path, authorized: &Path) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(parent) = authorized.parent() {
+        dirs.push(parent.to_path_buf());
+    }
+    if let Some(raw_parent) = raw_path.parent() {
+        if let Ok(normalized_raw_parent) =
+            crate::authorized_paths::normalize_absolute_path(raw_parent)
+        {
+            if !dirs.contains(&normalized_raw_parent) {
+                dirs.push(normalized_raw_parent);
+            }
+        }
+    }
+    dirs
+}
+
+fn resolve_authorized_sibling_output(
+    out_raw: &str,
+    input_dirs: &[PathBuf],
+    auth: &AuthorizedPathRegistry,
+) -> Option<PathBuf> {
+    let out_path = Path::new(out_raw);
+    if std::fs::symlink_metadata(out_path)
+        .map(|meta| meta.file_type().is_symlink())
+        .unwrap_or(false)
+    {
+        return None;
+    }
+    let out_canonical = std::fs::canonicalize(out_path).ok()?;
+    let out_plain = PathBuf::from(plain_display_path(&out_canonical));
+    if !out_plain.is_file() || auth.is_sensitive_app_data_path(&out_plain) {
+        return None;
+    }
+    let out_parent = out_plain.parent()?;
+    if input_dirs.iter().any(|dir| dir.as_path() == out_parent) {
+        Some(out_plain)
+    } else {
+        None
+    }
+}
+
 #[tauri::command]
 pub async fn native_plugin_invoke(
     app: AppHandle,
@@ -1335,45 +1377,34 @@ pub async fn native_plugin_invoke(
     command: String,
     payload: Value,
 ) -> Result<Value, String> {
-    let mut authorized_input_dir: Option<PathBuf> = None;
-    match command.as_str() {
-        "media_open" | "export_save_to_photos" | "rimv_version_transfer" => {
-            if let Some(raw_path) = payload.get("path").and_then(Value::as_str) {
-                if !raw_path.starts_with("content://")
-                    && !raw_path.starts_with(crate::recording::RECORDING_PREFIX)
-                {
-                    let authorized = auth.require_read(&app, Path::new(raw_path))?;
-                    if command == "rimv_version_transfer" {
-                        authorized_input_dir = authorized.parent().map(Path::to_path_buf);
-                    }
-                }
+    let mut authorized_input_dirs: Vec<PathBuf> = Vec::new();
+    if command == "export_begin" {
+        let out_path = payload
+            .get("config")
+            .and_then(|cfg| cfg.get("outputPath"))
+            .and_then(Value::as_str)
+            .or_else(|| payload.get("outputPath").and_then(Value::as_str));
+        if let Some(raw_path) = out_path {
+            if !raw_path.starts_with("content://") {
+                auth.require_write(Path::new(raw_path))?;
             }
         }
-        "export_begin" => {
-            let out_path = payload
-                .get("config")
-                .and_then(|cfg| cfg.get("outputPath"))
-                .and_then(Value::as_str)
-                .or_else(|| payload.get("outputPath").and_then(Value::as_str));
-            if let Some(raw_path) = out_path {
-                if !raw_path.starts_with("content://") {
-                    auth.require_write(Path::new(raw_path))?;
-                }
-            }
+    } else if let Some(raw_path) = payload.get("path").and_then(Value::as_str) {
+        if !raw_path.starts_with("content://")
+            && !raw_path.starts_with(crate::recording::RECORDING_PREFIX)
+        {
+            let input_path = Path::new(raw_path);
+            let authorized = auth.require_read(&app, input_path)?;
+            authorized_input_dirs = collect_authorized_input_dirs(input_path, &authorized);
         }
-        _ => {}
     }
     let result = state.invoke(&plugin_id, &command, payload).await?;
-    if command == "rimv_version_transfer" {
-        if let (Some(input_dir), Some(out_raw)) = (
-            authorized_input_dir,
-            result.get("path").and_then(Value::as_str),
-        ) {
-            if let Ok(out_canonical) = std::fs::canonicalize(out_raw) {
-                let out_plain = PathBuf::from(plain_display_path(&out_canonical));
-                if out_plain.parent() == Some(input_dir.as_path()) && out_plain.is_file() {
-                    let _ = auth.grant_read(Some(&app), &out_plain, true);
-                }
+    if !authorized_input_dirs.is_empty() {
+        if let Some(out_raw) = result.get("path").and_then(Value::as_str) {
+            if let Some(out_plain) =
+                resolve_authorized_sibling_output(out_raw, &authorized_input_dirs, &auth)
+            {
+                let _ = auth.grant_read(Some(&app), &out_plain, true);
             }
         }
     }
@@ -4000,4 +4031,68 @@ pub(crate) fn resolve_codec_plugin_id_from_catalog(
         provider_or_plugin,
     )
     .map(|(_, plugin_id)| plugin_id)
+}
+
+#[cfg(test)]
+mod sibling_output_auth_tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn generic_sibling_output_grants_same_dir_file_and_rejects_other_dirs_or_sensitive_files() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "rimecut-native-sibling-{}-{nanos}",
+            std::process::id()
+        ));
+        let media_dir = root.join("clips");
+        let other_dir = root.join("other");
+        let data_dir = root.join("appdata");
+        std::fs::create_dir_all(&media_dir).expect("media dir");
+        std::fs::create_dir_all(&other_dir).expect("other dir");
+        std::fs::create_dir_all(&data_dir).expect("data dir");
+
+        let input = media_dir.join("clip.bin");
+        let sibling_out = media_dir.join("clip-repaired.bin");
+        let escaped_out = other_dir.join("stolen.bin");
+        let secret = data_dir.join("network_sources.json");
+        std::fs::write(&input, b"in").expect("input");
+        std::fs::write(&sibling_out, b"out").expect("sibling");
+        std::fs::write(&escaped_out, b"other").expect("escaped");
+        std::fs::write(&secret, b"{}").expect("secret");
+
+        let auth = AuthorizedPathRegistry::default();
+        auth.configure(data_dir.clone(), None, data_dir.join("stage"), None);
+        let authorized_input =
+            crate::authorized_paths::normalize_absolute_path(&input).expect("norm input");
+        let input_dirs = collect_authorized_input_dirs(&input, &authorized_input);
+
+        assert!(resolve_authorized_sibling_output(
+            &sibling_out.to_string_lossy(),
+            &input_dirs,
+            &auth
+        )
+        .is_some());
+        assert!(resolve_authorized_sibling_output(
+            &escaped_out.to_string_lossy(),
+            &input_dirs,
+            &auth
+        )
+        .is_none());
+
+        let data_input_dirs = vec![
+            crate::authorized_paths::normalize_absolute_path(&data_dir).expect("norm data dir")
+        ];
+        assert!(resolve_authorized_sibling_output(
+            &secret.to_string_lossy(),
+            &data_input_dirs,
+            &auth
+        )
+        .is_none());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

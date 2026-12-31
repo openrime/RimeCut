@@ -1,10 +1,5 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import {
-	AI_CHAT_ALLOWED_HOSTS,
-	enforceProxyGuards,
-	validateUpstreamUrl,
-} from "../../_lib/upstream-url";
 
 const requestSchema = z.object({
 	baseUrl: z.string().url(),
@@ -22,9 +17,6 @@ const requestSchema = z.object({
 });
 
 export async function POST(request: Request) {
-	const guardResponse = await enforceProxyGuards(request);
-	if (guardResponse) return guardResponse;
-
 	let body: unknown;
 	try {
 		body = await request.json();
@@ -41,19 +33,8 @@ export async function POST(request: Request) {
 	}
 
 	const { baseUrl, apiKey, model, messages, tools } = parsed.data;
-	const validated = await validateUpstreamUrl(baseUrl, {
-		allowlist: AI_CHAT_ALLOWED_HOSTS,
-		isBaseUrl: true,
-	});
-	if (!validated.ok) {
-		return NextResponse.json(
-			{ error: validated.error },
-			{ status: validated.status },
-		);
-	}
 
-	const normalizedBase = validated.url.toString().replace(/\/+$/, "");
-	const url = `${normalizedBase}/chat/completions`;
+	const url = baseUrl.replace(/\/+$/, "") + "/chat/completions";
 
 	try {
 		const upstreamBody: Record<string, unknown> = {
@@ -67,7 +48,6 @@ export async function POST(request: Request) {
 		}
 		const upstream = await fetch(url, {
 			method: "POST",
-			redirect: "error",
 			headers: {
 				"Content-Type": "application/json",
 				Authorization: `Bearer ${apiKey}`,
