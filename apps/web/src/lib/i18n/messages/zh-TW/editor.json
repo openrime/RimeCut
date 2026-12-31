@@ -27,6 +27,7 @@
 		"retry": "重試",
 		"progress_max": "100%",
 		"progress_current": "{percent, number, ::percent .}",
+		"finalizing": "正在封裝並儲存…",
 		"section": {
 			"quality": "品質",
 			"resolution": "解析度",

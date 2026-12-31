@@ -1,11 +1,11 @@
-import { open, remove, rename } from "@tauri-apps/plugin-fs";
+import { remove } from "@tauri-apps/plugin-fs";
 import type { ExportSaveTarget } from "@/lib/export/save-target";
 import { saveExportDialog } from "../tauri/file-dialog";
-import { invokeCommand } from "../tauri/commands";
 import { invokeNative } from "../tauri/native-plugin";
 import {
 	NATIVE_FS_WRITE_CHUNK_BYTES,
-	writeNativeFileBlob,
+	invokeExportBinaryWrite,
+	writeAtomicNativeFileBlob,
 } from "./native-fs-write";
 
 declare const __TAURI_PLATFORM__: string;
@@ -18,7 +18,7 @@ export function isExportSaveTargetPickerSupported(): boolean {
 
 /**
  * Picks the export save destination through the host save dialog. Returns a
- * path (or `content://` URI on Android) the fs plugin is scoped to write;
+ * path (or `content://` URI on Android) the host is authorized to write;
  * `null` keeps the caller on the default destination.
  */
 export async function pickExportSaveTarget({
@@ -53,25 +53,12 @@ export async function writeExportBlob({
 		await writeAndroidContentUriBlob(path, blob);
 		return;
 	}
-	const temporaryPath = `${path}.${crypto.randomUUID()}.tmp`;
-	await invokeCommand("media_allow_path", { path: temporaryPath });
-	await invokeCommand("media_allow_path", { path });
-	const file = await open(temporaryPath, {
-		read: false,
-		write: true,
-		createNew: true,
+	const sinkId = `blob-${crypto.randomUUID()}`;
+	await writeAtomicNativeFileBlob({
+		path,
+		sinkId,
+		blob,
 	});
-	let closed = false;
-	try {
-		await writeNativeFileBlob(file, blob);
-		await file.close();
-		closed = true;
-		await rename(temporaryPath, path);
-	} catch (error) {
-		if (!closed) await file.close().catch(() => undefined);
-		await remove(temporaryPath).catch(() => undefined);
-		throw error;
-	}
 	if (
 		IS_IOS &&
 		isVideoOutput(path, blob.type) &&
@@ -92,14 +79,12 @@ async function writeAndroidContentUriBlob(
 ): Promise<void> {
 	const total = blob.size;
 	if (total === 0) {
-		await invokeCommand<number>(
+		await invokeExportBinaryWrite(
 			"android_write_export_buffer",
 			new Uint8Array(0),
 			{
-				headers: {
-					"x-output-uri": uri,
-					"x-output-final": "1",
-				},
+				"x-output-uri": uri,
+				"x-output-final": "1",
 			},
 		);
 		return;
@@ -110,34 +95,30 @@ async function writeAndroidContentUriBlob(
 			const end = Math.min(offset + NATIVE_FS_WRITE_CHUNK_BYTES, total);
 			const isFinal = end >= total;
 			const chunk = new Uint8Array(await blob.slice(offset, end).arrayBuffer());
-			await invokeCommand<number>("android_write_export_buffer", chunk, {
-				headers: {
-					"x-output-uri": uri,
-					"x-output-final": isFinal ? "1" : "0",
-				},
+			await invokeExportBinaryWrite("android_write_export_buffer", chunk, {
+				"x-output-uri": uri,
+				"x-output-final": isFinal ? "1" : "0",
 			});
 			offset = end;
 		}
 	} catch (error) {
-		await invokeCommand<number>(
+		await invokeExportBinaryWrite(
 			"android_write_export_buffer",
 			new Uint8Array(0),
 			{
-				headers: {
-					"x-output-uri": uri,
-					"x-output-abort": "1",
-				},
+				"x-output-uri": uri,
+				"x-output-abort": "1",
 			},
 		).catch(() => undefined);
 		throw error;
 	}
 }
 
-function isVideoOutput(path: string, mimeType: string): boolean {
+export function isVideoOutput(path: string, mimeType: string): boolean {
 	return mimeType.startsWith("video/") || /\.(?:mp4|mov|m4v)$/i.test(path);
 }
 
-function basename(path: string): string {
+export function basename(path: string): string {
 	const parts = path.split(/[\\/]/);
 	return parts[parts.length - 1] || path;
 }

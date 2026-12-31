@@ -27,6 +27,7 @@
 		"retry": "Opnieuw proberen",
 		"progress_max": "100%",
 		"progress_current": "{percent, number, ::percent .}",
+		"finalizing": "Afronden en opslaan…",
 		"section": {
 			"quality": "Kwaliteit",
 			"resolution": "Resolutie",

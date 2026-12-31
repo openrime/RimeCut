@@ -15,13 +15,12 @@ import {
 } from "rimecut-wasm";
 import type { ExportFormat, ExportQuality } from "@/lib/export";
 import { calculateExportDimensions } from "@/lib/export/dimensions";
-import { createStreamingExportDestination } from "@/lib/export/streaming-output";
+import { createExportJobDestination } from "@/lib/export/streaming-output";
 import type { StreamingExportOutput } from "@/lib/export/streaming-output";
 import { createPageExportAudioSource } from "./export-audio";
 import type { ExportAudioFactory, ExportAudioSource } from "./export-audio";
 import type { MediaAsset } from "@/lib/media/types";
 import type { TScene } from "@/lib/timeline/types";
-import { OPFSAdapter } from "@/services/storage/opfs-adapter";
 import {
 	SceneExporter,
 	resolveEncoderSize,
@@ -226,8 +225,6 @@ export async function runWorkerExport(
 	let rasterizer: HostTextureRasterizer | null = null;
 	let audioSource: ExportAudioSource | null = null;
 	let output: StreamingExportOutput | null = null;
-	let outputDirectory: string | null = null;
-	let outputKey: string | null = null;
 	let exporter: SceneExporter | null = null;
 	const exportCache = VideoCache.createExportSession({
 		getWebSdrColorSpace: (mediaId) =>
@@ -247,13 +244,12 @@ export async function runWorkerExport(
 		output = null;
 		if (ownedOutput) {
 			try {
-				await ownedOutput.discard();
+				if (committed) {
+					await ownedOutput.close();
+				} else {
+					await ownedOutput.discard();
+				}
 			} catch {}
-			if (!committed && outputDirectory !== null && outputKey !== null) {
-				try {
-					await new OPFSAdapter(outputDirectory).remove(outputKey);
-				} catch {}
-			}
 		}
 		const ownedRasterizer = rasterizer;
 		rasterizer = null;
@@ -404,29 +400,19 @@ export async function runWorkerExport(
 			});
 		}
 		if (signal.aborted) throw new Error("export cancelled during host setup");
-		if (request.destination.kind !== "pool")
-			throw new Error("Web Worker export destination must use pool storage");
-		const separator = request.destination.locator.lastIndexOf("/");
-		if (separator < 1)
-			throw new Error("pool export locator must be directory/key");
-		// An export-only fallback Session has no attached preview surface;
-		// initialize the same Worker-local GPU singleton before composing.
-		await initializeGpu();
-		const destinationDirectory = request.destination.locator.slice(
-			0,
-			separator,
-		);
-		const destinationKey = request.destination.locator.slice(separator + 1);
-		outputDirectory = destinationDirectory;
-		outputKey = destinationKey;
 		const projectName =
 			document.metadata.title.replace(/[^a-zA-Z0-9-_]/g, "_") || "export";
-		const destination = await createStreamingExportDestination({
+		const destination = await createExportJobDestination({
+			jobId: request.jobId,
+			destination: request.destination,
 			format: settings.format,
 			projectName: `${projectName}-${request.jobId}`,
 		});
 		const ownedOutput = destination.output;
 		output = ownedOutput;
+		// An export-only fallback Session has no attached preview surface;
+		// initialize the same Worker-local GPU singleton before composing.
+		await initializeGpu();
 		if (signal.aborted) throw new Error("export cancelled during host setup");
 		exporter = new SceneExporter({
 			width: settings.width,
@@ -443,13 +429,6 @@ export async function runWorkerExport(
 			target: destination.writable,
 			output: ownedOutput,
 			finalizeOutput: async () => {
-				const blob = await ownedOutput.toBlob();
-				await new OPFSAdapter(destinationDirectory).set(
-					destinationKey,
-					new File([blob], destinationKey, {
-						type: request.destination.mimeType ?? "video/mp4",
-					}),
-				);
 				await ownedOutput.close();
 			},
 		});

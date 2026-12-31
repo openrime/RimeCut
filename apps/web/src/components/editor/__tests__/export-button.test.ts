@@ -56,6 +56,10 @@ describe("export dialog WebCodecs fallback notice", () => {
 					expect(message).toContain("3840");
 				}
 			}
+
+			const finalizing = t("export.finalizing");
+			expect(finalizing.trim().length).toBeGreaterThan(0);
+			expect(finalizing).not.toContain("export.finalizing");
 		}
 	});
 });

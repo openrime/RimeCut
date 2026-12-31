@@ -120,18 +120,21 @@ import { mock } from "bun:test";
 import assert from "node:assert/strict";
 const nativeCalls = [];
 const removed = [];
-const renamed = [];
+const committed = [];
 mock.module("@tauri-apps/plugin-fs", () => ({
-	open: async () => ({
-		write: async (data) => data.byteLength,
-		seek: async () => undefined,
-		close: async () => undefined,
-	}),
-	rename: async (from, to) => { renamed.push([from, to]); },
 	remove: async (path) => { removed.push(path); },
 }));
 mock.module("../tauri/commands", () => ({
-	invokeCommand: async () => undefined,
+	invokeCommand: async (cmd, payload, options) => {
+		if (cmd === "export_write_file_buffer") {
+			const headers = options?.headers ?? {};
+			if (headers["x-output-final"] === "1") {
+				committed.push(decodeURIComponent(headers["x-output-path"] ?? ""));
+			}
+			return payload instanceof Uint8Array ? payload.byteLength : 0;
+		}
+		return undefined;
+	},
 }));
 mock.module("../tauri/native-plugin", () => ({
 	invokeNative: async (pluginId, cmd, payload) => {
@@ -148,19 +151,20 @@ await writeExportBlob({
 	target: { filename: "export_1.mp4", handle: "/tmp/export_1.mp4" },
 	blob: new Blob([new Uint8Array([0, 0, 0, 24])], { type: "video/mp4" }),
 });
-assert.equal(renamed.length, 1);
-assert.equal(renamed[0][1], "/tmp/export_1.mp4");
+assert.deepEqual(committed, ["/tmp/export_1.mp4"]);
 assert.deepEqual(nativeCalls, [
 	["native-codec", "export_save_to_photos", { path: "/tmp/export_1.mp4" }],
 ]);
 assert.deepEqual(removed, ["/tmp/export_1.mp4"]);
 
+committed.length = 0;
 nativeCalls.length = 0;
 removed.length = 0;
 await writeExportBlob({
 	target: { filename: "frame.png", handle: "/Documents/frame.png" },
 	blob: new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }),
 });
+assert.deepEqual(committed, ["/Documents/frame.png"]);
 assert.equal(nativeCalls.length, 0);
 assert.equal(removed.length, 0);
 `,

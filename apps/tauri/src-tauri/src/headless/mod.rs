@@ -81,6 +81,7 @@ mod event_bridge;
 pub mod export_audio;
 mod export_driver;
 pub mod export_frame;
+pub mod export_output;
 mod providers;
 mod render_driver;
 pub mod worker_provider;
@@ -1279,6 +1280,7 @@ pub struct HeadlessRuntime {
     pub(crate) worker_bridge: Arc<worker_provider::WorkerProviderBridge>,
     pub(crate) export_audio_bridge: Arc<export_audio::ExportAudioBridge>,
     pub(crate) export_frame_bridge: Arc<export_frame::ExportFrameBridge>,
+    pub(crate) byte_export_sinks: export_output::ByteExportSinkRegistry,
 }
 fn should_preopen_native_codec_media(source: &MediaSourceDescriptor) -> bool {
     if matches!(
@@ -1382,6 +1384,7 @@ impl HeadlessRuntime {
             worker_bridge,
             export_audio_bridge,
             export_frame_bridge,
+            byte_export_sinks: export_output::ByteExportSinkRegistry::default(),
         })
     }
 

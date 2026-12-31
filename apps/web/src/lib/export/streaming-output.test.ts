@@ -1,8 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import {
 	FileChunkSink,
+	createExportJobDestination,
 	createStreamingExportDestination,
 } from "./streaming-output";
+import {
+	clearWorkerExportPickedFileHandle,
+	registerWorkerExportPickedFileHandle,
+} from "./picked-export-handles";
 
 interface MockWritable {
 	write(chunk: { position: number; data: Uint8Array }): Promise<void>;
@@ -186,5 +191,108 @@ describe("createStreamingExportDestination with a picked file", () => {
 				expect(String(error)).toContain("OPFS support");
 			},
 		);
+	});
+});
+
+describe("createExportJobDestination (single-pass Worker export output)", () => {
+	test("streams directly into target OPFS directory/key without an intermediate exports copy", async () => {
+		const originalNavigator = globalThis.navigator;
+		const openedDirs: string[] = [];
+		const openedFiles: string[] = [];
+		const removedEntries: string[] = [];
+		const { handle, written } = createMockFileHandle();
+		Object.defineProperty(globalThis, "navigator", {
+			configurable: true,
+			value: {
+				storage: {
+					getDirectory: async () => ({
+						getDirectoryHandle: async (name: string) => {
+							openedDirs.push(name);
+							return {
+								getFileHandle: async (fileName: string) => {
+									openedFiles.push(fileName);
+									return handle;
+								},
+								removeEntry: async (fileName: string) => {
+									removedEntries.push(fileName);
+								},
+							};
+						},
+					}),
+				},
+			},
+		});
+		try {
+			const destination = await createExportJobDestination({
+				jobId: "export-1",
+				destination: {
+					mediaId: "export-1",
+					kind: "pool",
+					locator: "project-abc/export-1.mp4",
+					mimeType: "video/mp4",
+				},
+				format: "mp4",
+			});
+			const writer = destination.writable.getWriter();
+			await writer.write({
+				type: "write",
+				data: new Uint8Array([10, 20, 30]),
+				position: 0,
+			});
+			await writer.close();
+
+			expect(openedDirs).toEqual(["project-abc"]);
+			expect(openedFiles).toEqual(["export-1.mp4"]);
+			expect(written).toEqual([
+				{ position: 0, data: new Uint8Array([10, 20, 30]) },
+			]);
+			expect(destination.output.byteLength()).toBe(3);
+
+			await destination.output.discard();
+			expect(removedEntries).toEqual(["export-1.mp4"]);
+		} finally {
+			Object.defineProperty(globalThis, "navigator", {
+				configurable: true,
+				value: originalNavigator,
+			});
+		}
+	});
+
+	test("streams directly into a forwarded FileSystemFileHandle without requiring OPFS", async () => {
+		const originalNavigator = globalThis.navigator;
+		Object.defineProperty(globalThis, "navigator", {
+			configurable: true,
+			value: {},
+		});
+		try {
+			const { handle, written } = createMockFileHandle();
+			registerWorkerExportPickedFileHandle("export-picked", handle);
+			const destination = await createExportJobDestination({
+				jobId: "export-picked",
+				destination: {
+					mediaId: "export-picked",
+					kind: "pool",
+					locator: "project-abc/export-picked.mp4",
+					mimeType: "video/mp4",
+				},
+				format: "mp4",
+			});
+			const writer = destination.writable.getWriter();
+			await writer.write({
+				type: "write",
+				data: new Uint8Array([5, 6, 7, 8]),
+				position: 0,
+			});
+			await writer.close();
+			expect(written).toEqual([
+				{ position: 0, data: new Uint8Array([5, 6, 7, 8]) },
+			]);
+		} finally {
+			clearWorkerExportPickedFileHandle("export-picked");
+			Object.defineProperty(globalThis, "navigator", {
+				configurable: true,
+				value: originalNavigator,
+			});
+		}
 	});
 });

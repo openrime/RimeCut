@@ -27,6 +27,7 @@
 		"retry": "Réessayer",
 		"progress_max": "100 %",
 		"progress_current": "{percent, number, ::percent .}",
+		"finalizing": "Finalisation et enregistrement…",
 		"section": {
 			"quality": "Qualité",
 			"resolution": "Résolution",
