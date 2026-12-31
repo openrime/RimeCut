@@ -3,6 +3,8 @@ import type { PanoramaRenderPlacement } from "@rimecut/panorama-contract";
 import { getCurrentPlatform } from "@/lib/plugins/platform";
 import { featureRegistry } from "@/lib/plugins/registry";
 
+export type PreviewSurfaceMode = "degraded" | "worker" | "main-gpu";
+
 export function shouldUseLegacyPreviewRenderer({
 	hasSession,
 	isDegraded,
@@ -30,6 +32,37 @@ export function shouldUseWorkerPreviewForScene({
 		isWorkerSurfaceSession &&
 		!hasWorkerIncompatibleVisuals
 	);
+}
+
+/**
+ * Single surface-routing decision shared by preview surface mounting and frame
+ * scheduling so mount lifecycle and rAF dispatch cannot diverge.
+ */
+export function resolvePreviewSurfaceMode({
+	isDegraded,
+	isWorkerSurfaceSession,
+	workerSurfaceAvailable,
+	decodeBackend,
+	hasWorkerIncompatibleVisuals,
+}: {
+	readonly isDegraded: boolean;
+	readonly isWorkerSurfaceSession: boolean;
+	readonly workerSurfaceAvailable: boolean;
+	readonly decodeBackend: CodecBackendPreference | null;
+	readonly hasWorkerIncompatibleVisuals: boolean;
+}): PreviewSurfaceMode {
+	if (isDegraded) return "degraded";
+	if (
+		workerSurfaceAvailable &&
+		shouldUseWorkerPreviewForScene({
+			isWorkerSurfaceSession,
+			decodeBackend,
+			hasWorkerIncompatibleVisuals,
+		})
+	) {
+		return "worker";
+	}
+	return "main-gpu";
 }
 export function hasWorkerIncompatibleVisuals(
 	tracks: readonly {

@@ -90,6 +90,41 @@ export function resolvePreviewRenderTime(
 		: 0;
 }
 
+/**
+ * Unified playback continuation policy shared by Worker and asynchronous
+ * main-thread preview drivers: re-enter immediately after a frame finishes
+ * presenting only when playback is active, not scrubbing, not already handed
+ * off to an overlapping slot, and the playhead has advanced past the rendered
+ * timestamp.
+ */
+export function shouldContinuePreviewPlayback({
+	presented,
+	isPlaying,
+	isScrubbing,
+	renderedTime,
+	nextTime,
+	deliveryHandedOff = false,
+	enabled = true,
+}: {
+	readonly presented: boolean;
+	readonly isPlaying: boolean;
+	readonly isScrubbing: boolean;
+	readonly renderedTime: number | undefined;
+	readonly nextTime: number;
+	readonly deliveryHandedOff?: boolean;
+	readonly enabled?: boolean;
+}): boolean {
+	return (
+		enabled &&
+		!deliveryHandedOff &&
+		presented &&
+		isPlaying &&
+		!isScrubbing &&
+		renderedTime !== undefined &&
+		nextTime > renderedTime
+	);
+}
+
 export function shouldContinueWorkerPlayback({
 	presented,
 	isPlaying,
@@ -103,7 +138,13 @@ export function shouldContinueWorkerPlayback({
 	renderedTime: number;
 	nextTime: number;
 }): boolean {
-	return presented && isPlaying && !isScrubbing && nextTime > renderedTime;
+	return shouldContinuePreviewPlayback({
+		presented,
+		isPlaying,
+		isScrubbing,
+		renderedTime,
+		nextTime,
+	});
 }
 
 export function shouldContinueNativePreviewPlayback({
@@ -123,16 +164,13 @@ export function shouldContinueNativePreviewPlayback({
 	renderedTime: number | undefined;
 	nextTime: number;
 }): boolean {
-	return (
-		!deliveryHandedOff &&
-		isNativeDecode &&
-		renderedTime !== undefined &&
-		shouldContinueWorkerPlayback({
-			presented,
-			isPlaying,
-			isScrubbing,
-			renderedTime,
-			nextTime,
-		})
-	);
+	return shouldContinuePreviewPlayback({
+		presented,
+		deliveryHandedOff,
+		enabled: isNativeDecode,
+		isPlaying,
+		isScrubbing,
+		renderedTime,
+		nextTime,
+	});
 }

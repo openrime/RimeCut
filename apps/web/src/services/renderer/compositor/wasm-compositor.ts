@@ -11,12 +11,29 @@ import { needsGamma22UploadInverse } from "@/lib/media/video-upload-transfer";
 import { compositionSampler } from "@/lib/status-bar/raf-sampler";
 import { injectionDispatcher } from "@/lib/plugins/dispatcher";
 import { LatestPresentQueue } from "../latest-present-queue";
+import { hasMissingFrameTextures } from "./frame-inspection";
 import { collectFramePassShaders } from "./frame-shaders";
 import { namespaceIndependentFrame } from "./independent-frame";
 import {
 	getCompositorFailure,
 	guardCompositorBindings,
 } from "./guard-bindings";
+import {
+	collectProgramPassShaderIds,
+	PluginShaderRegistry,
+	toShaderRegistrationPayload,
+} from "./plugin-shader-registry";
+import {
+	type PreviewTransportLimits,
+	UNBOUNDED_PREVIEW_TRANSPORT_LIMITS,
+} from "./render-scaling-policy";
+import {
+	IndependentNamespaceAllocator,
+	collectStaleTextureIds,
+	isContentHashTextureCacheHit,
+	isLut3dCacheHit,
+	isSourceIdentityTextureCacheHit,
+} from "./texture-cache-policy";
 import { textureUploadPixelCounterName } from "./texture-upload-metrics";
 import { initializeWasmGpuOnce } from "./wasm-gpu";
 import type {
@@ -126,6 +143,13 @@ function toFrameReadbacks(
 const activeSessionOwners = new WeakMap<object, WasmCompositor>();
 
 export class WasmCompositor {
+	/** Web/WASM preview faithfully renders logical project canvas dimensions. */
+	readonly previewTransportLimits: PreviewTransportLimits =
+		UNBOUNDED_PREVIEW_TRANSPORT_LIMITS;
+
+	getPreviewTransportLimits(): PreviewTransportLimits {
+		return this.previewTransportLimits;
+	}
 	private canvas: HTMLCanvasElement | OffscreenCanvas | null = null;
 	private readonly rawWasm: WasmCompositorBindings;
 	private readonly wasm: WasmCompositorBindings;
@@ -152,14 +176,14 @@ export class WasmCompositor {
 	private lastFrameFingerprint: string | null = null;
 	private lastFrameDescriptor: FrameDescriptor | null = null;
 	private texturesChangedThisFrame = false;
-	private registeredShaderIds = new Set<string>();
+	private readonly shaderRegistry = new PluginShaderRegistry();
 	private disposed = false;
 	/** True while a WASM compositor session exists behind `canvas`. */
 	private sessionActive = false;
 	private surfaceKind: "offscreen" | "html" | null = null;
 	/** Async compositor work that must settle before the session is released. */
 	private readonly inFlightSessionWork = new Set<Promise<unknown>>();
-	private independentRenderId = 0;
+	private readonly independentAllocator = new IndependentNamespaceAllocator();
 	private exportActive = false;
 	private readonly independentBitmapTails = new Map<string, Promise<void>>();
 	private readonly independentNamespaces = new Set<string>();
@@ -192,13 +216,13 @@ export class WasmCompositor {
 		this.stagingCanvases.clear();
 		this.presentedTextureIds.clear();
 		this.independentNamespaces.clear();
-		this.registeredShaderIds.clear();
+		this.shaderRegistry.reset();
 		this.lastFrameFingerprint = null;
 		this.lastFrameDescriptor = null;
 		this.texturesChangedThisFrame = false;
 		this.initializedSize = null;
 		this.pendingResize = null;
-		this.independentRenderId = 0;
+		this.independentAllocator.reset();
 	}
 
 	async ensureGpuReady(): Promise<void> {
@@ -327,21 +351,24 @@ export class WasmCompositor {
 		this.texturesChangedThisFrame = false;
 		if (releaseMissing) {
 			const nextIds = new Set(textures.map((texture) => texture.id));
-			for (const [previousId, cached] of this.cache) {
-				if (
-					!nextIds.has(previousId) &&
-					!(
-						cached.kind === "video-frame" &&
-						cached.preparedFor &&
-						nextIds.has(cached.preparedFor)
-					) &&
-					![...this.independentNamespaces].some((namespace) =>
-						previousId.startsWith(namespace),
-					)
-				) {
-					this.releaseTextureIds([previousId]);
-					this.texturesChangedThisFrame = true;
-				}
+			const staleIds = collectStaleTextureIds(
+				this.cache.keys(),
+				nextIds,
+				(previousId) => {
+					const cached = this.cache.get(previousId);
+					return (
+						(cached?.kind === "video-frame" &&
+							cached.preparedFor !== undefined &&
+							nextIds.has(cached.preparedFor)) ||
+						[...this.independentNamespaces].some((namespace) =>
+							previousId.startsWith(namespace),
+						)
+					);
+				},
+			);
+			if (staleIds.length > 0) {
+				this.releaseTextureIds(staleIds);
+				this.texturesChangedThisFrame = true;
 			}
 		}
 
@@ -421,40 +448,12 @@ export class WasmCompositor {
 		// otherwise trigger a MissingTexture failure inside the wasm
 		// compositor. Returning null lets them silently skip and retry on
 		// the next tick, after the next render refreshes the descriptor.
-		for (const item of this.lastFrameDescriptor.items) {
-			// A motion gauge renders procedurally: it has no source texture to
-			// release, so the stale-texture guard must not reject it.
-			if (
-				item.type === "layer" &&
-				!item.motion &&
-				!this.cache.has(item.textureId)
+		if (
+			hasMissingFrameTextures(this.lastFrameDescriptor, (id) =>
+				this.cache.has(id),
 			)
-				return null;
-			if (item.type === "transition") {
-				for (const layer of [item.layerA, item.layerB]) {
-					if (!layer.motion && !this.cache.has(layer.textureId)) return null;
-					if (
-						(layer.masks ?? []).some((mask) => !this.cache.has(mask.textureId))
-					)
-						return null;
-					for (const pass of layer.preTransformPasses ?? []) {
-						if (pass.auxTextureId && !this.cache.has(pass.auxTextureId))
-							return null;
-					}
-					for (const group of layer.effectPassGroups) {
-						for (const pass of group) {
-							if (pass.auxTextureId && !this.cache.has(pass.auxTextureId))
-								return null;
-						}
-					}
-				}
-			}
-			if (
-				(item.type === "layer" || item.type === "sceneEffect") &&
-				(item.masks ?? []).some((mask) => !this.cache.has(mask.textureId))
-			) {
-				return null;
-			}
+		) {
+			return null;
 		}
 		return this.lastFrameDescriptor;
 	}
@@ -832,9 +831,7 @@ export class WasmCompositor {
 		}
 		// Prepare submissions can run before the first presented frame; the
 		// provider's capture shaders must exist on the device by then.
-		this.registerPluginShaders(
-			new Set(submission.passes.map((pass) => pass.shader)),
-		);
+		this.registerPluginShaders(collectProgramPassShaderIds(submission));
 		return toFrameReadbacks(await this.wasm.runProgramPasses(submission));
 	}
 
@@ -1003,7 +1000,7 @@ export class WasmCompositor {
 		}
 		this.registerPluginShaders(collectFramePassShaders(frame));
 		const namespace = options?.namespace;
-		const prefix = namespace ?? `__independent:${++this.independentRenderId}:`;
+		const prefix = namespace ?? this.independentAllocator.nextTemporaryPrefix();
 		const namespaced = namespaceIndependentFrame(frame, textures, prefix);
 		const persistTextures = namespace !== undefined;
 		this.independentNamespaces.add(prefix);
@@ -1124,7 +1121,7 @@ export class WasmCompositor {
 		return this.wasm.getProgramWebGpuInterop?.();
 	}
 
-	private registerPluginShaders(programShaders?: ReadonlySet<unknown>) {
+	private registerPluginShaders(programShaders?: ReadonlySet<string>) {
 		let supportsStorageBuffers = false;
 		try {
 			supportsStorageBuffers = this.supportsStorageBuffers();
@@ -1135,47 +1132,36 @@ export class WasmCompositor {
 			// binding validates real storage-buffer support.
 			supportsStorageBuffers = true;
 		}
-		for (const shaders of injectionDispatcher.dispatch(
+		const groups = injectionDispatcher.dispatch(
 			"render.shaderRegister",
 			undefined,
-		)) {
-			for (const shader of shaders) {
-				if (
-					(shader.onProgramPass || shader.stage === "compute") &&
-					!programShaders?.has(shader.id)
-				) {
-					continue;
-				}
-				if (shader.requiresStorage && !supportsStorageBuffers) {
-					console.warn(
-						`[wasm] skipping storage-buffer plugin shader "${shader.id}" because the device does not support storage buffers`,
-					);
-					continue;
-				}
-				if (this.registeredShaderIds.has(shader.id)) continue;
-				try {
-					this.wasm.registerPluginShader({
-						id: shader.id,
-						wgslSource: shader.wgslSource,
-						...(shader.stage === undefined ? {} : { stage: shader.stage }),
-						...(shader.entryPoint === undefined
-							? {}
-							: { entryPoint: shader.entryPoint }),
-						...(shader.bindings === undefined
-							? {}
-							: { bindings: shader.bindings }),
-						...(shader.withAux === undefined
-							? {}
-							: { withAux: shader.withAux }),
-						...(shader.requiresStorage === undefined
-							? {}
-							: { requiresStorage: shader.requiresStorage }),
-					});
-					this.registeredShaderIds.add(shader.id);
-					console.debug(`[wasm] registered plugin shader "${shader.id}"`);
-				} catch (err) {
-					console.warn(`[wasm] failed to register shader "${shader.id}":`, err);
-				}
+		);
+		const onSkipStorage = (shader: { id: string }) => {
+			console.warn(
+				`[wasm] skipping storage-buffer plugin shader "${shader.id}" because the device does not support storage buffers`,
+			);
+		};
+		const pendingEager = this.shaderRegistry.collectPendingEagerShaders(
+			groups,
+			{
+				supportsStorageBuffers,
+				onSkipStorage,
+			},
+		);
+		const pendingDeferred =
+			programShaders && programShaders.size > 0
+				? this.shaderRegistry.collectPendingDeferredShaders(programShaders, {
+						supportsStorageBuffers,
+						onSkipStorage,
+					})
+				: [];
+		for (const shader of [...pendingEager, ...pendingDeferred]) {
+			try {
+				this.wasm.registerPluginShader(toShaderRegistrationPayload(shader));
+				this.shaderRegistry.markRegistered(shader.id);
+				console.debug(`[wasm] registered plugin shader "${shader.id}"`);
+			} catch (err) {
+				console.warn(`[wasm] failed to register shader "${shader.id}":`, err);
 			}
 		}
 	}
@@ -1186,7 +1172,7 @@ export class WasmCompositor {
 		const previous = this.cache.get(texture.id);
 		if (
 			previous?.kind === "lut3d" &&
-			previous.contentHash === texture.contentHash
+			isLut3dCacheHit(previous.contentHash, texture.contentHash)
 		) {
 			incrementCounter({ name: "textureCacheHit" });
 			return;
@@ -1205,13 +1191,16 @@ export class WasmCompositor {
 		texture: ExternalTextureDescriptor | PlaceholderTextureDescriptor,
 	) {
 		const previous = this.cache.get(texture.id);
+		const contentHash =
+			"contentHash" in texture ? texture.contentHash : undefined;
 		if (
 			previous?.kind === "external" &&
-			previous.source === texture.source &&
-			previous.width === texture.width &&
-			previous.height === texture.height &&
-			previous.contentHash ===
-				("contentHash" in texture ? texture.contentHash : undefined)
+			isSourceIdentityTextureCacheHit(previous, {
+				source: texture.source,
+				width: texture.width,
+				height: texture.height,
+				contentHash,
+			})
 		) {
 			incrementCounter({ name: "textureCacheHit" });
 			return;
@@ -1261,7 +1250,7 @@ export class WasmCompositor {
 			source: texture.source,
 			width: texture.width,
 			height: texture.height,
-			contentHash: "contentHash" in texture ? texture.contentHash : undefined,
+			contentHash,
 		});
 	}
 
@@ -1269,9 +1258,7 @@ export class WasmCompositor {
 		const previous = this.cache.get(texture.id);
 		if (
 			previous?.kind === "rendered" &&
-			previous.contentHash === texture.contentHash &&
-			previous.width === texture.width &&
-			previous.height === texture.height
+			isContentHashTextureCacheHit(previous, texture)
 		) {
 			incrementCounter({ name: "textureCacheHit" });
 			return;

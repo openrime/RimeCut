@@ -8,6 +8,7 @@ import {
 	resolvePreviewRenderTime,
 	resolvePreviewScopeRevision,
 	shouldContinueNativePreviewPlayback,
+	shouldContinuePreviewPlayback,
 	shouldContinueWorkerPlayback,
 	shouldRenderPreviewDuringExport,
 } from "./preview-render-policy";
@@ -78,6 +79,38 @@ describe("preview render policy", () => {
 				false,
 			);
 		}
+	});
+
+	test("shouldContinuePreviewPlayback unifies continuation rules across worker and async main-thread drivers", () => {
+		expect(
+			shouldContinuePreviewPlayback({
+				presented: true,
+				isPlaying: true,
+				isScrubbing: false,
+				renderedTime: 1_000,
+				nextTime: 2_000,
+			}),
+		).toBe(true);
+		expect(
+			shouldContinuePreviewPlayback({
+				presented: true,
+				isPlaying: true,
+				isScrubbing: false,
+				renderedTime: 1_000,
+				nextTime: 2_000,
+				deliveryHandedOff: true,
+			}),
+		).toBe(false);
+		expect(
+			shouldContinuePreviewPlayback({
+				presented: true,
+				isPlaying: true,
+				isScrubbing: false,
+				renderedTime: 1_000,
+				nextTime: 2_000,
+				enabled: false,
+			}),
+		).toBe(false);
 	});
 
 	test("caches serialized scope signature across steady-state frames while advancing scopeRevision after plain seeks so open scopes keep receiving new frames", async () => {
