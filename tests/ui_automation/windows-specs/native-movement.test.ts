@@ -316,7 +316,9 @@ async function prepare(): Promise<Target> {
 	// digital lens in the production properties UI before movement authoring.
 	const panorama = await $('[data-testid="properties-tab-panorama"]');
 	await panorama.waitForDisplayed({ timeout: 15_000 });
-	await panorama.click();
+	if ((await panorama.getAttribute("aria-pressed")) !== "true") {
+		await panorama.click();
+	}
 	await $('//button[@role="combobox" and contains(., "ERP")]').click();
 	await $('//*[@role="option" and normalize-space()="Little planet"]').click();
 	await browser.waitUntil(

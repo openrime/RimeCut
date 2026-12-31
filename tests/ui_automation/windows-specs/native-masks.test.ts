@@ -73,7 +73,9 @@ async function selectMaskTab() {
 	await selectTimelineClip();
 	const tab = await $('[data-testid="properties-tab-masks"]');
 	await tab.waitForDisplayed({ timeout: 30_000 });
-	await tab.click();
+	if ((await tab.getAttribute("aria-pressed")) !== "true") {
+		await tab.click();
+	}
 }
 
 async function typedCommandSince(

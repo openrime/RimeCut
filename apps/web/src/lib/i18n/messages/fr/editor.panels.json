@@ -598,6 +598,8 @@
 		"header": {
 			"title": "Propriétés"
 		},
+		"tab_collapse_all_tooltip": "{label} · Tout réduire",
+		"tab_expand_all_tooltip": "{label} · Tout développer",
 		"multi_selected": "{count, plural, one {# élément sélectionné} other {# éléments sélectionnés}}",
 		"empty": {
 			"title": "Rien n’est sélectionné",

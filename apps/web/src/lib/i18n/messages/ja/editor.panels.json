@@ -598,6 +598,8 @@
 		"header": {
 			"title": "プロパティ"
 		},
+		"tab_collapse_all_tooltip": "{label} · すべて折りたたむ",
+		"tab_expand_all_tooltip": "{label} · すべて展開",
 		"multi_selected": "{count} 個の要素を選択中",
 		"empty": {
 			"title": "何も選択されていません",

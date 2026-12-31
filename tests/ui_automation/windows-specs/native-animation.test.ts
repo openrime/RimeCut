@@ -158,7 +158,9 @@ async function tab(name: "blending" | "speed") {
 	await selectTimelineClip();
 	const control = await $(`[data-testid="properties-tab-${name}"]`);
 	await control.waitForDisplayed({ timeout: 30_000 });
-	await control.click();
+	if ((await control.getAttribute("aria-pressed")) !== "true") {
+		await control.click();
+	}
 }
 
 async function numeric(label: "Opacity" | "Speed") {

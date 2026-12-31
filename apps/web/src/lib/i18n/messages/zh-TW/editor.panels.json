@@ -598,6 +598,8 @@
 		"header": {
 			"title": "屬性"
 		},
+		"tab_collapse_all_tooltip": "{label} · 全部摺疊",
+		"tab_expand_all_tooltip": "{label} · 全部展開",
 		"multi_selected": "已選取 {count} 個元素",
 		"empty": {
 			"title": "這裡還沒有內容",

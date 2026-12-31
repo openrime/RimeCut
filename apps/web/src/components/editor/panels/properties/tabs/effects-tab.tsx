@@ -347,7 +347,10 @@ function EffectSection({
 
 	return (
 		<Section
-			sectionKey={onToggle ? `clip-effect:${effect.id}` : undefined}
+			collapsible
+			sectionKey={
+				onToggle ? `clip-effect:${effect.id}` : `standalone-effect:${effect.id}`
+			}
 			showTopBorder={false}
 		>
 			<SectionHeader

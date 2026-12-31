@@ -68,7 +68,9 @@ describe("Panorama", () => {
 
 	it("should switch panorama mode", async () => {
 		const panoramaTab = await $('[data-testid="properties-tab-panorama"]');
-		await panoramaTab.click();
+		if ((await panoramaTab.getAttribute("aria-pressed")) !== "true") {
+			await panoramaTab.click();
+		}
 		await browser.pause(500);
 
 		// Projection is the second combobox; stitch mode is first.

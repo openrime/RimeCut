@@ -989,7 +989,9 @@ export function registerActualMediaCaptureSuite(
 			await clip.click();
 			const panoramaTab = await $('[data-testid="properties-tab-panorama"]');
 			await panoramaTab.waitForExist({ timeout: 180_000 });
-			await panoramaTab.click();
+			if ((await panoramaTab.getAttribute("aria-pressed")) !== "true") {
+				await panoramaTab.click();
+			}
 			await enableRuntimeEvidence();
 		});
 
