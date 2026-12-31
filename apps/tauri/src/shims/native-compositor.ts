@@ -16,13 +16,38 @@ import {
 } from "@/services/renderer/rgba-frame-presenter";
 import type {
 	FrameDescriptor,
-	LayerDescriptor,
-	QuadTransformDescriptor,
 	TextureUploadDescriptor,
 } from "@/services/renderer/compositor/types";
-import type { EffectPass } from "@/lib/effects/types";
+import {
+	frameHasShaderPasses,
+	frameRequiresUniqueSubmission,
+	rewriteFrameTextureIds,
+} from "@/services/renderer/compositor/frame-inspection";
 import { collectFramePassShaders } from "@/services/renderer/compositor/frame-shaders";
 import { namespaceIndependentFrame } from "@/services/renderer/compositor/independent-frame";
+import {
+	collectProgramPassShaderIds,
+	PluginShaderRegistry,
+	toShaderRegistrationPayload,
+} from "@/services/renderer/compositor/plugin-shader-registry";
+import {
+	ANDROID_PREVIEW_TRANSPORT_LIMITS,
+	DESKTOP_READBACK_PREVIEW_TRANSPORT_LIMITS,
+	type PreviewTransportLimits,
+	resolvePreviewRenderScale,
+	resolveTargetRenderSize,
+	resolveTextureUploadSize,
+	scaleFrameDescriptor,
+	UNBOUNDED_PREVIEW_TRANSPORT_LIMITS,
+	WINDOWS_GPU_PREVIEW_TRANSPORT_LIMITS,
+} from "@/services/renderer/compositor/render-scaling-policy";
+import {
+	IndependentNamespaceAllocator,
+	collectStaleTextureIds,
+	isContentHashTextureCacheHit,
+	isLut3dCacheHit,
+	isSourceIdentityTextureCacheHit,
+} from "@/services/renderer/compositor/texture-cache-policy";
 import { WasmCompositor } from "../../../web/src/services/renderer/compositor/wasm-compositor";
 import { invokeNative } from "../tauri/native-plugin";
 import { compositionSampler } from "@/lib/status-bar/raf-sampler";
@@ -30,10 +55,6 @@ import { decodeFrameReadbacks } from "./native-readback-transport";
 import { decodeNativeTextureSnapshot } from "./native-compositor-diagnostics";
 import { NativeGpuFramePresenter } from "./native-gpu-frame-presenter";
 
-const MAX_RENDER_DIMENSION = 2048;
-const MAX_GPU_PREVIEW_DIMENSION = 4096;
-
-const ANDROID_PREVIEW_MAX_DIMENSION = 512;
 const IS_ANDROID =
 	typeof __TAURI_PLATFORM__ !== "undefined" && __TAURI_PLATFORM__ === "android";
 let extractCanvas: HTMLCanvasElement | null = null;
@@ -67,37 +88,6 @@ function extractRgba(
 	return new Uint8Array(context.getImageData(0, 0, w, h).data.buffer);
 }
 
-function cappedSize(
-	w: number,
-	h: number,
-	maxDimension = IS_ANDROID
-		? ANDROID_PREVIEW_MAX_DIMENSION
-		: MAX_RENDER_DIMENSION,
-): { width: number; height: number; scale: number } {
-	const maxDim = Math.max(w, h);
-	if (maxDim <= maxDimension) return { width: w, height: h, scale: 1 };
-	const scale = maxDimension / maxDim;
-	return {
-		width: Math.round(w * scale),
-		height: Math.round(h * scale),
-		scale,
-	};
-}
-
-function scaleTransform(
-	transform: QuadTransformDescriptor,
-	scaleX: number,
-	scaleY: number = scaleX,
-): QuadTransformDescriptor {
-	return {
-		...transform,
-		centerX: transform.centerX * scaleX,
-		centerY: transform.centerY * scaleY,
-		width: transform.width * scaleX,
-		height: transform.height * scaleY,
-	};
-}
-
 // Android's WebView binary bridge benefits from bounded overlap; other native
 // WebViews keep the serial contract because their transport cost is much lower.
 const DIRECT_RENDER_CONCURRENCY = IS_ANDROID
@@ -120,58 +110,6 @@ type NativeTextureState = {
 	width: number;
 	height: number;
 };
-
-function passRequiresUniqueSubmission(pass: EffectPass): boolean {
-	return (
-		pass.readback !== undefined ||
-		pass.op === "readback" ||
-		(pass.resources !== undefined && pass.resources.length > 0) ||
-		pass.captureId !== undefined
-	);
-}
-
-function layerHasShaderPasses(layer: LayerDescriptor): boolean {
-	return (
-		(layer.preTransformPasses?.length ?? 0) > 0 ||
-		layer.effectPassGroups.some((group) => group.length > 0) ||
-		(layer.globe ? layerHasShaderPasses(layer.globe.source) : false)
-	);
-}
-
-function layerRequiresUniqueSubmission(layer: LayerDescriptor): boolean {
-	return (
-		(layer.preTransformPasses?.some(passRequiresUniqueSubmission) ?? false) ||
-		layer.effectPassGroups.some((group) =>
-			group.some(passRequiresUniqueSubmission),
-		) ||
-		(layer.globe ? layerRequiresUniqueSubmission(layer.globe.source) : false)
-	);
-}
-
-function frameHasShaderPasses(frame: FrameDescriptor): boolean {
-	return frame.items.some((item) => {
-		if (item.type === "sceneEffect") return true;
-		if (item.type === "layer") return layerHasShaderPasses(item);
-		return (
-			layerHasShaderPasses(item.layerA) || layerHasShaderPasses(item.layerB)
-		);
-	});
-}
-
-function frameRequiresUniqueSubmission(frame: FrameDescriptor): boolean {
-	return frame.items.some((item) => {
-		if (item.type === "sceneEffect") {
-			return item.effectPassGroups.some((group) =>
-				group.some(passRequiresUniqueSubmission),
-			);
-		}
-		if (item.type === "layer") return layerRequiresUniqueSubmission(item);
-		return (
-			layerRequiresUniqueSubmission(item.layerA) ||
-			layerRequiresUniqueSubmission(item.layerB)
-		);
-	});
-}
 
 type QueuedFrame = {
 	frame: FrameDescriptor;
@@ -196,14 +134,12 @@ export class NativeCompositor {
 	private gpuReady = false;
 	private fallbackActive = false;
 	private initPromise: Promise<void> | null = null;
-	private readonly programShaders = new Map<string, ShaderRegistration>();
+	private readonly shaderRegistry = new PluginShaderRegistry();
 	private readonly programShaderRegistrations = new Map<
 		string,
 		Promise<void>
 	>();
-	private readonly registeredShaderIds = new Set<string>();
 	private readonly shaderRegistrations = new Map<string, Promise<void>>();
-	private readonly skippedStorageShaderIds = new Set<string>();
 	private supportsStorageBuffers: boolean | null = null;
 	private requestedSize: { width: number; height: number } | null = null;
 	/**
@@ -236,7 +172,7 @@ export class NativeCompositor {
 	private uploadedContentHashes = new Map<
 		string,
 		{
-			hash: string;
+			contentHash: string;
 			width: number;
 			height: number;
 			renderContentHash?: string;
@@ -251,9 +187,9 @@ export class NativeCompositor {
 	private nextSourceIdentityId = 1;
 	/**
 	 * Dimensions this compositor actually published for each texture id.
-	 * Bitmap uploads are capped (`cappedSize`), so the declared descriptor
-	 * geometry can be larger than the GPU texture; provider program passes must
-	 * declare what the pass really runs against.
+	 * Preview bitmap uploads are bounded by `previewTransportLimits()`, so the
+	 * declared descriptor geometry can be larger than the GPU texture; provider
+	 * program passes must declare what the pass really runs against.
 	 */
 	private uploadedSizes = new Map<string, { width: number; height: number }>();
 	/** Last sample object uploaded per id, for dynamic sources without a hash. */
@@ -263,7 +199,7 @@ export class NativeCompositor {
 	>();
 	private readonly outputCanvasListeners = new Set<() => void>();
 	private positionOffsets = new Map<string, { dx: number; dy: number }>();
-	private independentRenderId = 0;
+	private readonly independentAllocator = new IndependentNamespaceAllocator();
 	private exportActive = false;
 	private exportPending = false;
 	private previewSuspendedForExport = false;
@@ -423,11 +359,20 @@ export class NativeCompositor {
 		};
 	}
 
-	private maxRenderDimension(): number {
-		if (IS_ANDROID) return ANDROID_PREVIEW_MAX_DIMENSION;
+	previewTransportLimits(): PreviewTransportLimits {
+		if (IS_ANDROID || getCurrentPlatform() === "android") {
+			return ANDROID_PREVIEW_TRANSPORT_LIMITS;
+		}
 		return this.gpuPresentation
-			? MAX_GPU_PREVIEW_DIMENSION
-			: MAX_RENDER_DIMENSION;
+			? WINDOWS_GPU_PREVIEW_TRANSPORT_LIMITS
+			: DESKTOP_READBACK_PREVIEW_TRANSPORT_LIMITS;
+	}
+
+	getPreviewTransportLimits(): PreviewTransportLimits {
+		if (this.fallbackActive) {
+			return this.fallback.getPreviewTransportLimits();
+		}
+		return this.previewTransportLimits();
 	}
 
 	ensureInitialized({ width, height }: { width: number; height: number }) {
@@ -435,17 +380,21 @@ export class NativeCompositor {
 		if (this.fallbackActive) {
 			return this.fallback.ensureInitialized({ width, height });
 		}
-		const capped = cappedSize(width, height, this.maxRenderDimension());
+		const target = resolveTargetRenderSize(
+			width,
+			height,
+			this.previewTransportLimits(),
+		);
 		const canvas = this.ensurePresenter();
 		// TextureStream presentation owns the physical canvas size. Resetting
 		// it here makes every prepare/copy alternate between two allocations
 		// before the browser copy settles.
 		if (
 			!this.gpuPresentation &&
-			(canvas.width !== capped.width || canvas.height !== capped.height)
+			(canvas.width !== target.width || canvas.height !== target.height)
 		) {
-			canvas.width = capped.width;
-			canvas.height = capped.height;
+			canvas.width = target.width;
+			canvas.height = target.height;
 		}
 		return this.ensureInitPromise();
 	}
@@ -511,11 +460,9 @@ export class NativeCompositor {
 	private forgetHostGpuState(): void {
 		this.previewFailureReported = false;
 		this.gpuSessionVerified = false;
-		this.programShaders.clear();
+		this.shaderRegistry.reset();
 		this.programShaderRegistrations.clear();
-		this.registeredShaderIds.clear();
 		this.shaderRegistrations.clear();
-		this.skippedStorageShaderIds.clear();
 		this.supportsStorageBuffers = null;
 		this.pendingTextures.clear();
 		this.pendingLut3dAssets.clear();
@@ -693,25 +640,9 @@ export class NativeCompositor {
 		}
 	}
 	private registerPluginShaders(): Promise<void> | undefined {
-		const pendingShaders: ShaderRegistration[] = [];
-		for (const shaders of injectionDispatcher.dispatch(
-			"render.shaderRegister",
-			undefined,
-		)) {
-			for (const shader of shaders) {
-				if (shader.onProgramPass || shader.stage === "compute") {
-					this.programShaders.set(shader.id, shader);
-					continue;
-				}
-				if (
-					this.registeredShaderIds.has(shader.id) ||
-					this.skippedStorageShaderIds.has(shader.id)
-				) {
-					continue;
-				}
-				pendingShaders.push(shader);
-			}
-		}
+		const pendingShaders = this.shaderRegistry.collectPendingEagerShaders(
+			injectionDispatcher.dispatch("render.shaderRegister", undefined),
+		);
 		if (pendingShaders.length === 0 && this.supportsStorageBuffers !== null) {
 			return undefined;
 		}
@@ -727,27 +658,22 @@ export class NativeCompositor {
 			);
 		}
 		if (pendingShaders.length === 0) return;
-		const supportsStorageBuffers = this.supportsStorageBuffers;
-		const registrations: Promise<void>[] = [];
-		for (const shader of pendingShaders) {
-			if (
-				this.registeredShaderIds.has(shader.id) ||
-				this.skippedStorageShaderIds.has(shader.id)
-			) {
-				continue;
-			}
-			if (shader.requiresStorage && !supportsStorageBuffers) {
-				this.skippedStorageShaderIds.add(shader.id);
+		const admissible = this.shaderRegistry.filterForStorageSupport(
+			pendingShaders,
+			this.supportsStorageBuffers,
+			(shader) => {
 				console.warn(
 					`[NativeCompositor] skipping storage-buffer plugin shader "${shader.id}" because the device does not support storage buffers`,
 				);
-				continue;
-			}
+			},
+		);
+		const registrations: Promise<void>[] = [];
+		for (const shader of admissible) {
 			let registration = this.shaderRegistrations.get(shader.id);
 			if (!registration) {
 				registration = this.registerPluginShader(shader)
 					.then(() => {
-						this.registeredShaderIds.add(shader.id);
+						this.shaderRegistry.markRegistered(shader.id);
 					})
 					.finally(() => {
 						if (this.shaderRegistrations.get(shader.id) === registration) {
@@ -771,40 +697,41 @@ export class NativeCompositor {
 	}
 
 	private registerPluginShader(shader: ShaderRegistration): Promise<void> {
-		const { onProgramPass: _onProgramPass, ...signature } = shader;
-		return this.invokeCommand("gpu_register_shader", { signature });
+		return this.invokeCommand("gpu_register_shader", {
+			signature: toShaderRegistrationPayload(shader),
+		});
 	}
 
 	private registerReferencedProgramShaders(
 		shaderIds: Iterable<string>,
 	): Promise<void> | undefined {
-		if (this.programShaders.size === 0) return undefined;
-		const seen = new Set<string>();
+		if (!this.shaderRegistry.hasDeferredShaders()) return undefined;
+		const pending = this.shaderRegistry.collectPendingDeferredShaders(
+			shaderIds,
+			{
+				supportsStorageBuffers: this.supportsStorageBuffers ?? undefined,
+				onSkipStorage: (shader) => {
+					console.warn(
+						`[NativeCompositor] skipping storage-buffer plugin shader "${shader.id}" because the device does not support storage buffers`,
+					);
+				},
+			},
+		);
+		if (pending.length === 0) return undefined;
 		const registrations: Promise<void>[] = [];
-		for (const shaderId of shaderIds) {
-			if (
-				!shaderId ||
-				seen.has(shaderId) ||
-				this.registeredShaderIds.has(shaderId)
-			) {
-				continue;
-			}
-			seen.add(shaderId);
-			const shader = this.programShaders.get(shaderId);
-			if (!shader) continue;
+		for (const shader of pending) {
 			let registration = this.programShaderRegistrations.get(shader.id);
 			if (!registration) {
 				registration = this.registerPluginShader(shader)
 					.then(() => {
-						this.registeredShaderIds.add(shader.id);
+						this.shaderRegistry.markRegistered(shader.id);
 					})
-					.catch((error: unknown) => {
+					.finally(() => {
 						if (
 							this.programShaderRegistrations.get(shader.id) === registration
 						) {
 							this.programShaderRegistrations.delete(shader.id);
 						}
-						throw error;
 					});
 				this.programShaderRegistrations.set(shader.id, registration);
 			}
@@ -817,7 +744,7 @@ export class NativeCompositor {
 	private registerFrameProgramShaders(
 		frame: FrameDescriptor,
 	): Promise<void> | undefined {
-		if (this.programShaders.size === 0) return undefined;
+		if (!this.shaderRegistry.hasDeferredShaders()) return undefined;
 		return this.registerReferencedProgramShaders(
 			collectFramePassShaders(frame),
 		);
@@ -826,11 +753,9 @@ export class NativeCompositor {
 	private registerProgramPassShaders(
 		submission: ProgramPassSubmission,
 	): Promise<void> | undefined {
-		if (this.programShaders.size === 0) return undefined;
+		if (!this.shaderRegistry.hasDeferredShaders()) return undefined;
 		return this.registerReferencedProgramShaders(
-			submission.passes
-				.map((pass) => pass.shader)
-				.filter((shader): shader is string => typeof shader === "string"),
+			collectProgramPassShaderIds(submission),
 		);
 	}
 
@@ -878,6 +803,7 @@ export class NativeCompositor {
 	syncTextures(
 		textures: TextureUploadDescriptor[],
 		releaseMissing = true,
+		options?: { readonly uploadLimits?: PreviewTransportLimits },
 	): boolean {
 		if (this.fallbackActive) {
 			this.fallback.syncTextures(textures, releaseMissing);
@@ -891,11 +817,15 @@ export class NativeCompositor {
 		) {
 			return false;
 		}
+		const uploadLimits =
+			options?.uploadLimits ??
+			(this.exportActive
+				? UNBOUNDED_PREVIEW_TRANSPORT_LIMITS
+				: this.previewTransportLimits());
 		let changed = false;
 		const nextIds = new Set(textures.map((texture) => texture.id));
 		if (releaseMissing) {
-			for (const id of this.retainedIds) {
-				if (nextIds.has(id)) continue;
+			for (const id of collectStaleTextureIds(this.retainedIds, nextIds)) {
 				changed = true;
 				this.pendingTextures.delete(id);
 				this.pendingImageLoads.delete(id);
@@ -951,8 +881,10 @@ export class NativeCompositor {
 					changed = true;
 				}
 				if (
-					this.uploadedContentHashes.get(texture.id)?.hash !==
-					texture.contentHash
+					!isLut3dCacheHit(
+						this.uploadedContentHashes.get(texture.id)?.contentHash,
+						texture.contentHash,
+					)
 				) {
 					this.pendingLut3dAssets.set(texture.id, {
 						data: texture.data,
@@ -992,10 +924,10 @@ export class NativeCompositor {
 				}
 				const contentHash =
 					"contentHash" in texture ? texture.contentHash : undefined;
-				const capped = cappedSize(
+				const uploadSize = resolveTextureUploadSize(
 					texture.width,
 					texture.height,
-					this.maxRenderDimension(),
+					uploadLimits,
 				);
 				// An id alone is NOT immutability: a video-frame slot republishes a
 				// new sample under the same id every frame. Skip only when the
@@ -1003,25 +935,33 @@ export class NativeCompositor {
 				// very same sample object was already uploaded at this size.
 				const cached = this.uploadedContentHashes.get(texture.id);
 				if (
-					cached &&
-					contentHash &&
-					cached.hash === contentHash &&
-					cached.width === capped.width &&
-					cached.height === capped.height
-				)
+					isContentHashTextureCacheHit(cached, {
+						contentHash,
+						width: uploadSize.width,
+						height: uploadSize.height,
+					})
+				) {
 					continue;
+				}
 				const uploadedSource = this.uploadedSources.get(texture.id);
 				if (
 					!contentHash &&
-					uploadedSource?.source === texture.source &&
-					uploadedSource.width === capped.width &&
-					uploadedSource.height === capped.height
-				)
+					isSourceIdentityTextureCacheHit(uploadedSource, {
+						source: texture.source,
+						width: uploadSize.width,
+						height: uploadSize.height,
+					})
+				) {
 					continue;
+				}
 				this.pendingTextures.set(texture.id, {
-					rgba: extractRgba(texture.source, capped.width, capped.height),
-					width: capped.width,
-					height: capped.height,
+					rgba: extractRgba(
+						texture.source,
+						uploadSize.width,
+						uploadSize.height,
+					),
+					width: uploadSize.width,
+					height: uploadSize.height,
 					contentHash,
 					source: texture.source,
 				});
@@ -1033,16 +973,18 @@ export class NativeCompositor {
 					this.nativeTextureStates.delete(texture.id);
 					changed = true;
 				}
-				const capped = cappedSize(
+				const uploadSize = resolveTextureUploadSize(
 					texture.width,
 					texture.height,
-					this.maxRenderDimension(),
+					uploadLimits,
 				);
 				const cached = this.uploadedContentHashes.get(texture.id);
 				if (
-					cached?.hash === texture.contentHash &&
-					cached.width === capped.width &&
-					cached.height === capped.height
+					isContentHashTextureCacheHit(cached, {
+						contentHash: texture.contentHash,
+						width: uploadSize.width,
+						height: uploadSize.height,
+					})
 				) {
 					if (this.positionOffsets.delete(texture.id)) {
 						changed = true;
@@ -1053,8 +995,8 @@ export class NativeCompositor {
 					cached &&
 					cached.renderContentHash === texture.renderContentHash &&
 					texture.renderContentHash &&
-					cached.width === capped.width &&
-					cached.height === capped.height
+					cached.width === uploadSize.width &&
+					cached.height === uploadSize.height
 				) {
 					const nextOffset = {
 						dx: (texture.renderPositionX ?? 0) - (cached.renderPositionX ?? 0),
@@ -1073,16 +1015,17 @@ export class NativeCompositor {
 				}
 				this.positionOffsets.delete(texture.id);
 				const canvas = document.createElement("canvas");
-				canvas.width = capped.width;
-				canvas.height = capped.height;
+				canvas.width = uploadSize.width;
+				canvas.height = uploadSize.height;
 				const context = canvas.getContext("2d");
 				if (!context) continue;
-				if (capped.scale !== 1) context.scale(capped.scale, capped.scale);
+				if (uploadSize.scale !== 1)
+					context.scale(uploadSize.scale, uploadSize.scale);
 				texture.draw(context);
 				this.pendingTextures.set(texture.id, {
-					rgba: extractRgba(canvas, capped.width, capped.height),
-					width: capped.width,
-					height: capped.height,
+					rgba: extractRgba(canvas, uploadSize.width, uploadSize.height),
+					width: uploadSize.width,
+					height: uploadSize.height,
 					contentHash: texture.contentHash,
 					renderContentHash: texture.renderContentHash,
 					renderPositionX: texture.renderPositionX,
@@ -1308,7 +1251,11 @@ export class NativeCompositor {
 					items: frame.items,
 				};
 		return JSON.stringify({
-			scale: this.resolveRenderScale(frame),
+			scale: resolvePreviewRenderScale(
+				frame.width,
+				frame.height,
+				this.previewTransportLimits(),
+			),
 			frame: keyFrame,
 			textures: textureSig,
 		});
@@ -1359,10 +1306,12 @@ export class NativeCompositor {
 		const namespaced = namespaceIndependentFrame(
 			frame,
 			textures,
-			`__independent:${++this.independentRenderId}:`,
+			this.independentAllocator.nextTemporaryPrefix(),
 		);
 		if (namespaced.textures.length > 0) {
-			this.syncTextures(namespaced.textures, false);
+			this.syncTextures(namespaced.textures, false, {
+				uploadLimits: UNBOUNDED_PREVIEW_TRANSPORT_LIMITS,
+			});
 		}
 		try {
 			const shaderRegistration = this.registerPluginShaders();
@@ -1502,7 +1451,9 @@ export class NativeCompositor {
 		if (shaderRegistration) await shaderRegistration;
 		const frameProgramRegistration = this.registerFrameProgramShaders(frame);
 		if (frameProgramRegistration) await frameProgramRegistration;
-		this.syncTextures(textures);
+		this.syncTextures(textures, true, {
+			uploadLimits: UNBOUNDED_PREVIEW_TRANSPORT_LIMITS,
+		});
 		await this.uploadPendingTextures();
 		const rewritten = this.rewriteTextureIds(this.applyPositionOffsets(frame));
 		const buffer: ArrayBuffer = await this.invokeCommand("gpu_render_frame", {
@@ -1517,53 +1468,6 @@ export class NativeCompositor {
 			0,
 		);
 		return { canvas, release: () => undefined };
-	}
-
-	private resolveRenderScale(frame: FrameDescriptor): number {
-		const maxDimension = this.maxRenderDimension();
-		const maxDim = Math.max(frame.width, frame.height);
-		if (maxDim <= maxDimension) return 1;
-		return maxDimension / maxDim;
-	}
-
-	private scaleFrame(frame: FrameDescriptor): FrameDescriptor {
-		const s = this.resolveRenderScale(frame);
-		if (s === 1) return frame;
-		const scaledWidth = this.gpuPresentation
-			? Math.max(2, Math.round((frame.width * s) / 2) * 2)
-			: Math.max(1, Math.round(frame.width * s));
-		const scaledHeight = this.gpuPresentation
-			? Math.max(2, Math.round((frame.height * s) / 2) * 2)
-			: Math.max(1, Math.round(frame.height * s));
-		const scaleX = frame.width > 0 ? scaledWidth / frame.width : s;
-		const scaleY = frame.height > 0 ? scaledHeight / frame.height : s;
-		return {
-			...frame,
-			width: scaledWidth,
-			height: scaledHeight,
-			items: frame.items.map((item) => {
-				if (item.type === "layer") {
-					return {
-						...item,
-						transform: scaleTransform(item.transform, scaleX, scaleY),
-					};
-				}
-				if (item.type === "transition") {
-					return {
-						...item,
-						layerA: {
-							...item.layerA,
-							transform: scaleTransform(item.layerA.transform, scaleX, scaleY),
-						},
-						layerB: {
-							...item.layerB,
-							transform: scaleTransform(item.layerB.transform, scaleX, scaleY),
-						},
-					};
-				}
-				return item;
-			}),
-		};
 	}
 
 	private async uploadPendingTextures() {
@@ -1589,7 +1493,7 @@ export class NativeCompositor {
 					}).then(() => {
 						this.uploadedIds.add(id);
 						this.uploadedContentHashes.set(id, {
-							hash: contentHash,
+							contentHash,
 							width: 0,
 							height: 0,
 						});
@@ -1628,7 +1532,7 @@ export class NativeCompositor {
 							this.uploadedSources.set(id, { source, width, height });
 							if (contentHash) {
 								this.uploadedContentHashes.set(id, {
-									hash: contentHash,
+									contentHash,
 									width,
 									height,
 									renderContentHash,
@@ -1790,7 +1694,11 @@ export class NativeCompositor {
 		const programRegistration = this.registerProgramPassShaders(submission);
 		if (programRegistration) await programRegistration;
 		if (textures.length > 0) {
-			this.syncTextures(textures as TextureUploadDescriptor[], false);
+			this.syncTextures(textures as TextureUploadDescriptor[], false, {
+				uploadLimits: this.exportActive
+					? UNBOUNDED_PREVIEW_TRANSPORT_LIMITS
+					: this.previewTransportLimits(),
+			});
 		}
 		// The decoded source/rear must exist on the host before the passes run.
 		await this.uploadPendingTextures();
@@ -2097,7 +2005,10 @@ export class NativeCompositor {
 		}
 		const submittedFrame = queued.frame;
 		const offsetFrame = this.applyPositionOffsets(submittedFrame);
-		const renderedFrame = this.scaleFrame(this.rewriteTextureIds(offsetFrame));
+		const renderedFrame = scaleFrameDescriptor(
+			this.rewriteTextureIds(offsetFrame),
+			this.previewTransportLimits(),
+		);
 		try {
 			if (this.gpuPresentation && !this.gpuPresenter)
 				await this.ensurePreviewTransport();
@@ -2211,103 +2122,13 @@ export class NativeCompositor {
 
 	private rewriteTextureIds(frame: FrameDescriptor): FrameDescriptor {
 		if (this.nativeTextureIds.size === 0) return frame;
-
-		const rewritePasses = (
-			passes: unknown[] | undefined,
-		): unknown[] | undefined => {
-			if (!passes) return passes;
-			let changed = false;
-			const result = passes.map((pass) => {
-				const p = pass as Record<string, unknown>;
-				if (typeof p.auxTextureId === "string") {
-					const nativeId = this.nativeTextureIds.get(p.auxTextureId);
-					if (nativeId) {
-						changed = true;
-						return { ...p, auxTextureId: nativeId };
-					}
-				}
-				return pass;
-			});
-			return changed ? result : passes;
-		};
-		const rewriteGlobeSource = (
-			globe: NonNullable<
-				Extract<FrameDescriptor["items"][number], { type: "layer" }>["globe"]
-			>,
-		): NonNullable<LayerDescriptor["globe"]> => {
-			// The host rejects a globe nested inside a globe source
-			// (`NestedGlobeNotAllowed`), so one level of reuse is sufficient.
-			const source = rewriteLayer(
-				globe.source as Extract<
-					FrameDescriptor["items"][number],
-					{ type: "layer" }
-				>,
-			);
-			return source === globe.source ? globe : { ...globe, source };
-		};
-		const rewriteLayer = (layer: LayerDescriptor): LayerDescriptor => {
-			const nativeId = this.nativeTextureIds.get(layer.textureId);
-			const rewrittenPreTransform = rewritePasses(layer.preTransformPasses);
-			const rewrittenEffects = layer.effectPassGroups.map(
-				(group) => rewritePasses(group) ?? group,
-			);
-			const nativeMaskId = layer.mask
-				? this.nativeTextureIds.get(layer.mask.textureId)
-				: undefined;
-			// The host resolves a globe's nested source against the same texture
-			// store (`compositor.rs` `render_globe_source_erp`). Leaving it
-			// unrewritten hands the host a pre-decode id it cannot resolve, so a
-			// native-decoded video inside a globe fails with MissingTexture.
-			const rewrittenGlobe = layer.globe
-				? rewriteGlobeSource(layer.globe)
-				: undefined;
-			if (
-				!nativeId &&
-				!nativeMaskId &&
-				rewrittenPreTransform === layer.preTransformPasses &&
-				rewrittenGlobe === layer.globe &&
-				rewrittenEffects.every(
-					(group, index) => group === layer.effectPassGroups[index],
-				)
-			) {
-				return layer;
-			}
-			return {
-				...layer,
-				textureId: nativeId ?? layer.textureId,
-				preTransformPasses:
-					rewrittenPreTransform as typeof layer.preTransformPasses,
-				effectPassGroups: rewrittenEffects as typeof layer.effectPassGroups,
-				...(layer.globe ? { globe: rewrittenGlobe } : {}),
-				mask: layer.mask
-					? {
-							...layer.mask,
-							textureId: nativeMaskId ?? layer.mask.textureId,
-						}
-					: null,
-			};
-		};
-
-		return {
-			...frame,
-			items: frame.items.map((item) => {
-				if (item.type === "layer") return rewriteLayer(item);
-				if (item.type === "transition") {
-					const layerA = rewriteLayer(item.layerA);
-					const layerB = rewriteLayer(item.layerB);
-					return layerA === item.layerA && layerB === item.layerB
-						? item
-						: { ...item, layerA, layerB };
-				}
-				return item;
-			}),
-		};
+		return rewriteFrameTextureIds(frame, (id) => this.nativeTextureIds.get(id));
 	}
 }
 
-// Two names, one instance. `wasmCompositor` is the drop-in the web
-// codebase imports (Vite alias swap); `nativeCompositor` is the
-// intent-labeled alias for Tauri-only modules like the native tracker.
+// Runtime-installed host GPU compositor singleton (`native-host-runtime.ts`
+// registers `nativeCompositor` into `compositorHost` when the native codec
+// pair activates). `wasmCompositor` is retained as a legacy alias export.
 export const wasmCompositor = new NativeCompositor();
 export const nativeCompositor = wasmCompositor;
 

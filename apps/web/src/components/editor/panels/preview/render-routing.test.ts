@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
 	hasWorkerIncompatibleVisuals,
+	resolvePreviewSurfaceMode,
 	shouldUseLegacyPreviewRenderer,
 	shouldUseWorkerPreviewForScene,
 } from "./render-routing";
@@ -243,4 +244,52 @@ test("keeps native source textures on the host compositor and web on the Worker"
 			}),
 		).toBe(decodeBackend === "web");
 	}
+});
+
+test("resolvePreviewSurfaceMode selects degraded, worker, or main-gpu consistently", () => {
+	expect(
+		resolvePreviewSurfaceMode({
+			isDegraded: true,
+			isWorkerSurfaceSession: true,
+			workerSurfaceAvailable: true,
+			decodeBackend: "web",
+			hasWorkerIncompatibleVisuals: false,
+		}),
+	).toBe("degraded");
+	expect(
+		resolvePreviewSurfaceMode({
+			isDegraded: false,
+			isWorkerSurfaceSession: true,
+			workerSurfaceAvailable: true,
+			decodeBackend: "web",
+			hasWorkerIncompatibleVisuals: false,
+		}),
+	).toBe("worker");
+	expect(
+		resolvePreviewSurfaceMode({
+			isDegraded: false,
+			isWorkerSurfaceSession: true,
+			workerSurfaceAvailable: false,
+			decodeBackend: "web",
+			hasWorkerIncompatibleVisuals: false,
+		}),
+	).toBe("main-gpu");
+	expect(
+		resolvePreviewSurfaceMode({
+			isDegraded: false,
+			isWorkerSurfaceSession: true,
+			workerSurfaceAvailable: true,
+			decodeBackend: "native",
+			hasWorkerIncompatibleVisuals: false,
+		}),
+	).toBe("main-gpu");
+	expect(
+		resolvePreviewSurfaceMode({
+			isDegraded: false,
+			isWorkerSurfaceSession: true,
+			workerSurfaceAvailable: true,
+			decodeBackend: "web",
+			hasWorkerIncompatibleVisuals: true,
+		}),
+	).toBe("main-gpu");
 });

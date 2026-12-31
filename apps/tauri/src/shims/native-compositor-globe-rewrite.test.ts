@@ -94,7 +94,6 @@ function layer(textureId: string) {
 			flipY: false,
 		},
 		effectPassGroups: [],
-		mask: null,
 	};
 }
 
@@ -171,4 +170,66 @@ test("rewrites native texture ids on a top-level layer", async () => {
 		throw new Error("rendered frame lost its layer");
 	}
 	expect(first.textureId).toBe("video:front@1:frame");
+});
+
+/** Rewriting must follow the canonical `masks[]` contract on layers and scene effects. */
+test("rewrites native texture ids across layer masks[] and sceneEffect masks[]", async () => {
+	const harness = await createHarness();
+	const frame: FrameDescriptor = {
+		width: 1,
+		height: 1,
+		clear: { color: [0, 0, 0, 1] },
+		time: 0,
+		items: [
+			{
+				...layer("front"),
+				masks: [{ textureId: "layer-mask", feather: 0, inverted: false }],
+			},
+			{
+				type: "sceneEffect",
+				masks: [{ textureId: "scene-mask", feather: 2, inverted: true }],
+				effectPassGroups: [
+					[{ shader: "fx", uniforms: {}, auxTextureId: "front" }],
+				],
+			},
+		],
+	};
+	const textures: TextureUploadDescriptor[] = [
+		{
+			kind: "native-texture",
+			id: "front",
+			textureId: "video:front@2:frame",
+			width: 1,
+			height: 1,
+		},
+		{
+			kind: "native-texture",
+			id: "layer-mask",
+			textureId: "video:layer-mask@2:frame",
+			width: 1,
+			height: 1,
+		},
+		{
+			kind: "native-texture",
+			id: "scene-mask",
+			textureId: "video:scene-mask@2:frame",
+			width: 1,
+			height: 1,
+		},
+	];
+
+	await harness.compositor.render(frame, textures);
+
+	const sent = renderedFrame(harness.sent);
+	const first = sent.items[0];
+	const second = sent.items[1];
+	if (first?.type !== "layer" || second?.type !== "sceneEffect") {
+		throw new Error("rendered frame lost layer or sceneEffect items");
+	}
+	expect(first.textureId).toBe("video:front@2:frame");
+	expect(first.masks?.[0]?.textureId).toBe("video:layer-mask@2:frame");
+	expect(second.masks?.[0]?.textureId).toBe("video:scene-mask@2:frame");
+	expect(second.effectPassGroups[0]?.[0]?.auxTextureId).toBe(
+		"video:front@2:frame",
+	);
 });

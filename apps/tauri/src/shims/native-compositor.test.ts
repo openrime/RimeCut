@@ -105,7 +105,6 @@ async function createHarness(
 					flipY: false,
 				},
 				effectPassGroups: [],
-				mask: null,
 			},
 		],
 		time: 0,
@@ -1511,13 +1510,15 @@ test("drainPreviewSession quiesces in-flight gpu_preview_stream_present before r
 					centerY: 8,
 					width: 16,
 					height: 16,
-					rotationRad: 0,
+					rotationDegrees: 0,
+					flipX: false,
+					flipY: false,
 				},
 				preTransformPasses: [],
 				effectPassGroups: [],
-				mask: null,
 			},
 		],
+		time: 0,
 	};
 	const nativeTexture: TextureUploadDescriptor = {
 		kind: "native-texture",
@@ -1641,4 +1642,189 @@ test("runProgramPasses rewrites per-pass auxTextureId aliases alongside submissi
 		"video:export-frame:job:occ:rear:frame",
 	);
 	expect(capturedSubmission?.passes[1]?.auxTextureId).toBe("program-local-aux");
+});
+
+test("renderIndependent and renderExportFrame upload full-resolution non-video textures without preview downscaling caps", async () => {
+	const uploadedHeaders: Array<Record<string, string>> = [];
+	const canvasContext = {
+		clearRect: () => {},
+		drawImage: () => {},
+		scale: () => {},
+		createImageData: (width: number, height: number) => ({
+			data: new Uint8ClampedArray(width * height * 4),
+		}),
+		putImageData: () => {},
+		getImageData: (_x: number, _y: number, width: number, height: number) => ({
+			data: new Uint8ClampedArray(width * height * 4),
+		}),
+	};
+	const originalDocument = Object.getOwnPropertyDescriptor(
+		globalThis,
+		"document",
+	);
+	const originalOffscreen = Object.getOwnPropertyDescriptor(
+		globalThis,
+		"OffscreenCanvas",
+	);
+	const originalImageData = Object.getOwnPropertyDescriptor(
+		globalThis,
+		"ImageData",
+	);
+	Object.defineProperty(globalThis, "document", {
+		configurable: true,
+		value: {
+			createElement: () => ({
+				width: 0,
+				height: 0,
+				getContext: () => canvasContext,
+			}),
+		},
+	});
+	Object.defineProperty(globalThis, "OffscreenCanvas", {
+		configurable: true,
+		value: class MockOffscreenCanvas {
+			constructor(
+				public width: number,
+				public height: number,
+			) {}
+			getContext() {
+				return canvasContext;
+			}
+		},
+	});
+	Object.defineProperty(globalThis, "ImageData", {
+		configurable: true,
+		value: class MockImageData {
+			constructor(
+				public data: Uint8ClampedArray,
+				public width: number,
+				public height: number,
+			) {}
+		},
+	});
+	cleanups.push(() => {
+		if (originalDocument)
+			Object.defineProperty(globalThis, "document", originalDocument);
+		else Reflect.deleteProperty(globalThis, "document");
+		if (originalOffscreen)
+			Object.defineProperty(globalThis, "OffscreenCanvas", originalOffscreen);
+		else Reflect.deleteProperty(globalThis, "OffscreenCanvas");
+		if (originalImageData)
+			Object.defineProperty(globalThis, "ImageData", originalImageData);
+		else Reflect.deleteProperty(globalThis, "ImageData");
+	});
+
+	// Desktop CPU readback preview caps preview frames/textures at 2048px,
+	// yet independent captures (snapshots/covers) and export frames must retain
+	// full authored resolution (e.g. 3840x2160) without stale preview-cache reuse.
+	const compositor = new NativeCompositor({
+		gpuPresentation: false,
+		hasPendingNativeFrames: () => false,
+		invokeCommand: (async <T>(
+			command: string,
+			args?: Record<string, unknown>,
+			options?: { headers?: Record<string, string> },
+		): Promise<T> => {
+			if (command === "gpu_upload_texture_bin" && options?.headers) {
+				uploadedHeaders.push(options.headers);
+			}
+			if (command === "gpu_render_frame") {
+				const submitted = args?.frame as FrameDescriptor;
+				return new Uint8Array(submitted.width * submitted.height * 4)
+					.buffer as T;
+			}
+			return true as T;
+		}) as never,
+	});
+	await compositor.ensureInitialized({ width: 3840, height: 2160 });
+
+	const rendered4k: TextureUploadDescriptor = {
+		kind: "rendered",
+		id: "overlay-4k",
+		contentHash: "same-content-hash",
+		width: 3840,
+		height: 2160,
+		draw: () => {},
+	};
+	const frame4k: FrameDescriptor = {
+		width: 3840,
+		height: 2160,
+		clear: { color: [0, 0, 0, 1] },
+		items: [
+			{
+				type: "layer",
+				textureId: "overlay-4k",
+				opacity: 1,
+				blendMode: "normal",
+				transform: {
+					centerX: 1920,
+					centerY: 1080,
+					width: 3840,
+					height: 2160,
+					rotationDegrees: 0,
+					flipX: false,
+					flipY: false,
+				},
+				effectPassGroups: [],
+			},
+		],
+		time: 0,
+	};
+
+	// 1. Preview render caps the readback texture upload at 2048x1152.
+	expect(await compositor.render(frame4k, [rendered4k])).toBe(true);
+	expect(uploadedHeaders[0]?.["x-width"]).toBe("2048");
+	expect(uploadedHeaders[0]?.["x-height"]).toBe("1152");
+
+	// 2. Independent capture uploads the same contentHash at full 3840x2160.
+	const independent = await compositor.renderIndependent(frame4k, [rendered4k]);
+	expect(independent).not.toBeNull();
+	expect(uploadedHeaders[1]?.["x-width"]).toBe("3840");
+	expect(uploadedHeaders[1]?.["x-height"]).toBe("2160");
+
+	// 3. Export frame also uploads at full 3840x2160 instead of reusing the 2048px preview cache.
+	await compositor.beginExport({ width: 3840, height: 2160 });
+	try {
+		const exported = await compositor.renderExportFrame(frame4k, [rendered4k]);
+		expect(exported.canvas.width).toBe(3840);
+		expect(exported.canvas.height).toBe(2160);
+		expect(uploadedHeaders[2]?.["x-width"]).toBe("3840");
+		expect(uploadedHeaders[2]?.["x-height"]).toBe("2160");
+	} finally {
+		compositor.endExport();
+	}
+});
+
+test("declares transport preview limits per presentation mode and platform", async () => {
+	const gpuHarness = await createHarness(undefined, { gpuPresentation: true });
+	expect(gpuHarness.compositor.getPreviewTransportLimits()).toEqual({
+		maxDimension: 4096,
+		requireEvenDimensions: true,
+	});
+
+	const readbackHarness = await createHarness(undefined, {
+		gpuPresentation: false,
+	});
+	expect(readbackHarness.compositor.getPreviewTransportLimits()).toEqual({
+		maxDimension: 2048,
+		requireEvenDimensions: false,
+	});
+
+	const original = Object.getOwnPropertyDescriptor(
+		globalThis,
+		"__TAURI_PLATFORM__",
+	);
+	Object.defineProperty(globalThis, "__TAURI_PLATFORM__", {
+		configurable: true,
+		value: "android",
+	});
+	cleanups.push(() => {
+		if (original)
+			Object.defineProperty(globalThis, "__TAURI_PLATFORM__", original);
+		else Reflect.deleteProperty(globalThis, "__TAURI_PLATFORM__");
+	});
+	expect(readbackHarness.compositor.getPreviewTransportLimits()).toEqual({
+		maxDimension: 512,
+		requireEvenDimensions: false,
+	});
 });

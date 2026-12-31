@@ -5,6 +5,10 @@ import type {
 } from "@rimecut/api";
 import type { PanoramaRuntimeInitContext } from "@rimecut/panorama-contract";
 import { wasmCompositor } from "@/services/renderer/compositor/wasm-compositor";
+import {
+	type PreviewTransportLimits,
+	UNBOUNDED_PREVIEW_TRANSPORT_LIMITS,
+} from "./render-scaling-policy";
 import type { FrameDescriptor, TextureUploadDescriptor } from "./types";
 import { injectionDispatcher } from "@/lib/plugins/dispatcher";
 
@@ -15,6 +19,7 @@ export type ExportFrameLease = {
 
 export interface RendererCompositor {
 	readonly nativeGpu?: boolean;
+	getPreviewTransportLimits?(): PreviewTransportLimits;
 	supportsStorageBuffers?(): boolean;
 	getProgramWebGpuInterop?: PanoramaRuntimeInitContext["getProgramWebGpuInterop"];
 	ensureInitialized(size: {
@@ -122,6 +127,13 @@ class CompositorHost implements RendererCompositor {
 
 	get nativeGpu(): boolean {
 		return this.provider.nativeGpu === true;
+	}
+
+	getPreviewTransportLimits(): PreviewTransportLimits {
+		return (
+			this.provider.getPreviewTransportLimits?.() ??
+			UNBOUNDED_PREVIEW_TRANSPORT_LIMITS
+		);
 	}
 
 	supportsStorageBuffers(): boolean {
