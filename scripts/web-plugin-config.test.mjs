@@ -7,6 +7,21 @@ import { test } from "node:test";
 import { webPluginConfig } from "../apps/web/web-plugin-config.mjs";
 
 const require = createRequire(import.meta.url);
+test("the Web ProRes loader preserves embedded WASM bytes next to ASCII digits", () => {
+	const config = webPluginConfig(process.cwd());
+	const { loaders } = config.turbopack.rules["mediabunny-prores.mjs"];
+	const load = require(loaders[0]);
+	const bytes = "\x00asm\x01\x00\x00\x00\x00\x03\x000\xff";
+	const source = "const wasm = `\\0asm\\x01\\0\\0\\0\\0\\x03\\x000\\xff`;";
+	const result = load(source);
+	assert.notEqual(result, source);
+	const restored = Function(`${result} return wasm;`)();
+	assert.equal(restored, bytes);
+	assert.ok(WebAssembly.validate(Buffer.from(restored, "latin1")));
+	const text = "const label = `frame`;";
+	assert.equal(load(text), text);
+});
+
 const { webpack } = require("next/dist/compiled/webpack/webpack");
 const {
 	JsConfigPathsPlugin,
