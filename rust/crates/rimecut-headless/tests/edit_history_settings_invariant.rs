@@ -57,24 +57,25 @@ fn malformed_incoming_settings_are_rejected_without_panicking_or_mutating_histor
 }
 
 #[test]
-fn malformed_stored_settings_are_rejected_without_panicking_or_mutating_history() {
+fn malformed_initial_settings_are_rejected_before_entering_history() {
     let mut history = EditHistory::default();
-    history
+    let error = history
         .push(entry(
             Some(serde_json::json!([])),
             Some(serde_json::json!({"opacity": 1})),
             Some("gesture"),
         ))
-        .expect("first history entry");
-    let result = history.push(entry(
-        Some(serde_json::json!({"opacity": 1})),
-        Some(serde_json::json!({"opacity": 0.5})),
-        Some("gesture"),
-    ));
-    let error = result.expect_err("malformed stored settings must be rejected");
+        .expect_err("non-object before_settings must be rejected before storing");
     assert_eq!(error.code, EngineErrorCode::ProjectCommandRejected);
-    let Some(HistoryEntry::Scene(retained)) = history.peek_undo() else {
-        panic!("scene history expected");
-    };
-    assert_eq!(retained.before_settings, Some(serde_json::json!([])));
+    assert!(history.peek_undo().is_none());
+
+    let error = history
+        .push(entry(
+            Some(serde_json::json!({"opacity": 1})),
+            Some(serde_json::json!([])),
+            Some("gesture"),
+        ))
+        .expect_err("non-object after_settings must be rejected before storing");
+    assert_eq!(error.code, EngineErrorCode::ProjectCommandRejected);
+    assert!(history.peek_undo().is_none());
 }

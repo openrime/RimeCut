@@ -1,4 +1,11 @@
 import { NextResponse } from "next/server";
+import {
+	MINIMAX_ALLOWED_HOSTS,
+	OPENAI_IMAGE_ALLOWED_HOSTS,
+	SEEDANCE_ALLOWED_HOSTS,
+	enforceProxyGuards,
+	validateUpstreamUrl,
+} from "../../_lib/upstream-url";
 
 /**
  * Web-side proxy for the GenAI tab's Seedance 2.0 (Volcengine Ark) and
@@ -54,6 +61,9 @@ interface GenaiEnvelope {
 }
 
 export async function POST(request: Request) {
+	const guardResponse = await enforceProxyGuards(request);
+	if (guardResponse) return guardResponse;
+
 	let env: GenaiEnvelope;
 	try {
 		env = (await request.json()) as GenaiEnvelope;
@@ -81,7 +91,22 @@ export async function POST(request: Request) {
 		);
 	}
 
-	const base = env.baseUrl.replace(/\/+$/, "");
+	const routeAllowlist = allowlistForRoute(env.route);
+	if (!routeAllowlist) {
+		return NextResponse.json({ error: "Unknown route" }, { status: 400 });
+	}
+	const validatedBase = await validateUpstreamUrl(env.baseUrl, {
+		allowlist: routeAllowlist,
+		isBaseUrl: true,
+	});
+	if (!validatedBase.ok) {
+		return NextResponse.json(
+			{ error: validatedBase.error },
+			{ status: validatedBase.status },
+		);
+	}
+
+	const base = validatedBase.url.toString().replace(/\/+$/, "");
 	let upstreamUrl: string;
 	let method: "POST" | "GET" | "DELETE";
 	let upstreamBody: string | undefined;
@@ -156,6 +181,7 @@ export async function POST(request: Request) {
 	try {
 		const upstream = await fetch(upstreamUrl, {
 			method,
+			redirect: "error",
 			headers: {
 				"Content-Type": "application/json",
 				Authorization: `Bearer ${env.apiKey}`,
@@ -180,57 +206,56 @@ export async function POST(request: Request) {
 	}
 }
 
+function allowlistForRoute(
+	route: GenaiEnvelope["route"],
+): readonly string[] | null {
+	switch (route) {
+		case "seedance-create":
+		case "seedance-get":
+		case "seedance-cancel":
+			return SEEDANCE_ALLOWED_HOSTS;
+		case "minimax-create":
+		case "minimax-get":
+		case "minimax-cancel":
+			return MINIMAX_ALLOWED_HOSTS;
+		case "openai-images":
+			return OPENAI_IMAGE_ALLOWED_HOSTS;
+		default:
+			return null;
+	}
+}
+
 // -----------------------------------------------------------------------
 // Seedance video-fetch passthrough
 //
 // Ark returns a pre-signed URL on *.tos-cn-beijing.volces.com which does
 // not send CORS headers. Route the download through here.
 // URL is pre-signed → forward without Authorization. Restrict to
-// Volcengine hosts so this endpoint isn't a general-purpose SSRF hop.
+// Volcengine / MiniMax hosts and block private IPs + redirects so this
+// endpoint isn't a general-purpose SSRF hop.
 // -----------------------------------------------------------------------
-
-const SEEDANCE_ALLOWED_HOSTS = [
-	".tos-cn-beijing.volces.com",
-	".volces.com",
-	".volccdn.com",
-];
-
-const MINIMAX_ALLOWED_HOSTS = [
-	"cdn.hailuoai.com",
-	".minimax.io",
-	"video-product.cdn.minimax.io",
-	"filecdn.minimax.chat",
-];
 
 async function handleFetchVideo(
 	provider: "seedance" | "minimax-h3",
 	url: string,
 ) {
-	let parsed: URL;
-	try {
-		parsed = new URL(url);
-	} catch {
-		return NextResponse.json({ error: "Invalid fetchUrl" }, { status: 400 });
-	}
-	if (parsed.protocol !== "https:") {
-		return NextResponse.json(
-			{ error: "Only https is allowed" },
-			{ status: 400 },
-		);
-	}
-	const host = parsed.hostname.toLowerCase();
 	const allowlist =
 		provider === "seedance" ? SEEDANCE_ALLOWED_HOSTS : MINIMAX_ALLOWED_HOSTS;
-	const allowed = allowlist.some((entry) =>
-		entry.startsWith(".")
-			? host === entry.slice(1) || host.endsWith(entry)
-			: host === entry,
-	);
-	if (!allowed) {
-		return NextResponse.json({ error: "Host not allowed" }, { status: 403 });
+	const validated = await validateUpstreamUrl(url, {
+		allowlist,
+		isBaseUrl: false,
+	});
+	if (!validated.ok) {
+		return NextResponse.json(
+			{ error: validated.error },
+			{ status: validated.status },
+		);
 	}
 	try {
-		const upstream = await fetch(url, { method: "GET" });
+		const upstream = await fetch(validated.url.toString(), {
+			method: "GET",
+			redirect: "error",
+		});
 		const headers = new Headers();
 		for (const h of [
 			"content-type",

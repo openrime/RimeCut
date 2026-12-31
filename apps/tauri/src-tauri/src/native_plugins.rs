@@ -32,14 +32,14 @@ use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager, State};
 use tokio::sync::oneshot;
 
-use crate::plugins::plugin_search_paths;
+use crate::authorized_paths::{plain_display_path, AuthorizedPathRegistry};
+use crate::plugins::native_plugin_search_paths;
 #[cfg(target_os = "windows")]
 use crate::rendering::state::RenderRuntime;
 use crate::rendering::state::RenderState;
 use crate::rendering::texture_bridge;
 #[cfg(target_os = "android")]
 use gpu::native_codec as native_gpu;
-#[cfg(target_os = "android")]
 use sha2::{Digest, Sha256};
 
 #[cfg(target_os = "android")]
@@ -204,7 +204,7 @@ impl NativePluginRegistry {
         };
         let e2e_diagnostics = std::env::var_os("RIMECUT_E2E_WEBDRIVER").is_some();
         let current_exe = std::env::current_exe().ok();
-        for root in plugin_search_paths(app) {
+        for root in native_plugin_search_paths(app) {
             let candidates = discover_native_plugin_candidates(&root, current_exe.as_deref());
             if e2e_diagnostics {
                 eprintln!(
@@ -220,6 +220,7 @@ impl NativePluginRegistry {
                     .or_else(|| native_plugin_manifest_id(&library_path));
                 let declared_plugin_id = candidate.declared_plugin_id;
                 let provides_codec = candidate.provides_codec;
+                let expected_sha256 = candidate.expected_sha256;
                 let plugin_key = manifest_id
                     .clone()
                     .unwrap_or_else(|| library_path.display().to_string());
@@ -276,6 +277,22 @@ impl NativePluginRegistry {
                         continue;
                     }
                 };
+                if let Err(error) =
+                    verify_native_library_sha256(&library_path, expected_sha256.as_deref())
+                {
+                    record_load_error(
+                        &mut registry,
+                        &plugin_key,
+                        declared_plugin_id.as_deref(),
+                        provides_codec,
+                        &error,
+                    );
+                    eprintln!(
+                        "[native-plugins] integrity verification failed for {}: {error}",
+                        library_path.display()
+                    );
+                    continue;
+                }
                 match registry.load(
                     &library_path,
                     #[cfg(target_os = "android")]
@@ -1311,12 +1328,56 @@ fn copy_plugin_result(
 
 #[tauri::command]
 pub async fn native_plugin_invoke(
+    app: AppHandle,
+    auth: State<'_, AuthorizedPathRegistry>,
     state: State<'_, Arc<NativePluginRegistry>>,
     plugin_id: String,
     command: String,
     payload: Value,
 ) -> Result<Value, String> {
-    state.invoke(&plugin_id, &command, payload).await
+    let mut authorized_input_dir: Option<PathBuf> = None;
+    match command.as_str() {
+        "media_open" | "export_save_to_photos" | "rimv_version_transfer" => {
+            if let Some(raw_path) = payload.get("path").and_then(Value::as_str) {
+                if !raw_path.starts_with("content://")
+                    && !raw_path.starts_with(crate::recording::RECORDING_PREFIX)
+                {
+                    let authorized = auth.require_read(&app, Path::new(raw_path))?;
+                    if command == "rimv_version_transfer" {
+                        authorized_input_dir = authorized.parent().map(Path::to_path_buf);
+                    }
+                }
+            }
+        }
+        "export_begin" => {
+            let out_path = payload
+                .get("config")
+                .and_then(|cfg| cfg.get("outputPath"))
+                .and_then(Value::as_str)
+                .or_else(|| payload.get("outputPath").and_then(Value::as_str));
+            if let Some(raw_path) = out_path {
+                if !raw_path.starts_with("content://") {
+                    auth.require_write(Path::new(raw_path))?;
+                }
+            }
+        }
+        _ => {}
+    }
+    let result = state.invoke(&plugin_id, &command, payload).await?;
+    if command == "rimv_version_transfer" {
+        if let (Some(input_dir), Some(out_raw)) = (
+            authorized_input_dir,
+            result.get("path").and_then(Value::as_str),
+        ) {
+            if let Ok(out_canonical) = std::fs::canonicalize(out_raw) {
+                let out_plain = PathBuf::from(plain_display_path(&out_canonical));
+                if out_plain.parent() == Some(input_dir.as_path()) && out_plain.is_file() {
+                    let _ = auth.grant_read(Some(&app), &out_plain, true);
+                }
+            }
+        }
+    }
+    Ok(result)
 }
 
 #[tauri::command]
@@ -1594,8 +1655,58 @@ struct DiscoveredNativeCandidate {
     manifest_id: Option<String>,
     declared_plugin_id: Option<String>,
     provides_codec: bool,
+    expected_sha256: Option<String>,
     #[cfg(target_os = "android")]
     plugin_root: Option<PathBuf>,
+}
+
+const REQUIRE_NATIVE_PLUGIN_SHA256_ENV: &str = "RIMECUT_NATIVE_PLUGIN_REQUIRE_SHA256";
+
+fn extract_manifest_sha256(native_section: &Value) -> Option<String> {
+    let field = native_section
+        .get("sha256")
+        .or_else(|| native_section.get("artifactSha256"))?;
+    if let Some(hex) = field.as_str() {
+        return Some(hex.trim().to_ascii_lowercase());
+    }
+    let map = field.as_object()?;
+    let target_key = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
+    map.get(&target_key)
+        .or_else(|| map.get(std::env::consts::OS))
+        .and_then(Value::as_str)
+        .map(|hex| hex.trim().to_ascii_lowercase())
+}
+
+fn verify_native_library_sha256(path: &Path, expected_sha256: Option<&str>) -> Result<(), String> {
+    let require_hash = std::env::var(REQUIRE_NATIVE_PLUGIN_SHA256_ENV).as_deref() == Ok("1");
+    let Some(expected) = expected_sha256 else {
+        if require_hash {
+            return Err(format!(
+                "native plugin {} is missing a manifest sha256 digest",
+                path.display()
+            ));
+        }
+        return Ok(());
+    };
+    if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!(
+            "native plugin {} has malformed manifest sha256 digest",
+            path.display()
+        ));
+    }
+    let bytes = std::fs::read(path)
+        .map_err(|error| format!("read native plugin artifact for sha256 verification: {error}"))?;
+    let digest = Sha256::digest(&bytes);
+    let actual: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    if actual != expected.to_ascii_lowercase() {
+        return Err(format!(
+            "native plugin {} sha256 mismatch: expected {}, got {}",
+            path.display(),
+            expected.to_ascii_lowercase(),
+            actual
+        ));
+    }
+    Ok(())
 }
 
 fn discover_native_plugin_candidates(
@@ -1664,6 +1775,7 @@ fn resolve_native_plugin_candidate(
     }) {
         return None;
     }
+    let expected_sha256 = extract_manifest_sha256(native_section);
     if prefer_ios_framework {
         if let Some(executable) = current_exe {
             if let Some(framework_binary) =
@@ -1674,20 +1786,30 @@ fn resolve_native_plugin_candidate(
                     manifest_id,
                     declared_plugin_id,
                     provides_codec,
+                    expected_sha256,
                     #[cfg(target_os = "android")]
                     plugin_root: Some(plugin_directory.to_path_buf()),
                 });
             }
         }
     }
-    let path = plugin_directory.join(artifact);
-    (path.is_file() && is_native_library(&path)).then(|| DiscoveredNativeCandidate {
-        library_path: path,
+    let canonical_dir = plugin_directory.canonicalize().ok()?;
+    let raw_path = plugin_directory.join(artifact);
+    let canonical_path = raw_path.canonicalize().ok()?;
+    if !canonical_path.starts_with(&canonical_dir)
+        || !canonical_path.is_file()
+        || !is_native_library(&canonical_path)
+    {
+        return None;
+    }
+    Some(DiscoveredNativeCandidate {
+        library_path: PathBuf::from(plain_display_path(&canonical_path)),
         manifest_id,
         declared_plugin_id,
         provides_codec,
+        expected_sha256,
         #[cfg(target_os = "android")]
-        plugin_root: Some(plugin_directory.to_path_buf()),
+        plugin_root: Some(PathBuf::from(plain_display_path(&canonical_dir))),
     })
 }
 
@@ -1698,6 +1820,7 @@ fn resolve_native_plugin_candidate(
 fn resolve_ios_embedded_framework_binary(executable: &Path, artifact: &Path) -> Option<PathBuf> {
     let exe_dir = executable.parent()?;
     let frameworks_dir = exe_dir.join("Frameworks");
+    let canonical_frameworks = frameworks_dir.canonicalize().ok()?;
     let raw_stem = artifact.file_stem()?.to_str()?;
     if raw_stem.is_empty()
         || raw_stem.contains(['/', '\\', '.'])
@@ -1710,8 +1833,10 @@ fn resolve_ios_embedded_framework_binary(executable: &Path, artifact: &Path) -> 
         let binary = frameworks_dir
             .join(format!("{candidate_name}.framework"))
             .join(candidate_name);
-        if binary.is_file() {
-            return Some(binary);
+        if let Ok(canonical_binary) = binary.canonicalize() {
+            if canonical_binary.starts_with(&canonical_frameworks) && canonical_binary.is_file() {
+                return Some(PathBuf::from(plain_display_path(&canonical_binary)));
+            }
         }
     }
     None
@@ -3015,7 +3140,13 @@ mod tests {
             .expect("write duplicate library");
 
         let discovered = native_library_paths(&root);
-        assert_eq!(discovered, vec![canonical.join(accepted_library_name())]);
+        let expected = PathBuf::from(plain_display_path(
+            &canonical
+                .join(accepted_library_name())
+                .canonicalize()
+                .expect("canonical expected"),
+        ));
+        assert_eq!(discovered, vec![expected]);
         fs::remove_dir_all(root).expect("remove test directory");
     }
 
@@ -3033,7 +3164,13 @@ mod tests {
         fs::write(native.join(accepted_library_name()), b"plugin").expect("write native library");
 
         let discovered = native_library_paths(&root);
-        assert_eq!(discovered, vec![native.join(accepted_library_name())]);
+        let expected = PathBuf::from(plain_display_path(
+            &native
+                .join(accepted_library_name())
+                .canonicalize()
+                .expect("canonical expected"),
+        ));
+        assert_eq!(discovered, vec![expected]);
         fs::remove_dir_all(root).expect("remove test directory");
     }
 
@@ -3053,6 +3190,76 @@ mod tests {
         fs::write(root.join(accepted_library_name()), b"outside").expect("write outside library");
 
         assert!(native_library_paths(&root).is_empty());
+        fs::remove_dir_all(root).expect("remove test directory");
+    }
+
+    #[test]
+    fn rejects_symlink_escape_and_sha256_mismatch_before_loading() {
+        let root = test_directory();
+        let plugin = root.join("example");
+        let native = plugin.join("dist").join("native");
+        fs::create_dir_all(&native).expect("create native directory");
+        let outside = root.join(accepted_library_name());
+        fs::write(&outside, b"outside-payload").expect("write outside payload");
+
+        let symlink_path = native.join(accepted_library_name());
+        #[cfg(unix)]
+        let symlink_created = std::os::unix::fs::symlink(&outside, &symlink_path).is_ok();
+        #[cfg(windows)]
+        let symlink_created = std::os::windows::fs::symlink_file(&outside, &symlink_path).is_ok();
+        #[cfg(not(any(unix, windows)))]
+        let symlink_created = false;
+
+        if symlink_created {
+            fs::write(
+                plugin.join("package.json"),
+                format!(
+                    r#"{{"rimecut-native":{{"artifact":"./dist/native/{}"}}}}"#,
+                    accepted_library_name()
+                ),
+            )
+            .expect("write package manifest");
+            assert!(
+                native_library_paths(&root).is_empty(),
+                "symlink pointing outside plugin directory must be rejected"
+            );
+            let _ = fs::remove_file(&symlink_path);
+        }
+
+        // Verify manifest SHA-256 enforcement.
+        let artifact = native.join(accepted_library_name());
+        let payload = b"authentic-native-bytes";
+        fs::write(&artifact, payload).expect("write artifact");
+        let expected_hash: String = Sha256::digest(payload)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        fs::write(
+            plugin.join("package.json"),
+            format!(
+                r#"{{"rimecut-native":{{"artifact":"./dist/native/{}","sha256":"{}"}}}}"#,
+                accepted_library_name(),
+                expected_hash
+            ),
+        )
+        .expect("write manifest with sha256");
+
+        let candidate =
+            resolve_native_plugin_candidate(&plugin, None, false).expect("resolve with hash");
+        assert_eq!(
+            candidate.expected_sha256.as_deref(),
+            Some(expected_hash.as_str())
+        );
+        assert!(verify_native_library_sha256(
+            &candidate.library_path,
+            candidate.expected_sha256.as_deref()
+        )
+        .is_ok());
+        assert!(
+            verify_native_library_sha256(&candidate.library_path, Some(&"0".repeat(64))).is_err()
+        );
+        assert!(verify_native_library_sha256(&candidate.library_path, Some("not-hex")).is_err());
+
         fs::remove_dir_all(root).expect("remove test directory");
     }
 
@@ -3463,7 +3670,10 @@ mod telemetry_capability_tests {
 
         let resolved =
             resolve_native_plugin_candidate(&plugin_dir, Some(&exe_path), true).expect("resolved");
-        assert_eq!(resolved.library_path, framework_bin);
+        let expected_framework = PathBuf::from(plain_display_path(
+            &framework_bin.canonicalize().expect("canonical framework"),
+        ));
+        assert_eq!(resolved.library_path, expected_framework);
         assert_eq!(
             resolved.manifest_id.as_deref(),
             Some("org.rimecut.native-apple")

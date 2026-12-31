@@ -16,6 +16,7 @@ members = [
     "rust/crates/compositor",
     "rust/crates/scopes",
     "rust/crates/rimecut-plugin-api",
+    "rust/crates/rimecut-timeline",
     "rust/crates/rimecut-headless",
 
     "packages/plugin-panorama/rust/panorama-audio",

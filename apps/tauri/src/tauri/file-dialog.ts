@@ -1,4 +1,4 @@
-import { open, save } from "@tauri-apps/plugin-dialog";
+import { open } from "@tauri-apps/plugin-dialog";
 import { tempDir } from "@tauri-apps/api/path";
 import { mediaFormatRegistry } from "@/lib/plugins/format-registry";
 import { invokeCommand } from "./commands";
@@ -127,7 +127,7 @@ export async function saveExportDialog(
 			throw error;
 		}
 	}
-	return save({
+	return invokeCommand<string | null>("dialog_pick_save_path", {
 		defaultPath: defaultName,
 		filters: imageExtension
 			? [{ name: "Image", extensions: [imageExtension] }]
@@ -137,7 +137,7 @@ export async function saveExportDialog(
 }
 
 export async function saveProjectDialog(defaultName: string) {
-	return save({
+	return invokeCommand<string | null>("dialog_pick_save_path", {
 		defaultPath: defaultName,
 		filters: PROJECT_FILTERS,
 		title: "Save Project",

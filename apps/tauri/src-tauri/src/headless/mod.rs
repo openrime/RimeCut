@@ -889,14 +889,26 @@ pub(super) fn materialize_portable_frame_from_prepared(
                 height,
             } => {
                 let _ = (width, height);
-                crate::rendering::commands::load_image_texture(state, id.clone(), path).map_err(
-                    |error| {
+                let resolved_path = if let Some(auth) = state.authorized_paths.lock().clone() {
+                    let authorized = auth
+                        .require_read_registered(std::path::Path::new(&path))
+                        .map_err(|error| {
+                            rimecut_headless::EngineError::new(
+                                rimecut_headless::EngineErrorCode::ProviderRuntimeError,
+                                error,
+                            )
+                        })?;
+                    crate::authorized_paths::plain_display_path(&authorized)
+                } else {
+                    path
+                };
+                crate::rendering::commands::load_image_texture(state, id.clone(), resolved_path)
+                    .map_err(|error| {
                         rimecut_headless::EngineError::new(
                             rimecut_headless::EngineErrorCode::ProviderRuntimeError,
                             error,
                         )
-                    },
-                )?;
+                    })?;
                 uploaded_ids.push(id);
             }
             PortableTextureRecipe::SolidColor {
@@ -1280,7 +1292,8 @@ pub struct HeadlessRuntime {
     pub(crate) worker_bridge: Arc<worker_provider::WorkerProviderBridge>,
     pub(crate) export_audio_bridge: Arc<export_audio::ExportAudioBridge>,
     pub(crate) export_frame_bridge: Arc<export_frame::ExportFrameBridge>,
-    pub(crate) byte_export_sinks: export_output::ByteExportSinkRegistry,
+    pub(crate) byte_export_sinks: Arc<export_output::ByteExportSinkRegistry>,
+    authorized_paths: Arc<Mutex<Option<crate::authorized_paths::AuthorizedPathRegistry>>>,
 }
 fn should_preopen_native_codec_media(source: &MediaSourceDescriptor) -> bool {
     if matches!(
@@ -1384,8 +1397,16 @@ impl HeadlessRuntime {
             worker_bridge,
             export_audio_bridge,
             export_frame_bridge,
-            byte_export_sinks: export_output::ByteExportSinkRegistry::default(),
+            byte_export_sinks: Arc::new(export_output::ByteExportSinkRegistry::default()),
+            authorized_paths: Arc::new(Mutex::new(None)),
         })
+    }
+
+    pub fn attach_authorized_paths(
+        &self,
+        registry: crate::authorized_paths::AuthorizedPathRegistry,
+    ) {
+        *self.authorized_paths.lock() = Some(registry);
     }
 
     pub fn attach_native_registry(
@@ -2447,12 +2468,43 @@ pub async fn headless_select_provider<R: Runtime>(
 #[tauri::command]
 pub async fn headless_export_start<R: Runtime>(
     webview: tauri::Webview<R>,
+    auth: State<'_, crate::authorized_paths::AuthorizedPathRegistry>,
     runtime: State<'_, HeadlessRuntime>,
     session_id: String,
     request: ExportJobRequest,
     host_audio_channels: Option<u32>,
     host_frame_bridge: Option<bool>,
 ) -> Result<ExportJobStatus, rimecut_headless::EngineError> {
+    match request.destination.kind {
+        MediaSourceKind::NativePath => {
+            auth.require_write(std::path::Path::new(request.destination.locator.trim()))
+                .map_err(|error| {
+                    rimecut_headless::EngineError::new(
+                        rimecut_headless::EngineErrorCode::ExportFailed,
+                        error,
+                    )
+                })?;
+        }
+        MediaSourceKind::AppContainerPath => {
+            let stage_root = runtime.export_host.stage_root().ok_or_else(|| {
+                rimecut_headless::EngineError::new(
+                    rimecut_headless::EngineErrorCode::ProviderUnavailable,
+                    "native export staging root is not attached",
+                )
+            })?;
+            let verified = export_output::verify_delivery_stage_file(
+                &stage_root,
+                std::path::Path::new(request.destination.locator.trim()),
+            )?;
+            auth.require_write(&verified).map_err(|error| {
+                rimecut_headless::EngineError::new(
+                    rimecut_headless::EngineErrorCode::ExportFailed,
+                    error,
+                )
+            })?;
+        }
+        _ => {}
+    }
     let job_id = request.job_id.clone();
     let wants_frame_bridge = host_frame_bridge == Some(true);
     if host_audio_channels.is_some() || wants_frame_bridge {
@@ -2856,11 +2908,28 @@ pub fn headless_open_session<R: Runtime>(invoke: tauri::ipc::Invoke<R>) {
 
 #[tauri::command]
 pub async fn headless_open_media<R: Runtime>(
-    _app: AppHandle<R>,
+    app: AppHandle<R>,
+    auth: State<'_, crate::authorized_paths::AuthorizedPathRegistry>,
     runtime: State<'_, HeadlessRuntime>,
     session_id: String,
     source: MediaSourceDescriptor,
 ) -> Result<MediaHandle, rimecut_headless::EngineError> {
+    if matches!(
+        source.kind,
+        MediaSourceKind::NativePath | MediaSourceKind::AppContainerPath
+    ) && !source
+        .locator
+        .starts_with(crate::recording::RECORDING_PREFIX)
+        && !source.locator.starts_with("content://")
+    {
+        auth.require_read(&app, std::path::Path::new(source.locator.trim()))
+            .map_err(|error| {
+                rimecut_headless::EngineError::new(
+                    rimecut_headless::EngineErrorCode::MediaSourcePermissionDenied,
+                    error,
+                )
+            })?;
+    }
     enforce_ipc_quota(runtime.open_media(&session_id, source).await?)
 }
 

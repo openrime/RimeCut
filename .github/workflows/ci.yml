@@ -146,7 +146,21 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: cargo test --locked -p time -p bridge
+      - run: |
+          cargo test --locked \
+            -p time \
+            -p bridge \
+            -p rimecut-timeline \
+            -p rimecut-headless \
+            -p rimecut-plugin-api \
+            -p media-telemetry-parser \
+            -p scopes \
+            -p rimeflow-yolov8n \
+            -p gyro-stabilizer \
+            -p panorama-audio \
+            -p effects \
+            -p transitions \
+            -p masks
 
   # All ordinary E2E remains disabled by request; preserve the export policy.
   e2e-web:

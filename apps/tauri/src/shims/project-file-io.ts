@@ -1,9 +1,9 @@
-import { confirm, save } from "@tauri-apps/plugin-dialog";
+import { invokeCommand } from "../tauri/commands";
 import { writeExportBlob } from "./native-save-target";
 
 /** Reuse the existing native temporary-file + close + rename commit path. */
 export async function pickProjectFileDestination(filename: string) {
-	const path = await save({
+	const path = await invokeCommand<string | null>("dialog_pick_save_path", {
 		defaultPath: filename,
 		filters: [{ name: "RimeCut Project", extensions: ["rimp"] }],
 		title: "Export RimeCut Project",
@@ -25,7 +25,10 @@ export async function pickProjectFileDestination(filename: string) {
 	};
 }
 
-/** A project file itself never authorizes native filesystem access. */
+/**
+ * A project file itself never authorizes native filesystem access. User
+ * confirmation and read-grant persistence are owned by the Rust host command.
+ */
 export async function authorizeProjectMediaLocator(
 	locators: readonly string[],
 ): Promise<boolean> {
@@ -39,11 +42,7 @@ export async function authorizeProjectMediaLocator(
 		)
 	)
 		return false;
-	const preview = locators.slice(0, 5).join("\n");
-	const remainder =
-		locators.length > 5 ? `\n… ${locators.length - 5} more` : "";
-	return confirm(
-		`Allow this imported project to read ${locators.length} local media file(s)?\n\n${preview}${remainder}`,
-		{ title: "Restore project media", kind: "warning" },
-	);
+	return invokeCommand<boolean>("media_authorize_project_paths", {
+		paths: [...locators],
+	});
 }

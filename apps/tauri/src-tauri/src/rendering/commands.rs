@@ -11,7 +11,6 @@ use serde::{Deserialize, Serialize};
 use tauri::ipc::{InvokeBody, Response};
 use tauri::Manager;
 use tauri::State;
-use tauri_plugin_fs::FsExt;
 
 use crate::native_plugins::NativePluginRegistry;
 
@@ -79,20 +78,26 @@ pub struct VideoInfoResponse {
 
 /// Copy a file from a temporary location (Inbox, tmp) to the app's persistent
 /// media directory. Returns the destination path, or the original if it is
-/// already in a permanent location.
+/// already an authorized permanent location.
 #[tauri::command]
-pub fn media_persist_file(app: tauri::AppHandle, source_path: String) -> Result<String, String> {
+pub fn media_persist_file(
+    app: tauri::AppHandle,
+    auth: State<'_, crate::authorized_paths::AuthorizedPathRegistry>,
+    source_path: String,
+) -> Result<String, String> {
     let src = std::path::Path::new(&source_path);
-    let src_str = src.to_string_lossy();
-    if !src_str.contains("/tmp/") && !src_str.contains("-Inbox/") {
+    let Some(canonical_src) =
+        crate::authorized_paths::classify_persist_source(src, &auth.temp_dir())?
+    else {
+        auth.require_read(&app, src)?;
         return Ok(source_path);
-    }
+    };
 
     let data_dir = persistent_data_dir(&app)?;
     let media_dir = data_dir.join("media");
     std::fs::create_dir_all(&media_dir).map_err(|e| format!("mkdir: {e}"))?;
 
-    let filename = src
+    let filename = canonical_src
         .file_name()
         .ok_or_else(|| "no filename".to_string())?
         .to_string_lossy();
@@ -102,18 +107,23 @@ pub fn media_persist_file(app: tauri::AppHandle, source_path: String) -> Result<
         .unwrap_or(0);
     let dest = media_dir.join(format!("{ts}_{filename}"));
 
-    std::fs::copy(src, &dest).map_err(|e| format!("copy: {e}"))?;
+    std::fs::copy(&canonical_src, &dest).map_err(|e| format!("copy: {e}"))?;
+    let authorized_dest = auth.grant_read(Some(&app), &dest, true)?;
 
-    Ok(dest.to_string_lossy().into_owned())
+    Ok(crate::authorized_paths::plain_display_path(
+        &authorized_dest,
+    ))
 }
 
 #[tauri::command]
-pub fn media_allow_path(app: tauri::AppHandle, path: String) -> Result<(), String> {
-    app.fs_scope()
-        .allow_file(&path)
-        .map_err(|error| error.to_string())?;
+pub fn media_allow_path(
+    app: tauri::AppHandle,
+    auth: State<'_, crate::authorized_paths::AuthorizedPathRegistry>,
+    path: String,
+) -> Result<(), String> {
+    let authorized = auth.require_read(&app, std::path::Path::new(&path))?;
     app.asset_protocol_scope()
-        .allow_file(path)
+        .allow_file(&authorized)
         .map_err(|error| error.to_string())
 }
 
@@ -160,16 +170,18 @@ fn fixture_display_path(path: &std::path::Path) -> String {
 /// Resolve an E2E fixture to a native path so WebDriver exercises the same
 /// desktop import path as the native file picker. Disabled outside E2E mode.
 #[tauri::command]
-pub fn e2e_resolve_fixture(app: tauri::AppHandle, fixture_name: String) -> Result<String, String> {
+pub fn e2e_resolve_fixture(
+    app: tauri::AppHandle,
+    auth: State<'_, crate::authorized_paths::AuthorizedPathRegistry>,
+    fixture_name: String,
+) -> Result<String, String> {
     if std::env::var(E2E_WEBDRIVER_ENV).as_deref() != Ok("1") {
         return Err("E2E fixture access is disabled".into());
     }
     let root = std::env::var_os(E2E_FIXTURES_ENV)
         .ok_or_else(|| format!("{E2E_FIXTURES_ENV} is required in E2E mode"))?;
     let path = resolve_e2e_fixture(std::path::Path::new(&root), &fixture_name)?;
-    app.fs_scope()
-        .allow_file(&path)
-        .map_err(|error| error.to_string())?;
+    auth.grant_read(Some(&app), &path, false)?;
     Ok(fixture_display_path(&path))
 }
 
@@ -213,15 +225,17 @@ mod e2e_fixture_tests {
 }
 
 #[tauri::command]
-pub fn media_source_size(app: tauri::AppHandle, path: String) -> Result<u64, String> {
+pub fn media_source_size(
+    app: tauri::AppHandle,
+    auth: State<'_, crate::authorized_paths::AuthorizedPathRegistry>,
+    path: String,
+) -> Result<u64, String> {
     if path.starts_with(crate::recording::RECORDING_PREFIX) {
         return crate::recording::open(&app, &path).map(|source| source.len());
     }
-    app.fs_scope()
-        .allow_file(&path)
-        .map_err(|error| error.to_string())?;
+    let authorized = auth.require_read(&app, std::path::Path::new(&path))?;
     let metadata =
-        std::fs::metadata(&path).map_err(|error| format!("stat media source: {error}"))?;
+        std::fs::metadata(&authorized).map_err(|error| format!("stat media source: {error}"))?;
     if !metadata.is_file() {
         return Err("stat media source: path is not a regular file".to_owned());
     }
@@ -231,6 +245,7 @@ pub fn media_source_size(app: tauri::AppHandle, path: String) -> Result<u64, Str
 #[tauri::command]
 pub fn media_read_range(
     app: tauri::AppHandle,
+    auth: State<'_, crate::authorized_paths::AuthorizedPathRegistry>,
     path: String,
     start: u64,
     end: u64,
@@ -238,10 +253,9 @@ pub fn media_read_range(
     if path.starts_with(crate::recording::RECORDING_PREFIX) {
         return read_recording_ranges(&app, &path, &[MediaRange { start, end }]).map(Response::new);
     }
-    app.fs_scope()
-        .allow_file(&path)
-        .map_err(|error| error.to_string())?;
-    let file = std::fs::File::open(&path).map_err(|error| format!("open media source: {error}"))?;
+    let authorized = auth.require_read(&app, std::path::Path::new(&path))?;
+    let file =
+        std::fs::File::open(&authorized).map_err(|error| format!("open media source: {error}"))?;
     read_file_range(&file, start, end).map(Response::new)
 }
 fn read_exact_range_into(file: &std::fs::File, start: u64, out: &mut [u8]) -> Result<(), String> {
@@ -359,16 +373,16 @@ fn read_file_range(file: &std::fs::File, start: u64, end: u64) -> Result<Vec<u8>
 #[tauri::command]
 pub fn media_read_ranges(
     app: tauri::AppHandle,
+    auth: State<'_, crate::authorized_paths::AuthorizedPathRegistry>,
     path: String,
     ranges: Vec<MediaRange>,
 ) -> Result<Response, String> {
     if path.starts_with(crate::recording::RECORDING_PREFIX) {
         return read_recording_ranges(&app, &path, &ranges).map(Response::new);
     }
-    app.fs_scope()
-        .allow_file(&path)
-        .map_err(|error| error.to_string())?;
-    let file = std::fs::File::open(&path).map_err(|error| format!("open media source: {error}"))?;
+    let authorized = auth.require_read(&app, std::path::Path::new(&path))?;
+    let file =
+        std::fs::File::open(&authorized).map_err(|error| format!("open media source: {error}"))?;
     read_file_ranges(&file, &ranges).map(Response::new)
 }
 
@@ -560,11 +574,18 @@ pub fn load_image_texture(state: &RenderState, id: String, path: String) -> Resu
 
 #[tauri::command]
 pub fn texture_load_image(
+    app: tauri::AppHandle,
+    auth: State<'_, crate::authorized_paths::AuthorizedPathRegistry>,
     state: State<'_, RenderState>,
     id: String,
     path: String,
 ) -> Result<(), String> {
-    load_image_texture(&state, id, path)
+    let authorized = auth.require_read(&app, std::path::Path::new(&path))?;
+    load_image_texture(
+        &state,
+        id,
+        crate::authorized_paths::plain_display_path(&authorized),
+    )
 }
 
 pub fn upload_solid_color_texture(
