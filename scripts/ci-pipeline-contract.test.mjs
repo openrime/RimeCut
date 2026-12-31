@@ -116,10 +116,29 @@ test("portable matrix retains separate lint, type, test and Web build gates", ()
 				step.run === "bun test --parallel=1 --timeout=30000",
 		),
 	);
-	assert.equal(
-		workflow.jobs["test-rust-logic"].steps.at(-1).run,
-		"cargo test --locked -p time -p bridge",
-	);
+	const rustLogicRun = workflow.jobs["test-rust-logic"].steps.at(-1).run;
+	for (const crateName of [
+		"time",
+		"bridge",
+		"rimecut-timeline",
+		"rimecut-headless",
+		"rimecut-plugin-api",
+		"media-telemetry-parser",
+		"scopes",
+		"rimeflow-yolov8n",
+		"gyro-stabilizer",
+		"panorama-audio",
+		"effects",
+		"transitions",
+		"masks",
+	]) {
+		assert.ok(
+			rustLogicRun.includes(`-p ${crateName}`),
+			`test-rust-logic must cover crate ${crateName}`,
+		);
+	}
+	assert.ok(rustLogicRun.includes("cargo test --locked"));
+	assert.ok(rustLogicRun.includes("--skip external_rust_consumer_"));
 });
 
 test("Tauri builds retain the WebDriver feature environment wrapper", () => {

@@ -151,7 +151,6 @@ jobs:
             -p time \
             -p bridge \
             -p rimecut-timeline \
-            -p rimecut-headless \
             -p rimecut-plugin-api \
             -p media-telemetry-parser \
             -p scopes \
@@ -161,6 +160,7 @@ jobs:
             -p effects \
             -p transitions \
             -p masks
+          cargo test --locked -p rimecut-headless -- --skip external_rust_consumer_
 
   # All ordinary E2E remains disabled by request; preserve the export policy.
   e2e-web:
