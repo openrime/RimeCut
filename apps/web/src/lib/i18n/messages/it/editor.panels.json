@@ -978,7 +978,13 @@
 			"hide_api_key": "Nascondi chiave API",
 			"provider_local": "Locale",
 			"provider_custom": "Personalizzato",
-			"role_override_toggle": "Abilita configurazione personalizzata per {role}"
+			"role_override_toggle": "Abilita configurazione personalizzata per {role}",
+			"web_search_title": "Ricerca Web",
+			"web_search_hint": "Cerca informazioni online e luoghi geografici GNSS senza caricare file multimediali",
+			"web_search_toggle": "Abilita strumento di ricerca Web",
+			"web_search_provider_auto": "Automatico (Gratuito · OSM e Wikipedia)",
+			"web_search_auto_hint": "Nessuna chiave API richiesta. Usa le API pubbliche di OpenStreetMap, Wikipedia e DuckDuckGo.",
+			"web_search_optional_key_placeholder": "Token facoltativo"
 		},
 		"roles": {
 			"general": {

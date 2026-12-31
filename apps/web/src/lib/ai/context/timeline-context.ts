@@ -22,11 +22,17 @@ function shortId(id: string): string {
 	return id.slice(0, 8);
 }
 
-function serializeElement(el: TimelineElement, index: number): string {
+function serializeElement(
+	el: TimelineElement,
+	index: number,
+	gpsMediaIds: ReadonlySet<string>,
+): string {
 	const end = el.startTime + el.duration;
 	const tags: string[] = [el.type];
-	if ((el.type === "video" || el.type === "image") && el.mediaId)
+	if ((el.type === "video" || el.type === "image") && el.mediaId) {
 		tags.push(`mediaId=${el.mediaId}`);
+		if (gpsMediaIds.has(el.mediaId)) tags.push("gps");
+	}
 	if (
 		(el.type === "video" || el.type === "image") &&
 		(el as { replaceable?: boolean }).replaceable
@@ -78,11 +84,15 @@ function serializeElement(el: TimelineElement, index: number): string {
 	return `    [${index}] "${el.name}" ${t(el.startTime)} ~ ${t(end)} (id: ${shortId(el.id)}, ${tags.join(", ")})`;
 }
 
-function serializeTrack(track: TimelineTrack, label: string): string {
+function serializeTrack(
+	track: TimelineTrack,
+	label: string,
+	gpsMediaIds: ReadonlySet<string>,
+): string {
 	const header = `  ${label} "${track.name}" (id: ${shortId(track.id)}, ${track.elements.length} elements)`;
 	if (track.elements.length === 0) return header;
 	const elements = track.elements
-		.map((el, i) => serializeElement(el, i))
+		.map((el, i) => serializeElement(el, i, gpsMediaIds))
 		.join("\n");
 	return `${header}\n${elements}`;
 }
@@ -95,29 +105,38 @@ function serializeTransitions(transitions: TrackTransition[]): string {
 	return `    Transitions:\n${lines.join("\n")}`;
 }
 
-function serializeVideoTrack(track: VideoTrack, label: string): string {
-	const base = serializeTrack(track, label);
+function serializeVideoTrack(
+	track: VideoTrack,
+	label: string,
+	gpsMediaIds: ReadonlySet<string>,
+): string {
+	const base = serializeTrack(track, label, gpsMediaIds);
 	const transitions = track.transitions ?? [];
 	if (transitions.length === 0) return base;
 	return `${base}\n${serializeTransitions(transitions)}`;
 }
 
-function serializeTracks(tracks: SceneTracks): string {
+function serializeTracks(
+	tracks: SceneTracks,
+	gpsMediaIds: ReadonlySet<string>,
+): string {
 	const sections: string[] = [];
 
-	sections.push(serializeVideoTrack(tracks.main, "Main"));
+	sections.push(serializeVideoTrack(tracks.main, "Main", gpsMediaIds));
 
 	for (let i = 0; i < tracks.overlay.length; i++) {
 		const track = tracks.overlay[i];
 		if (track.type === "video") {
-			sections.push(serializeVideoTrack(track as VideoTrack, `Overlay[${i}]`));
+			sections.push(
+				serializeVideoTrack(track as VideoTrack, `Overlay[${i}]`, gpsMediaIds),
+			);
 		} else {
-			sections.push(serializeTrack(track, `Overlay[${i}]`));
+			sections.push(serializeTrack(track, `Overlay[${i}]`, gpsMediaIds));
 		}
 	}
 
 	for (let i = 0; i < tracks.audio.length; i++) {
-		sections.push(serializeTrack(tracks.audio[i], `Audio[${i}]`));
+		sections.push(serializeTrack(tracks.audio[i], `Audio[${i}]`, gpsMediaIds));
 	}
 
 	return sections.join("\n");
@@ -143,6 +162,17 @@ export function buildTimelineContext(): string | null {
 		settings = project.settings;
 	} catch {
 		// no active project
+	}
+
+	const gpsMediaIds = new Set<string>();
+	try {
+		for (const asset of editor.media?.getAssets?.() ?? []) {
+			if ((asset.gps as { hasGps?: boolean } | undefined)?.hasGps) {
+				gpsMediaIds.add(asset.id);
+			}
+		}
+	} catch {
+		// Media manager may be uninitialized in minimal test harnesses.
 	}
 
 	const playhead = editor.playback.getCurrentTime();
@@ -177,7 +207,7 @@ export function buildTimelineContext(): string | null {
 	lines.push(
 		"Animation discovery: list_animatable_properties(elementId); exact IDs/curves: get_keyframes(elementId, propertyPath?). Times use local seconds; transform position uses center0 pixel offsets.",
 	);
-	lines.push(serializeTracks(scene.tracks));
+	lines.push(serializeTracks(scene.tracks, gpsMediaIds));
 
 	return lines.join("\n");
 }

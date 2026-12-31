@@ -978,7 +978,13 @@
 			"hide_api_key": "隱藏 API 金鑰",
 			"provider_local": "本機",
 			"provider_custom": "自訂",
-			"role_override_toggle": "為「{role}」啟用自訂設定"
+			"role_override_toggle": "為「{role}」啟用自訂設定",
+			"web_search_title": "連網搜尋",
+			"web_search_hint": "支援連網檢索資訊與素材 GNSS 地理位置，不會上傳任何媒體檔案",
+			"web_search_toggle": "啟用連網搜尋工具",
+			"web_search_provider_auto": "自動（免費 · OSM 與維基百科）",
+			"web_search_auto_hint": "無需 API 金鑰，使用公開的 OpenStreetMap、維基百科與 DuckDuckGo 介面。",
+			"web_search_optional_key_placeholder": "選填存取權杖"
 		},
 		"roles": {
 			"general": {

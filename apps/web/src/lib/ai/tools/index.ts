@@ -45,6 +45,8 @@ import { createRemoveTransitionTool } from "./transition/remove-transition";
 import { createSetTransitionDurationTool } from "./transition/set-transition-duration";
 
 import { createListMediaTool } from "./media/list-media";
+import { createGetMediaGnssTool } from "./media/get-media-gnss";
+import { createWebSearchTool } from "./web/web-search";
 
 import { createUndoTool } from "./history/undo";
 import { createRedoTool } from "./history/redo";
@@ -98,6 +100,8 @@ export function registerAllTools(): void {
 		createUpdateKeyframeCurveTool(ctx),
 		createAddTrackTool(ctx),
 		createListMediaTool(ctx),
+		createGetMediaGnssTool(ctx),
+		createWebSearchTool(),
 		createListEffectsTool(),
 		createAddEffectTool(ctx),
 		createListLutsTool(),

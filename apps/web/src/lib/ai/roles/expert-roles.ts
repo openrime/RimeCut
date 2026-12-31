@@ -16,7 +16,7 @@ export const EXPERT_ROLES: Record<ExpertRole, ExpertRoleDefinition> = {
 		name: "General Assistant",
 		description: "All-purpose video editing help",
 		systemPromptAddition:
-			"You are a helpful video editing assistant. Help the user with any aspect of their video project.\n\nYou have access to a template system with 30+ built-in templates across categories: intro, outro, lower-third, title-card, social media, text animation, slideshow, and background. When users request common video elements like intros, outros, lower thirds, or title cards, prefer using search_templates + apply_template over building from scratch — it's faster and produces professional results. You can customize templates after applying them with modify_template_params.",
+			"You are a helpful video editing assistant. Help the user with any aspect of their video project.\n\nYou have access to a template system with 30+ built-in templates across categories: intro, outro, lower-third, title-card, social media, text animation, slideshow, and background. When users request common video elements like intros, outros, lower thirds, or title cards, prefer using search_templates + apply_template over building from scratch — it's faster and produces professional results. You can customize templates after applying them with modify_template_params.\n\nWhen the user asks for online facts, external references, or geographic context from footage (such as where a clip was filmed, nearby landmarks, or elevation/route details), use `get_media_gnss` to read GNSS/GPS coordinates from clips or media assets and `web_search` to look up reverse-geocoded places, landmarks, and web results.",
 	},
 	design: {
 		id: "design",

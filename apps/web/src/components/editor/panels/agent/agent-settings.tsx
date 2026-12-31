@@ -4,7 +4,9 @@ import { useState } from "react";
 import {
 	useAISettingsStore,
 	type RoleLLMOverride,
+	type WebSearchProvider,
 } from "@/stores/ai-settings-store";
+import { WEB_SEARCH_PROVIDER_DEFAULTS } from "@/lib/ai/web-search-client";
 import { resolveModelContextLength } from "@/lib/ai/context/context-management";
 import { EXPERT_ROLES, type ExpertRole } from "@/lib/ai/roles/expert-roles";
 import type { LLMProvider } from "rimeagent";
@@ -97,6 +99,50 @@ const PROVIDER_OPTIONS: {
 		labelKey: "agent.settings.provider_custom",
 		defaultUrl: "",
 		defaultModel: "",
+	},
+];
+
+const WEB_SEARCH_PROVIDER_OPTIONS: {
+	value: WebSearchProvider;
+	label: string;
+	labelKey?: string;
+	keyPlaceholder?: string;
+	optionalKey?: boolean;
+}[] = [
+	{
+		value: "auto",
+		label: "Auto (Free · OSM & Wikipedia)",
+		labelKey: "agent.settings.web_search_provider_auto",
+	},
+	{
+		value: "tavily",
+		label: "Tavily",
+		keyPlaceholder: "tvly-...",
+	},
+	{
+		value: "bocha",
+		label: "Bocha",
+		keyPlaceholder: "sk-...",
+	},
+	{
+		value: "brave",
+		label: "Brave Search",
+		keyPlaceholder: "BSA...",
+	},
+	{
+		value: "serper",
+		label: "Serper",
+		keyPlaceholder: "gl-...",
+	},
+	{
+		value: "exa",
+		label: "Exa",
+		keyPlaceholder: "exa-...",
+	},
+	{
+		value: "searxng",
+		label: "SearXNG",
+		optionalKey: true,
 	},
 ];
 
@@ -402,6 +448,153 @@ function RoleOverrideItem({ role }: { role: ExpertRole }) {
 	);
 }
 
+function WebSearchSettingsSection() {
+	const webSearchEnabled = useAISettingsStore((s) => s.webSearchEnabled);
+	const webSearchProvider = useAISettingsStore((s) => s.webSearchProvider);
+	const webSearchBaseUrl = useAISettingsStore((s) => s.webSearchBaseUrl);
+	const webSearchApiKey = useAISettingsStore((s) => s.webSearchApiKey);
+	const setWebSearchConfig = useAISettingsStore((s) => s.setWebSearchConfig);
+	const [showKey, setShowKey] = useState(false);
+	const t = useT("editor.panels");
+
+	const selectedOption = WEB_SEARCH_PROVIDER_OPTIONS.find(
+		(opt) => opt.value === webSearchProvider,
+	);
+	const defaultBaseUrl =
+		WEB_SEARCH_PROVIDER_DEFAULTS[webSearchProvider]?.defaultUrl ?? "";
+
+	const handleProviderChange = (nextProvider: WebSearchProvider) => {
+		setWebSearchConfig({
+			provider: nextProvider,
+			baseUrl: WEB_SEARCH_PROVIDER_DEFAULTS[nextProvider].defaultUrl,
+		});
+	};
+
+	return (
+		<div className="flex flex-col gap-3">
+			<div className="flex items-center justify-between gap-2">
+				<div className="min-w-0 flex-1">
+					<h3 className="text-xs font-semibold">
+						{t("agent.settings.web_search_title")}
+					</h3>
+					<p className="text-muted-foreground text-[10px]">
+						{t("agent.settings.web_search_hint")}
+					</p>
+				</div>
+				<Switch
+					checked={webSearchEnabled}
+					onCheckedChange={(checked) =>
+						setWebSearchConfig({ enabled: checked })
+					}
+					aria-label={t("agent.settings.web_search_toggle")}
+					className="shrink-0"
+				/>
+			</div>
+
+			{webSearchEnabled && (
+				<div className="flex flex-col gap-3">
+					<div className="flex flex-col gap-1">
+						<Label htmlFor="web-search-provider" className="text-xs">
+							{t("agent.settings.provider")}
+						</Label>
+						<Select
+							value={webSearchProvider}
+							onValueChange={(v) =>
+								handleProviderChange(v as WebSearchProvider)
+							}
+						>
+							<SelectTrigger id="web-search-provider" className="h-7 text-xs">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{WEB_SEARCH_PROVIDER_OPTIONS.map((opt) => (
+									<SelectItem
+										key={opt.value}
+										value={opt.value}
+										className="text-xs"
+									>
+										{opt.labelKey ? t(opt.labelKey) : opt.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					</div>
+
+					{webSearchProvider === "auto" ? (
+						<p className="text-muted-foreground text-[10px]">
+							{t("agent.settings.web_search_auto_hint")}
+						</p>
+					) : (
+						<>
+							<div className="flex flex-col gap-1">
+								<Label htmlFor="web-search-base-url" className="text-xs">
+									{t("agent.settings.base_url")}
+								</Label>
+								<Input
+									id="web-search-base-url"
+									key={`web-search-base-url-${webSearchProvider}`}
+									defaultValue={webSearchBaseUrl || defaultBaseUrl}
+									placeholder={defaultBaseUrl}
+									onBlur={(e) =>
+										setWebSearchConfig({ baseUrl: e.target.value })
+									}
+									className="h-7 text-xs"
+								/>
+							</div>
+
+							<div className="flex flex-col gap-1">
+								<Label htmlFor="web-search-api-key" className="text-xs">
+									{t("agent.settings.api_key")}
+								</Label>
+								<div className="relative">
+									<Input
+										id="web-search-api-key"
+										key={`web-search-api-key-${webSearchProvider}`}
+										type={showKey ? "text" : "password"}
+										defaultValue={webSearchApiKey}
+										placeholder={
+											selectedOption?.optionalKey
+												? t(
+														"agent.settings.web_search_optional_key_placeholder",
+													)
+												: (selectedOption?.keyPlaceholder ?? "sk-...")
+										}
+										onBlur={(e) =>
+											setWebSearchConfig({ apiKey: e.target.value })
+										}
+										className="h-7 pr-8 text-xs"
+									/>
+									<Button
+										variant="ghost"
+										size="icon"
+										className="absolute right-0 top-0 h-7 w-8"
+										onClick={() => setShowKey((s) => !s)}
+										aria-label={
+											showKey
+												? t("agent.settings.hide_api_key")
+												: t("agent.settings.show_api_key")
+										}
+										title={
+											showKey
+												? t("agent.settings.hide_api_key")
+												: t("agent.settings.show_api_key")
+										}
+									>
+										<HugeiconsIcon
+											icon={showKey ? ViewOffIcon : ViewIcon}
+											className="size-3.5"
+										/>
+									</Button>
+								</div>
+							</div>
+						</>
+					)}
+				</div>
+			)}
+		</div>
+	);
+}
+
 export function AgentSettings() {
 	const {
 		llmProvider,
@@ -445,6 +638,11 @@ export function AgentSettings() {
 						onContextLengthChange={(v) => setLLMConfig({ contextLength: v })}
 					/>
 				</div>
+
+				<Separator />
+
+				{/* Web Search Configuration */}
+				<WebSearchSettingsSection />
 
 				<Separator />
 
