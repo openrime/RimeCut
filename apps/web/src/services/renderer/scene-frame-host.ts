@@ -114,7 +114,9 @@ import {
 
 export type PanoramaPreviewOverrides = ReadonlyMap<
 	string,
-	Partial<Record<"pan" | "tilt" | "roll" | "fov" | "distortion", number>>
+	Partial<Record<"pan" | "tilt" | "roll" | "fov" | "distortion", number>> & {
+		inspection?: string;
+	}
 >;
 
 type JsonRecord = Record<string, unknown>;
@@ -1618,6 +1620,9 @@ async function buildContributions({
 				providerResources.set(sourceDescriptor.id, sourceDescriptor);
 			}
 			await injectionDispatcher.dispatchAsync("render.prepareFrame", {
+				panoramaInspection: options.panoramaPreviewOverrides?.get(
+					entry.elementId,
+				)?.inspection,
 				sourceFrame: sample?.kind === "placeholder" ? null : (sample ?? null),
 				...(sample?.kind === "video-frame" && sample.source
 					? { sourceVideoFrame: sample.source as VideoFrame }

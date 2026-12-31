@@ -169,7 +169,7 @@ describe("preview surface drivers", () => {
 			},
 			timeline: {
 				getVersion: () => 1,
-				getPanoramaPreviewOverrides: () => new Map(),
+				getWorkerPanoramaPreviewOverrides: () => new Map(),
 				getPreviewElementPatches: () => [],
 			},
 			scenes: {

@@ -238,6 +238,8 @@ export interface ShaderRegistration {
  * data-only.
  */
 export interface RenderPrepareContext {
+	/** Transient provider inspection for this preview occurrence only. */
+	readonly panoramaInspection?: string;
 	/** Optional second capture slot on a continuous preview surface. */
 	readonly previewCapture?: {
 		readonly captureId?: number;

@@ -264,7 +264,8 @@ export class WorkerPreviewDriver implements PreviewSurfaceDriver {
 				scrubbing: editor.playback.getIsScrubbing(),
 				explicitSeek: false,
 			});
-			const panoramaOverrides = editor.timeline.getPanoramaPreviewOverrides();
+			const panoramaOverrides =
+				editor.timeline.getWorkerPanoramaPreviewOverrides();
 			this.session.setPanoramaPreviewOverrides(panoramaOverrides);
 			const currentTime = editor.playback.getCurrentTime();
 			const renderTime = resolvePreviewRenderTime(currentTime, lastFrameTime);

@@ -539,6 +539,11 @@ export interface PluginEditorAPI {
 			capturedTime: number;
 		}): { fov: number; distortion: number };
 		resetPanoramaZoomCurve(args: { elementId: string }): void;
+		/** Hold a provider inspection on the paused Worker preview only. */
+		holdPanoramaInspection?(args: {
+			elementId: string;
+			mode: string;
+		}): () => void;
 		getPanoramaPreviewOverride(args: {
 			elementId: string;
 		}): Partial<

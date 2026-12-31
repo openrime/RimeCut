@@ -1743,7 +1743,15 @@ export function createHeadlessWorkerHandler(
 							{
 								gyroRuntime,
 								panoramaRuntime,
-								panoramaPreviewOverrides: payload.panoramaPreviewOverrides,
+								panoramaPreviewOverrides:
+									payload.surfaceId === "preview" &&
+									!payload.playbackActive &&
+									!payload.scrubbing
+										? payload.panoramaPreviewOverrides
+										: payload.panoramaPreviewOverrides?.map(
+												([id, { inspection: _, ...camera }]) =>
+													[id, camera] as const,
+											),
 								panoramaSphere: payload.panoramaSphere,
 								panoramaOutputTapRequested:
 									scopeConfigurations.get(
