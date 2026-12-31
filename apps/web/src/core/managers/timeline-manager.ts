@@ -3559,6 +3559,34 @@ export class TimelineManager {
 		return this.panoramaPreviewOverrides;
 	}
 
+	private inspection?: { elementId: string; mode: string };
+
+	holdPanoramaInspection(elementId: string, mode: string) {
+		const request = { elementId, mode };
+		this.inspection = request;
+		this.notify({ panoramaPreviewOnly: true });
+		return () => {
+			if (this.inspection !== request) return;
+			this.inspection = undefined;
+			this.notify({ panoramaPreviewOnly: true });
+		};
+	}
+
+	// Deliberately separate from camera overrides used by other consumers.
+	getWorkerPanoramaPreviewOverrides(): ReadonlyMap<
+		string,
+		PanoramaPreviewOverride & { inspection?: string }
+	> {
+		if (!this.inspection) return this.panoramaPreviewOverrides;
+		const { elementId, mode } = this.inspection;
+		const map = new Map<
+			string,
+			PanoramaPreviewOverride & { inspection?: string }
+		>(this.panoramaPreviewOverrides);
+		map.set(elementId, { ...map.get(elementId), inspection: mode });
+		return map;
+	}
+
 	setPanoramaPreviewOverride({
 		elementId,
 		updates,
@@ -3623,7 +3651,8 @@ export class TimelineManager {
 	}
 
 	clearAllPanoramaPreviewOverrides(): void {
-		if (this.panoramaPreviewOverrides.size === 0) return;
+		if (this.panoramaPreviewOverrides.size === 0 && !this.inspection) return;
+		this.inspection = undefined;
 		this.panoramaPreviewOverrides.clear();
 		this.notify({ panoramaPreviewOnly: true });
 	}

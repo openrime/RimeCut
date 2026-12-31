@@ -273,6 +273,21 @@ export function PluginHostProvider({ children }: { children: ReactNode }) {
 						editor.timeline.zoomPanoramaCamera(args),
 					resetPanoramaZoomCurve: (args) =>
 						editor.timeline.resetPanoramaZoomCurve(args),
+					holdPanoramaInspection: ({ elementId, mode }) => {
+						const { playback, timeline } = editor;
+						if (playback.getIsPlaying()) return () => {};
+						const end = timeline.holdPanoramaInspection(elementId, mode);
+						const release = () => {
+							offSeek();
+							offPlayback();
+							end();
+						};
+						const offSeek = playback.onSeek(release);
+						const offPlayback = playback.subscribe(() => {
+							if (playback.getIsPlaying()) release();
+						});
+						return release;
+					},
 					subscribe: (listener) => editor.timeline.subscribe(listener),
 					getPanoramaPreviewOverride: (args) =>
 						editor.timeline.getPanoramaPreviewOverride(args),

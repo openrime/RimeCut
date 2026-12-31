@@ -49,7 +49,9 @@ export interface WorkerPanoramaFrameRuntime {
 }
 export type WorkerPanoramaPreviewOverrides = readonly (readonly [
 	string,
-	Partial<Record<"pan" | "tilt" | "roll" | "fov" | "distortion", number>>,
+	Partial<Record<"pan" | "tilt" | "roll" | "fov" | "distortion", number>> & {
+		inspection?: string;
+	},
 ])[];
 export type WorkerPreviewElementPatch = Readonly<{
 	elementId: string;

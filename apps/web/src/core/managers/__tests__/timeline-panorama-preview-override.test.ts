@@ -15,6 +15,29 @@ const createTimeline = () =>
 const show = (timeline: TimelineManager, updates: PanoramaPreviewOverride) =>
 	timeline.setPanoramaPreviewOverride({ elementId, updates });
 
+test("Worker inspection is ephemeral, element-scoped and cannot overwrite camera edits", () => {
+	const timeline = createTimeline();
+	show(timeline, { fov: 1.2 });
+	const release = timeline.holdPanoramaInspection(elementId, "edges");
+	const next = timeline.holdPanoramaInspection(elementId, "source");
+	release();
+	expect(timeline.getWorkerPanoramaPreviewOverrides().get(elementId)).toEqual({
+		fov: 1.2,
+		inspection: "source",
+	});
+	expect(timeline.getPanoramaPreviewOverrides().get(elementId)).toEqual({
+		fov: 1.2,
+	});
+	next();
+	expect(timeline.getWorkerPanoramaPreviewOverrides().get(elementId)).toEqual({
+		fov: 1.2,
+	});
+	timeline.holdPanoramaInspection(elementId, "source");
+	timeline.clearAllPanoramaPreviewOverrides();
+	expect(timeline.getWorkerPanoramaPreviewOverrides().size).toBe(0);
+	expect(timeline.getVersion({ includePanoramaPreview: false })).toBe(0);
+});
+
 describe("panorama preview override lifecycle", () => {
 	test("camera samples notify preview subscribers without retiring scene content", () => {
 		const timeline = createTimeline();
