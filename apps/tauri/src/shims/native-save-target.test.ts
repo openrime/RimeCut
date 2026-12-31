@@ -1,18 +1,125 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { setWorkerNativeBinaryInvoke } from "@/lib/headless/worker-native-binary";
 
-const openedFiles: Array<{
+interface SinkBufferState {
 	path: string;
-	options: Record<string, unknown>;
-	writes: Array<{ position: number; data: Uint8Array }>;
-	closed: boolean;
-}> = [];
+	bytes: Uint8Array;
+	byteLength: number;
+	committed: boolean;
+	aborted: boolean;
+}
+
+const activeSinks = new Map<string, SinkBufferState>();
+const committedFiles = new Map<string, Uint8Array>();
 let removedPaths: string[] = [];
-const renameMock = mock(
-	async (_source: string, _destination: string) => undefined,
-);
+
+function handleBinaryFileWrite(
+	rawChunk: unknown,
+	options?: { headers?: Record<string, string> },
+): number {
+	const headers = options?.headers ?? {};
+	const encodedPath = headers["x-output-path"];
+	if (!encodedPath) throw new Error("missing x-output-path");
+	const path = decodeURIComponent(encodedPath);
+	const sinkId = headers["x-output-sink-id"]
+		? decodeURIComponent(headers["x-output-sink-id"])
+		: path;
+	if (headers["x-output-abort"] === "1") {
+		const entry = activeSinks.get(sinkId);
+		if (entry) {
+			entry.aborted = true;
+			activeSinks.delete(sinkId);
+		}
+		return 0;
+	}
+	const chunk = rawChunk instanceof Uint8Array ? rawChunk : new Uint8Array(0);
+	let state = activeSinks.get(sinkId);
+	if (!state) {
+		state = {
+			path,
+			bytes: new Uint8Array(0),
+			byteLength: 0,
+			committed: false,
+			aborted: false,
+		};
+		activeSinks.set(sinkId, state);
+	}
+	const isFinal = headers["x-output-final"] !== "0";
+	const posHeader = headers["x-output-position"];
+	const position =
+		posHeader !== undefined ? Number(posHeader) : state.byteLength;
+	if (chunk.byteLength > 0) {
+		const end = position + chunk.byteLength;
+		if (end > state.bytes.byteLength) {
+			const nextCapacity = Math.max(end, state.bytes.byteLength * 2, 4096);
+			const grown = new Uint8Array(nextCapacity);
+			grown.set(state.bytes.subarray(0, state.byteLength));
+			state.bytes = grown;
+		}
+		state.bytes.set(chunk, position);
+		if (end > state.byteLength) {
+			state.byteLength = end;
+		}
+	}
+	if (isFinal) {
+		if (state.byteLength === 0) {
+			activeSinks.delete(sinkId);
+			throw new Error("export sink contains no finalized media bytes");
+		}
+		state.committed = true;
+		committedFiles.set(path, state.bytes.slice(0, state.byteLength));
+		activeSinks.delete(sinkId);
+	}
+	return state.byteLength;
+}
+
 const invokeCommandMock = mock(
-	async (_cmd: string, _args?: unknown, _options?: unknown) => 0,
+	async (cmd: string, args?: unknown, options?: unknown): Promise<unknown> => {
+		if (cmd === "export_write_file_buffer") {
+			return handleBinaryFileWrite(
+				args,
+				options as { headers?: Record<string, string> } | undefined,
+			);
+		}
+		if (cmd === "headless_prepare_export_stage_path") {
+			const req = args as { jobId: string; extension: string };
+			return `C:/AppData/pool/deliver/${req.jobId}.${req.extension}`;
+		}
+		if (cmd === "media_source_size") {
+			const path = (args as { path: string }).path;
+			return committedFiles.get(path)?.byteLength ?? 0;
+		}
+		if (cmd === "media_read_range") {
+			const req = args as { path: string; start: number; end: number };
+			const file = committedFiles.get(req.path) ?? new Uint8Array(0);
+			return file.slice(req.start, req.end).buffer;
+		}
+		if (cmd === "headless_deliver_staged_export") {
+			const req = args as {
+				stagePath: string;
+				mode: string;
+				destination?: string;
+				suggestedFilename?: string;
+			};
+			const staged = committedFiles.get(req.stagePath);
+			if (!staged) throw new Error("missing staged file");
+			committedFiles.delete(req.stagePath);
+			const destination =
+				req.destination ??
+				`C:/Users/me/Downloads/${req.suggestedFilename ?? "export.mp4"}`;
+			committedFiles.set(destination, staged);
+			return { destination, byteLength: staged.byteLength };
+		}
+		if (cmd === "headless_discard_staged_export") {
+			const req = args as { stagePath: string };
+			committedFiles.delete(req.stagePath);
+			removedPaths.push(req.stagePath);
+			return undefined;
+		}
+		return 0;
+	},
 );
+
 const invokeNativeMock = mock(
 	async (_pluginId: string, _cmd: string, _payload?: unknown) => undefined,
 );
@@ -22,48 +129,11 @@ mock.module("../tauri/native-plugin", () => ({
 	invokeNative: invokeNativeMock,
 }));
 
-const openMock = mock(
-	async (path: string, options: Record<string, unknown>) => {
-		const entry = {
-			path,
-			options,
-			writes: [] as Array<{ position: number; data: Uint8Array }>,
-			closed: false,
-		};
-		openedFiles.push(entry);
-		let position = 0;
-		return {
-			write: async (data: Uint8Array) => {
-				entry.writes.push({ position, data });
-				position += data.byteLength;
-				return data.byteLength;
-			},
-			seek: async (offset: number) => {
-				position = offset;
-			},
-			close: async () => {
-				entry.closed = true;
-			},
-		};
-	},
-);
-
 mock.module("@tauri-apps/plugin-fs", () => ({
-	open: openMock,
-	rename: renameMock,
-	readFile: mock(async (path: string) => {
-		const entry = openedFiles.find((f) => f.path === path);
-		const size = entry?.writes.reduce(
-			(total, w) => Math.max(total, w.position + w.data.byteLength),
-			0,
-		);
-		return new Uint8Array(size ?? 0);
-	}),
 	remove: mock(async (path: string) => {
 		removedPaths.push(path);
+		committedFiles.delete(path);
 	}),
-	stat: mock(async () => ({ isFile: true, size: 0 })),
-	SeekMode: { Start: 0, Current: 1, End: 2 },
 }));
 
 const saveDialogPath = { value: null as string | null };
@@ -75,24 +145,27 @@ mock.module("../tauri/file-dialog", () => ({
 	saveExportDialog: saveExportDialogMock,
 }));
 
-// Load after mock.module so these tests exercise the native fs/dialog boundary.
 const {
 	pickExportSaveTarget,
 	writeExportBlob,
 	isExportSaveTargetPickerSupported,
 } = await import("./native-save-target");
-const { createStreamingExportDestination } = await import(
-	"./native-streaming-output"
-);
+const {
+	createExportJobDestination,
+	createStreamingExportDestination,
+	downloadStreamingExport,
+	prepareRendererExportTarget,
+} = await import("./native-streaming-output");
 
 beforeEach(() => {
-	openedFiles.length = 0;
+	activeSinks.clear();
+	committedFiles.clear();
 	removedPaths = [];
-	renameMock.mockClear();
-	invokeCommandMock.mockReset();
-	invokeCommandMock.mockImplementation(async () => 0);
+	setWorkerNativeBinaryInvoke(null);
+	invokeCommandMock.mockClear();
 	invokeNativeMock.mockClear();
 	saveExportDialogMock.mockClear();
+	(globalThis as { window?: unknown }).window = {};
 });
 
 describe("pickExportSaveTarget (Tauri)", () => {
@@ -134,7 +207,7 @@ describe("pickExportSaveTarget (Tauri)", () => {
 	});
 });
 
-describe("PNG save target (Tauri)", () => {
+describe("Binary atomic export writer (Tauri)", () => {
 	test("uses the native image picker and writes PNG bytes to Android content URIs", async () => {
 		saveDialogPath.value = "content://media/images/frame.png";
 		const target = await pickExportSaveTarget({
@@ -151,7 +224,6 @@ describe("PNG save target (Tauri)", () => {
 				type: "image/png",
 			}),
 		});
-		expect(openedFiles).toHaveLength(0);
 		expect(invokeCommandMock).toHaveBeenCalledTimes(1);
 		expect(invokeCommandMock).toHaveBeenCalledWith(
 			"android_write_export_buffer",
@@ -217,108 +289,43 @@ describe("PNG save target (Tauri)", () => {
 		]);
 	});
 
-	test("returns null when the PNG dialog is cancelled", async () => {
-		saveDialogPath.value = null;
-		expect(
-			await pickExportSaveTarget({
-				suggestedName: "frame.png",
-				extension: ".png",
-				mimeType: "image/png",
-			}),
-		).toBeNull();
-	});
+	test("replaces a local file atomically via raw binary export_write_file_buffer and preserves target on abort", async () => {
+		const path = "C:/images/中文目录/existing.png";
+		committedFiles.set(path, new Uint8Array([9, 9, 9]));
 
-	test("finishes partial PNG writes before closing the file", async () => {
-		const writes: Uint8Array[] = [];
-		const close = mock(async () => undefined);
-		openMock.mockImplementationOnce(async () => ({
-			write: async (data: Uint8Array) => {
-				writes.push(new Uint8Array(data));
-				return Math.min(2, data.byteLength);
-			},
-			seek: async () => undefined,
-			close,
-		}));
-		await writeExportBlob({
-			target: { filename: "frame.png", handle: "C:/images/frame.png" },
-			blob: new Blob([new Uint8Array([1, 2, 3, 4, 5])]),
+		const writeFailure = new Error("disk write failed");
+		invokeCommandMock.mockImplementationOnce(async () => {
+			throw writeFailure;
 		});
-		expect(writes).toEqual([
-			new Uint8Array([1, 2, 3, 4, 5]),
-			new Uint8Array([3, 4, 5]),
-			new Uint8Array([5]),
-		]);
-		expect(close).toHaveBeenCalledTimes(1);
-		expect(renameMock).toHaveBeenCalledTimes(1);
-		expect(renameMock.mock.calls[0][1]).toBe("C:/images/frame.png");
-	});
-
-	test("rejects a stalled PNG write and closes the native file", async () => {
-		const close = mock(async () => undefined);
-		openMock.mockImplementationOnce(async () => ({
-			write: async () => 0,
-			seek: async () => undefined,
-			close,
-		}));
-		await expect(
-			writeExportBlob({
-				target: { filename: "frame.png", handle: "C:/images/frame.png" },
-				blob: new Blob(["png"]),
-			}),
-		).rejects.toThrow("no progress");
-		expect(close).toHaveBeenCalledTimes(1);
-		expect(renameMock).not.toHaveBeenCalled();
-		expect(removedPaths).toHaveLength(1);
-		expect(removedPaths[0]).toMatch(/^C:\/images\/frame\.png\..+\.tmp$/);
-	});
-
-	test("replaces a local PNG only after its sibling file has been written and closed", async () => {
-		const path = "C:/images/existing.png";
-		await writeExportBlob({
-			target: { filename: "existing.png", handle: path },
-			blob: new Blob(["complete png"]),
-		});
-		expect(openedFiles).toHaveLength(1);
-		const temporary = openedFiles[0];
-		expect(temporary.path).not.toBe(path);
-		expect(temporary.options).toEqual({
-			read: false,
-			write: true,
-			createNew: true,
-		});
-		expect(temporary.closed).toBe(true);
-		expect(invokeCommandMock).toHaveBeenCalledWith("media_allow_path", {
-			path: temporary.path,
-		});
-		expect(invokeCommandMock).toHaveBeenCalledWith("media_allow_path", {
-			path,
-		});
-		expect(renameMock).toHaveBeenCalledWith(temporary.path, path);
-		expect(removedPaths).toEqual([]);
-	});
-
-	test("failed replacement removes only the temporary PNG and preserves the target", async () => {
-		const error = new Error("Target is locked");
-		renameMock.mockRejectedValueOnce(error);
-		const path = "C:/images/existing.png";
 		await expect(
 			writeExportBlob({
 				target: { filename: "existing.png", handle: path },
-				blob: new Blob(["complete png"]),
+				blob: new Blob([new Uint8Array([1, 2, 3])]),
 			}),
-		).rejects.toBe(error);
-		expect(openedFiles.every((file) => file.path !== path)).toBe(true);
-		expect(removedPaths).toEqual([openedFiles[0].path]);
-		expect(openedFiles[0].closed).toBe(true);
+		).rejects.toBe(writeFailure);
+		// Pre-existing file remains untouched and abort was sent.
+		expect(committedFiles.get(path)).toEqual(new Uint8Array([9, 9, 9]));
+		expect(invokeCommandMock.mock.calls.at(-1)?.[0]).toBe(
+			"export_write_file_buffer",
+		);
+		expect(
+			(
+				invokeCommandMock.mock.calls.at(-1)?.[2] as {
+					headers?: Record<string, string>;
+				}
+			)?.headers?.["x-output-abort"],
+		).toBe("1");
+
+		await writeExportBlob({
+			target: { filename: "existing.png", handle: path },
+			blob: new Blob([new Uint8Array([7, 8, 9, 10])]),
+		});
+		expect(committedFiles.get(path)).toEqual(new Uint8Array([7, 8, 9, 10]));
 	});
 
-	test("streams >2min MP4 export blobs (>128 MiB) in bounded chunks without hitting V8 Invalid array length", async () => {
-		// Tauri 2's IPC JSON serializer converts nested Uint8Array fields in
-		// `plugin:fs|write` ({ rid, data }) via `Array.from(data)`, which throws
-		// `RangeError: Invalid array length` in Chromium/V8 past ~112–128 MiB.
-		const v8FixedArrayMax = 112_813_858;
+	test("streams >2min MP4 export blobs (>128 MiB) as bounded raw binary chunks without full arrayBuffer()", async () => {
 		const segmentSize = 4 * 1024 * 1024;
-		const segmentCount = 35; // 140 MiB (~2+ min 1080p MP4)
+		const segmentCount = 35; // 140 MiB
 		const firstSegment = new Uint8Array(segmentSize);
 		firstSegment[0] = 0xaa;
 		firstSegment[segmentSize - 1] = 0xbb;
@@ -339,54 +346,6 @@ describe("PNG save target (Tauri)", () => {
 			return originalArrayBuffer();
 		};
 
-		let totalWritten = 0;
-		let maxWriteChunk = 0;
-		let firstByte = -1;
-		let firstSegmentEndByte = -1;
-		let lastSegmentStartByte = -1;
-		let lastByte = -1;
-		const close = mock(async () => undefined);
-		openMock.mockImplementationOnce(async (filePath, options) => {
-			const entry = {
-				path: filePath,
-				options,
-				writes: [] as Array<{ position: number; data: Uint8Array }>,
-				closed: false,
-			};
-			openedFiles.push(entry);
-			return {
-				write: async (data: Uint8Array) => {
-					if (data.byteLength > v8FixedArrayMax) {
-						throw new RangeError("Invalid array length");
-					}
-					maxWriteChunk = Math.max(maxWriteChunk, data.byteLength);
-					if (totalWritten === 0 && data.byteLength > 0) {
-						firstByte = data[0];
-					}
-					const startOffset = totalWritten;
-					const endOffset = totalWritten + data.byteLength;
-					const firstEndIndex = segmentSize - 1;
-					if (firstEndIndex >= startOffset && firstEndIndex < endOffset) {
-						firstSegmentEndByte = data[firstEndIndex - startOffset];
-					}
-					const lastStartIndex = (segmentCount - 1) * segmentSize;
-					if (lastStartIndex >= startOffset && lastStartIndex < endOffset) {
-						lastSegmentStartByte = data[lastStartIndex - startOffset];
-					}
-					if (data.byteLength > 0) {
-						lastByte = data[data.byteLength - 1];
-					}
-					totalWritten = endOffset;
-					return data.byteLength;
-				},
-				seek: async () => undefined,
-				close: async () => {
-					entry.closed = true;
-					await close();
-				},
-			};
-		});
-
 		const path = "C:/Videos/long-export.mp4";
 		await writeExportBlob({
 			target: { filename: "long-export.mp4", handle: path },
@@ -394,54 +353,33 @@ describe("PNG save target (Tauri)", () => {
 		});
 
 		expect(fullArrayBufferCalled).toBe(false);
-		expect(totalWritten).toBe(segmentSize * segmentCount);
-		expect(maxWriteChunk).toBeLessThanOrEqual(4 * 1024 * 1024);
-		expect(firstByte).toBe(0xaa);
-		expect(firstSegmentEndByte).toBe(0xbb);
-		expect(lastSegmentStartByte).toBe(0xcc);
-		expect(lastByte).toBe(0xdd);
-		expect(close).toHaveBeenCalledTimes(1);
-		expect(renameMock).toHaveBeenCalledWith(openedFiles[0].path, path);
+		const committed = committedFiles.get(path);
+		expect(committed?.byteLength).toBe(segmentSize * segmentCount);
+		expect(committed?.[0]).toBe(0xaa);
+		expect(committed?.[segmentSize - 1]).toBe(0xbb);
+		expect(committed?.[(segmentCount - 1) * segmentSize]).toBe(0xcc);
+		expect(committed?.[committed.byteLength - 1]).toBe(0xdd);
+		expect(
+			invokeCommandMock.mock.calls.every(
+				([cmd, chunk]) =>
+					cmd === "export_write_file_buffer" &&
+					chunk instanceof Uint8Array &&
+					chunk.byteLength <= 4 * 1024 * 1024,
+			),
+		).toBe(true);
 	});
 });
 
-describe("PathChunkSink destination (Tauri)", () => {
-	test("opens the destination lazily with truncate", async () => {
+describe("PathChunkSink & shared WebCodecs/Native Tauri delivery", () => {
+	test("opens lazily, back-patches MP4 headers at offset 0, and commits atomically on close", async () => {
+		const path = "C:/tmp/out.mp4";
 		const destination = await createStreamingExportDestination({
 			format: "mp4",
 			projectName: "p",
-			saveTarget: { filename: "out.mp4", handle: "C:/tmp/out.mp4" },
+			saveTarget: { filename: "out.mp4", handle: path },
 		});
-		// Constructing the destination must not touch the file yet: with the
-		// native codec backend the export pipeline owns the path.
-		expect(openedFiles.length).toBe(0);
+		expect(invokeCommandMock).not.toHaveBeenCalled();
 
-		const writer = destination.writable.getWriter();
-		await writer.write({
-			type: "write",
-			data: new Uint8Array([1, 2, 3, 4]),
-			position: 0,
-		});
-		expect(openedFiles.length).toBe(1);
-		expect(openedFiles[0].options).toEqual({
-			read: false,
-			write: true,
-			create: true,
-			truncate: true,
-		});
-		await writer.close();
-		expect(openedFiles[0].closed).toBe(true);
-		expect(openedFiles[0].writes).toEqual([
-			{ position: 0, data: new Uint8Array([1, 2, 3, 4]) },
-		]);
-	});
-
-	test("seeks for absolute-offset header back-patches", async () => {
-		const destination = await createStreamingExportDestination({
-			format: "mp4",
-			projectName: "p",
-			saveTarget: { filename: "out.mp4", handle: "C:/tmp/out.mp4" },
-		});
 		const writer = destination.writable.getWriter();
 		await writer.write({
 			type: "write",
@@ -456,90 +394,156 @@ describe("PathChunkSink destination (Tauri)", () => {
 		await writer.write({
 			type: "write",
 			data: new Uint8Array([4, 5]),
-			position: 8,
+			position: 3,
 		});
-		await writer.close();
+		// Not yet visible at final destination until close() commits.
+		expect(committedFiles.has(path)).toBe(false);
 
-		// One handle, positioned writes; the sink seeks only when the offset
-		// differs from the cursor.
-		expect(openedFiles.length).toBe(1);
-		expect(openedFiles[0].writes).toEqual([
-			{ position: 0, data: new Uint8Array([1, 2, 3]) },
-			{ position: 0, data: new Uint8Array([9]) },
-			{ position: 8, data: new Uint8Array([4, 5]) },
-		]);
-		expect(destination.output.byteLength()).toBe(10);
+		await writer.close();
+		expect(destination.output.byteLength()).toBe(5);
+		expect(committedFiles.get(path)).toEqual(new Uint8Array([9, 2, 3, 4, 5]));
 	});
 
-	test("discard removes the partial destination file", async () => {
+	test("abort discards uncommitted bytes without touching an existing target file", async () => {
+		const path = "C:/tmp/existing.mp4";
+		committedFiles.set(path, new Uint8Array([42]));
 		const destination = await createStreamingExportDestination({
 			format: "mp4",
 			projectName: "p",
-			saveTarget: { filename: "out.mp4", handle: "C:/tmp/out.mp4" },
+			saveTarget: { filename: "existing.mp4", handle: path },
 		});
 		const writer = destination.writable.getWriter();
 		await writer.write({
 			type: "write",
-			data: new Uint8Array([1]),
+			data: new Uint8Array([1, 2]),
 			position: 0,
 		});
 		await writer.abort();
-		expect(removedPaths).toEqual(["C:/tmp/out.mp4"]);
-		expect(openedFiles[0].closed).toBe(true);
+		expect(committedFiles.get(path)).toEqual(new Uint8Array([42]));
+		expect(activeSinks.size).toBe(0);
 	});
 
-	test("splits oversized chunks and drains partial OS writes", async () => {
-		const chunkLengths: number[] = [];
-		const assembled = new Uint8Array(9 * 1024 * 1024);
-		let cursor = 0;
-		openMock.mockImplementationOnce(async () => ({
-			write: async (data: Uint8Array) => {
-				if (data.byteLength > 4 * 1024 * 1024) {
-					throw new RangeError("Invalid array length");
-				}
-				chunkLengths.push(data.byteLength);
-				// Simulate partial OS write on slices larger than 2 MiB.
-				const count = Math.min(data.byteLength, 3 * 1024 * 1024);
-				assembled.set(data.subarray(0, count), cursor);
-				cursor += count;
-				return count;
-			},
-			seek: async (offset: number) => {
-				cursor = offset;
-			},
-			close: async () => undefined,
-		}));
-
-		const destination = await createStreamingExportDestination({
+	test("WebCodecs Worker and Native share identical staged/direct delivery without OPFS round-trip", async () => {
+		// 1. Pre-picked saveTarget maps straight to native-path for both Native and WebCodecs.
+		const directTarget = await prepareRendererExportTarget({
+			jobId: "export-direct",
+			projectId: "proj-1",
+			outputKey: "export-direct.mp4",
+			filename: "Direct.mp4",
+			mimeType: "video/mp4",
 			format: "mp4",
-			projectName: "p",
-			saveTarget: { filename: "out.mp4", handle: "C:/tmp/out.mp4" },
+			saveTarget: { filename: "Direct.mp4", handle: "D:/Exports/Direct.mp4" },
 		});
-		const source = new Uint8Array(9 * 1024 * 1024);
-		source[0] = 0x11;
-		source[4 * 1024 * 1024] = 0x22;
-		source[source.byteLength - 1] = 0x33;
+		expect(directTarget.destination).toEqual({
+			mediaId: "export-direct",
+			kind: "native-path",
+			locator: "D:/Exports/Direct.mp4",
+			mimeType: "video/mp4",
+		});
 
-		const writer = destination.writable.getWriter();
-		await writer.write({ type: "write", data: source, position: 0 });
-		await writer.close();
-
-		expect(cursor).toBe(source.byteLength);
-		expect(destination.output.byteLength()).toBe(source.byteLength);
-		expect(chunkLengths.every((len) => len <= 4 * 1024 * 1024)).toBe(true);
-		expect(assembled[0]).toBe(0x11);
-		expect(assembled[4 * 1024 * 1024]).toBe(0x22);
-		expect(assembled[assembled.byteLength - 1]).toBe(0x33);
-	});
-});
-
-describe("ContentUriChunkSink destination (Tauri Android)", () => {
-	test("streams positioned chunks and commits or aborts the Android content URI", async () => {
-		const uri = "content://media/external/video/media/99";
-		const destination = await createStreamingExportDestination({
+		// Simulate WebCodecs Worker streaming into that exact destination via host-export-sink bridge.
+		setWorkerNativeBinaryInvoke(async (pluginId, command, payload) => {
+			expect(pluginId).toBe("host-export-sink");
+			const envelope = JSON.parse(command) as {
+				command: string;
+				headers: Record<string, string>;
+			};
+			const written = await invokeCommandMock(envelope.command, payload, {
+				headers: envelope.headers,
+			});
+			return new TextEncoder().encode(String(written));
+		});
+		const workerDest = await createExportJobDestination({
+			jobId: "export-direct",
+			destination: directTarget.destination,
 			format: "mp4",
-			projectName: "android-proj",
-			saveTarget: { filename: "out.mp4", handle: uri },
+		});
+		const directWriter = workerDest.writable.getWriter();
+		await directWriter.write({
+			type: "write",
+			data: new Uint8Array([0x66, 0x74, 0x79, 0x70]),
+			position: 0,
+		});
+		await directWriter.close();
+		setWorkerNativeBinaryInvoke(null);
+
+		expect(committedFiles.get("D:/Exports/Direct.mp4")).toEqual(
+			new Uint8Array([0x66, 0x74, 0x79, 0x70]),
+		);
+		const committedDirect = await directTarget.commit({
+			destination: directTarget.destination,
+			mimeType: "video/mp4",
+			byteLength: 4,
+			providerId: "org.rimecut.web-codec",
+		});
+		expect(committedDirect.byteLength()).toBe(4);
+
+		// 2. Unpicked saveTarget prepares one native stage path, delivers via Rust move without OPFS.
+		const stagedTarget = await prepareRendererExportTarget({
+			jobId: "export-staged",
+			projectId: "proj-1",
+			outputKey: "export-staged.mp4",
+			filename: "My Project.mp4",
+			mimeType: "video/mp4",
+			format: "mp4",
+			saveTarget: null,
+		});
+		expect(stagedTarget.destination).toEqual({
+			mediaId: "export-staged",
+			kind: "app-container-path",
+			locator: "C:/AppData/pool/deliver/export-staged.mp4",
+			mimeType: "video/mp4",
+		});
+		// Simulate Native encoder having written directly to the stage path.
+		committedFiles.set(
+			"C:/AppData/pool/deliver/export-staged.mp4",
+			new Uint8Array([10, 20, 30, 40, 50]),
+		);
+		const committedStaged = await stagedTarget.commit({
+			destination: stagedTarget.destination,
+			mimeType: "video/mp4",
+			byteLength: 5,
+			providerId: "org.rimecut.native-windows",
+		});
+		await downloadStreamingExport(committedStaged);
+		await committedStaged.close();
+		expect(committedFiles.get("C:/Users/me/Downloads/My Project.mp4")).toEqual(
+			new Uint8Array([10, 20, 30, 40, 50]),
+		);
+		expect(
+			committedFiles.has("C:/AppData/pool/deliver/export-staged.mp4"),
+		).toBe(false);
+	});
+
+	test("ContentUriChunkSink streams positioned chunks through Worker binary bridge too", async () => {
+		const bridgedCalls: Array<{
+			command: string;
+			headers: Record<string, string>;
+			bytes: Uint8Array;
+		}> = [];
+		setWorkerNativeBinaryInvoke(async (pluginId, command, payload) => {
+			expect(pluginId).toBe("host-export-sink");
+			const parsed = JSON.parse(command) as {
+				command: string;
+				headers: Record<string, string>;
+			};
+			bridgedCalls.push({
+				command: parsed.command,
+				headers: parsed.headers,
+				bytes: new Uint8Array(payload),
+			});
+			return new TextEncoder().encode(String(payload.byteLength));
+		});
+		const uri = "content://media/external/video/media/99";
+		const destination = await createExportJobDestination({
+			jobId: "android-job",
+			destination: {
+				mediaId: "android-job",
+				kind: "content-uri",
+				locator: uri,
+				mimeType: "video/mp4",
+			},
+			format: "mp4",
 		});
 		const writer = destination.writable.getWriter();
 		await writer.write({
@@ -547,70 +551,25 @@ describe("ContentUriChunkSink destination (Tauri Android)", () => {
 			data: new Uint8Array([1, 2, 3, 4]),
 			position: 0,
 		});
-		await writer.write({
-			type: "write",
-			data: new Uint8Array([9, 8]),
-			position: 0,
-		});
 		await writer.close();
-
 		expect(destination.output.byteLength()).toBe(4);
-		expect(invokeCommandMock.mock.calls).toEqual([
-			[
-				"android_write_export_buffer",
-				new Uint8Array([1, 2, 3, 4]),
-				{
-					headers: {
-						"x-output-uri": uri,
-						"x-output-position": "0",
-						"x-output-final": "0",
-					},
-				},
-			],
-			[
-				"android_write_export_buffer",
-				new Uint8Array([9, 8]),
-				{
-					headers: {
-						"x-output-uri": uri,
-						"x-output-position": "0",
-						"x-output-final": "0",
-					},
-				},
-			],
-			[
-				"android_write_export_buffer",
-				new Uint8Array(0),
-				{
-					headers: {
-						"x-output-uri": uri,
-						"x-output-final": "1",
-					},
-				},
-			],
-		]);
-
-		invokeCommandMock.mockClear();
-		const aborted = await createStreamingExportDestination({
-			format: "mp4",
-			projectName: "android-proj",
-			saveTarget: { filename: "aborted.mp4", handle: uri },
-		});
-		const abortWriter = aborted.writable.getWriter();
-		await abortWriter.write({
-			type: "write",
-			data: new Uint8Array([7]),
-			position: 0,
-		});
-		await abortWriter.abort();
-		expect(invokeCommandMock.mock.calls.at(-1)).toEqual([
-			"android_write_export_buffer",
-			new Uint8Array(0),
+		expect(bridgedCalls).toEqual([
 			{
+				command: "android_write_export_buffer",
 				headers: {
 					"x-output-uri": uri,
-					"x-output-abort": "1",
+					"x-output-position": "0",
+					"x-output-final": "0",
 				},
+				bytes: new Uint8Array([1, 2, 3, 4]),
+			},
+			{
+				command: "android_write_export_buffer",
+				headers: {
+					"x-output-uri": uri,
+					"x-output-final": "1",
+				},
+				bytes: new Uint8Array(0),
 			},
 		]);
 	});

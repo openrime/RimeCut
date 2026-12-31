@@ -745,9 +745,22 @@ pub(super) fn resolve_native_export_config_with_options(
                 stage_root.map(Path::to_path_buf),
             )
         }
-        MediaSourceKind::NativePath
-        | MediaSourceKind::AppContainerPath
-        | MediaSourceKind::ContentUri => {
+        MediaSourceKind::AppContainerPath => {
+            let locator = request.destination.locator.trim();
+            if locator.is_empty() {
+                return Err(EngineError::new(
+                    EngineErrorCode::HostUnsupported,
+                    "native export destination locator is empty",
+                )
+                .with_detail("fallback", PUBLIC_WEB_FALLBACK));
+            }
+            (
+                locator.to_owned(),
+                MediaSourceKind::AppContainerPath,
+                stage_root.map(Path::to_path_buf),
+            )
+        }
+        MediaSourceKind::NativePath | MediaSourceKind::ContentUri => {
             let locator = request.destination.locator.trim();
             if locator.is_empty() {
                 return Err(EngineError::new(
@@ -2120,6 +2133,7 @@ struct NativeExportIo {
     audio_bridge: Option<Arc<ExportAudioBridge>>,
     frame_bridge: Option<Arc<ExportFrameBridge>>,
     encoder_started: AtomicBool,
+    atomic_output: Mutex<Option<super::export_output::AtomicFileOutput>>,
     frame_textures: Mutex<HashSet<String>>,
     frame_media_occurrences: Mutex<HashSet<String>>,
     portable_textures: Mutex<HashSet<String>>,
@@ -2202,6 +2216,7 @@ impl NativeExportIo {
             audio_bridge,
             frame_bridge,
             encoder_started: AtomicBool::new(false),
+            atomic_output: Mutex::new(None),
             frame_textures: Mutex::new(HashSet::new()),
             frame_media_occurrences: Mutex::new(HashSet::new()),
             portable_textures: Mutex::new(HashSet::new()),
@@ -2252,9 +2267,22 @@ impl NativeExportIo {
 
     fn has_local_stage_file(&self) -> bool {
         self.config.output_kind == MediaSourceKind::Pool
+            || (self.config.output_kind == MediaSourceKind::AppContainerPath
+                && self
+                    .config
+                    .stage_root
+                    .as_deref()
+                    .is_some_and(|root| Path::new(&self.config.output_path).starts_with(root)))
             || (cfg!(target_os = "ios")
                 && self.config.output_kind == MediaSourceKind::ContentUri
                 && !self.config.output_path.starts_with("content://"))
+    }
+
+    fn uses_atomic_local_output(&self) -> bool {
+        matches!(
+            self.config.output_kind,
+            MediaSourceKind::NativePath | MediaSourceKind::AppContainerPath
+        )
     }
 
     /// Prepare the app-owned staging file before the codec opens it. Only this
@@ -2390,12 +2418,34 @@ impl NativeExportSink for NativeExportIo {
                 }
             }
             self.prepare_stage_output()?;
-            self.codec
+            let mut atomic_guard = if self.uses_atomic_local_output() {
+                Some(
+                    super::export_output::AtomicFileOutput::prepare(
+                        Path::new(&config.output_path),
+                        &config.request.job_id,
+                    )
+                    .map_err(|error| {
+                        EngineError::new(
+                            EngineErrorCode::ExportFailed,
+                            format!("native export cannot prepare atomic output: {error}"),
+                        )
+                        .with_detail("outputPath", config.output_path.clone())
+                    })?,
+                )
+            } else {
+                None
+            };
+            let encoder_output_path = atomic_guard
+                .as_ref()
+                .map(|atomic| atomic.temp_path().to_string_lossy().into_owned())
+                .unwrap_or_else(|| config.output_path.clone());
+            if let Err(error) = self
+                .codec
                 .invoke(
                     "export_begin",
                     json!({
                         "config": {
-                            "outputPath": config.output_path,
+                            "outputPath": encoder_output_path,
                             "width": config.width,
                             "height": config.height,
                             "frameRate": config.fps_float(),
@@ -2409,13 +2459,17 @@ impl NativeExportSink for NativeExportIo {
                     }),
                 )
                 .await
-                .map_err(|error| {
-                    EngineError::new(
-                        EngineErrorCode::ExportFailed,
-                        format!("native export begin failed: {error}"),
-                    )
-                    .with_detail("outputPath", config.output_path.clone())
-                })?;
+            {
+                if let Some(mut atomic) = atomic_guard.take() {
+                    atomic.abort();
+                }
+                return Err(EngineError::new(
+                    EngineErrorCode::ExportFailed,
+                    format!("native export begin failed: {error}"),
+                )
+                .with_detail("outputPath", config.output_path.clone()));
+            }
+            *self.atomic_output.lock() = atomic_guard;
             self.encoder_started.store(true, Ordering::Release);
             Ok(())
         })
@@ -2482,19 +2536,33 @@ impl NativeExportSink for NativeExportIo {
 
     fn finish<'a>(&'a self) -> BoxedFuture<'a, Option<u64>> {
         Box::pin(async move {
-            let output = self
-                .codec
-                .invoke("export_finish", json!({}))
-                .await
-                .map_err(|error| {
-                    EngineError::new(
+            let output = match self.codec.invoke("export_finish", json!({})).await {
+                Ok(output) => output,
+                Err(error) => {
+                    self.encoder_started.store(false, Ordering::Release);
+                    if let Some(mut atomic) = self.atomic_output.lock().take() {
+                        atomic.abort();
+                    }
+                    return Err(EngineError::new(
                         EngineErrorCode::ExportFailed,
                         format!("native export finish failed: {error}"),
-                    )
-                })?;
+                    ));
+                }
+            };
             self.encoder_started.store(false, Ordering::Release);
-            #[cfg_attr(not(target_os = "ios"), allow(unused_mut))]
             let mut reported_bytes = output.get("byteLength").and_then(Value::as_u64);
+            if let Some(mut atomic) = self.atomic_output.lock().take() {
+                let committed_len = atomic.commit().map_err(|error| {
+                    EngineError::new(
+                        EngineErrorCode::ExportFailed,
+                        format!("native export output commit failed: {error}"),
+                    )
+                    .with_detail("outputPath", self.config.output_path.clone())
+                })?;
+                if reported_bytes.is_none() {
+                    reported_bytes = Some(committed_len);
+                }
+            }
             #[cfg(target_os = "ios")]
             {
                 // Only a content-URI destination is a photo-library output.
@@ -2551,6 +2619,9 @@ impl NativeExportSink for NativeExportIo {
             } else {
                 Ok(())
             };
+            if let Some(mut atomic) = self.atomic_output.lock().take() {
+                atomic.abort();
+            }
             // Cancellation owns only this job's staged file; a sibling job in
             // the same pool directory keeps its bytes.
             self.discard_stage_output();
@@ -4782,7 +4853,13 @@ mod tests {
             })),
             "export_begin" => {
                 events_for_codec.lock().push("export_begin".into());
-                std::fs::write(&out_for_codec, [0x11_u8; 64]).map_err(|e| e.to_string())?;
+                let target = payload
+                    .get("config")
+                    .and_then(|cfg| cfg.get("outputPath"))
+                    .and_then(Value::as_str)
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| out_for_codec.clone());
+                std::fs::write(&target, [0x11_u8; 64]).map_err(|e| e.to_string())?;
                 Ok(Value::Null)
             }
             "media_open" => {
@@ -5758,11 +5835,12 @@ mod tests {
                 }),
             )
             .expect("bind frame bridge");
-        let output_for_sink = output_path.clone();
+        let output_for_sink = Arc::new(Mutex::new(output_path.clone()));
+        let output_for_codec = output_for_sink.clone();
         let io = Arc::new(NativeExportIo::with_codec_and_bridges(
             config.clone(),
             HashMap::new(),
-            NativeCodecClient::Test(Arc::new(move |command, _payload| match command {
+            NativeCodecClient::Test(Arc::new(move |command, payload| match command {
                 "codec_capabilities" => Ok(json!({
                     "encode": {
                         "available": true,
@@ -5771,10 +5849,20 @@ mod tests {
                         "audioMux": true
                     }
                 })),
-                "export_begin" | "export_feed_frame" => Ok(Value::Null),
+                "export_begin" => {
+                    if let Some(path_str) = payload
+                        .get("config")
+                        .and_then(|cfg| cfg.get("outputPath"))
+                        .and_then(Value::as_str)
+                    {
+                        *output_for_codec.lock() = PathBuf::from(path_str);
+                    }
+                    Ok(Value::Null)
+                }
+                "export_feed_frame" => Ok(Value::Null),
                 "export_finish" => {
-                    std::fs::write(&output_for_sink, b"mp4-bytes")
-                        .map_err(|error| error.to_string())?;
+                    let target = output_for_codec.lock().clone();
+                    std::fs::write(&target, b"mp4-bytes").map_err(|error| error.to_string())?;
                     Ok(json!({ "byteLength": 9 }))
                 }
                 other => Err(format!("unexpected command {other}")),
@@ -6730,5 +6818,116 @@ mod tests {
         assert_eq!(render_payloads.len(), 2);
         assert_eq!(render_payloads[0].get("sequential"), None);
         assert_eq!(render_payloads[1].get("sequential"), None);
+    }
+
+    #[tokio::test]
+    async fn native_path_export_writes_sibling_mp4_temp_and_preserves_existing_file_on_cancel() {
+        let dir = std::env::temp_dir().join(format!(
+            "rimecut-native-atomic-export-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).expect("create dir");
+        let target = dir.join("clip.mp4");
+        std::fs::write(&target, b"existing-user-video").expect("seed existing");
+        let target_str = target.to_string_lossy().into_owned();
+
+        // 1. Cancelled native export writes to `.tmp.mp4` and leaves `clip.mp4` untouched.
+        let config_cancel = Arc::new(
+            resolve_at(MediaSourceKind::NativePath, false, Some(target_str.clone()))
+                .expect("config"),
+        );
+        let begun_cancel_path = Arc::new(Mutex::new(None::<PathBuf>));
+        let begun_cancel_ref = begun_cancel_path.clone();
+        let io_cancel = NativeExportIo::with_codec(
+            config_cancel.clone(),
+            HashMap::new(),
+            NativeCodecClient::Test(Arc::new(move |command, payload| match command {
+                "codec_capabilities" => Ok(json!({
+                    "encode": {
+                        "available": true,
+                        "codecs": ["h264"],
+                        "containers": ["mp4"],
+                        "audioMux": false
+                    }
+                })),
+                "export_begin" => {
+                    let out = PathBuf::from(
+                        payload["config"]["outputPath"]
+                            .as_str()
+                            .expect("outputPath"),
+                    );
+                    std::fs::write(&out, b"partial-half-written-mp4").map_err(|e| e.to_string())?;
+                    *begun_cancel_ref.lock() = Some(out);
+                    Ok(Value::Null)
+                }
+                "export_cancel" => Ok(Value::Null),
+                other => Err(format!("unexpected command {other}")),
+            })),
+            RenderState::new(),
+        );
+        io_cancel.begin(&config_cancel).await.expect("begin cancel");
+        let temp_cancel = begun_cancel_path.lock().clone().expect("temp path");
+        assert_ne!(temp_cancel, target);
+        assert_eq!(
+            temp_cancel.extension().and_then(|e| e.to_str()),
+            Some("mp4")
+        );
+        assert_eq!(
+            std::fs::read(&target).expect("existing while active"),
+            b"existing-user-video"
+        );
+        io_cancel.cancel().await.expect("cancel");
+        assert!(!temp_cancel.exists());
+        assert_eq!(
+            std::fs::read(&target).expect("existing after cancel"),
+            b"existing-user-video"
+        );
+
+        // 2. Successful native export atomically replaces `clip.mp4` on finish.
+        let config_ok = Arc::new(
+            resolve_at(MediaSourceKind::NativePath, false, Some(target_str)).expect("config ok"),
+        );
+        let begun_ok_path = Arc::new(Mutex::new(None::<PathBuf>));
+        let begun_ok_ref = begun_ok_path.clone();
+        let io_ok = NativeExportIo::with_codec(
+            config_ok.clone(),
+            HashMap::new(),
+            NativeCodecClient::Test(Arc::new(move |command, payload| match command {
+                "codec_capabilities" => Ok(json!({
+                    "encode": {
+                        "available": true,
+                        "codecs": ["h264"],
+                        "containers": ["mp4"],
+                        "audioMux": false
+                    }
+                })),
+                "export_begin" => {
+                    let out = PathBuf::from(
+                        payload["config"]["outputPath"]
+                            .as_str()
+                            .expect("outputPath"),
+                    );
+                    *begun_ok_ref.lock() = Some(out);
+                    Ok(Value::Null)
+                }
+                "export_finish" => {
+                    let out = begun_ok_ref.lock().clone().expect("begun path");
+                    std::fs::write(&out, b"complete-new-mp4").map_err(|e| e.to_string())?;
+                    Ok(Value::Null)
+                }
+                other => Err(format!("unexpected command {other}")),
+            })),
+            RenderState::new(),
+        );
+        io_ok.begin(&config_ok).await.expect("begin ok");
+        let reported = io_ok.finish().await.expect("finish ok");
+        assert_eq!(reported, Some(16));
+        assert!(!begun_ok_path.lock().as_ref().expect("temp").exists());
+        assert_eq!(
+            std::fs::read(&target).expect("replaced"),
+            b"complete-new-mp4"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

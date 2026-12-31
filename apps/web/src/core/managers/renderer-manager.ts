@@ -8,8 +8,10 @@ import { resolveExportJobBackend } from "@/lib/export/availability";
 import { calculateExportDimensions } from "@/lib/export/dimensions";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
 import { formatTimecode } from "rimecut-wasm";
-import { writeExportBlob } from "@/lib/export/save-target";
-import { OPFSAdapter } from "@/services/storage/opfs-adapter";
+import {
+	prepareRendererExportTarget,
+	type PreparedRendererExportTarget,
+} from "@/lib/export/streaming-output";
 import { downloadBlob } from "@/utils/browser";
 import { preparePixelMaskAssets } from "@/lib/pixelmask/prepare";
 import { EXPORT_SAMPLE_RATE } from "@/lib/media/audio";
@@ -420,7 +422,7 @@ export class RendererManager {
 		const jobId = `export-${crypto.randomUUID()}`;
 		const extension = options.format === "mp4-hevc" ? "mp4" : options.format;
 		const outputKey = `${jobId}.${extension}`;
-		const locator = `${document.projectId}/${outputKey}`;
+		const filename = `${activeProject.metadata.name}${options.sceneId === undefined ? "" : `-${capturedScene.name}`}.${extension}`;
 		const router = featureRegistry.getCodecBackendRouter();
 		const codecSnapshot = router.getSnapshot();
 		const activeBackend = codecSnapshot.selected
@@ -440,16 +442,28 @@ export class RendererManager {
 			includeAudio: options.includeAudio === true,
 			explicitBackend: options.backend,
 		});
+		let preparedTarget: PreparedRendererExportTarget;
+		try {
+			preparedTarget = await prepareRendererExportTarget({
+				jobId,
+				projectId: document.projectId,
+				outputKey,
+				filename,
+				mimeType: "video/mp4",
+				format: options.format,
+				saveTarget: options.saveTarget,
+			});
+		} catch (error) {
+			return {
+				success: false,
+				error: error instanceof Error ? error.message : String(error),
+			};
+		}
 		const request = {
 			sessionId: session.describe().sessionId,
 			jobId,
 			sceneId: capturedScene.id,
-			destination: {
-				mediaId: jobId,
-				kind: "pool" as const,
-				locator,
-				mimeType: "video/mp4",
-			},
+			destination: preparedTarget.destination,
 			startMicroseconds: 0,
 			endMicroseconds: Math.round((duration * 1_000_000) / TICKS_PER_SECOND),
 			documentRevision: document.revision.counter,
@@ -483,46 +497,18 @@ export class RendererManager {
 		let retainOutput = false;
 		try {
 			const result = await job.result();
-			if (result.status !== "succeeded") {
+			if (result.status !== "succeeded" || !result.output) {
 				return {
 					success: false,
 					cancelled: result.status === "cancelled",
 					error: result.error?.message,
 				};
 			}
-			const file = await new OPFSAdapter(document.projectId).get(outputKey);
-			if (!file || file.size !== result.output?.byteLength) {
-				return {
-					success: false,
-					error:
-						"Export output could not be read from the committed destination",
-				};
-			}
-			if (options.saveTarget)
-				await writeExportBlob({ target: options.saveTarget, blob: file });
-			const outputSize = file.size;
-			let outputFile: File | null = file;
+			const output = await preparedTarget.commit(result.output);
 			retainOutput = true;
 			return {
 				success: true,
-				output: {
-					filename: `${activeProject.metadata.name}${options.sceneId === undefined ? "" : `-${capturedScene.name}`}.${extension}`,
-					mimeType: result.output.mimeType,
-					byteLength: () => outputSize,
-					toBlob: async () => {
-						if (!outputFile) throw new Error("Export output is closed");
-						return outputFile;
-					},
-					// The pool destination is committed output, not scratch. Removing it
-					// invalidates the File still being consumed by the browser download.
-					close: async () => {
-						outputFile = null;
-					},
-					discard: async () => {
-						outputFile = null;
-						await new OPFSAdapter(document.projectId).remove(outputKey);
-					},
-				},
+				output,
 			};
 		} catch (error) {
 			return {
@@ -533,8 +519,7 @@ export class RendererManager {
 			clearInterval(cancelTimer);
 			try {
 				subscription.unsubscribe();
-				if (!retainOutput)
-					await new OPFSAdapter(document.projectId).remove(outputKey);
+				if (!retainOutput) await preparedTarget.cleanupUncommitted();
 			} finally {
 				this._isExporting = false;
 			}

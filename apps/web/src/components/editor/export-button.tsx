@@ -737,7 +737,9 @@ function ExportDialog({
 								<div className="flex flex-col gap-2">
 									<div className="flex items-center justify-between text-sm">
 										<span>
-											{t("export.progress_current", { percent: progress })}
+											{progress >= 0.999
+												? t("export.finalizing")
+												: t("export.progress_current", { percent: progress })}
 										</span>
 										<span>{t("export.progress_max")}</span>
 									</div>

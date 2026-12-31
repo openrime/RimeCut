@@ -114,6 +114,28 @@ export async function createRuntimeEngine(): Promise<RuntimeEngineLease> {
 				);
 				return new Uint8Array(bytes);
 			}
+			if (pluginId === "host-export-sink") {
+				const envelope = JSON.parse(command) as {
+					command?: unknown;
+					headers?: unknown;
+				};
+				if (
+					(envelope.command !== "export_write_file_buffer" &&
+						envelope.command !== "android_write_export_buffer") ||
+					typeof envelope.headers !== "object" ||
+					envelope.headers === null
+				) {
+					throw new Error("invalid host-export-sink command envelope");
+				}
+				const headers: Record<string, string> = {};
+				for (const [key, value] of Object.entries(envelope.headers)) {
+					if (typeof value === "string") headers[key] = value;
+				}
+				const written = await invokeCommand<number>(envelope.command, payload, {
+					headers,
+				});
+				return new TextEncoder().encode(String(written));
+			}
 			return invokeNativeBinary(pluginId, command, payload);
 		},
 	};

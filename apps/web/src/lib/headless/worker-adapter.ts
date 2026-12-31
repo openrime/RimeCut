@@ -93,6 +93,11 @@ import {
 	setWorkerExportMediaAssets,
 	setWorkerExportFrameRuntimes,
 } from "./worker-export-context";
+import {
+	clearWorkerExportPickedFileHandle,
+	registerWorkerExportPickedFileHandle,
+	takePendingExportPickedFileHandle,
+} from "@/lib/export/picked-export-handles";
 import { createExportAudioHost } from "./worker-export-audio";
 import type { ExportAudioHostRequest } from "./worker-export-audio";
 import {
@@ -2068,6 +2073,7 @@ export function createHeadlessWorkerHandler(
 					const payload = request.payload as {
 						sessionId: string;
 						request: ExportJobRequest;
+						saveTargetHandle?: FileSystemFileHandle;
 					};
 					// Never replace a live transport entry: that would orphan the
 					// owning session's cancellation and result. Reject before any
@@ -2095,6 +2101,12 @@ export function createHeadlessWorkerHandler(
 						session,
 					);
 					setWorkerExportMediaAssets([...workerMediaSource.values()]);
+					if (payload.saveTargetHandle) {
+						registerWorkerExportPickedFileHandle(
+							payload.request.jobId,
+							payload.saveTargetHandle,
+						);
+					}
 					const job = session.export(payload.request);
 					jobs.set(payload.request.jobId, job);
 					jobSessions.set(payload.request.jobId, payload.sessionId);
@@ -2124,6 +2136,7 @@ export function createHeadlessWorkerHandler(
 						}
 						value = await job.result();
 					} finally {
+						clearWorkerExportPickedFileHandle(payload.request.jobId);
 						releaseExportInstances?.();
 						subscription.unsubscribe();
 						jobs.delete(payload.request.jobId);
@@ -3271,9 +3284,11 @@ class WorkerSession implements HeadlessSession {
 			},
 		]);
 		this.exportProgressListeners.set(request.jobId, listeners);
+		const saveTargetHandle = takePendingExportPickedFileHandle(request.jobId);
 		const resultPromise = this.call<ExportResult>("exportResult", {
 			sessionId: this.descriptorValue.sessionId,
 			request: portableRequest,
+			...(saveTargetHandle ? { saveTargetHandle } : {}),
 		})
 			.then(
 				(result) => {
