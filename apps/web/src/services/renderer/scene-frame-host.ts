@@ -1,5 +1,6 @@
 import type { RenderFrameContext } from "@rimecut/api/plugin";
 import { PANORAMA_INTERMEDIATE_ERP_OUTPUT_TAP_ID } from "@rimecut/panorama-contract";
+import { projectCoverStitchOverride } from "./project-cover-stitch";
 import { loadLutAsset } from "@/lib/luts/assets";
 import {
 	findCoveringAnchorVideo,
@@ -1575,11 +1576,13 @@ async function buildContributions({
 			});
 			// The independent Web cover has no Worker detector interop. Override
 			// only this thumbnail, leaving the authored mode and live sessions intact.
-			const context =
-				options.independentWebCover &&
-				contribution.params["panorama.stitchMode"] === "opflow-fusion"
-					? { ...contribution, panoramaRenderTypeOverride: "direct" as const }
-					: contribution;
+			const panoramaRenderTypeOverride = projectCoverStitchOverride(
+				options.independentWebCover,
+				contribution.params["panorama.stitchMode"],
+			);
+			const context = panoramaRenderTypeOverride
+				? { ...contribution, panoramaRenderTypeOverride }
+				: contribution;
 			// Shared async preparation runs before any pass resolution. Direct
 			// registers no handler; a provider that needs readbacks or a CPU
 			// solve does its work here so `buildRenderFrame` stays data-only.
