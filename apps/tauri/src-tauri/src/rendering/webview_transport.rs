@@ -990,6 +990,153 @@ mod tests {
     use super::*;
     use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_NV12;
 
+    fn assert_preview_conversion_dimensions(
+        device: &ID3D11Device,
+        width: u32,
+        height: u32,
+    ) -> Result<(), String> {
+        let (out_width, out_height) = ((width + 1) & !1, (height + 1) & !1);
+        let mut pixels = vec![0u8; (out_width * out_height * 4) as usize];
+        for y in 0..out_height {
+            for x in 0..out_width {
+                let color = if x >= width || y >= height {
+                    [0, 0, 0, 0]
+                } else if y == height - 1 {
+                    [0, 255, 0, 255]
+                } else if x == width - 1 {
+                    [255, 0, 0, 255]
+                } else {
+                    [0, 0, 255, 255]
+                };
+                let offset = ((y * out_width + x) * 4) as usize;
+                pixels[offset..offset + 4].copy_from_slice(&color);
+            }
+        }
+        // SAFETY: all textures, views and queries use this retained same-device
+        // wrapper. The test waits for submitted writes before releasing them.
+        unsafe {
+            let mut input = None;
+            device
+                .CreateTexture2D(
+                    &D3D11_TEXTURE2D_DESC {
+                        Width: out_width,
+                        Height: out_height,
+                        MipLevels: 1,
+                        ArraySize: 1,
+                        Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                        SampleDesc: DXGI_SAMPLE_DESC {
+                            Count: 1,
+                            Quality: 0,
+                        },
+                        Usage: D3D11_USAGE_DEFAULT,
+                        BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0)
+                            as u32,
+                        ..Default::default()
+                    },
+                    Some(&D3D11_SUBRESOURCE_DATA {
+                        pSysMem: pixels.as_ptr().cast(),
+                        SysMemPitch: out_width * 4,
+                        SysMemSlicePitch: out_width * out_height * 4,
+                    }),
+                    Some(&mut input),
+                )
+                .map_err(|e| e.to_string())?;
+            let input = input.ok_or("test input missing")?;
+            let immediate = device.GetImmediateContext().map_err(|e| e.to_string())?;
+            let mut output = None;
+            device
+                .CreateTexture2D(
+                    &D3D11_TEXTURE2D_DESC {
+                        Width: out_width,
+                        Height: out_height,
+                        MipLevels: 1,
+                        ArraySize: 1,
+                        Format: DXGI_FORMAT_NV12,
+                        SampleDesc: DXGI_SAMPLE_DESC {
+                            Count: 1,
+                            Quality: 0,
+                        },
+                        Usage: D3D11_USAGE_DEFAULT,
+                        BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
+                        ..Default::default()
+                    },
+                    None,
+                    Some(&mut output),
+                )
+                .map_err(|e| e.to_string())?;
+            let output = output.ok_or("test output missing")?;
+            let mut processor = StreamProcessor::new(device, out_width, out_height)?;
+            processor.convert(&input, &output, 1).map_err(|e| {
+                format!("canvas {width}x{height}, transport {out_width}x{out_height}: {e}")
+            })?;
+            // Diagnostic readback belongs only to this hardware test. The
+            // production path neither stages pixels nor returns them by IPC.
+            let mut staging_desc = D3D11_TEXTURE2D_DESC::default();
+            output.GetDesc(&mut staging_desc);
+            staging_desc.Usage = D3D11_USAGE_STAGING;
+            staging_desc.BindFlags = 0;
+            staging_desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
+            let mut staging = None;
+            device
+                .CreateTexture2D(&staging_desc, None, Some(&mut staging))
+                .map_err(|e| e.to_string())?;
+            let staging = staging.ok_or("test staging missing")?;
+            immediate.CopyResource(&staging, &output);
+            let mut query = None;
+            device
+                .CreateQuery(
+                    &D3D11_QUERY_DESC {
+                        Query: D3D11_QUERY_EVENT,
+                        MiscFlags: 0,
+                    },
+                    Some(&mut query),
+                )
+                .map_err(|e| e.to_string())?;
+            let query = query.ok_or("test query missing")?;
+            immediate.End(&query);
+            immediate.Flush();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            loop {
+                let mut done = 0u32;
+                immediate
+                    .GetData(&query, Some((&mut done as *mut u32).cast()), 4, 0)
+                    .map_err(|e| e.to_string())?;
+                if done != 0 {
+                    break;
+                }
+                if std::time::Instant::now() >= deadline {
+                    return Err("test conversion GPU completion timed out".into());
+                }
+                std::thread::yield_now();
+            }
+            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+            immediate
+                .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
+                .map_err(|e| e.to_string())?;
+            // SAFETY: the completed, mapped NV12 allocation has out_height
+            // luma rows. These three points stay inside the original canvas.
+            let luma = |x: u32, y: u32| {
+                *mapped
+                    .pData
+                    .cast::<u8>()
+                    .add((y * mapped.RowPitch + x) as usize)
+            };
+            let observed = [
+                luma(width / 2, height / 2),
+                luma(width - 1, height / 2),
+                luma(width / 2, height - 1),
+            ];
+            immediate.Unmap(&staging, 0);
+            for (actual, expected) in observed.into_iter().zip([82u8, 41, 145]) {
+                assert!(
+                    actual.abs_diff(expected) <= 3,
+                    "{width}x{height}: luma {observed:?}, expected red/blue-right-edge/green-bottom-edge; padding must not stretch or clip the canvas"
+                );
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn preview_conversion_accepts_odd_canvas_dimensions() -> Result<(), String> {
         let context = pollster::block_on(async {
@@ -1000,145 +1147,22 @@ mod tests {
         let on12 = gpu::native_codec::WindowsOn12Device::new(&context)?;
         let device = on12.device();
         for (width, height) in [(640u32, 480u32), (537, 403), (640, 403), (537, 480)] {
-            let (out_width, out_height) = ((width + 1) & !1, (height + 1) & !1);
-            let mut pixels = vec![0u8; (out_width * out_height * 4) as usize];
-            for y in 0..out_height {
-                for x in 0..out_width {
-                    let color = if x >= width || y >= height {
-                        [0, 0, 0, 0]
-                    } else if y == height - 1 {
-                        [0, 255, 0, 255]
-                    } else if x == width - 1 {
-                        [255, 0, 0, 255]
-                    } else {
-                        [0, 0, 255, 255]
-                    };
-                    let offset = ((y * out_width + x) * 4) as usize;
-                    pixels[offset..offset + 4].copy_from_slice(&color);
-                }
-            }
-            // SAFETY: all textures, views and queries use this retained same-device
-            // wrapper. The test waits for submitted writes before releasing them.
-            unsafe {
-                let mut input = None;
-                device
-                    .CreateTexture2D(
-                        &D3D11_TEXTURE2D_DESC {
-                            Width: out_width,
-                            Height: out_height,
-                            MipLevels: 1,
-                            ArraySize: 1,
-                            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                            SampleDesc: DXGI_SAMPLE_DESC {
-                                Count: 1,
-                                Quality: 0,
-                            },
-                            Usage: D3D11_USAGE_DEFAULT,
-                            BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0)
-                                as u32,
-                            ..Default::default()
-                        },
-                        Some(&D3D11_SUBRESOURCE_DATA {
-                            pSysMem: pixels.as_ptr().cast(),
-                            SysMemPitch: out_width * 4,
-                            SysMemSlicePitch: out_width * out_height * 4,
-                        }),
-                        Some(&mut input),
-                    )
-                    .map_err(|e| e.to_string())?;
-                let input = input.ok_or("test input missing")?;
-                let immediate = device.GetImmediateContext().map_err(|e| e.to_string())?;
-                let mut output = None;
-                device
-                    .CreateTexture2D(
-                        &D3D11_TEXTURE2D_DESC {
-                            Width: out_width,
-                            Height: out_height,
-                            MipLevels: 1,
-                            ArraySize: 1,
-                            Format: DXGI_FORMAT_NV12,
-                            SampleDesc: DXGI_SAMPLE_DESC {
-                                Count: 1,
-                                Quality: 0,
-                            },
-                            Usage: D3D11_USAGE_DEFAULT,
-                            BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
-                            ..Default::default()
-                        },
-                        None,
-                        Some(&mut output),
-                    )
-                    .map_err(|e| e.to_string())?;
-                let output = output.ok_or("test output missing")?;
-                let mut processor = StreamProcessor::new(device, out_width, out_height)?;
-                processor.convert(&input, &output, 1).map_err(|e| {
-                    format!("canvas {width}x{height}, transport {out_width}x{out_height}: {e}")
-                })?;
-                // Diagnostic readback belongs only to this hardware test. The
-                // production path neither stages pixels nor returns them by IPC.
-                let mut staging_desc = D3D11_TEXTURE2D_DESC::default();
-                output.GetDesc(&mut staging_desc);
-                staging_desc.Usage = D3D11_USAGE_STAGING;
-                staging_desc.BindFlags = 0;
-                staging_desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
-                let mut staging = None;
-                device
-                    .CreateTexture2D(&staging_desc, None, Some(&mut staging))
-                    .map_err(|e| e.to_string())?;
-                let staging = staging.ok_or("test staging missing")?;
-                immediate.CopyResource(&staging, &output);
-                let mut query = None;
-                device
-                    .CreateQuery(
-                        &D3D11_QUERY_DESC {
-                            Query: D3D11_QUERY_EVENT,
-                            MiscFlags: 0,
-                        },
-                        Some(&mut query),
-                    )
-                    .map_err(|e| e.to_string())?;
-                let query = query.ok_or("test query missing")?;
-                immediate.End(&query);
-                immediate.Flush();
-                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-                loop {
-                    let mut done = 0u32;
-                    immediate
-                        .GetData(&query, Some((&mut done as *mut u32).cast()), 4, 0)
-                        .map_err(|e| e.to_string())?;
-                    if done != 0 {
-                        break;
-                    }
-                    if std::time::Instant::now() >= deadline {
-                        return Err("test conversion GPU completion timed out".into());
-                    }
-                    std::thread::yield_now();
-                }
-                let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-                immediate
-                    .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
-                    .map_err(|e| e.to_string())?;
-                // SAFETY: the completed, mapped NV12 allocation has out_height
-                // luma rows. These three points stay inside the original canvas.
-                let luma = |x: u32, y: u32| {
-                    *mapped
-                        .pData
-                        .cast::<u8>()
-                        .add((y * mapped.RowPitch + x) as usize)
-                };
-                let observed = [
-                    luma(width / 2, height / 2),
-                    luma(width - 1, height / 2),
-                    luma(width / 2, height - 1),
-                ];
-                immediate.Unmap(&staging, 0);
-                for (actual, expected) in observed.into_iter().zip([82u8, 41, 145]) {
-                    assert!(
-                        actual.abs_diff(expected) <= 3,
-                        "{width}x{height}: luma {observed:?}, expected red/blue-right-edge/green-bottom-edge; padding must not stretch or clip the canvas"
-                    );
-                }
-            }
+            assert_preview_conversion_dimensions(device, width, height)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn preview_conversion_accepts_hd_and_4k_canvas_dimensions() -> Result<(), String> {
+        let context = pollster::block_on(async {
+            let instance = gpu::GpuContext::create_instance().await;
+            gpu::GpuContext::new_with_instance_and_surface(instance, None).await
+        })
+        .map_err(|e| e.to_string())?;
+        let on12 = gpu::native_codec::WindowsOn12Device::new(&context)?;
+        let device = on12.device();
+        for (width, height) in [(1920u32, 1080u32), (3840, 2160), (4096, 2048)] {
+            assert_preview_conversion_dimensions(device, width, height)?;
         }
         Ok(())
     }

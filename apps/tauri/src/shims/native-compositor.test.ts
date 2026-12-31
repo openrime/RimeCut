@@ -171,13 +171,99 @@ test("GPU stream failure requests a complete provider recovery without rendering
 	expect(Reflect.get(harness.compositor, "fallbackActive")).toBe(false);
 });
 
-test("GPU preview caps 8K frames to bounded even dimensions even before canvas connects", async () => {
-	let presentedFrame: FrameDescriptor | null = null;
+test("GPU preview preserves full 1080p and 4K project resolution even when mounted in a small CSS viewport", async () => {
+	const presentedFrames: FrameDescriptor[] = [];
+	const harness = await createHarness(undefined, { gpuPresentation: true });
+	const canvas = harness.compositor.getCanvas() as unknown as Record<
+		string,
+		unknown
+	>;
+	canvas.isConnected = true;
+	canvas.getBoundingClientRect = () => ({ width: 640, height: 360 });
+	const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+	Object.defineProperty(globalThis, "window", {
+		configurable: true,
+		value: { devicePixelRatio: 1 },
+	});
+	cleanups.push(() => {
+		if (originalWindow)
+			Object.defineProperty(globalThis, "window", originalWindow);
+		else Reflect.deleteProperty(globalThis, "window");
+	});
+	Reflect.set(harness.compositor, "gpuPresenter", {
+		browserReady: true,
+		present: async (submitted: FrameDescriptor) => {
+			presentedFrames.push(submitted);
+			return true;
+		},
+	});
+	await harness.compositor.ensureInitialized({ width: 1920, height: 1080 });
+	const hdFrame: FrameDescriptor = {
+		...harness.frame,
+		width: 1920,
+		height: 1080,
+		items: [
+			{
+				...(harness.frame.items[0] as Extract<
+					FrameDescriptor["items"][number],
+					{ type: "layer" }
+				>),
+				transform: {
+					centerX: 960,
+					centerY: 540,
+					width: 1920,
+					height: 1080,
+					rotationDegrees: 0,
+					flipX: false,
+					flipY: false,
+				},
+			},
+		],
+	};
+	expect(await harness.compositor.render(hdFrame, [harness.texture])).toBe(
+		true,
+	);
+	expect(presentedFrames[0]?.width).toBe(1920);
+	expect(presentedFrames[0]?.height).toBe(1080);
+
+	await harness.compositor.ensureInitialized({ width: 3840, height: 2160 });
+	const uhdFrame: FrameDescriptor = {
+		...hdFrame,
+		width: 3840,
+		height: 2160,
+		time: 1,
+		items: [
+			{
+				...(hdFrame.items[0] as Extract<
+					FrameDescriptor["items"][number],
+					{ type: "layer" }
+				>),
+				transform: {
+					centerX: 1920,
+					centerY: 1080,
+					width: 3840,
+					height: 2160,
+					rotationDegrees: 0,
+					flipX: false,
+					flipY: false,
+				},
+			},
+		],
+	};
+	expect(await harness.compositor.render(uhdFrame, [harness.texture])).toBe(
+		true,
+	);
+	expect(presentedFrames[1]?.width).toBe(3840);
+	expect(presentedFrames[1]?.height).toBe(2160);
+});
+
+test("GPU preview caps >4K frames to bounded even dimensions with exact per-axis transform scaling", async () => {
+	const presentedFrames: FrameDescriptor[] = [];
 	const harness = await createHarness(undefined, { gpuPresentation: true });
 	Reflect.set(harness.compositor, "gpuPresenter", {
 		browserReady: true,
 		present: async (submitted: FrameDescriptor) => {
-			presentedFrame = submitted;
+			presentedFrames.push(submitted);
 			return true;
 		},
 	});
@@ -185,15 +271,160 @@ test("GPU preview caps 8K frames to bounded even dimensions even before canvas c
 		...harness.frame,
 		width: 7680,
 		height: 3840,
+		items: [
+			{
+				...(harness.frame.items[0] as Extract<
+					FrameDescriptor["items"][number],
+					{ type: "layer" }
+				>),
+				transform: {
+					centerX: 3840,
+					centerY: 1920,
+					width: 7680,
+					height: 3840,
+					rotationDegrees: 0,
+					flipX: false,
+					flipY: false,
+				},
+			},
+		],
 	};
 	expect(await harness.compositor.render(hugeFrame, [harness.texture])).toBe(
 		true,
 	);
-	expect(presentedFrame).not.toBeNull();
-	expect(presentedFrame?.width).toBe(2048);
-	expect(presentedFrame?.height).toBe(1024);
-	expect((presentedFrame?.width ?? 0) % 2).toBe(0);
-	expect((presentedFrame?.height ?? 0) % 2).toBe(0);
+	expect(presentedFrames[0]?.width).toBe(4096);
+	expect(presentedFrames[0]?.height).toBe(2048);
+	expect((presentedFrames[0]?.width ?? 0) % 2).toBe(0);
+	expect((presentedFrames[0]?.height ?? 0) % 2).toBe(0);
+
+	// 6000x4000 scales to 4096x2730 (rounded to even height). Transform axes
+	// must follow the actual rounded output dimensions so fullscreen layers stay
+	// exact for the compositor's direct opaque-video fast path.
+	const nonEvenRatioFrame: FrameDescriptor = {
+		...hugeFrame,
+		width: 6000,
+		height: 4000,
+		time: 1,
+		items: [
+			{
+				...(hugeFrame.items[0] as Extract<
+					FrameDescriptor["items"][number],
+					{ type: "layer" }
+				>),
+				transform: {
+					centerX: 3000,
+					centerY: 2000,
+					width: 6000,
+					height: 4000,
+					rotationDegrees: 0,
+					flipX: false,
+					flipY: false,
+				},
+			},
+		],
+	};
+	expect(
+		await harness.compositor.render(nonEvenRatioFrame, [harness.texture]),
+	).toBe(true);
+	expect(presentedFrames[1]?.width).toBe(4096);
+	expect(presentedFrames[1]?.height).toBe(2730);
+	const scaledLayer = presentedFrames[1]?.items[0];
+	if (scaledLayer?.type !== "layer") throw new Error("expected scaled layer");
+	expect(scaledLayer.transform.width).toBeCloseTo(4096, 6);
+	expect(scaledLayer.transform.height).toBeCloseTo(2730, 6);
+	expect(scaledLayer.transform.centerX).toBeCloseTo(2048, 6);
+	expect(scaledLayer.transform.centerY).toBeCloseTo(1365, 6);
+});
+
+test("GPU presentation uploads 4K rendered overlays without downscaling to 2048 while readback keeps the 2048 frame cap", async () => {
+	const uploadedHeaders: Array<Record<string, string>> = [];
+	const readbackFrames: FrameDescriptor[] = [];
+	const harness = await createHarness(
+		async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
+			if (command === "gpu_render_frame") {
+				const submitted = args?.frame as FrameDescriptor;
+				readbackFrames.push(submitted);
+				return new Uint8Array(submitted.width * submitted.height * 4)
+					.buffer as T;
+			}
+			return true as T;
+		},
+		{ gpuPresentation: false },
+	);
+	// Even after ensureInitialized with 1x1, a 4K readback frame derives its
+	// 2048 cap directly from its own dimensions.
+	const uhdReadback: FrameDescriptor = {
+		...harness.frame,
+		width: 3840,
+		height: 2160,
+	};
+	expect(await harness.compositor.render(uhdReadback, [harness.texture])).toBe(
+		true,
+	);
+	expect(readbackFrames[0]?.width).toBe(2048);
+	expect(readbackFrames[0]?.height).toBe(1152);
+
+	const gpuCanvasContext = {
+		clearRect: () => {},
+		drawImage: () => {},
+		scale: () => {},
+		getImageData: (_x: number, _y: number, width: number, height: number) => ({
+			data: new Uint8ClampedArray(width * height * 4),
+		}),
+	};
+	const originalDocument = Object.getOwnPropertyDescriptor(
+		globalThis,
+		"document",
+	);
+	Object.defineProperty(globalThis, "document", {
+		configurable: true,
+		value: {
+			createElement: () => ({
+				width: 0,
+				height: 0,
+				getContext: () => gpuCanvasContext,
+			}),
+		},
+	});
+	cleanups.push(() => {
+		if (originalDocument)
+			Object.defineProperty(globalThis, "document", originalDocument);
+		else Reflect.deleteProperty(globalThis, "document");
+	});
+	const gpuCompositor = new NativeCompositor({
+		gpuPresentation: true,
+		invokeCommand: (async <T>(
+			command: string,
+			_args?: unknown,
+			options?: { headers?: Record<string, string> },
+		): Promise<T> => {
+			if (command === "gpu_upload_texture_bin" && options?.headers) {
+				uploadedHeaders.push(options.headers);
+			}
+			return true as T;
+		}) as never,
+	});
+	await gpuCompositor.ensureInitialized({ width: 3840, height: 2160 });
+	Reflect.set(gpuCompositor, "gpuPresenter", {
+		browserReady: true,
+		present: async () => true,
+	});
+	const rendered4k: TextureUploadDescriptor = {
+		kind: "rendered",
+		id: "text-4k",
+		contentHash: "hash-4k",
+		width: 3840,
+		height: 2160,
+		draw: () => {},
+	};
+	expect(
+		await gpuCompositor.render(
+			{ ...harness.frame, width: 3840, height: 2160 },
+			[rendered4k],
+		),
+	).toBe(true);
+	expect(uploadedHeaders[0]?.["x-width"]).toBe("3840");
+	expect(uploadedHeaders[0]?.["x-height"]).toBe("2160");
 });
 
 test("native submission hands off preparation before its browser delivery settles", async () => {
