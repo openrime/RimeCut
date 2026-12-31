@@ -1,4 +1,7 @@
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
 
 export function webPluginConfig(webRoot, suppliedEntry) {
 	const entry = resolve(
@@ -16,6 +19,11 @@ export function webPluginConfig(webRoot, suppliedEntry) {
 	return {
 		turbopack: {
 			root,
+			rules: {
+				"mediabunny-prores.mjs": {
+					loaders: [require.resolve("./prores-wasm-loader.cjs")],
+				},
+			},
 			resolveAlias: {
 				"rimecut-plugin-candidates": bundleEntry,
 				"@rimecut/native-host": "./src/shims/native-host.ts",
