@@ -31,6 +31,7 @@ import { decodeNativeTextureSnapshot } from "./native-compositor-diagnostics";
 import { NativeGpuFramePresenter } from "./native-gpu-frame-presenter";
 
 const MAX_RENDER_DIMENSION = 2048;
+const MAX_GPU_PREVIEW_DIMENSION = 4096;
 
 const ANDROID_PREVIEW_MAX_DIMENSION = 512;
 const IS_ANDROID =
@@ -69,10 +70,10 @@ function extractRgba(
 function cappedSize(
 	w: number,
 	h: number,
-): { width: number; height: number; scale: number } {
-	const maxDimension = IS_ANDROID
+	maxDimension = IS_ANDROID
 		? ANDROID_PREVIEW_MAX_DIMENSION
-		: MAX_RENDER_DIMENSION;
+		: MAX_RENDER_DIMENSION,
+): { width: number; height: number; scale: number } {
 	const maxDim = Math.max(w, h);
 	if (maxDim <= maxDimension) return { width: w, height: h, scale: 1 };
 	const scale = maxDimension / maxDim;
@@ -85,14 +86,15 @@ function cappedSize(
 
 function scaleTransform(
 	transform: QuadTransformDescriptor,
-	scale: number,
+	scaleX: number,
+	scaleY: number = scaleX,
 ): QuadTransformDescriptor {
 	return {
 		...transform,
-		centerX: transform.centerX * scale,
-		centerY: transform.centerY * scale,
-		width: transform.width * scale,
-		height: transform.height * scale,
+		centerX: transform.centerX * scaleX,
+		centerY: transform.centerY * scaleY,
+		width: transform.width * scaleX,
+		height: transform.height * scaleY,
 	};
 }
 
@@ -261,7 +263,6 @@ export class NativeCompositor {
 	>();
 	private readonly outputCanvasListeners = new Set<() => void>();
 	private positionOffsets = new Map<string, { dx: number; dy: number }>();
-	private renderScale = 1;
 	private independentRenderId = 0;
 	private exportActive = false;
 	private exportPending = false;
@@ -422,17 +423,23 @@ export class NativeCompositor {
 		};
 	}
 
+	private maxRenderDimension(): number {
+		if (IS_ANDROID) return ANDROID_PREVIEW_MAX_DIMENSION;
+		return this.gpuPresentation
+			? MAX_GPU_PREVIEW_DIMENSION
+			: MAX_RENDER_DIMENSION;
+	}
+
 	ensureInitialized({ width, height }: { width: number; height: number }) {
 		this.requestedSize = { width, height };
 		if (this.fallbackActive) {
 			return this.fallback.ensureInitialized({ width, height });
 		}
-		const capped = cappedSize(width, height);
-		this.renderScale = capped.scale;
+		const capped = cappedSize(width, height, this.maxRenderDimension());
 		const canvas = this.ensurePresenter();
 		// TextureStream presentation owns the physical canvas size. Resetting
-		// it to the source cap here makes every prepare/copy alternate between
-		// two allocations, even when the visible preview size never changes.
+		// it here makes every prepare/copy alternate between two allocations
+		// before the browser copy settles.
 		if (
 			!this.gpuPresentation &&
 			(canvas.width !== capped.width || canvas.height !== capped.height)
@@ -985,7 +992,11 @@ export class NativeCompositor {
 				}
 				const contentHash =
 					"contentHash" in texture ? texture.contentHash : undefined;
-				const capped = cappedSize(texture.width, texture.height);
+				const capped = cappedSize(
+					texture.width,
+					texture.height,
+					this.maxRenderDimension(),
+				);
 				// An id alone is NOT immutability: a video-frame slot republishes a
 				// new sample under the same id every frame. Skip only when the
 				// descriptor carries an identical immutable content hash, or when the
@@ -1022,7 +1033,11 @@ export class NativeCompositor {
 					this.nativeTextureStates.delete(texture.id);
 					changed = true;
 				}
-				const capped = cappedSize(texture.width, texture.height);
+				const capped = cappedSize(
+					texture.width,
+					texture.height,
+					this.maxRenderDimension(),
+				);
 				const cached = this.uploadedContentHashes.get(texture.id);
 				if (
 					cached?.hash === texture.contentHash &&
@@ -1505,24 +1520,10 @@ export class NativeCompositor {
 	}
 
 	private resolveRenderScale(frame: FrameDescriptor): number {
-		let s = this.renderScale;
-		if (this.gpuPresentation) {
-			const maxDim = Math.max(frame.width, frame.height);
-			if (maxDim > MAX_RENDER_DIMENSION) {
-				s = Math.min(s, MAX_RENDER_DIMENSION / maxDim);
-			}
-			if (this.canvas?.isConnected) {
-				const rect = this.canvas.getBoundingClientRect();
-				const density = window.devicePixelRatio || 1;
-				if (rect.width > 0 && rect.height > 0)
-					s = Math.min(
-						s,
-						(rect.width * density) / frame.width,
-						(rect.height * density) / frame.height,
-					);
-			}
-		}
-		return s;
+		const maxDimension = this.maxRenderDimension();
+		const maxDim = Math.max(frame.width, frame.height);
+		if (maxDim <= maxDimension) return 1;
+		return maxDimension / maxDim;
 	}
 
 	private scaleFrame(frame: FrameDescriptor): FrameDescriptor {
@@ -1530,10 +1531,12 @@ export class NativeCompositor {
 		if (s === 1) return frame;
 		const scaledWidth = this.gpuPresentation
 			? Math.max(2, Math.round((frame.width * s) / 2) * 2)
-			: Math.round(frame.width * s);
+			: Math.max(1, Math.round(frame.width * s));
 		const scaledHeight = this.gpuPresentation
 			? Math.max(2, Math.round((frame.height * s) / 2) * 2)
-			: Math.round(frame.height * s);
+			: Math.max(1, Math.round(frame.height * s));
+		const scaleX = frame.width > 0 ? scaledWidth / frame.width : s;
+		const scaleY = frame.height > 0 ? scaledHeight / frame.height : s;
 		return {
 			...frame,
 			width: scaledWidth,
@@ -1542,7 +1545,7 @@ export class NativeCompositor {
 				if (item.type === "layer") {
 					return {
 						...item,
-						transform: scaleTransform(item.transform, s),
+						transform: scaleTransform(item.transform, scaleX, scaleY),
 					};
 				}
 				if (item.type === "transition") {
@@ -1550,11 +1553,11 @@ export class NativeCompositor {
 						...item,
 						layerA: {
 							...item.layerA,
-							transform: scaleTransform(item.layerA.transform, s),
+							transform: scaleTransform(item.layerA.transform, scaleX, scaleY),
 						},
 						layerB: {
 							...item.layerB,
-							transform: scaleTransform(item.layerB.transform, s),
+							transform: scaleTransform(item.layerB.transform, scaleX, scaleY),
 						},
 					};
 				}
