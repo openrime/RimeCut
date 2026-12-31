@@ -978,7 +978,13 @@
 			"hide_api_key": "Hide API key",
 			"provider_local": "Local",
 			"provider_custom": "Custom",
-			"role_override_toggle": "Enable custom configuration for {role}"
+			"role_override_toggle": "Enable custom configuration for {role}",
+			"web_search_title": "Web Search",
+			"web_search_hint": "Look up online facts and GNSS geographic places without uploading media",
+			"web_search_toggle": "Enable web search tool",
+			"web_search_provider_auto": "Auto (Free · OSM & Wikipedia)",
+			"web_search_auto_hint": "No API key required. Uses public OpenStreetMap, Wikipedia, and DuckDuckGo APIs.",
+			"web_search_optional_key_placeholder": "Optional token"
 		},
 		"roles": {
 			"general": {

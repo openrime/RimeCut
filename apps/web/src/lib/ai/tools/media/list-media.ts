@@ -43,6 +43,9 @@ export function createListMediaTool(ctx: ToolContext): AgentTool {
 				const info: string[] = [`"${a.name}" (${a.id})`];
 				if (a.duration) info.push(`${a.duration.toFixed(1)}s`);
 				if (a.width && a.height) info.push(`${a.width}x${a.height}`);
+				if ((a.gps as { hasGps?: boolean } | undefined)?.hasGps) {
+					info.push("GPS");
+				}
 				list.push(info.join(", "));
 				grouped.set(a.type, list);
 			}

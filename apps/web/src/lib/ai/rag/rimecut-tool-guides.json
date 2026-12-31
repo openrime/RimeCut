@@ -13,7 +13,9 @@
 				"导入"
 			],
 			"apis": [
-				"list_media(type?) → List all media assets in the project library. Filter by type: video, image, audio. Shows name, ID, duration, resolution"
+				"list_media(type?) → List all media assets in the project library. Filter by type: video, image, audio. Shows name, ID, duration, resolution, and GPS badge when GNSS telemetry is available",
+				"get_media_gnss(elementId?, mediaId?, timelineTime?, localTime?, maxWaypoints?) → Read GNSS/GPS coordinates (latitude, longitude, altitude, speed, bbox, waypoints) from a clip or asset, respecting clip trim and speed retime",
+				"web_search(query?, latitude?, longitude?, radiusMeters?, language?, maxResults?, includeDomains?) → Search the web or reverse-geocode GNSS coordinates + nearby landmarks without uploading media"
 			]
 		},
 		{

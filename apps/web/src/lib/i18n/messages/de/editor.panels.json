@@ -978,7 +978,13 @@
 			"hide_api_key": "API-Schlüssel ausblenden",
 			"provider_local": "Lokal",
 			"provider_custom": "Benutzerdefiniert",
-			"role_override_toggle": "Benutzerdefinierte Konfiguration für {role} aktivieren"
+			"role_override_toggle": "Benutzerdefinierte Konfiguration für {role} aktivieren",
+			"web_search_title": "Websuche",
+			"web_search_hint": "Online-Fakten und geografische GNSS-Orte nachschlagen, ohne Medien hochzuladen",
+			"web_search_toggle": "Websuche-Werkzeug aktivieren",
+			"web_search_provider_auto": "Automatisch (Kostenlos · OSM & Wikipedia)",
+			"web_search_auto_hint": "Kein API-Schlüssel erforderlich. Nutzt öffentliche APIs von OpenStreetMap, Wikipedia und DuckDuckGo.",
+			"web_search_optional_key_placeholder": "Optionales Token"
 		},
 		"roles": {
 			"general": {

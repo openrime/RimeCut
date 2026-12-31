@@ -978,7 +978,13 @@
 			"hide_api_key": "API キーを隠す",
 			"provider_local": "ローカル",
 			"provider_custom": "カスタム",
-			"role_override_toggle": "「{role}」のカスタム設定を有効化"
+			"role_override_toggle": "「{role}」のカスタム設定を有効化",
+			"web_search_title": "Web 検索",
+			"web_search_hint": "メディアをアップロードせずにオンライン情報や GNSS 地理情報を検索します",
+			"web_search_toggle": "Web 検索ツールを有効化",
+			"web_search_provider_auto": "自動（無料 · OSM & Wikipedia）",
+			"web_search_auto_hint": "API キー不要。公開されている OpenStreetMap、Wikipedia、DuckDuckGo API を使用します。",
+			"web_search_optional_key_placeholder": "任意のトークン"
 		},
 		"roles": {
 			"general": {

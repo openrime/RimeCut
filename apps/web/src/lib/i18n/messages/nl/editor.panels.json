@@ -978,7 +978,13 @@
 			"hide_api_key": "API-sleutel verbergen",
 			"provider_local": "Lokaal",
 			"provider_custom": "Aangepast",
-			"role_override_toggle": "Aangepaste configuratie voor {role} inschakelen"
+			"role_override_toggle": "Aangepaste configuratie voor {role} inschakelen",
+			"web_search_title": "Webzoeken",
+			"web_search_hint": "Zoek online feiten en geografische GNSS-locaties op zonder media te uploaden",
+			"web_search_toggle": "Webzoekfunctie inschakelen",
+			"web_search_provider_auto": "Automatisch (Gratis · OSM & Wikipedia)",
+			"web_search_auto_hint": "Geen API-sleutel vereist. Gebruikt openbare API’s van OpenStreetMap, Wikipedia en DuckDuckGo.",
+			"web_search_optional_key_placeholder": "Optioneel token"
 		},
 		"roles": {
 			"general": {

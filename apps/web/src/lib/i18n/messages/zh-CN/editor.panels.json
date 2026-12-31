@@ -978,7 +978,13 @@
 			"hide_api_key": "隐藏 API 密钥",
 			"provider_local": "本地",
 			"provider_custom": "自定义",
-			"role_override_toggle": "为{role}启用自定义配置"
+			"role_override_toggle": "为{role}启用自定义配置",
+			"web_search_title": "联网搜索",
+			"web_search_hint": "支持联网检索信息与素材 GNSS 地理位置，不会上传任何媒体文件",
+			"web_search_toggle": "启用联网搜索工具",
+			"web_search_provider_auto": "自动（免费 · OSM 与维基百科）",
+			"web_search_auto_hint": "无需 API 密钥，使用公开的 OpenStreetMap、维基百科与 DuckDuckGo 接口。",
+			"web_search_optional_key_placeholder": "可选访问令牌"
 		},
 		"roles": {
 			"general": {

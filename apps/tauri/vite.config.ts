@@ -164,6 +164,10 @@ export default defineConfig({
 				replacement: path.resolve(__dirname, "src/shims/llm-host.ts"),
 			},
 			{
+				find: "@/lib/ai/web-search-host",
+				replacement: path.resolve(__dirname, "src/shims/web-search-host.ts"),
+			},
+			{
 				find: "@/lib/env/web",
 				replacement: path.resolve(__dirname, "src/shims/env-web.ts"),
 			},

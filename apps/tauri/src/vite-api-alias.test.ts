@@ -82,6 +82,13 @@ describe("Tauri Vite @rimecut/api source aliases", () => {
 		expect(networkSource?.id.replaceAll("\\\\", "/")).toEndWith(
 			"apps/tauri/src/shims/native-network-source.ts",
 		);
+		const webSearchHost = await server.pluginContainer.resolveId(
+			"@/lib/ai/web-search-host",
+			uploadEntrypoint?.id,
+		);
+		expect(webSearchHost?.id.replaceAll("\\\\", "/")).toEndWith(
+			"apps/tauri/src/shims/web-search-host.ts",
+		);
 		const uploadInteraction = await server.pluginContainer.resolveId(
 			"@/hooks/file-upload-interactions",
 		);

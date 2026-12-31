@@ -1,7 +1,14 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { ExpertRole } from "@/lib/ai/roles/expert-roles";
+import {
+	isWebSearchProvider,
+	type WebSearchConfig,
+	type WebSearchProvider,
+} from "@/lib/ai/web-search-client";
 import type { LLMProvider } from "rimeagent";
+
+export type { WebSearchConfig, WebSearchProvider };
 
 export interface RoleLLMOverride {
 	enabled: boolean;
@@ -35,8 +42,13 @@ interface AISettingsState {
 	llmApiKey: string;
 	llmModel: string;
 	llmContextLength?: number;
+	webSearchEnabled: boolean;
+	webSearchProvider: WebSearchProvider;
+	webSearchBaseUrl: string;
+	webSearchApiKey: string;
 	roleOverrides: Partial<Record<ExpertRole, RoleLLMOverride>>;
 	setLLMConfig: (config: LLMConfigPatch) => void;
+	setWebSearchConfig: (config: Partial<WebSearchConfig>) => void;
 	resetLLMConfig: () => void;
 	toggleRoleOverride: (role: ExpertRole, enabled: boolean) => void;
 	setRoleOverrideConfig: (role: ExpertRole, config: LLMConfigPatch) => void;
@@ -48,6 +60,7 @@ interface AISettingsState {
 		model: string;
 		contextLength?: number;
 	};
+	getWebSearchConfig: () => WebSearchConfig;
 }
 
 const DEFAULTS = {
@@ -56,6 +69,10 @@ const DEFAULTS = {
 	llmApiKey: "",
 	llmModel: "gpt-4.1",
 	llmContextLength: undefined as number | undefined,
+	webSearchEnabled: true,
+	webSearchProvider: "auto" as WebSearchProvider,
+	webSearchBaseUrl: "",
+	webSearchApiKey: "",
 };
 
 export const useAISettingsStore = create<AISettingsState>()(
@@ -73,6 +90,24 @@ export const useAISettingsStore = create<AISettingsState>()(
 						"contextLength" in config
 							? normalizeContextLength(config.contextLength)
 							: state.llmContextLength,
+				})),
+			setWebSearchConfig: (config) =>
+				set((state) => ({
+					webSearchEnabled:
+						typeof config.enabled === "boolean"
+							? config.enabled
+							: state.webSearchEnabled,
+					webSearchProvider: isWebSearchProvider(config.provider)
+						? config.provider
+						: state.webSearchProvider,
+					webSearchBaseUrl:
+						typeof config.baseUrl === "string"
+							? config.baseUrl
+							: state.webSearchBaseUrl,
+					webSearchApiKey:
+						typeof config.apiKey === "string"
+							? config.apiKey
+							: state.webSearchApiKey,
 				})),
 			resetLLMConfig: () => set({ ...DEFAULTS, roleOverrides: {} }),
 			toggleRoleOverride: (role, enabled) =>
@@ -142,6 +177,23 @@ export const useAISettingsStore = create<AISettingsState>()(
 					...(contextLength === undefined ? {} : { contextLength }),
 				};
 			},
+			getWebSearchConfig: () => {
+				const state = get();
+				return {
+					enabled: state.webSearchEnabled !== false,
+					provider: isWebSearchProvider(state.webSearchProvider)
+						? state.webSearchProvider
+						: "auto",
+					baseUrl:
+						typeof state.webSearchBaseUrl === "string"
+							? state.webSearchBaseUrl
+							: "",
+					apiKey:
+						typeof state.webSearchApiKey === "string"
+							? state.webSearchApiKey
+							: "",
+				};
+			},
 		}),
 		{
 			name: "ai-settings",
@@ -151,6 +203,10 @@ export const useAISettingsStore = create<AISettingsState>()(
 				llmApiKey: state.llmApiKey,
 				llmModel: state.llmModel,
 				llmContextLength: state.llmContextLength,
+				webSearchEnabled: state.webSearchEnabled,
+				webSearchProvider: state.webSearchProvider,
+				webSearchBaseUrl: state.webSearchBaseUrl,
+				webSearchApiKey: state.webSearchApiKey,
 				roleOverrides: state.roleOverrides,
 			}),
 		},
