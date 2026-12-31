@@ -9,6 +9,17 @@
 		"generic_retry": "Vuelve a intentarlo"
 	},
 	"export": {
+		"band_pending": "Pendiente o en curso",
+		"band_running": "Procesando",
+		"band_ready": "Listo",
+		"band_unsupported": "Se conserva el original",
+		"band_failed": "Error de procesamiento",
+		"checking": "Comprobando clips…",
+		"incomplete": "Hay {seconds} s de efectos pendientes o no disponibles. Podría exportarse el original en esos tramos.",
+		"check_failed": "No se pudieron verificar los efectos.",
+		"accept_original": "Aceptar el original y exportar",
+		"back_timeline": "Volver a la línea de tiempo",
+		"check_again": "Volver a comprobar y exportar",
 		"button": "Exportar",
 		"scene_title": "Exportar escena: {name}",
 		"scene_title_active": "Exportando escena: {name}",

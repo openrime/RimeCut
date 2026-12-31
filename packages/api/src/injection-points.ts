@@ -31,6 +31,8 @@ export interface ClipStatusRange {
 
 /** Each active job contributes one read-only strip, keyed by a stable feature id. */
 export interface ClipStatusSource {
+	/** Read-only preflight. Do not start a job or change the active clip. */
+	inspect?(signal: AbortSignal): Promise<readonly ClipStatusRange[]>;
 	readonly id: string;
 	subscribe(onChange: () => void): () => void;
 	/** Return the same array until the state changes. */

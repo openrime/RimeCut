@@ -1,4 +1,5 @@
 import { useMemo, useSyncExternalStore } from "react";
+import { useT } from "@/lib/i18n";
 import type { ClipStatusSource } from "@rimecut/api";
 import type { VideoElement } from "@/lib/timeline";
 import type { MediaAsset } from "@/lib/media/types";
@@ -10,7 +11,7 @@ import { layoutClipStatus } from "./clip-status-layout";
 const colors = {
 	running: "#3b9cff",
 	ready: "#36d68b",
-	unsupported: "#ff525b",
+	unsupported: "#e5a335",
 	failed: "#ff525b",
 };
 function Band({
@@ -20,6 +21,7 @@ function Band({
 	source: ClipStatusSource;
 	element: VideoElement;
 }) {
+	const t = useT("editor");
 	const snapshot = useSyncExternalStore(
 		source.subscribe,
 		source.getSnapshot,
@@ -47,7 +49,8 @@ function Band({
 					<span
 						key={left}
 						data-state={state}
-						className="absolute inset-y-0"
+						title={t(`export.band_${state}` as const)}
+						className="pointer-events-auto absolute inset-y-0"
 						style={{
 							left: alert ? `min(${left}%, calc(100% - 2px))` : `${left}%`,
 							width: `${width}%`,

@@ -9,6 +9,17 @@
 		"generic_retry": "请重试"
 	},
 	"export": {
+		"band_pending": "尚待处理或正在处理",
+		"band_running": "处理中",
+		"band_ready": "处理完成",
+		"band_unsupported": "该段保留原画",
+		"band_failed": "处理失败",
+		"checking": "检查片段中…",
+		"incomplete": "合计 {seconds} 秒片段效果未就绪或不可用，导出时这些区间可能保留原画。",
+		"check_failed": "无法确认片段效果是否完整。",
+		"accept_original": "接受原画回退并导出",
+		"back_timeline": "返回时间线",
+		"check_again": "重新检查并导出",
 		"button": "导出",
 		"scene_title": "导出场景：{name}",
 		"scene_title_active": "正在导出场景：{name}",
