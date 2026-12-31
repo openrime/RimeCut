@@ -237,6 +237,12 @@ export interface ValidateUpstreamOptions {
 async function defaultLookupAddresses(
 	hostname: string,
 ): Promise<readonly string[]> {
+	if (process.env.NODE_ENV === "test") {
+		// Unit tests mock `fetch` without live network/DNS guarantees (or behind
+		// local fake-IP proxies); DNS-rebinding checks are tested deterministically
+		// through `options.lookupAddresses`.
+		return [];
+	}
 	try {
 		const dns = await import("node:dns/promises");
 		const records = await dns.lookup(hostname, { all: true, verbatim: true });
@@ -357,13 +363,27 @@ export function resetFallbackRateLimitForTests(): void {
 	fallbackBuckets.clear();
 }
 
+function hasRealUpstashConfig(): boolean {
+	if (process.env.NODE_ENV === "test") return false;
+	const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
+	const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+	if (!url || !token || token === "placeholder") return false;
+	try {
+		const parsed = new URL(url);
+		return (
+			parsed.hostname !== "placeholder.example.com" &&
+			!parsed.hostname.endsWith(".example.com") &&
+			!parsed.hostname.endsWith(".invalid")
+		);
+	} catch {
+		return false;
+	}
+}
+
 export async function enforceProxyGuards(
 	request: Request,
 ): Promise<NextResponse | null> {
-	if (
-		process.env.UPSTASH_REDIS_REST_URL &&
-		process.env.UPSTASH_REDIS_REST_TOKEN
-	) {
+	if (hasRealUpstashConfig()) {
 		try {
 			const { checkRateLimit } = await import("@/lib/rate-limit");
 			const { limited } = await checkRateLimit({ request });
