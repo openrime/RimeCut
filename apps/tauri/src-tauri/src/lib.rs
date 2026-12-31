@@ -12,6 +12,7 @@ pub static NvOptimusEnablement: u32 = 1;
 pub static AmdPowerXpressRequestHighPerformance: u32 = 1;
 
 mod android_io;
+pub mod authorized_paths;
 pub mod headless;
 mod native_plugins;
 mod network_source;
@@ -195,6 +196,7 @@ pub fn run() {
     }
 
     builder
+        .manage(authorized_paths::AuthorizedPathRegistry::default())
         .manage(RenderState::new())
         .manage(recording::RecordingCache::default())
         .manage(network_source::NetworkSourceState::default())
@@ -203,6 +205,8 @@ pub fn run() {
                 desktop_updater::desktop_release_advisory,
                 desktop_updater::desktop_download_update,
                 desktop_updater::desktop_install_update,
+                authorized_paths::dialog_pick_save_path,
+                authorized_paths::media_authorize_project_paths,
                 commands::media_persist_file,
                 commands::media_source_size,
                 commands::media_read_range,
@@ -328,7 +332,22 @@ pub fn run() {
             // reads this directory, so it is not a second media store.
             let data_dir = commands::persistent_data_dir(app.handle())
                 .map_err(|error| std::io::Error::new(std::io::ErrorKind::Other, error))?;
-            headless.attach_export_stage_root(data_dir.join(EXPORT_STAGE_DIRECTORY));
+            let stage_root = data_dir.join(EXPORT_STAGE_DIRECTORY);
+            headless.attach_export_stage_root(stage_root.clone());
+
+            let cache_dir = app.path().app_cache_dir().ok();
+            let e2e_fixtures_dir = if e2e_webdriver {
+                std::env::var_os("RIMECUT_E2E_FIXTURES").map(PathBuf::from)
+            } else {
+                None
+            };
+            let auth_registry = app.state::<authorized_paths::AuthorizedPathRegistry>();
+            let restored_paths =
+                auth_registry.configure(data_dir, cache_dir, stage_root, e2e_fixtures_dir);
+            auth_registry.restore_scopes(app.handle(), &restored_paths);
+            headless.attach_authorized_paths(auth_registry.inner().clone());
+            app.state::<RenderState>()
+                .attach_authorized_paths(auth_registry.inner().clone());
 
             // Plugin roots are resolved at runtime (RIMECUT_PLUGINS_DIR in dev,
             // resource dir when bundled), so the compile-time

@@ -470,6 +470,10 @@ pub(crate) async fn download_remote_file_for_source(
 }
 
 fn authorize_downloaded_media(app: &AppHandle, path: &Path) -> Result<String, String> {
+    if let Some(auth) = app.try_state::<crate::authorized_paths::AuthorizedPathRegistry>() {
+        let authorized = auth.grant_read(Some(app), path, true)?;
+        return Ok(crate::authorized_paths::plain_display_path(&authorized));
+    }
     app.fs_scope()
         .allow_file(path)
         .map_err(|error| error.to_string())?;

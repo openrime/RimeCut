@@ -38,10 +38,24 @@ fn discover_plugins_uncached(app: &tauri::AppHandle) -> Result<Vec<DiscoveredPlu
     Ok(plugins)
 }
 
+pub(crate) const ALLOW_UNTRUSTED_PLUGINS_ENV: &str = "RIMECUT_ALLOW_UNTRUSTED_PLUGINS";
+
+pub(crate) fn allow_external_plugin_dir_override() -> bool {
+    cfg!(debug_assertions)
+        || env::var(ALLOW_UNTRUSTED_PLUGINS_ENV).as_deref() == Ok("1")
+        || env::var("RIMECUT_E2E_WEBDRIVER").as_deref() == Ok("1")
+}
+
+pub(crate) fn allow_user_home_plugin_dir() -> bool {
+    env::var(ALLOW_UNTRUSTED_PLUGINS_ENV).as_deref() == Ok("1")
+}
+
 pub(crate) fn plugin_search_paths(app: &tauri::AppHandle) -> Vec<PathBuf> {
     let mut search_paths = Vec::new();
-    if let Some(paths) = env::var_os("RIMECUT_PLUGINS_DIR") {
-        search_paths.extend(env::split_paths(&paths));
+    if allow_external_plugin_dir_override() {
+        if let Some(paths) = env::var_os("RIMECUT_PLUGINS_DIR") {
+            search_paths.extend(env::split_paths(&paths));
+        }
     }
     if let Ok(resource_dir) = app.path().resource_dir() {
         search_paths.push(resource_dir.join("plugins"));
@@ -56,11 +70,21 @@ pub(crate) fn plugin_search_paths(app: &tauri::AppHandle) -> Vec<PathBuf> {
             search_paths.push(bundled_plugins);
         }
     }
-    if let Some(home) = env::var_os("HOME").or_else(|| env::var_os("USERPROFILE")) {
-        search_paths.push(PathBuf::from(home).join(".rimecut").join("plugins"));
+    if allow_user_home_plugin_dir() {
+        if let Some(home) = env::var_os("HOME").or_else(|| env::var_os("USERPROFILE")) {
+            search_paths.push(PathBuf::from(home).join(".rimecut").join("plugins"));
+        }
     }
     search_paths.dedup();
     search_paths
+}
+
+/// Native dynamic libraries (`Library::new`) default to app-bundled plugin
+/// directories only. External `RIMECUT_PLUGINS_DIR` requires a debug build,
+/// E2E mode, or explicit `RIMECUT_ALLOW_UNTRUSTED_PLUGINS=1`, while user-home
+/// `~/.rimecut/plugins` always requires explicit `RIMECUT_ALLOW_UNTRUSTED_PLUGINS=1`.
+pub(crate) fn native_plugin_search_paths(app: &tauri::AppHandle) -> Vec<PathBuf> {
+    plugin_search_paths(app)
 }
 
 #[cfg(target_os = "android")]

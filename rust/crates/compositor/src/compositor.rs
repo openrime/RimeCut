@@ -3719,10 +3719,17 @@ impl Compositor {
         transition: &TransitionDescriptor,
     ) -> Result<wgpu::Texture, CompositorError> {
         let source_a = self.render_layer(context, encoder, frame, &transition.layer_a)?;
+        // `render_layer` may return one of `self.effects`'s shared ping-pong
+        // textures when `layer_a` has unmasked effects. Stabilize `source_a`
+        // into a pool-owned texture before `layer_b` renders on the same
+        // encoder, otherwise `layer_b`'s effects or pre-transform passes
+        // overwrite `source_a` in place.
+        let source_a =
+            self.stabilize_scene_output(context, encoder, source_a, frame.width, frame.height);
         let source_b = self.render_layer(context, encoder, frame, &transition.layer_b)?;
 
         let pass = map_transition_pass(transition);
-        let output = self.transitions.apply_with_encoder(
+        let result = self.transitions.apply_with_encoder(
             context,
             encoder,
             ApplyTransitionOptions {
@@ -3732,8 +3739,10 @@ impl Compositor {
                 height: frame.height,
                 pass: &pass,
             },
-        )?;
-        Ok(output)
+        );
+        self.texture_pool.release(&source_a);
+        self.texture_pool.release(&source_b);
+        Ok(result?)
     }
 
     fn apply_effect_groups(
@@ -4489,5 +4498,153 @@ mod direct_sdr_fast_path_tests {
                 .is_some(),
             "trim_transient_pools must preserve registered source textures"
         );
+    }
+
+    #[test]
+    fn transition_between_two_effect_layers_does_not_alias_ping_pong_source_a() {
+        let Ok(context) = pollster::block_on(GpuContext::new()) else {
+            return;
+        };
+        let mut compositor = Compositor::new(&context);
+
+        let upload_solid = |compositor: &mut Compositor, id: &'static str, rgba: [u8; 4]| {
+            let tex = context.create_render_texture(16, 16, id);
+            let pixels = rgba.repeat(16 * 16);
+            context.queue().write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &tex,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &pixels,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(16 * 4),
+                    rows_per_image: Some(16),
+                },
+                wgpu::Extent3d {
+                    width: 16,
+                    height: 16,
+                    depth_or_array_layers: 1,
+                },
+            );
+            compositor.upsert_texture(id.to_owned(), tex, 16, 16);
+        };
+
+        upload_solid(&mut compositor, "src-a-red", [255, 0, 0, 255]);
+        upload_solid(&mut compositor, "src-b-blue", [0, 0, 255, 255]);
+
+        let identity_pass = serde_json::json!({
+            "shader": "effect-brightness",
+            "uniforms": { "brightness": 0.0 }
+        });
+
+        for pass_count in [1usize, 2usize] {
+            let passes: Vec<serde_json::Value> =
+                (0..pass_count).map(|_| identity_pass.clone()).collect();
+            let frame: FrameDescriptor = serde_json::from_value(serde_json::json!({
+                "width": 16,
+                "height": 16,
+                "clear": { "color": [0.0, 0.0, 0.0, 1.0] },
+                "time": 0.0,
+                "items": [{
+                    "type": "transition",
+                    "shader": "transition-fade",
+                    "progress": 0.0,
+                    "uniforms": {},
+                    "layerA": {
+                        "textureId": "src-a-red",
+                        "transform": {
+                            "centerX": 8.0, "centerY": 8.0,
+                            "width": 16.0, "height": 16.0,
+                            "rotationDegrees": 0.0,
+                            "flipX": false, "flipY": false
+                        },
+                        "opacity": 1.0,
+                        "blendMode": "normal",
+                        "effectPassGroups": [passes]
+                    },
+                    "layerB": {
+                        "textureId": "src-b-blue",
+                        "transform": {
+                            "centerX": 8.0, "centerY": 8.0,
+                            "width": 16.0, "height": 16.0,
+                            "rotationDegrees": 0.0,
+                            "flipX": false, "flipY": false
+                        },
+                        "opacity": 1.0,
+                        "blendMode": "normal",
+                        "effectPassGroups": [passes]
+                    }
+                }]
+            }))
+            .expect("transition frame");
+
+            let rendered = compositor
+                .render_frame_to_texture(&context, &frame)
+                .expect("render transition");
+            let bytes_per_row = 256u32; // 16 * 4 = 64, aligned up to 256 for wgpu copy_texture_to_buffer
+            let readback = context.device().create_buffer(&wgpu::BufferDescriptor {
+                label: Some("transition-test-readback"),
+                size: (bytes_per_row * 16) as u64,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            let mut encoder =
+                context
+                    .device()
+                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                        label: Some("transition-test-readback-encoder"),
+                    });
+            encoder.copy_texture_to_buffer(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &rendered,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &readback,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(bytes_per_row),
+                        rows_per_image: Some(16),
+                    },
+                },
+                wgpu::Extent3d {
+                    width: 16,
+                    height: 16,
+                    depth_or_array_layers: 1,
+                },
+            );
+            context.queue().submit([encoder.finish()]);
+            let slice = readback.slice(..);
+            let (tx, rx) = std::sync::mpsc::channel();
+            slice.map_async(wgpu::MapMode::Read, move |res| {
+                let _ = tx.send(res);
+            });
+            context
+                .device()
+                .poll(wgpu::PollType::wait_indefinitely())
+                .expect("poll readback");
+            rx.recv().expect("map callback").expect("map ok");
+            let mapped = slice.get_mapped_range();
+            let mut rgba = Vec::with_capacity(16 * 16 * 4);
+            for y in 0..16usize {
+                let start = y * bytes_per_row as usize;
+                rgba.extend_from_slice(&mapped[start..start + 16 * 4]);
+            }
+            drop(mapped);
+            readback.unmap();
+            // At progress = 0.0, transition-fade must preserve layerA (red)
+            // rather than aliasing layerB (blue) via effects ping-pong.
+            let center = (8 * 16 + 8) * 4;
+            assert!(
+                rgba[center] > 200 && rgba[center + 2] < 30,
+                "pass_count={pass_count}: expected red from layerA at progress=0.0, got {:?}",
+                &rgba[center..center + 4]
+            );
+        }
     }
 }

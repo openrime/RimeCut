@@ -17,15 +17,16 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 use parking_lot::Mutex;
 use rimecut_headless::{EngineError, EngineErrorCode};
 use serde::Serialize;
 use tauri::ipc::InvokeBody;
 use tauri::{AppHandle, Manager, State};
-use tauri_plugin_fs::FsExt;
 
 use super::HeadlessRuntime;
+use crate::authorized_paths::AuthorizedPathRegistry;
 
 const DELIVERY_STAGE_SUBDIR: &str = "deliver";
 #[cfg(target_os = "android")]
@@ -544,7 +545,16 @@ pub(crate) fn verify_delivery_stage_file(
             "staged export path is outside the app-owned delivery stage directory",
         ));
     }
-    Ok(canonical_deliver.join(file_name))
+    let resolved = canonical_deliver.join(file_name);
+    if let Ok(meta) = std::fs::symlink_metadata(&resolved) {
+        if meta.file_type().is_symlink() {
+            return Err(EngineError::new(
+                EngineErrorCode::ExportFailed,
+                "staged export path must not be a symbolic link",
+            ));
+        }
+    }
+    Ok(resolved)
 }
 
 /// Move `stage_path` to `destination_path` in `O(1)` via `std::fs::rename` when
@@ -719,35 +729,29 @@ fn plain_display_path(path: &Path) -> String {
     text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned()
 }
 
-fn allow_local_file_in_scopes(app: &AppHandle, path: &Path) {
-    let _ = app.fs_scope().allow_file(path);
-    let _ = app.asset_protocol_scope().allow_file(path);
-}
-
 #[tauri::command]
-pub fn export_write_file_buffer(
+pub async fn export_write_file_buffer(
     request: tauri::ipc::Request<'_>,
-    app: AppHandle,
+    auth: State<'_, AuthorizedPathRegistry>,
     runtime: State<'_, HeadlessRuntime>,
 ) -> Result<u64, String> {
-    let options = parse_file_write_headers(request.headers())?;
+    let mut options = parse_file_write_headers(request.headers())?;
+    options.path = auth.require_write(&options.path)?;
     let bytes = if options.abort {
-        Cow::Borrowed(&[][..])
+        Vec::new()
     } else {
-        decode_binary_body(request.body())?
+        decode_binary_body(request.body())?.into_owned()
     };
-    let result = runtime
-        .byte_export_sinks
-        .apply_step(&options, bytes.as_ref())?;
-    if options.is_final && !options.abort {
-        allow_local_file_in_scopes(&app, &options.path);
-    }
-    Ok(result)
+    let sinks = Arc::clone(&runtime.byte_export_sinks);
+    tauri::async_runtime::spawn_blocking(move || sinks.apply_step(&options, &bytes))
+        .await
+        .map_err(|error| format!("export write task failed: {error}"))?
 }
 
 #[tauri::command]
 pub fn headless_prepare_export_stage_path(
     app: AppHandle,
+    auth: State<'_, AuthorizedPathRegistry>,
     runtime: State<'_, HeadlessRuntime>,
     job_id: String,
     extension: String,
@@ -759,13 +763,15 @@ pub fn headless_prepare_export_stage_path(
         )
     })?;
     let stage_path = prepare_delivery_stage_path(&stage_root, &job_id, &extension)?;
-    allow_local_file_in_scopes(&app, &stage_path);
+    auth.grant_write(Some(&app), &stage_path)
+        .map_err(|error| EngineError::new(EngineErrorCode::ExportFailed, error))?;
     Ok(plain_display_path(&stage_path))
 }
 
 #[tauri::command]
 pub async fn headless_deliver_staged_export(
     app: AppHandle,
+    auth: State<'_, AuthorizedPathRegistry>,
     runtime: State<'_, HeadlessRuntime>,
     stage_path: String,
     mode: String,
@@ -800,11 +806,21 @@ pub async fn headless_deliver_staged_export(
             let filename = suggested_filename
                 .as_deref()
                 .filter(|name| !name.trim().is_empty())
-                .unwrap_or("export.mp4");
-            let (final_path, byte_length) =
-                deliver_stage_to_downloads(&downloads_dir, &verified_stage, filename, &token)
-                    .map_err(|error| EngineError::new(EngineErrorCode::ExportFailed, error))?;
-            allow_local_file_in_scopes(&app, &final_path);
+                .unwrap_or("export.mp4")
+                .to_owned();
+            let (final_path, byte_length) = tauri::async_runtime::spawn_blocking(move || {
+                deliver_stage_to_downloads(&downloads_dir, &verified_stage, &filename, &token)
+            })
+            .await
+            .map_err(|error| {
+                EngineError::new(
+                    EngineErrorCode::ExportFailed,
+                    format!("downloads export delivery task failed: {error}"),
+                )
+            })?
+            .map_err(|error| EngineError::new(EngineErrorCode::ExportFailed, error))?;
+            auth.grant_read(Some(&app), &final_path, false)
+                .map_err(|error| EngineError::new(EngineErrorCode::ExportFailed, error))?;
             Ok(DeliveredExportOutput {
                 destination: plain_display_path(&final_path),
                 byte_length,
@@ -821,10 +837,21 @@ pub async fn headless_deliver_staged_export(
                         "destination path is required for path export delivery",
                     )
                 })?;
-            let final_path = PathBuf::from(target_raw);
-            let byte_length = move_or_copy_stage_to_path(&verified_stage, &final_path, &token)
+            let final_path = auth
+                .require_write(Path::new(target_raw))
                 .map_err(|error| EngineError::new(EngineErrorCode::ExportFailed, error))?;
-            allow_local_file_in_scopes(&app, &final_path);
+            let move_target = final_path.clone();
+            let byte_length = tauri::async_runtime::spawn_blocking(move || {
+                move_or_copy_stage_to_path(&verified_stage, &move_target, &token)
+            })
+            .await
+            .map_err(|error| {
+                EngineError::new(
+                    EngineErrorCode::ExportFailed,
+                    format!("path export delivery task failed: {error}"),
+                )
+            })?
+            .map_err(|error| EngineError::new(EngineErrorCode::ExportFailed, error))?;
             Ok(DeliveredExportOutput {
                 destination: plain_display_path(&final_path),
                 byte_length,
@@ -893,101 +920,115 @@ pub async fn headless_deliver_staged_export(
                         )
                     })?
                     .to_owned();
-                let mut source = std::fs::File::open(&verified_stage).map_err(|error| {
-                    EngineError::new(
-                        EngineErrorCode::ExportFailed,
-                        format!("cannot open staged export file: {error}"),
-                    )
-                })?;
-                let byte_length = source
-                    .metadata()
-                    .map_err(|error| {
+                let app_for_copy = app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let mut source = std::fs::File::open(&verified_stage).map_err(|error| {
                         EngineError::new(
                             EngineErrorCode::ExportFailed,
-                            format!("cannot stat staged export file: {error}"),
+                            format!("cannot open staged export file: {error}"),
                         )
-                    })?
-                    .len();
-                if byte_length == 0 {
-                    let _ = std::fs::remove_file(&verified_stage);
-                    let _ = app
-                        .android_activity()
-                        .complete_output_uri(&target_uri, true);
-                    return Err(EngineError::new(
-                        EngineErrorCode::ExportFailed,
-                        "staged export output contains zero bytes",
-                    ));
-                }
-                let descriptor = app
-                    .android_activity()
-                    .open_output_descriptor(&target_uri)
-                    .map_err(|error| {
-                        EngineError::new(EngineErrorCode::ExportFailed, error.to_string())
                     })?;
-                // SAFETY: `open_output_descriptor` transfers sole ownership of the
-                // detached raw file descriptor to `File`, which closes it once on drop.
-                let mut out_file = unsafe { std::fs::File::from_raw_fd(descriptor.raw_fd) };
-                let base_offset = u64::try_from(descriptor.offset.max(0)).map_err(|_| {
-                    let _ = app
+                    let byte_length = source
+                        .metadata()
+                        .map_err(|error| {
+                            EngineError::new(
+                                EngineErrorCode::ExportFailed,
+                                format!("cannot stat staged export file: {error}"),
+                            )
+                        })?
+                        .len();
+                    if byte_length == 0 {
+                        let _ = std::fs::remove_file(&verified_stage);
+                        let _ = app_for_copy
+                            .android_activity()
+                            .complete_output_uri(&target_uri, true);
+                        return Err(EngineError::new(
+                            EngineErrorCode::ExportFailed,
+                            "staged export output contains zero bytes",
+                        ));
+                    }
+                    let descriptor = app_for_copy
                         .android_activity()
-                        .complete_output_uri(&target_uri, true);
+                        .open_output_descriptor(&target_uri)
+                        .map_err(|error| {
+                            EngineError::new(EngineErrorCode::ExportFailed, error.to_string())
+                        })?;
+                    // SAFETY: `open_output_descriptor` transfers sole ownership of the
+                    // detached raw file descriptor to `File`, which closes it once on drop.
+                    let mut out_file = unsafe { std::fs::File::from_raw_fd(descriptor.raw_fd) };
+                    let base_offset = u64::try_from(descriptor.offset.max(0)).map_err(|_| {
+                        let _ = app_for_copy
+                            .android_activity()
+                            .complete_output_uri(&target_uri, true);
+                        EngineError::new(
+                            EngineErrorCode::ExportFailed,
+                            "Android output descriptor has an invalid offset",
+                        )
+                    })?;
+                    let copy_result = (|| -> std::io::Result<u64> {
+                        out_file.set_len(base_offset)?;
+                        out_file.seek(SeekFrom::Start(base_offset))?;
+                        let mut buf = vec![0u8; ANDROID_STAGE_COPY_CHUNK_BYTES];
+                        let mut total = 0u64;
+                        loop {
+                            let count = source.read(&mut buf)?;
+                            if count == 0 {
+                                break;
+                            }
+                            out_file.write_all(&buf[..count])?;
+                            total += count as u64;
+                        }
+                        out_file.flush()?;
+                        Ok(total)
+                    })();
+                    drop(out_file);
+                    drop(source);
+                    match copy_result {
+                        Ok(written) if written == byte_length => {
+                            app_for_copy
+                                .android_activity()
+                                .complete_output_uri(&target_uri, false)
+                                .map_err(|error| {
+                                    EngineError::new(
+                                        EngineErrorCode::ExportFailed,
+                                        error.to_string(),
+                                    )
+                                })?;
+                            let _ = std::fs::remove_file(&verified_stage);
+                            Ok(DeliveredExportOutput {
+                                destination: target_uri,
+                                byte_length,
+                            })
+                        }
+                        Ok(written) => {
+                            let _ = app_for_copy
+                                .android_activity()
+                                .complete_output_uri(&target_uri, true);
+                            Err(EngineError::new(
+                                EngineErrorCode::ExportFailed,
+                                format!(
+                                    "Android content-uri copy truncated: expected {byte_length}, wrote {written}"
+                                ),
+                            ))
+                        }
+                        Err(error) => {
+                            let _ = app_for_copy
+                                .android_activity()
+                                .complete_output_uri(&target_uri, true);
+                            Err(EngineError::new(
+                                EngineErrorCode::ExportFailed,
+                                format!("Android content-uri delivery failed: {error}"),
+                            ))
+                        }
+                    }
+                })
+                .await
+                .map_err(|error| {
                     EngineError::new(
                         EngineErrorCode::ExportFailed,
-                        "Android output descriptor has an invalid offset",
+                        format!("Android content-uri delivery task failed: {error}"),
                     )
-                })?;
-                let copy_result = (|| -> std::io::Result<u64> {
-                    out_file.set_len(base_offset)?;
-                    out_file.seek(SeekFrom::Start(base_offset))?;
-                    let mut buf = vec![0u8; ANDROID_STAGE_COPY_CHUNK_BYTES];
-                    let mut total = 0u64;
-                    loop {
-                        let count = source.read(&mut buf)?;
-                        if count == 0 {
-                            break;
-                        }
-                        out_file.write_all(&buf[..count])?;
-                        total += count as u64;
-                    }
-                    out_file.flush()?;
-                    Ok(total)
-                })();
-                drop(out_file);
-                drop(source);
-                match copy_result {
-                    Ok(written) if written == byte_length => {
-                        app.android_activity()
-                            .complete_output_uri(&target_uri, false)
-                            .map_err(|error| {
-                                EngineError::new(EngineErrorCode::ExportFailed, error.to_string())
-                            })?;
-                        let _ = std::fs::remove_file(&verified_stage);
-                        Ok(DeliveredExportOutput {
-                            destination: target_uri,
-                            byte_length,
-                        })
-                    }
-                    Ok(written) => {
-                        let _ = app
-                            .android_activity()
-                            .complete_output_uri(&target_uri, true);
-                        Err(EngineError::new(
-                            EngineErrorCode::ExportFailed,
-                            format!(
-                                "Android content-uri copy truncated: expected {byte_length}, wrote {written}"
-                            ),
-                        ))
-                    }
-                    Err(error) => {
-                        let _ = app
-                            .android_activity()
-                            .complete_output_uri(&target_uri, true);
-                        Err(EngineError::new(
-                            EngineErrorCode::ExportFailed,
-                            format!("Android content-uri delivery failed: {error}"),
-                        ))
-                    }
-                }
+                })?
             }
             #[cfg(not(target_os = "android"))]
             {

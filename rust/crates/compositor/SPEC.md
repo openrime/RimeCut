@@ -40,7 +40,7 @@ See [rimecut-architecture](../../../ARCHITECTURE.md) for cross-layer GPU/module-
 ## Transition Endpoint Rendering
 
 `TransitionDescriptor` wire fields `layerA`/`layerB` each carry a complete `LayerDescriptor`, not only a source texture ID.
-`render_transition` in [compositor.rs](src/compositor.rs) calls ordinary `render_layer` for A then B, and passes the two canvas-sized results to the transition shader; source rotation/flip, transform, opacity, pre-transform passes, effect groups and mask groups follow the ordinary layer path. The transition result is then alpha-composited into the scene in frame-item order.
+`render_transition` in [compositor.rs](src/compositor.rs) calls ordinary `render_layer` for A, stabilizes `source_a` off the shared `EffectPipeline` ping-pong targets via `stabilize_scene_output` before calling `render_layer` for B (preventing `layerB` effects from overwriting `source_a`), passes both canvas-sized results to the transition shader, and releases both intermediates back to `texture_pool`; source rotation/flip, transform, opacity, pre-transform passes, effect groups and mask groups follow the ordinary layer path. The transition result is then alpha-composited into the scene in frame-item order.
 This adds no separate scene-compositing step for endpoint blend modes and is not acceptance evidence for UV/flip pixels or consistency across surfaces.
 
 Missing referenced endpoint source textures or masks still return `MissingTexture`; unknown shaders return and propagate wrapped `UnknownShader` from transitions.

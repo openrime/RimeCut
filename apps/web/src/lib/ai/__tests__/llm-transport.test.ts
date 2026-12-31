@@ -47,7 +47,7 @@ test("Web prompt enhancement uses the director override through the server proxy
 				director: {
 					enabled: true,
 					provider: "openai",
-					baseUrl: "https://provider.invalid/v1",
+					baseUrl: "https://api.openai.com/v1",
 					apiKey: "role-key",
 					model: "role-model",
 				},

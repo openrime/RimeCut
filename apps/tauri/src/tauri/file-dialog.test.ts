@@ -16,10 +16,17 @@ let selectedPath = "/Documents/frame.png";
 let options;
 mock.module("@tauri-apps/plugin-dialog", () => ({
 	open: mock(),
-	save: async (value) => { options = value; return selectedPath; },
+	save: async () => { throw new Error("desktop/iOS save must route through host dialog_pick_save_path"); },
 }));
 mock.module("@tauri-apps/api/path", () => ({
 	tempDir: async () => { throw new Error("PNG must not use a temporary iOS destination"); },
+}));
+mock.module("./commands", () => ({
+	invokeCommand: async (cmd, args) => {
+		assert.equal(cmd, "dialog_pick_save_path");
+		options = args;
+		return selectedPath;
+	},
 }));
 globalThis.__TAURI_PLATFORM__ = "ios";
 globalThis.document = { body: { dataset: {} } };
