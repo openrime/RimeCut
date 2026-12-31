@@ -90,6 +90,7 @@ import {
 	videoCache,
 } from "../../services/video-cache/service";
 import {
+	pairReader,
 	setWorkerExportMediaAssets,
 	setWorkerExportFrameRuntimes,
 } from "./worker-export-context";
@@ -638,7 +639,7 @@ export function createHeadlessWorkerHandler(
 			timeSeconds: number,
 			instanceKey?: string,
 		) =>
-			videoCache.getDualFrameAtSync({
+			pairReader(instanceKey, videoCache).getDualFrameAtSync({
 				mediaId,
 				time: timeSeconds,
 				instanceKey,

@@ -694,7 +694,7 @@ export class VideoCache {
 				mediaId: string,
 			) => VideoColorSpaceInit | undefined;
 		} = {},
-	): CodecExportVideoCacheSession {
+	): CodecExportVideoCacheSession & Pick<VideoCache, "getDualFrameAtSync"> {
 		const cache = new VideoCache("source");
 		cache.attach({
 			getTimelineVideos: () => [],
@@ -768,6 +768,8 @@ export class VideoCache {
 		return {
 			getFrameAt: read,
 			getExactFrameAt: read,
+			getDualFrameAtSync: (request) =>
+				disposed ? null : cache.getDualFrameAtSync(request),
 			hasSecondaryTrack: (mediaId, instanceKey) =>
 				cache.hasSecondaryTrack(mediaId, instanceKey),
 			beginFrame: () => sessions.beginFrame(),

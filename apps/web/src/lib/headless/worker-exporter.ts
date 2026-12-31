@@ -28,9 +28,13 @@ import {
 import { HostSceneResources } from "@/services/renderer/scene-frame-host";
 import { compositorHost } from "@/services/renderer/compositor/compositor-host";
 import { prepareWorkerSceneFrame } from "./worker-frame-evaluator";
-import { getWorkerExportContext } from "./worker-export-context";
+import {
+	bindExportPairs,
+	getWorkerExportContext,
+} from "./worker-export-context";
 import type { WorkerExportFrameRuntimes } from "./worker-export-context";
 import { HostTextureRasterizer } from "@/services/renderer/scene-rasterizer";
+// Tauri routes the alias to the preview singleton. Export needs an isolated session.
 import { VideoCache } from "../../services/video-cache/service";
 
 interface ExportControllerSnapshot {
@@ -232,6 +236,7 @@ export async function runWorkerExport(
 				?.webSdrColorSpace,
 	});
 	let committed = false;
+	let unbindPairs: (() => void) | undefined;
 	let cleaned = false;
 
 	/** Release every partially acquired host resource exactly once. Cleanup
@@ -269,6 +274,7 @@ export async function runWorkerExport(
 			} catch {}
 		}
 		try {
+			unbindPairs?.();
 			await exportCache.dispose();
 		} catch (error) {
 			console.error("Worker export codec cleanup failed", error);
@@ -360,6 +366,7 @@ export async function runWorkerExport(
 		if (signal.aborted) throw new Error("export cancelled during host setup");
 		const ownedResources = new HostSceneResources({ videoCache: exportCache });
 		resources = ownedResources;
+		unbindPairs = bindExportPairs(ownedResources.sourceOwner, exportCache);
 		const ownedRasterizer = new HostTextureRasterizer();
 		rasterizer = ownedRasterizer;
 		const sceneFrameBase = {
