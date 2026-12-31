@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo, useSyncExternalStore } from "react";
 import { useLayoutMode } from "@/hooks/use-layout-mode";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Button } from "@/components/ui/button";
@@ -9,10 +10,14 @@ import {
 	TooltipProvider,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
+import {
+	createSectionGroupController,
+	SectionGroupProvider,
+} from "@/components/section";
 import { useEditor } from "@/hooks/use-editor";
 import { useElementSelection } from "@/hooks/timeline/element/use-element-selection";
 import { usePropertiesStore } from "./stores/properties-store";
-import { getPropertiesConfig } from "./registry";
+import { getPropertiesConfig, type PropertiesTabDef } from "./registry";
 import { TransitionPropertiesPanel } from "./transition-properties-panel";
 import { cn } from "@/utils/ui";
 import { EmptyView } from "./empty-view";
@@ -28,7 +33,8 @@ export function PropertiesPanel() {
 	const selectedTransition = useEditor((e) =>
 		e.selection.getSelectedTransition(),
 	);
-	const { activeTabPerType, setActiveTab } = usePropertiesStore();
+	const { activeTabPerType, tabActivationNonce, setActiveTab } =
+		usePropertiesStore();
 	// Plugin tabs ship their label as a `plugin.<id>.tab.label` key; the
 	// absolute-key path in `useT` returns non-plugin literals untouched.
 	// Call this alongside the other hooks — never after a conditional
@@ -99,37 +105,109 @@ export function PropertiesPanel() {
 	if (!activeTab) return null;
 
 	return (
+		<PropertiesPanelTabs
+			elementId={element.id}
+			trackId={track.id}
+			tabStateKey={tabStateKey}
+			visibleTabs={visibleTabs}
+			activeTab={activeTab}
+			tabActivationNonce={tabActivationNonce}
+			setActiveTab={setActiveTab}
+		/>
+	);
+}
+
+export function PropertiesPanelTabs({
+	elementId,
+	trackId,
+	tabStateKey,
+	visibleTabs,
+	activeTab,
+	tabActivationNonce,
+	setActiveTab,
+}: {
+	elementId: string;
+	trackId: string;
+	tabStateKey: string;
+	visibleTabs: readonly PropertiesTabDef[];
+	activeTab: PropertiesTabDef;
+	tabActivationNonce: number;
+	setActiveTab: (elementType: string, tabId: string) => void;
+}) {
+	const t = useT("editor.panels");
+	const sectionGroupScopeKey = `${elementId}:${activeTab.id}:${tabActivationNonce}`;
+	const sectionGroup = useMemo(
+		() => createSectionGroupController(sectionGroupScopeKey),
+		[sectionGroupScopeKey],
+	);
+	const sectionGroupState = useSyncExternalStore(
+		sectionGroup.subscribe,
+		sectionGroup.getSnapshot,
+		sectionGroup.getSnapshot,
+	);
+
+	const handleTabClick = (tabId: string) => {
+		if (tabId === activeTab.id) {
+			sectionGroup.toggleAll();
+			return;
+		}
+		setActiveTab(tabStateKey, tabId);
+	};
+
+	return (
 		<div className="panel bg-background flex h-full overflow-hidden rounded-sm border">
 			<TooltipProvider delayDuration={0}>
 				<div className="flex shrink-0 flex-col gap-0.5 border-r p-1 scrollbar-hidden overflow-y-auto">
-					{visibleTabs.map((tab) => (
-						<Tooltip key={tab.id}>
-							<TooltipTrigger asChild>
-								<Button
-									variant={tab.id === activeTab.id ? "secondary" : "ghost"}
-									size="icon"
-									onClick={() => setActiveTab(tabStateKey, tab.id)}
-									aria-pressed={tab.id === activeTab.id}
-									aria-label={t(tab.label)}
-									data-testid={`properties-tab-${tab.id}`}
-									className={cn(
-										"shrink-0",
-										"h-8 w-8",
-										tab.id !== activeTab.id && "text-muted-foreground",
-									)}
-								>
-									{tab.icon}
-								</Button>
-							</TooltipTrigger>
-							<TooltipContent side="right">{t(tab.label)}</TooltipContent>
-						</Tooltip>
-					))}
+					{visibleTabs.map((tab) => {
+						const isActive = tab.id === activeTab.id;
+						const tabLabel = t(tab.label);
+						const tooltipLabel =
+							isActive && sectionGroupState.hasCollapsible
+								? t(
+										sectionGroupState.anyOpen
+											? "properties.tab_collapse_all_tooltip"
+											: "properties.tab_expand_all_tooltip",
+										{ label: tabLabel },
+									)
+								: tabLabel;
+						return (
+							<Tooltip key={tab.id}>
+								<TooltipTrigger asChild>
+									<Button
+										variant={isActive ? "secondary" : "ghost"}
+										size="icon"
+										onClick={() => handleTabClick(tab.id)}
+										aria-pressed={isActive}
+										aria-label={tabLabel}
+										data-testid={`properties-tab-${tab.id}`}
+										data-sections-state={
+											isActive && sectionGroupState.hasCollapsible
+												? sectionGroupState.anyOpen
+													? "expanded"
+													: "collapsed"
+												: undefined
+										}
+										className={cn(
+											"shrink-0",
+											"h-8 w-8",
+											!isActive && "text-muted-foreground",
+										)}
+									>
+										{tab.icon}
+									</Button>
+								</TooltipTrigger>
+								<TooltipContent side="right">{tooltipLabel}</TooltipContent>
+							</Tooltip>
+						);
+					})}
 				</div>
 			</TooltipProvider>
 			<ScrollArea className="flex-1 scrollbar-hidden">
-				<PluginHostProvider>
-					{activeTab.content({ trackId: track.id })}
-				</PluginHostProvider>
+				<SectionGroupProvider controller={sectionGroup}>
+					<PluginHostProvider>
+						{activeTab.content({ trackId })}
+					</PluginHostProvider>
+				</SectionGroupProvider>
 			</ScrollArea>
 		</div>
 	);

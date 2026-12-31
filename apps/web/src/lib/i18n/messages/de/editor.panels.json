@@ -598,6 +598,8 @@
 		"header": {
 			"title": "Eigenschaften"
 		},
+		"tab_collapse_all_tooltip": "{label} · Alle einklappen",
+		"tab_expand_all_tooltip": "{label} · Alle ausklappen",
 		"multi_selected": "{count, plural, one {# Element ausgewählt} other {# Elemente ausgewählt}}",
 		"empty": {
 			"title": "Hier ist noch nichts",

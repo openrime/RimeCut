@@ -682,7 +682,11 @@ function MaskItem({
 	const definition = masksRegistry.get(mask.type);
 
 	return (
-		<Section sectionKey={`mask-item:${mask.id}`} showTopBorder={false}>
+		<Section
+			collapsible
+			sectionKey={`mask-item:${mask.id}`}
+			showTopBorder={false}
+		>
 			<SectionHeader
 				trailing={
 					<div className="flex items-center gap-1">

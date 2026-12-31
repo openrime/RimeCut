@@ -142,8 +142,16 @@ async function removeGauge() {
 	await waitClipCount(1);
 }
 
+async function selectPropertiesTab(name: string) {
+	const tab = await $(`[data-testid="properties-tab-${name}"]`);
+	await tab.waitForDisplayed({ timeout: 15000 });
+	if ((await tab.getAttribute("aria-pressed")) !== "true") {
+		await tab.click();
+	}
+}
+
 async function expectMotionState(expected: string) {
-	await clickTestId("properties-tab-data");
+	await selectPropertiesTab("data");
 	const status = $('[data-testid="motion-gauge-status"]');
 	await browser.waitUntil(
 		async () => (await status.getAttribute("data-state")) === expected,
@@ -164,7 +172,7 @@ async function toggleStabilization() {
 		if (!label) throw new Error("Bound source clip label is missing");
 		label.click();
 	});
-	await clickTestId("properties-tab-gyro-stabilizer");
+	await selectPropertiesTab("gyro-stabilizer");
 	const toggle = $('[role="switch"]');
 	await toggle.waitForDisplayed({ timeout: 15000 });
 	const checked = await toggle.getAttribute("aria-checked");
@@ -580,7 +588,7 @@ describe("Timeline gauge presentation", () => {
 		}
 		await removeGauge();
 		await addGauge("gauge-speed");
-		await clickTestId("properties-tab-data");
+		await selectPropertiesTab("data");
 		await $('[data-testid="gauge-source-data-missing"]').waitForDisplayed({
 			timeout: 15000,
 		});

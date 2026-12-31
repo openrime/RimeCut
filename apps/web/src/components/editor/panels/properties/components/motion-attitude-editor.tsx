@@ -281,7 +281,7 @@ export function MotionAttitudeEditor({
 
 	return (
 		<div className="space-y-3 p-3">
-			<Section sectionKey={`${element.id}:motion-source`}>
+			<Section collapsible sectionKey={`${element.id}:motion-source`}>
 				<SectionHeader>
 					<SectionTitle>
 						{t(

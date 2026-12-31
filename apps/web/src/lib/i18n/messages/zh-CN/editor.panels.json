@@ -598,6 +598,8 @@
 		"header": {
 			"title": "属性"
 		},
+		"tab_collapse_all_tooltip": "{label} · 全部折叠",
+		"tab_expand_all_tooltip": "{label} · 全部展开",
 		"multi_selected": "已选择 {count} 个元素",
 		"empty": {
 			"title": "这里空空如也",
