@@ -345,6 +345,20 @@ pub fn run() {
             let restored_paths =
                 auth_registry.configure(data_dir, cache_dir, stage_root, e2e_fixtures_dir);
             auth_registry.restore_scopes(app.handle(), &restored_paths);
+            if cfg!(debug_assertions) || e2e_webdriver {
+                for env_key in [
+                    "VITE_RIMECUT_CAPTURE_MEDIA_PATH",
+                    "RIMECUT_CAPTURE_MEDIA_PATH",
+                ] {
+                    if let Some(raw_path) = std::env::var_os(env_key).filter(|v| !v.is_empty()) {
+                        let _ = auth_registry.grant_read(
+                            Some(app.handle()),
+                            Path::new(&raw_path),
+                            false,
+                        );
+                    }
+                }
+            }
             headless.attach_authorized_paths(auth_registry.inner().clone());
             app.state::<RenderState>()
                 .attach_authorized_paths(auth_registry.inner().clone());

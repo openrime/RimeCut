@@ -24,15 +24,19 @@ export async function recoverImportedMedia({
 	projectId: string;
 }): Promise<RecoveryResult[]> {
 	const media = document.media ?? [];
-	const locators = media.flatMap((ref) =>
-		ref.source && isExternalSource(ref.source.kind) && asMediaMetadata(ref)
+	const filesystemLocators = media.flatMap((ref) =>
+		ref.source &&
+		requiresFilesystemAuthorization(ref.source.kind, ref.source.locator) &&
+		asMediaMetadata(ref)
 			? [ref.source.locator]
 			: [],
 	);
-	const authorized =
-		locators.length > 0 ? await authorizeProjectMediaLocator(locators) : false;
+	const filesystemAuthorized =
+		filesystemLocators.length > 0
+			? await authorizeProjectMediaLocator(filesystemLocators)
+			: false;
 	return Promise.all(
-		media.map((ref) => recoverMediaRef(ref, projectId, authorized)),
+		media.map((ref) => recoverMediaRef(ref, projectId, filesystemAuthorized)),
 	);
 }
 
@@ -100,7 +104,10 @@ async function recoverMediaRef(
 				reason: "unsupported source",
 			};
 		}
-		if (!authorized) {
+		if (
+			requiresFilesystemAuthorization(ref.source.kind, ref.source.locator) &&
+			!authorized
+		) {
 			return {
 				mediaId: ref.mediaId,
 				restored: false,
@@ -161,6 +168,14 @@ function isExternalSource(
 		kind === "app-container-path" ||
 		kind === "content-uri"
 	);
+}
+
+function requiresFilesystemAuthorization(
+	kind: string,
+	locator: string,
+): boolean {
+	if (kind !== "native-path" && kind !== "app-container-path") return false;
+	return !/^(?:recording:|content:)/i.test(locator);
 }
 
 function sourceFromLocator(ref: ProjectMediaRef): MediaAsset["source"] {

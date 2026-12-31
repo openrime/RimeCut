@@ -14,7 +14,7 @@
 //! `O(1)` same-directory atomic replacement.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
@@ -180,13 +180,62 @@ impl Drop for AtomicFileOutput {
 struct ActiveByteFileWrite {
     file: std::fs::File,
     atomic: AtomicFileOutput,
+    final_path_key: String,
     cursor: u64,
     max_written: u64,
 }
 
+const MAX_REMEMBERED_ABORTED_SINKS: usize = 256;
+
+#[derive(Default)]
+struct ByteExportSinkState {
+    active: HashMap<String, ActiveByteFileWrite>,
+    aborted_ids: HashSet<String>,
+    aborted_order: VecDeque<String>,
+}
+
+impl ByteExportSinkState {
+    fn remember_aborted(&mut self, sink_id: &str) {
+        if self.aborted_ids.insert(sink_id.to_owned()) {
+            self.aborted_order.push_back(sink_id.to_owned());
+            while self.aborted_order.len() > MAX_REMEMBERED_ABORTED_SINKS {
+                if let Some(oldest) = self.aborted_order.pop_front() {
+                    self.aborted_ids.remove(&oldest);
+                }
+            }
+        }
+    }
+}
+
+fn normalized_sink_path_key(path: &Path) -> String {
+    let normalized = crate::authorized_paths::normalize_absolute_path(path)
+        .unwrap_or_else(|_| PathBuf::from(plain_display_path(path)));
+    let plain = plain_display_path(&normalized);
+    #[cfg(windows)]
+    {
+        plain.replace('/', "\\").to_ascii_lowercase()
+    }
+    #[cfg(not(windows))]
+    {
+        plain
+    }
+}
+
+fn plain_sink_path_key(path: &Path) -> String {
+    let plain = plain_display_path(path);
+    #[cfg(windows)]
+    {
+        plain.replace('/', "\\").to_ascii_lowercase()
+    }
+    #[cfg(not(windows))]
+    {
+        plain
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct ByteExportSinkRegistry {
-    active: Mutex<HashMap<String, ActiveByteFileWrite>>,
+    state: Mutex<ByteExportSinkState>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -316,16 +365,25 @@ impl ByteExportSinkRegistry {
         bytes: &[u8],
     ) -> Result<u64, String> {
         if options.abort {
-            if let Some(mut removed) = self.active.lock().remove(&options.sink_id) {
+            let mut state = self.state.lock();
+            state.remember_aborted(&options.sink_id);
+            if let Some(mut removed) = state.active.remove(&options.sink_id) {
                 drop(removed.file);
                 removed.atomic.abort();
             }
             return Ok(0);
         }
 
-        let mut map = self.active.lock();
-        if !map.contains_key(&options.sink_id) {
+        let mut state = self.state.lock();
+        if state.aborted_ids.contains(&options.sink_id) {
+            return Err(format!(
+                "export sink {} was already aborted",
+                options.sink_id
+            ));
+        }
+        if !state.active.contains_key(&options.sink_id) {
             let mut atomic = AtomicFileOutput::prepare(&options.path, &options.sink_id)?;
+            let final_path_key = normalized_sink_path_key(&options.path);
             let file = match std::fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
@@ -340,11 +398,12 @@ impl ByteExportSinkRegistry {
                     ));
                 }
             };
-            map.insert(
+            state.active.insert(
                 options.sink_id.clone(),
                 ActiveByteFileWrite {
                     file,
                     atomic,
+                    final_path_key,
                     cursor: 0,
                     max_written: 0,
                 },
@@ -352,10 +411,12 @@ impl ByteExportSinkRegistry {
         }
 
         let write_outcome = {
-            let Some(entry) = map.get_mut(&options.sink_id) else {
+            let Some(entry) = state.active.get_mut(&options.sink_id) else {
                 return Err("active export file sink disappeared".to_owned());
             };
-            if entry.atomic.final_path != options.path {
+            if plain_sink_path_key(&entry.atomic.final_path) != plain_sink_path_key(&options.path)
+                && entry.final_path_key != normalized_sink_path_key(&options.path)
+            {
                 return Err(format!(
                     "export sink {} changed destination path mid-stream",
                     options.sink_id
@@ -392,7 +453,7 @@ impl ByteExportSinkRegistry {
         };
 
         if let Err(error) = write_outcome {
-            if let Some(mut removed) = map.remove(&options.sink_id) {
+            if let Some(mut removed) = state.active.remove(&options.sink_id) {
                 drop(removed.file);
                 removed.atomic.abort();
             }
@@ -400,10 +461,10 @@ impl ByteExportSinkRegistry {
         }
 
         if options.is_final {
-            let Some(removed) = map.remove(&options.sink_id) else {
+            let Some(removed) = state.active.remove(&options.sink_id) else {
                 return Err("active export file sink disappeared before commit".to_owned());
             };
-            drop(map);
+            drop(state);
             let ActiveByteFileWrite {
                 file, mut atomic, ..
             } = removed;
@@ -415,14 +476,17 @@ impl ByteExportSinkRegistry {
     }
 
     pub(crate) fn abort_by_final_path(&self, final_path: &Path) {
-        let mut map = self.active.lock();
-        let matching_keys: Vec<String> = map
+        let target_key = normalized_sink_path_key(final_path);
+        let mut state = self.state.lock();
+        let matching_keys: Vec<String> = state
+            .active
             .iter()
-            .filter(|(_, entry)| entry.atomic.final_path == final_path)
+            .filter(|(_, entry)| entry.final_path_key == target_key)
             .map(|(key, _)| key.clone())
             .collect();
         for key in matching_keys {
-            if let Some(mut entry) = map.remove(&key) {
+            state.remember_aborted(&key);
+            if let Some(mut entry) = state.active.remove(&key) {
                 drop(entry.file);
                 entry.atomic.abort();
             }
@@ -430,8 +494,10 @@ impl ByteExportSinkRegistry {
     }
 
     pub(crate) fn abort_all(&self) {
-        let drained: Vec<(String, ActiveByteFileWrite)> = self.active.lock().drain().collect();
-        for (_, mut entry) in drained {
+        let mut state = self.state.lock();
+        let drained: Vec<(String, ActiveByteFileWrite)> = state.active.drain().collect();
+        for (key, mut entry) in drained {
+            state.remember_aborted(&key);
             drop(entry.file);
             entry.atomic.abort();
         }
@@ -1159,50 +1225,91 @@ mod tests {
             .collect();
 
         let registry = ByteExportSinkRegistry::default();
-        let make_headers = |pos: Option<u64>, is_final: bool, abort: bool| -> FileWriteHeaders {
-            let mut map = HeaderMap::new();
-            map.insert(
-                "x-output-path",
-                HeaderValue::from_str(&encoded_path).expect("ascii header"),
-            );
-            map.insert("x-output-sink-id", HeaderValue::from_static("job-web-1"));
-            if let Some(pos) = pos {
+        let make_headers =
+            |sink_id: &str, pos: Option<u64>, is_final: bool, abort: bool| -> FileWriteHeaders {
+                let mut map = HeaderMap::new();
                 map.insert(
-                    "x-output-position",
-                    HeaderValue::from_str(&pos.to_string()).expect("pos"),
+                    "x-output-path",
+                    HeaderValue::from_str(&encoded_path).expect("ascii header"),
                 );
-            }
-            map.insert(
-                "x-output-final",
-                HeaderValue::from_static(if is_final { "1" } else { "0" }),
-            );
-            if abort {
-                map.insert("x-output-abort", HeaderValue::from_static("1"));
-            }
-            parse_file_write_headers(&map).expect("parse headers")
-        };
+                map.insert(
+                    "x-output-sink-id",
+                    HeaderValue::from_str(sink_id).expect("sink id"),
+                );
+                if let Some(pos) = pos {
+                    map.insert(
+                        "x-output-position",
+                        HeaderValue::from_str(&pos.to_string()).expect("pos"),
+                    );
+                }
+                map.insert(
+                    "x-output-final",
+                    HeaderValue::from_static(if is_final { "1" } else { "0" }),
+                );
+                if abort {
+                    map.insert("x-output-abort", HeaderValue::from_static("1"));
+                }
+                parse_file_write_headers(&map).expect("parse headers")
+            };
 
-        // Aborted stream leaves pre-existing destination untouched.
+        // Aborted stream leaves pre-existing destination untouched and rejects
+        // any lagging chunk targeting the already-aborted sink ID.
         registry
-            .apply_step(&make_headers(Some(0), false, false), b"partial")
+            .apply_step(
+                &make_headers("job-web-abort", Some(0), false, false),
+                b"partial",
+            )
             .expect("first chunk");
         registry
-            .apply_step(&make_headers(None, false, true), b"")
+            .apply_step(&make_headers("job-web-abort", None, false, true), b"")
             .expect("abort");
         assert_eq!(std::fs::read(&target).expect("intact"), b"keep-on-abort");
+        assert!(registry
+            .apply_step(
+                &make_headers("job-web-abort", Some(7), false, false),
+                b"late",
+            )
+            .is_err());
+
+        // abort_by_final_path matches canonicalized / verbatim paths (e.g. Windows `\\?\`).
+        registry
+            .apply_step(
+                &make_headers("job-web-discard", Some(0), false, false),
+                b"partial",
+            )
+            .expect("discard chunk");
+        let canonical_target = std::fs::canonicalize(&dir)
+            .expect("canonical dir")
+            .join(target.file_name().expect("filename"));
+        registry.abort_by_final_path(&canonical_target);
+        assert!(registry
+            .apply_step(
+                &make_headers("job-web-discard", Some(7), false, false),
+                b"late",
+            )
+            .is_err());
 
         // Positioned streaming + header back-patch at offset 0 commits atomically.
         registry
-            .apply_step(&make_headers(Some(0), false, false), b"0000mdat")
+            .apply_step(
+                &make_headers("job-web-commit", Some(0), false, false),
+                b"0000mdat",
+            )
             .expect("initial");
         registry
-            .apply_step(&make_headers(Some(8), false, false), b"payload")
+            .apply_step(
+                &make_headers("job-web-commit", Some(8), false, false),
+                b"payload",
+            )
             .expect("append");
         registry
-            .apply_step(&make_headers(Some(0), false, false), b"ftyp")
+            .apply_step(
+                &make_headers("job-web-commit", Some(0), false, false),
+                b"ftyp",
+            )
             .expect("patch header");
         let committed = registry
-            .apply_step(&make_headers(None, true, false), b"")
+            .apply_step(&make_headers("job-web-commit", None, true, false), b"")
             .expect("finalize");
         assert_eq!(committed, 15);
         assert_eq!(std::fs::read(&target).expect("final"), b"ftypmdatpayload");

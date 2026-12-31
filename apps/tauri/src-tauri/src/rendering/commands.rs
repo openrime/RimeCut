@@ -86,12 +86,18 @@ pub fn media_persist_file(
     source_path: String,
 ) -> Result<String, String> {
     let src = std::path::Path::new(&source_path);
-    let Some(canonical_src) =
-        crate::authorized_paths::classify_persist_source(src, &auth.temp_dir())?
-    else {
-        auth.require_read(&app, src)?;
-        return Ok(source_path);
-    };
+    let canonical_src =
+        match crate::authorized_paths::classify_persist_source(src, &auth.temp_dir())? {
+            crate::authorized_paths::PersistSourceKind::ManagedTemp(path) => path,
+            crate::authorized_paths::PersistSourceKind::ScopedTempOrInbox(path) => {
+                auth.require_read(&app, &path)?;
+                path
+            }
+            crate::authorized_paths::PersistSourceKind::Permanent => {
+                auth.require_read(&app, src)?;
+                return Ok(source_path);
+            }
+        };
 
     let data_dir = persistent_data_dir(&app)?;
     let media_dir = data_dir.join("media");
