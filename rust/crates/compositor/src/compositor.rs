@@ -187,6 +187,14 @@ pub enum CompositorError {
     InvalidMotionGauge,
 }
 
+#[derive(Debug, Error)]
+pub enum PresentEncodeError {
+    #[error("Frame preparation failed: {0}")]
+    Prepare(#[source] CompositorError),
+    #[error(transparent)]
+    Render(#[from] CompositorError),
+}
+
 /// Stable transport semantics shared by native and WASM hosts. Absence is not
 /// evidence of a pending publication, so this contract never authorizes retry.
 #[derive(Debug, serde::Serialize)]
@@ -1199,13 +1207,13 @@ impl Compositor {
             .recycle_staging(pending.buffer, pending.alloc_size);
     }
 
-    /// Execute the same standard passes without presenting or replacing the
-    /// main frame. Input textures stay owned by this compositor.
-    pub fn submit_program_passes(
+    fn encode_program_passes_into_encoder(
         &mut self,
         context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
         submission: &crate::ProgramPassSubmission,
-    ) -> Result<Vec<crate::PendingReadback>, CompositorError> {
+        mut readbacks: Option<&mut Vec<crate::PendingReadback>>,
+    ) -> Result<(), CompositorError> {
         let source = self
             .resolve_named_texture(&submission.source_texture_id)
             .ok_or_else(|| CompositorError::MissingTexture {
@@ -1249,6 +1257,27 @@ impl Compositor {
         } else {
             None
         };
+        self.execute_pre_transform_passes(
+            context,
+            encoder,
+            &frame,
+            &source,
+            resolved_passes.as_deref().unwrap_or(&submission.passes),
+            submission.source_width,
+            submission.source_height,
+            auxiliary.as_ref(),
+            readbacks.as_deref_mut(),
+        )?;
+        Ok(())
+    }
+
+    /// Execute the same standard passes without presenting or replacing the
+    /// main frame. Input textures stay owned by this compositor.
+    pub fn submit_program_passes(
+        &mut self,
+        context: &GpuContext,
+        submission: &crate::ProgramPassSubmission,
+    ) -> Result<Vec<crate::PendingReadback>, CompositorError> {
         self.effects.begin_frame();
         let mut readbacks = Vec::new();
         let mut encoder =
@@ -1257,19 +1286,39 @@ impl Compositor {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("offscreen-program-passes"),
                 });
-        self.execute_pre_transform_passes(
+        self.encode_program_passes_into_encoder(
             context,
             &mut encoder,
-            &frame,
-            &source,
-            resolved_passes.as_deref().unwrap_or(&submission.passes),
-            submission.source_width,
-            submission.source_height,
-            auxiliary.as_ref(),
+            submission,
             Some(&mut readbacks),
         )?;
         context.queue().submit([encoder.finish()]);
         Ok(readbacks)
+    }
+
+    /// Execute an ordered batch of readback-free offscreen program submissions
+    /// inside a single `CommandEncoder` and `queue.submit`.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn run_program_passes_batch(
+        &mut self,
+        context: &GpuContext,
+        submissions: &[crate::ProgramPassSubmission],
+    ) -> Result<(), CompositorError> {
+        if submissions.is_empty() {
+            return Ok(());
+        }
+        self.effects.begin_frame();
+        let mut encoder =
+            context
+                .device()
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("offscreen-program-passes-batch"),
+                });
+        for submission in submissions {
+            self.encode_program_passes_into_encoder(context, &mut encoder, submission, None)?;
+        }
+        context.queue().submit([encoder.finish()]);
+        Ok(())
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -1547,6 +1596,56 @@ impl Compositor {
         let (_, commands) =
             self.encode_frame_with_target(context, frame, Some(target), false, true)?;
         Ok(commands)
+    }
+
+    /// Encode zero or more deferred readback-free prepare submissions and the
+    /// presented scene frame into a single `CommandEncoder`, preserving
+    /// `EffectPipeline` uniform/storage arena isolation and `ProgramResources`
+    /// frame-generation sweep semantics while distinguishing preparation
+    /// failures from scene render failures.
+    pub fn encode_frame_into_present_texture_with_prepare(
+        &mut self,
+        context: &GpuContext,
+        prepare_submissions: &[crate::ProgramPassSubmission],
+        frame: &FrameDescriptor,
+        target: &wgpu::Texture,
+    ) -> Result<wgpu::CommandBuffer, PresentEncodeError> {
+        if prepare_submissions.is_empty() {
+            return self
+                .encode_frame_into_present_texture(context, frame, target)
+                .map_err(PresentEncodeError::Render);
+        }
+        self.validate_output_target(context, frame, target)
+            .map_err(PresentEncodeError::Render)?;
+        self.texture_pool.recycle_frame();
+        self.motion_uniform_cursor = 0;
+        self.helmet_uniform_cursor = 0;
+        self.layer_uniforms.cursor = 0;
+        self.mask_uniforms.cursor = 0;
+        self.blend_uniforms.cursor = 0;
+        self.globe_uniforms.cursor = 0;
+        self.output_pool.recycle_frame();
+        self.effects.begin_frame();
+        let mut encoder =
+            context
+                .device()
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("compositor-fused-prepare-frame-encoder"),
+                });
+        for submission in prepare_submissions {
+            self.encode_program_passes_into_encoder(context, &mut encoder, submission, None)
+                .map_err(PresentEncodeError::Prepare)?;
+        }
+        self.program.begin_frame();
+        self.clear_globe_cache();
+        let result =
+            self.encode_frame_body_with_encoder(context, encoder, frame, Some(target), true);
+        if result.is_ok() {
+            self.program.sweep();
+        }
+        result
+            .map(|(_, commands)| commands)
+            .map_err(PresentEncodeError::Render)
     }
 
     /// Encode an auxiliary/independent scene directly into a caller-owned SDR
@@ -1830,12 +1929,28 @@ impl Compositor {
         target: Option<&wgpu::Texture>,
         transition_target_to_present: bool,
     ) -> Result<(wgpu::Texture, wgpu::CommandBuffer), CompositorError> {
-        let mut encoder =
-            context
-                .device()
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("compositor-frame-encoder"),
-                });
+        let encoder = context
+            .device()
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("compositor-frame-encoder"),
+            });
+        self.encode_frame_body_with_encoder(
+            context,
+            encoder,
+            frame,
+            target,
+            transition_target_to_present,
+        )
+    }
+
+    fn encode_frame_body_with_encoder(
+        &mut self,
+        context: &GpuContext,
+        mut encoder: wgpu::CommandEncoder,
+        frame: &FrameDescriptor,
+        target: Option<&wgpu::Texture>,
+        transition_target_to_present: bool,
+    ) -> Result<(wgpu::Texture, wgpu::CommandBuffer), CompositorError> {
         if let Some(globe) = Self::direct_sdr_inspector_globe(frame) {
             let erp_texture = self.render_globe_source_erp(context, &mut encoder, frame, globe)?;
             let output = match target {
@@ -4646,5 +4761,177 @@ mod direct_sdr_fast_path_tests {
                 &rgba[center..center + 4]
             );
         }
+    }
+
+    #[test]
+    fn fused_prepare_into_present_executes_single_submission_sweeps_transients_and_distinguishes_prepare_errors()
+     {
+        let Ok(context) = pollster::block_on(GpuContext::new()) else {
+            return;
+        };
+        let mut compositor = Compositor::new(&context);
+        compositor
+            .register_plugin_shader_program(
+                &context,
+                &serde_json::from_value(serde_json::json!({
+                    "id": "test-fused-compute-fill",
+                    "stage": "compute",
+                    "entryPoint": "main",
+                    "bindings": [
+                        { "group": 0, "binding": 0, "kind": "storage", "readOnly": true },
+                        { "group": 0, "binding": 1, "kind": "storage", "readOnly": false }
+                    ],
+                    "wgslSource": "
+                        @group(0) @binding(0) var<storage, read> src_vals: array<f32>;
+                        @group(0) @binding(1) var<storage, read_write> dst_vals: array<f32>;
+                        @compute @workgroup_size(1)
+                        fn main() {
+                            dst_vals[0] = dst_vals[0] + src_vals[0];
+                        }
+                    "
+                }))
+                .expect("compute shader signature"),
+            )
+            .expect("register compute shader");
+
+        let source = context.create_render_texture(16, 16, "video-source");
+        compositor.upsert_texture("video:clip:frame:0".into(), source, 16, 16);
+        let target = context.create_render_texture(16, 16, "present-target");
+
+        let frame: FrameDescriptor = serde_json::from_value(serde_json::json!({
+            "width": 16,
+            "height": 16,
+            "clear": { "color": [0.0, 0.0, 0.0, 1.0] },
+            "time": 0.0,
+            "items": [{
+                "type": "layer",
+                "textureId": "video:clip:frame:0",
+                "transform": {
+                    "centerX": 8.0,
+                    "centerY": 8.0,
+                    "width": 16.0,
+                    "height": 16.0,
+                    "rotationDegrees": 0.0,
+                    "flipX": false,
+                    "flipY": false
+                },
+                "opacity": 1.0,
+                "blendMode": "normal"
+            }]
+        }))
+        .expect("frame");
+
+        let make_prepare = |source_id: &str, value: f32| -> crate::ProgramPassSubmission {
+            serde_json::from_value(serde_json::json!({
+                "instanceKey": "occ",
+                "frameIndex": 1,
+                "sourceTextureId": source_id,
+                "sourceWidth": 16,
+                "sourceHeight": 16,
+                "passes": [{
+                    "op": "compute",
+                    "shader": "test-fused-compute-fill",
+                    "namespace": "fused-ns",
+                    "dispatch": [1, 1, 1],
+                    "resources": [
+                        {
+                            "kind": "buffer",
+                            "id": "persistent-acc",
+                            "sizeBytes": 16,
+                            "persistent": true,
+                            "zeroInitialize": true
+                        },
+                        {
+                            "kind": "buffer",
+                            "id": "scratch-temp",
+                            "sizeBytes": 16,
+                            "persistent": false,
+                            "zeroInitialize": true
+                        }
+                    ],
+                    "storage": [
+                        {
+                            "group": 0,
+                            "binding": 0,
+                            "buffer": { "kind": "inline", "data": [value, 0.0, 0.0, 0.0] }
+                        },
+                        {
+                            "group": 0,
+                            "binding": 1,
+                            "buffer": { "kind": "named", "id": "persistent-acc" }
+                        }
+                    ]
+                }]
+            }))
+            .expect("prepare submission")
+        };
+
+        // Two back-to-back prepare submissions with distinct inline storage payloads
+        // must not alias offset 0 in EffectPipeline's storage arena, and transient
+        // prepare scratch must be swept after the frame while persistent state survives.
+        let submissions = [
+            make_prepare("video:clip:frame:0", 10.0),
+            make_prepare("video:clip:frame:0", 25.0),
+        ];
+        let commands = compositor
+            .encode_frame_into_present_texture_with_prepare(&context, &submissions, &frame, &target)
+            .expect("fused encode");
+        context.queue().submit([commands]);
+        assert_eq!(compositor.program_resource_counts(), (0, 1));
+
+        let read_submission: crate::ProgramPassSubmission =
+            serde_json::from_value(serde_json::json!({
+                "instanceKey": "occ",
+                "frameIndex": 2,
+                "sourceTextureId": "video:clip:frame:0",
+                "sourceWidth": 16,
+                "sourceHeight": 16,
+                "passes": [{
+                    "op": "readback",
+                    "shader": "",
+                    "namespace": "fused-ns",
+                    "readback": {
+                        "id": "acc",
+                        "source": { "kind": "named", "id": "persistent-acc" },
+                        "size": 4
+                    }
+                }]
+            }))
+            .expect("readback submission");
+        let readbacks = compositor
+            .run_program_passes(&context, &read_submission)
+            .expect("readback");
+        assert_eq!(readbacks.len(), 1);
+        assert_eq!(
+            f32::from_le_bytes(readbacks[0].bytes[..4].try_into().expect("4 bytes")),
+            35.0
+        );
+
+        // Prepare failure returns PresentEncodeError::Prepare, distinct from Render.
+        let bad_prepare = [make_prepare("missing-prepare-source", 1.0)];
+        let prepare_err = compositor
+            .encode_frame_into_present_texture_with_prepare(&context, &bad_prepare, &frame, &target)
+            .expect_err("missing prepare source must fail");
+        assert!(matches!(
+            prepare_err,
+            PresentEncodeError::Prepare(CompositorError::MissingTexture { .. })
+        ));
+
+        let mut bad_render_frame = frame.clone();
+        if let FrameItemDescriptor::Layer(layer) = &mut bad_render_frame.items[0] {
+            layer.texture_id = "missing-render-layer".into();
+        }
+        let render_err = compositor
+            .encode_frame_into_present_texture_with_prepare(
+                &context,
+                &[],
+                &bad_render_frame,
+                &target,
+            )
+            .expect_err("missing render texture must fail");
+        assert!(matches!(
+            render_err,
+            PresentEncodeError::Render(CompositorError::MissingTexture { .. })
+        ));
     }
 }

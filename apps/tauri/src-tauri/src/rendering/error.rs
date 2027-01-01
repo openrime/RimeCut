@@ -57,6 +57,23 @@ impl RenderCommandError {
         }
     }
 
+    pub fn prepare(
+        error: compositor::CompositorError,
+        operation: &'static str,
+        epoch: u64,
+    ) -> Self {
+        let diagnostic = error.diagnostic();
+        Self {
+            code: "frame-preparation-failed".to_owned(),
+            message: diagnostic.message,
+            retryable: false,
+            operation,
+            epoch,
+            texture_id: diagnostic.texture_id,
+            request_id: None,
+        }
+    }
+
     pub fn host(code: &str, message: String, operation: &'static str, epoch: u64) -> Self {
         Self {
             code: code.to_owned(),

@@ -10,6 +10,16 @@ export function isDeferredPluginShader(shader: ShaderRegistration): boolean {
 	return shader.onProgramPass === true || shader.stage === "compute";
 }
 
+/**
+ * Inspect WGSL source (ignoring line and block comments) for uniform/struct
+ * `.time` reads so time-free plugin shaders can deduplicate repeat display
+ * ticks when source textures and pass parameters are unchanged.
+ */
+export function wgslReadsFrameTime(wgslSource: string): boolean {
+	const stripped = wgslSource.replace(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g, " ");
+	return /\.\s*time\b/.test(stripped);
+}
+
 /** Collect every pass shader ID referenced by a `ProgramPassSubmission`. */
 export function collectProgramPassShaderIds(
 	submission: ProgramPassSubmission,
@@ -59,6 +69,30 @@ export class PluginShaderRegistry {
 	private readonly registeredIds = new Set<string>();
 	private readonly skippedStorageIds = new Set<string>();
 	private readonly deferredShaders = new Map<string, ShaderRegistration>();
+	private readonly timeInvariantIds = new Set<string>();
+
+	private recordTimeInvariance(shader: ShaderRegistration): void {
+		if (wgslReadsFrameTime(shader.wgslSource)) {
+			this.timeInvariantIds.delete(shader.id);
+		} else {
+			this.timeInvariantIds.add(shader.id);
+		}
+	}
+
+	isTimeInvariant(id: string): boolean {
+		return this.timeInvariantIds.has(id);
+	}
+
+	observeShaders(groups: Iterable<readonly ShaderRegistration[]>): void {
+		for (const shaders of groups) {
+			for (const shader of shaders) {
+				this.recordTimeInvariance(shader);
+				if (isDeferredPluginShader(shader)) {
+					this.deferredShaders.set(shader.id, shader);
+				}
+			}
+		}
+	}
 
 	hasRegistered(id: string): boolean {
 		return this.registeredIds.has(id);
@@ -80,6 +114,7 @@ export class PluginShaderRegistry {
 		this.registeredIds.clear();
 		this.skippedStorageIds.clear();
 		this.deferredShaders.clear();
+		this.timeInvariantIds.clear();
 	}
 
 	/**
@@ -94,6 +129,7 @@ export class PluginShaderRegistry {
 		const seen = new Set<string>();
 		for (const shaders of groups) {
 			for (const shader of shaders) {
+				this.recordTimeInvariance(shader);
 				if (isDeferredPluginShader(shader)) {
 					this.deferredShaders.set(shader.id, shader);
 					continue;
@@ -162,6 +198,7 @@ export class PluginShaderRegistry {
 		if (options.refreshGroups) {
 			for (const shaders of options.refreshGroups) {
 				for (const shader of shaders) {
+					this.recordTimeInvariance(shader);
 					if (isDeferredPluginShader(shader)) {
 						this.deferredShaders.set(shader.id, shader);
 					}

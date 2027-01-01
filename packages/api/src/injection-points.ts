@@ -387,6 +387,13 @@ export interface RenderFramePresentedContext {
 	readonly frameIndex: number;
 	/** False when the frame was dropped (export ownership, pending decode). */
 	readonly presented: boolean;
+	/**
+	 * True when deferred GPU preparation passes queued for this frame failed to
+	 * execute on the compositor (for example, `frame-preparation-failed`), so
+	 * stateful providers that assumed those passes ran must discard their
+	 * session and rebuild from fresh GPU state on retry.
+	 */
+	readonly preparationFailed?: boolean;
 	readonly sourcePtsUs: number;
 	readonly submitPasses?: (
 		passes: ProgramPassSubmission["passes"],

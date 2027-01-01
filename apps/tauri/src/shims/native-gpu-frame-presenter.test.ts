@@ -328,3 +328,105 @@ test("disposed GPU presenter drains an already queued copy", async () => {
 	expect(calls.filter((call) => call === "close-picture")).toHaveLength(1);
 	expect(await presenter.present(frame)).toBe(false);
 });
+
+test("prepareConsumed clears deferred prepareSubmissions across backpressure retries without restoring executed passes", async () => {
+	const sentPrepareCounts: number[] = [];
+	let consumedNotifications = 0;
+	let restoredCount = 0;
+	let attempt = 0;
+	const readable = new ReadableStream<VideoFrame>({
+		start(controller) {
+			controller.enqueue({ close() {} } as unknown as VideoFrame);
+		},
+	});
+	globalValue("chrome", {
+		webview: {
+			getTextureStream() {
+				return Promise.resolve({
+					getVideoTracks: () => [{ stop() {} }],
+					getTracks: () => [{ stop() {} }],
+				} as unknown as MediaStream);
+			},
+		},
+	});
+	globalValue(
+		"MediaStreamTrackProcessor",
+		class {
+			readable = readable;
+		},
+	);
+	globalValue("navigator", {
+		gpu: { getPreferredCanvasFormat: () => "bgra8unorm" },
+	});
+	globalValue("GPUTextureUsage", { RENDER_ATTACHMENT: 1, COPY_DST: 2 });
+	const canvas = {
+		width: 0,
+		height: 0,
+		getContext: () => ({
+			configure() {},
+			getCurrentTexture: () => ({}),
+			unconfigure() {},
+		}),
+	} as unknown as HTMLCanvasElement;
+	const device = {
+		queue: {
+			copyExternalImageToTexture() {},
+			onSubmittedWorkDone: () => Promise.resolve(),
+		},
+	} as unknown as GPUDevice;
+	const invokeCommand = (async (
+		command: string,
+		args?: Record<string, unknown>,
+	) => {
+		if (command === "gpu_preview_stream_open")
+			return { streamId: "stream", epoch: 1 };
+		if (command === "gpu_preview_stream_present") {
+			attempt++;
+			const prepare = args?.prepareSubmissions as unknown[] | undefined;
+			sentPrepareCounts.push(prepare?.length ?? 0);
+			if (attempt === 1) {
+				return {
+					ready: false,
+					backpressure: true,
+					prepareConsumed: true,
+					epoch: 1,
+				};
+			}
+			return {
+				ready: true,
+				epoch: 1,
+				sequence: args?.sequence as number,
+			};
+		}
+	}) as typeof invoke;
+
+	const presenter = new NativeGpuFramePresenter(canvas, device, invokeCommand, {
+		startTimeoutMs: 500,
+		backpressureTimeoutMs: 500,
+	});
+	const ok = await presenter.present(
+		frame,
+		undefined,
+		() => [
+			{
+				instanceKey: "occ",
+				frameIndex: 1,
+				sourceTextureId: "src",
+				sourceWidth: 64,
+				sourceHeight: 48,
+				passes: [{ shader: "disflow-solve" }],
+			},
+		],
+		(unconsumed) => {
+			restoredCount += unconsumed.length;
+		},
+		() => {
+			consumedNotifications++;
+		},
+	);
+	expect(ok).toBe(true);
+	expect(sentPrepareCounts).toEqual([1, 0]);
+	expect(consumedNotifications).toBe(1);
+	expect(restoredCount).toBe(0);
+	await presenter.dispose();
+});
