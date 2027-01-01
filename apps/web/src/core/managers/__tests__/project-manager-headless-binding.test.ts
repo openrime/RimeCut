@@ -361,9 +361,81 @@ test("failed project export leaves timeline playback paused", async () => {
 	expect(manager.getExportState()).toEqual({
 		isExporting: false,
 		progress: 0,
+		rtf: null,
 		result,
 	});
 	expect(playbackCalls).toEqual(["pause"]);
+});
+
+test("project export tracks rolling 5s RTF in exportState and clears it on clearExportState", async () => {
+	let clockMs = 1_000;
+	const nowSpy = spyOn(performance, "now").mockImplementation(() => clockMs);
+	const observedRtfs: Array<number | null> = [];
+	const editor = {
+		playback: {
+			play: () => undefined,
+			pause: () => undefined,
+		},
+		renderer: {
+			exportProject: async ({
+				onProgress,
+			}: {
+				onProgress?: (update: {
+					progress: number;
+					completedMicroseconds?: number;
+					totalMicroseconds?: number;
+					status?: "queued" | "running" | "succeeded";
+				}) => void;
+			}) => {
+				onProgress?.({
+					progress: 0,
+					completedMicroseconds: 0,
+					totalMicroseconds: 10_000_000,
+					status: "running",
+				});
+				observedRtfs.push(manager.getExportState().rtf);
+
+				// 1000ms wall for 2s output media => RTF = 0.5
+				clockMs += 1_000;
+				onProgress?.({
+					progress: 0.2,
+					completedMicroseconds: 2_000_000,
+					totalMicroseconds: 10_000_000,
+					status: "running",
+				});
+				observedRtfs.push(manager.getExportState().rtf);
+
+				// 6000ms later: 6s wall for 3s output media => full 5s window has RTF = 2.0
+				clockMs += 6_000;
+				onProgress?.({
+					progress: 0.5,
+					completedMicroseconds: 5_000_000,
+					totalMicroseconds: 10_000_000,
+					status: "running",
+				});
+				observedRtfs.push(manager.getExportState().rtf);
+				return { success: true };
+			},
+		},
+	} as unknown as EditorCore;
+	const manager = new ProjectManager(editor);
+	manager.setActiveProject({ project: baseProject });
+
+	try {
+		const result = await manager.export({
+			options: { format: "mp4", quality: "balanced" },
+		});
+		expect(result.success).toBe(true);
+		expect(observedRtfs[0]).toBeNull();
+		expect(observedRtfs[1]).toBeCloseTo(0.5, 6);
+		expect(observedRtfs[2]).toBeCloseTo(2.0, 6);
+		expect(manager.getExportState().rtf).toBeCloseTo(2.0, 6);
+
+		manager.clearExportState();
+		expect(manager.getExportState().rtf).toBeNull();
+	} finally {
+		nowSpy.mockRestore();
+	}
 });
 
 test("renderer export remains available without a HeadlessSession", async () => {

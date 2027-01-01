@@ -39,6 +39,8 @@
 		"progress_max": "100%",
 		"progress_current": "{percent, number, ::percent .}",
 		"finalizing": "正在封装并保存…",
+		"rtf_label": "RTF",
+		"rtf_tooltip": "实时因子（导出耗时 ÷ 成片时长，过去 5 秒滑窗平均；大于 1 表示慢于实时播放）",
 		"section": {
 			"quality": "质量",
 			"resolution": "分辨率",

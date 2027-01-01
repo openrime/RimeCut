@@ -56,8 +56,17 @@ export interface ExportResult {
 export interface ExportState {
 	isExporting: boolean;
 	progress: number;
+	rtf: number | null;
 	result: ExportResult | null;
 }
+
+export {
+	DEFAULT_EXPORT_RTF_WINDOW_MS,
+	ExportRtfTracker,
+	formatExportRtf,
+	type ExportRtfSampleInput,
+	type ExportRtfTrackerOptions,
+} from "./rtf";
 
 export function getExportMimeType({
 	format,

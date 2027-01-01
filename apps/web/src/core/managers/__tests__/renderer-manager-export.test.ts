@@ -357,3 +357,139 @@ test("exportProject falls back per-job to web when active native backend lacks e
 		await session.dispose();
 	}
 });
+
+test("exportProject forwards completed/total output microseconds and status for live RTF tracking (including retimed timeline duration)", async () => {
+	// Source clip is 20s sped up 2x => 10s final timeline duration (element.duration = 10s)
+	const retimedScene = sceneWithTracks({
+		mainElements: [
+			videoElement({
+				duration: mt(10),
+				retime: { mode: "constant", rate: 2 },
+			}),
+		],
+		overrides: { id: "retimed", isMain: false },
+	});
+	const document: ProjectDocument = {
+		projectId: project.metadata.id,
+		schemaVersion: 2,
+		revision: { counter: 51, hash: "0".repeat(64) },
+		metadata: {
+			title: project.metadata.name,
+			createdAtMs: 0,
+			updatedAtMs: 0,
+			host: { platform: "windows", appVersion: "0.5.0" },
+		},
+		providers: {},
+		timeline: {
+			durationMicroseconds: 20_000_000,
+			frameRateNumerator: 30,
+			frameRateDenominator: 1,
+			sampleRate: 48000,
+			channels: 2,
+		},
+		renderSettings: {
+			width: 1080,
+			height: 1440,
+			background: { type: "color", color: "#000000" },
+		},
+		currentSceneId: retimedScene.id,
+		scenes: [
+			{
+				sceneId: retimedScene.id,
+				ownerFeatureId: "rimecut.timeline",
+				payloadSchemaVersion: 1,
+				payloadHash: "0".repeat(64),
+				payload: JSON.parse(JSON.stringify(retimedScene)),
+			},
+		],
+	};
+	const engine = createInMemoryEngine({
+		exportJobFactory: ({ request }) => {
+			let status: "queued" | "running" | "succeeded" = "queued";
+			const listeners = new Set<
+				(update: {
+					jobId: string;
+					status: "queued" | "running" | "succeeded";
+					completedMicroseconds: number;
+					totalMicroseconds: number;
+				}) => void
+			>();
+			const totalMicroseconds =
+				request.endMicroseconds - request.startMicroseconds;
+			return {
+				jobId: request.jobId,
+				get status() {
+					return status;
+				},
+				cancel: async () => {},
+				progress: (listener) => {
+					listeners.add(listener);
+					listener({
+						jobId: request.jobId,
+						status,
+						completedMicroseconds: 0,
+						totalMicroseconds,
+					});
+					return { unsubscribe: () => listeners.delete(listener) };
+				},
+				result: async () => {
+					status = "running";
+					for (const listener of listeners) {
+						listener({
+							jobId: request.jobId,
+							status,
+							completedMicroseconds: 5_000_000,
+							totalMicroseconds,
+						});
+					}
+					status = "succeeded";
+					return {
+						jobId: request.jobId,
+						status: "failed",
+						error: {
+							code: "export-failed",
+							message: "stop after progress check",
+						},
+					};
+				},
+			};
+		},
+	});
+	const session = await engine.openSession({ document });
+	const core = EditorCore.getInstance();
+	const spies = [
+		spyOn(core, "getHeadlessSession").mockReturnValue(session),
+		spyOn(core.project, "getActive").mockReturnValue(project),
+		spyOn(OPFSAdapter.prototype, "remove").mockResolvedValue(),
+	];
+	restore.push(...spies.map((spy) => () => spy.mockRestore()));
+	const manager = new RendererManager(core);
+	const updates: Array<{
+		progress: number;
+		completedMicroseconds?: number;
+		totalMicroseconds?: number;
+		status?: string;
+	}> = [];
+	try {
+		await manager.exportProject({
+			options: { ...DEFAULT_EXPORT_OPTIONS, sceneId: retimedScene.id },
+			onProgress: (update) => updates.push(update),
+		});
+		expect(updates).toEqual([
+			{
+				progress: 0,
+				completedMicroseconds: 0,
+				totalMicroseconds: 10_000_000,
+				status: "queued",
+			},
+			{
+				progress: 0.5,
+				completedMicroseconds: 5_000_000,
+				totalMicroseconds: 10_000_000,
+				status: "running",
+			},
+		]);
+	} finally {
+		await session.dispose();
+	}
+});

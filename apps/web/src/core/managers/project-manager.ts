@@ -10,7 +10,12 @@ import type {
 	TTimelineViewState,
 } from "@/lib/project/types";
 import type { SceneTracks } from "@/lib/timeline/types";
-import type { ExportOptions, ExportResult, ExportState } from "@/lib/export";
+import {
+	ExportRtfTracker,
+	type ExportOptions,
+	type ExportResult,
+	type ExportState,
+} from "@/lib/export";
 import { storageService } from "@/services/storage/service";
 import { toast } from "sonner";
 import { generateUUID } from "@/utils/id";
@@ -170,6 +175,7 @@ export class ProjectManager {
 	private exportState: ExportState = {
 		isExporting: false,
 		progress: 0,
+		rtf: null,
 		result: null,
 	};
 	private exportCancelRequested = false;
@@ -614,15 +620,35 @@ export class ProjectManager {
 		if (this.exportState.isExporting)
 			return { success: false, error: "An export is already running" };
 		this.exportCancelRequested = false;
-		this.exportState = { isExporting: true, progress: 0, result: null };
+		const rtfTracker = new ExportRtfTracker();
+		rtfTracker.record({ completedMicroseconds: 0, status: "queued" });
+		this.exportState = {
+			isExporting: true,
+			progress: 0,
+			rtf: null,
+			result: null,
+		};
 		this.notify();
 		let result: ExportResult;
 		try {
 			this.editor.playback.pause();
 			result = await this.editor.renderer.exportProject({
 				options,
-				onProgress: ({ progress }) => {
-					this.exportState = { ...this.exportState, progress };
+				onProgress: ({
+					progress,
+					completedMicroseconds,
+					totalMicroseconds,
+					status,
+				}) => {
+					const rtf =
+						completedMicroseconds !== undefined
+							? rtfTracker.record({
+									completedMicroseconds,
+									totalMicroseconds,
+									status,
+								})
+							: this.exportState.rtf;
+					this.exportState = { ...this.exportState, progress, rtf };
 					this.notify();
 				},
 				onCancel: () => this.exportCancelRequested,
@@ -636,6 +662,7 @@ export class ProjectManager {
 		this.exportState = {
 			isExporting: false,
 			progress: this.exportState.progress,
+			rtf: this.exportState.rtf,
 			result,
 		};
 		this.notify();
@@ -647,7 +674,12 @@ export class ProjectManager {
 	}
 
 	clearExportState(): void {
-		this.exportState = { isExporting: false, progress: 0, result: null };
+		this.exportState = {
+			isExporting: false,
+			progress: 0,
+			rtf: null,
+			result: null,
+		};
 		this.notify();
 	}
 
