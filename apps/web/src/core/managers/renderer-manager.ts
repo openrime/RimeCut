@@ -1,3 +1,4 @@
+import type { ExportJobStatus } from "@rimecut/api/headless";
 import { PanoramaSpherePreview } from "@/services/renderer/panorama-sphere-preview";
 import type { EditorCore } from "@/core";
 import type { RootNode } from "@/services/renderer/nodes/root-node";
@@ -374,7 +375,12 @@ export class RendererManager {
 		onCancel,
 	}: {
 		options: ExportOptions;
-		onProgress?: ({ progress }: { progress: number }) => void;
+		onProgress?: (update: {
+			progress: number;
+			completedMicroseconds?: number;
+			totalMicroseconds?: number;
+			status?: ExportJobStatus;
+		}) => void;
 		onCancel?: () => boolean;
 	}): Promise<ExportResult> {
 		const session = this.editor.getHeadlessSession();
@@ -485,6 +491,9 @@ export class RendererManager {
 					update.totalMicroseconds > 0
 						? update.completedMicroseconds / update.totalMicroseconds
 						: 0,
+				completedMicroseconds: update.completedMicroseconds,
+				totalMicroseconds: update.totalMicroseconds,
+				status: update.status,
 			});
 		});
 		let cancelRequested = false;

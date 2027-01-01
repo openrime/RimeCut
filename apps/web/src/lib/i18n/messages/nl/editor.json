@@ -39,6 +39,8 @@
 		"progress_max": "100%",
 		"progress_current": "{percent, number, ::percent .}",
 		"finalizing": "Afronden en opslaan…",
+		"rtf_label": "RTF",
+		"rtf_tooltip": "Realtime-factor (exporttijd ÷ uitvoerduur, voortschrijdend gemiddelde over 5 s; > 1 is trager dan realtime)",
 		"section": {
 			"quality": "Kwaliteit",
 			"resolution": "Resolutie",

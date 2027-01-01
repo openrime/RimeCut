@@ -39,6 +39,8 @@
 		"progress_max": "100%",
 		"progress_current": "{percent, number, ::percent .}",
 		"finalizing": "Finalizzazione e salvataggio…",
+		"rtf_label": "RTF",
+		"rtf_tooltip": "Fattore tempo reale (tempo di esportazione ÷ durata finale, media mobile di 5 s; > 1 è più lento del tempo reale)",
 		"section": {
 			"quality": "Qualità",
 			"resolution": "Risoluzione",

@@ -40,6 +40,7 @@ import {
 	type ExportFormat,
 	type ExportQuality,
 	type ExportResolutionHeight,
+	formatExportRtf,
 	getExportFileExtension,
 	getExportMimeType,
 } from "@/lib/export";
@@ -213,7 +214,7 @@ function ExportDialog({
 		sceneId === undefined
 			? t("export.popover_title_active")
 			: t("export.scene_title_active", { name: targetScene?.name ?? "" });
-	const { isExporting, progress, result: exportResult } = exportState;
+	const { isExporting, progress, rtf, result: exportResult } = exportState;
 	const [format, setFormat] = useState<ExportFormat>(
 		DEFAULT_EXPORT_OPTIONS.format,
 	);
@@ -856,32 +857,67 @@ function ExportDialog({
 						)}
 
 						{isExporting && (
-							<div className="space-y-4 p-3">
-								<div className="flex flex-col gap-2">
-									<div className="flex items-center justify-between text-sm">
-										<span>
-											{progress >= 0.999
-												? t("export.finalizing")
-												: t("export.progress_current", { percent: progress })}
-										</span>
-										<span>{t("export.progress_max")}</span>
-									</div>
-									<Progress value={progress * 100} className="h-2" />
-								</div>
-								<Button
-									data-testid="export-cancel-button"
-									variant="outline"
-									onClick={handleCancel}
-									className="w-full"
-								>
-									{t("export.cancel")}
-								</Button>
-							</div>
+							<ExportProgressView
+								progress={progress}
+								rtf={rtf}
+								onCancel={handleCancel}
+								t={t}
+							/>
 						)}
 					</div>
 				</>
 			)}
 		</DialogContent>
+	);
+}
+
+export function ExportProgressView({
+	progress,
+	rtf,
+	onCancel,
+	t,
+}: {
+	progress: number;
+	rtf: number | null;
+	onCancel: () => void;
+	t: (key: string, values?: Record<string, unknown>) => string;
+}) {
+	return (
+		<div className="space-y-4 p-3">
+			<div className="flex flex-col gap-2">
+				<div className="flex items-center justify-between text-sm">
+					<span>
+						{progress >= 0.999
+							? t("export.finalizing")
+							: t("export.progress_current", { percent: progress })}
+					</span>
+					<span>{t("export.progress_max")}</span>
+				</div>
+				<Progress value={progress * 100} className="h-2" />
+			</div>
+			<div className="flex items-center justify-between gap-3">
+				<span
+					data-testid="export-rtf"
+					title={t("export.rtf_tooltip")}
+					className="text-muted-foreground text-xs whitespace-nowrap tabular-nums"
+				>
+					{t("export.rtf_label")}{" "}
+					<span
+						className={rtf !== null ? "text-foreground font-medium" : undefined}
+					>
+						{formatExportRtf(rtf)}
+					</span>
+				</span>
+				<Button
+					data-testid="export-cancel-button"
+					variant="outline"
+					size="sm"
+					onClick={onCancel}
+				>
+					{t("export.cancel")}
+				</Button>
+			</div>
+		</div>
 	);
 }
 

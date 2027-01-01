@@ -39,6 +39,8 @@
 		"progress_max": "100%",
 		"progress_current": "{percent, number, ::percent .}",
 		"finalizing": "ファイナライズして保存中…",
+		"rtf_label": "RTF",
+		"rtf_tooltip": "リアルタイム係数（書き出し時間 ÷ 出力尺、過去 5 秒の移動平均。1 を超えると実時間より遅い）",
 		"section": {
 			"quality": "品質",
 			"resolution": "解像度",

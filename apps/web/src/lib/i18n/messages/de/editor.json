@@ -39,6 +39,8 @@
 		"progress_max": "100 %",
 		"progress_current": "{percent, number, ::percent .}",
 		"finalizing": "Wird abgeschlossen und gespeichert…",
+		"rtf_label": "RTF",
+		"rtf_tooltip": "Echtzeitfaktor (Exportdauer ÷ Ausgabelänge, gleitender 5-s-Durchschnitt; > 1 ist langsamer als Echtzeit)",
 		"section": {
 			"quality": "Qualität",
 			"resolution": "Auflösung",
