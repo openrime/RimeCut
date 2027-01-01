@@ -23,9 +23,7 @@ mod telemetry;
 
 use rendering::commands;
 use rendering::state::RenderState;
-#[cfg(any(target_os = "macos", target_os = "ios", test))]
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::Manager;
 
