@@ -34,7 +34,6 @@ pub struct RenderState {
     /// Frontends compare it to detect a host session that went away under them.
     pub gpu_epoch: Arc<AtomicU64>,
     pub fonts: Arc<Mutex<RenderFontCache>>,
-    pub authorized_paths: Arc<Mutex<Option<crate::authorized_paths::AuthorizedPathRegistry>>>,
 }
 
 impl RenderState {
@@ -44,19 +43,11 @@ impl RenderState {
             gpu_init: Arc::new(tokio::sync::Mutex::new(())),
             gpu_epoch: Arc::new(AtomicU64::new(0)),
             fonts: Arc::new(Mutex::new(RenderFontCache::default())),
-            authorized_paths: Arc::new(Mutex::new(None)),
             #[cfg(target_os = "windows")]
             windows_publications: Arc::new(
                 super::windows_publication::WindowsPublicationQueue::default(),
             ),
         }
-    }
-
-    pub fn attach_authorized_paths(
-        &self,
-        registry: crate::authorized_paths::AuthorizedPathRegistry,
-    ) {
-        *self.authorized_paths.lock() = Some(registry);
     }
 
     /// Publish a freshly built runtime and return the new session epoch.

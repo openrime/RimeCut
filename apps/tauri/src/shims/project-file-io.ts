@@ -1,9 +1,9 @@
-import { invokeCommand } from "../tauri/commands";
+import { confirm, save } from "@tauri-apps/plugin-dialog";
 import { writeExportBlob } from "./native-save-target";
 
 /** Reuse the existing native temporary-file + close + rename commit path. */
 export async function pickProjectFileDestination(filename: string) {
-	const path = await invokeCommand<string | null>("dialog_pick_save_path", {
+	const path = await save({
 		defaultPath: filename,
 		filters: [{ name: "RimeCut Project", extensions: ["rimp"] }],
 		title: "Export RimeCut Project",
@@ -25,12 +25,7 @@ export async function pickProjectFileDestination(filename: string) {
 	};
 }
 
-const MAX_PROJECT_AUTHORIZE_BATCH = 512;
-
-/**
- * A project file itself never authorizes native filesystem access. User
- * confirmation and read-grant persistence are owned by the Rust host command.
- */
+/** A project file itself never authorizes native filesystem access. */
 export async function authorizeProjectMediaLocator(
 	locators: readonly string[],
 ): Promise<boolean> {
@@ -44,14 +39,11 @@ export async function authorizeProjectMediaLocator(
 		)
 	)
 		return false;
-	const unique = Array.from(new Set(locators));
-	for (let i = 0; i < unique.length; i += MAX_PROJECT_AUTHORIZE_BATCH) {
-		const batch = unique.slice(i, i + MAX_PROJECT_AUTHORIZE_BATCH);
-		const approved = await invokeCommand<boolean>(
-			"media_authorize_project_paths",
-			{ paths: batch },
-		);
-		if (!approved) return false;
-	}
-	return true;
+	const preview = locators.slice(0, 5).join("\n");
+	const remainder =
+		locators.length > 5 ? `\n… ${locators.length - 5} more` : "";
+	return confirm(
+		`Allow this imported project to read ${locators.length} local media file(s)?\n\n${preview}${remainder}`,
+		{ title: "Restore project media", kind: "warning" },
+	);
 }
