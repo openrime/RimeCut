@@ -6,7 +6,7 @@ import type {
 	ProgramPassSubmission,
 	ShaderRegistration,
 } from "@rimecut/api";
-import { RenderFailure } from "@rimecut/api/shared";
+import { normalizeRenderError, RenderFailure } from "@rimecut/api/shared";
 import { getCurrentPlatform } from "@/lib/plugins/platform";
 import { injectionDispatcher } from "@/lib/plugins/dispatcher";
 import { LatestBoundedQueue } from "@/services/renderer/latest-bounded-queue";
@@ -14,14 +14,19 @@ import {
 	createRgbaFramePresenter,
 	type RgbaFramePresenter,
 } from "@/services/renderer/rgba-frame-presenter";
+import type { RunProgramPassesOptions } from "@/services/renderer/compositor/compositor-host";
 import type {
 	FrameDescriptor,
 	TextureUploadDescriptor,
 } from "@/services/renderer/compositor/types";
 import {
+	buildFrameVisualKeyFrame,
 	frameHasShaderPasses,
 	frameRequiresUniqueSubmission,
+	programSubmissionBelongsToNamespace,
+	programSubmissionRequiresImmediateExecution,
 	rewriteFrameTextureIds,
+	rewriteProgramSubmissionTextureIds,
 } from "@/services/renderer/compositor/frame-inspection";
 import { collectFramePassShaders } from "@/services/renderer/compositor/frame-shaders";
 import { namespaceIndependentFrame } from "@/services/renderer/compositor/independent-frame";
@@ -119,6 +124,12 @@ type QueuedFrame = {
 	onSubmitted?: () => void;
 };
 
+type DeferredPreviewProgramSubmission = {
+	readonly submission: ProgramPassSubmission;
+	readonly shouldDiscard?: () => boolean;
+	readonly onExecutionFailed?: (error: unknown) => void | Promise<void>;
+};
+
 export class NativeCompositor {
 	/** Host compositor identity for providers; shaders/passes are identical to Web. */
 	readonly nativeGpu = true;
@@ -203,6 +214,8 @@ export class NativeCompositor {
 	private exportActive = false;
 	private exportPending = false;
 	private previewSuspendedForExport = false;
+	private pendingPreviewProgramSubmissions: DeferredPreviewProgramSubmission[] =
+		[];
 	private lastSubmittedFrame: FrameDescriptor | null = null;
 	/**
 	 * In-flight GPU work this side submitted. A session release awaits these
@@ -475,8 +488,99 @@ export class NativeCompositor {
 		this.uploadedSizes.clear();
 		this.uploadedSources.clear();
 		this.positionOffsets.clear();
+		this.pendingPreviewProgramSubmissions.length = 0;
 		this.lastSubmittedFrame = null;
 		this.lastRenderedFrame = null;
+	}
+
+	private hasActivePendingPreviewSubmissions(): boolean {
+		if (this.pendingPreviewProgramSubmissions.length === 0) return false;
+		this.pendingPreviewProgramSubmissions =
+			this.pendingPreviewProgramSubmissions.filter(
+				(entry) => entry.shouldDiscard?.() !== true,
+			);
+		return this.pendingPreviewProgramSubmissions.length > 0;
+	}
+
+	private takeActivePendingPreviewEntries(): DeferredPreviewProgramSubmission[] {
+		if (this.pendingPreviewProgramSubmissions.length === 0) return [];
+		const entries = this.pendingPreviewProgramSubmissions.splice(0);
+		const active: DeferredPreviewProgramSubmission[] = [];
+		for (const entry of entries) {
+			if (entry.shouldDiscard?.() === true) continue;
+			active.push(entry);
+		}
+		return active;
+	}
+
+	private async failDeferredSubmissions(
+		failedEntries: readonly DeferredPreviewProgramSubmission[],
+		error: unknown,
+	): Promise<void> {
+		if (failedEntries.length === 0) return;
+		const affectedNamespaces = new Set<string>();
+		let invalidateAll = false;
+		for (const entry of failedEntries) {
+			let entryHasNamespace = false;
+			for (const pass of entry.submission.passes) {
+				if (typeof pass.namespace === "string" && pass.namespace.length > 0) {
+					affectedNamespaces.add(pass.namespace);
+					entryHasNamespace = true;
+				}
+			}
+			if (!entryHasNamespace) invalidateAll = true;
+		}
+		const invalidated: DeferredPreviewProgramSubmission[] = [...failedEntries];
+		if (this.pendingPreviewProgramSubmissions.length > 0) {
+			if (invalidateAll) {
+				invalidated.push(...this.pendingPreviewProgramSubmissions.splice(0));
+			} else {
+				const retained: DeferredPreviewProgramSubmission[] = [];
+				for (const queued of this.pendingPreviewProgramSubmissions) {
+					let matches = false;
+					for (const namespace of affectedNamespaces) {
+						if (
+							programSubmissionBelongsToNamespace(queued.submission, namespace)
+						) {
+							matches = true;
+							break;
+						}
+					}
+					if (matches) invalidated.push(queued);
+					else retained.push(queued);
+				}
+				this.pendingPreviewProgramSubmissions = retained;
+			}
+		}
+		this.directQueue.clearLastSettledKey();
+		this.invalidateFrameCache();
+		const callbacks = new Set<(error: unknown) => void | Promise<void>>();
+		for (const entry of invalidated) {
+			if (entry.onExecutionFailed) callbacks.add(entry.onExecutionFailed);
+		}
+		if (callbacks.size === 0) return;
+		await Promise.allSettled(
+			[...callbacks].map((callback) => Promise.resolve(callback(error))),
+		);
+	}
+
+	private async flushPendingPreviewProgramSubmissions(): Promise<void> {
+		const entries = this.takeActivePendingPreviewEntries();
+		if (entries.length === 0 || !this.gpuReady || this.fallbackActive) return;
+		const submission = entries[entries.length - 1]?.submission;
+		if (!submission) return;
+		const priorSubmissions = entries
+			.slice(0, -1)
+			.map((entry) => entry.submission);
+		try {
+			await this.invokeCommand("gpu_run_program_passes", {
+				submission,
+				...(priorSubmissions.length > 0 ? { priorSubmissions } : {}),
+			});
+		} catch (error) {
+			await this.failDeferredSubmissions(entries, error);
+			throw error;
+		}
 	}
 
 	private ensurePresenter(): HTMLCanvasElement {
@@ -1233,23 +1337,18 @@ export class NativeCompositor {
 		frame: FrameDescriptor,
 		textures: readonly TextureUploadDescriptor[] | null,
 	): string | null {
+		if (this.hasActivePendingPreviewSubmissions()) return null;
 		if (frameRequiresUniqueSubmission(frame)) return null;
 		const textureSig = this.textureFingerprint(textures);
 		if (textureSig === null) return null;
-		const keyFrame = frameHasShaderPasses(frame)
-			? {
-					width: frame.width,
-					height: frame.height,
-					clear: frame.clear,
-					items: frame.items,
-					time: frame.time,
-				}
-			: {
-					width: frame.width,
-					height: frame.height,
-					clear: frame.clear,
-					items: frame.items,
-				};
+		if (frameHasShaderPasses(frame)) {
+			this.shaderRegistry.observeShaders(
+				injectionDispatcher.dispatch("render.shaderRegister", undefined),
+			);
+		}
+		const keyFrame = buildFrameVisualKeyFrame(frame, (shaderId) =>
+			this.shaderRegistry.isTimeInvariant(shaderId),
+		);
 		return JSON.stringify({
 			scale: resolvePreviewRenderScale(
 				frame.width,
@@ -1327,6 +1426,7 @@ export class NativeCompositor {
 			) {
 				await this.uploadPendingTextures();
 			}
+			await this.flushPendingPreviewProgramSubmissions();
 			const renderFrame = this.rewriteTextureIds(
 				this.applyPositionOffsets(namespaced.frame),
 			);
@@ -1455,6 +1555,7 @@ export class NativeCompositor {
 			uploadLimits: UNBOUNDED_PREVIEW_TRANSPORT_LIMITS,
 		});
 		await this.uploadPendingTextures();
+		await this.flushPendingPreviewProgramSubmissions();
 		const rewritten = this.rewriteTextureIds(this.applyPositionOffsets(frame));
 		const buffer: ArrayBuffer = await this.invokeCommand("gpu_render_frame", {
 			frame: rewritten,
@@ -1564,6 +1665,7 @@ export class NativeCompositor {
 		const frameProgramRegistration = this.registerFrameProgramShaders(frame);
 		if (frameProgramRegistration) await frameProgramRegistration;
 		await this.uploadPendingTextures();
+		await this.flushPendingPreviewProgramSubmissions();
 		const rewrittenFrame = this.rewriteTextureIds(
 			this.applyPositionOffsets(frame),
 		);
@@ -1613,6 +1715,7 @@ export class NativeCompositor {
 		try {
 			if (this.gpuReady) {
 				await this.invokeCommand("gpu_drain_native_publications");
+				await this.flushPendingPreviewProgramSubmissions();
 			}
 			this.exportActive = true;
 			await this.directQueue.invalidateAndWait();
@@ -1665,6 +1768,7 @@ export class NativeCompositor {
 	async runProgramPasses(
 		submission: ProgramPassSubmission,
 		textures: readonly unknown[] = [],
+		options?: RunProgramPassesOptions,
 	): Promise<readonly FrameReadback[]> {
 		if (this.fallbackActive) {
 			if (!this.fallback.runProgramPasses) {
@@ -1673,12 +1777,15 @@ export class NativeCompositor {
 			return this.fallback.runProgramPasses(submission, textures);
 		}
 		await this.awaitSessionRelease();
-		return this.track(this.runProgramPassesInternal(submission, textures));
+		return this.track(
+			this.runProgramPassesInternal(submission, textures, options),
+		);
 	}
 
 	private async runProgramPassesInternal(
 		submission: ProgramPassSubmission,
 		textures: readonly unknown[],
+		options?: RunProgramPassesOptions,
 	): Promise<readonly FrameReadback[]> {
 		if (this.fallbackActive) {
 			if (!this.fallback.runProgramPasses) {
@@ -1708,44 +1815,49 @@ export class NativeCompositor {
 		// the provider's source geometry stays the full-resolution sample: only
 		// the pass submission carries what the pass really runs against.
 		const uploaded = this.uploadedSizes.get(submission.sourceTextureId);
-		const { nativeGpuStep, ...programPasses } = submission;
-		const rewrittenPasses =
-			this.nativeTextureIds.size > 0
-				? (() => {
-						let changed = false;
-						const mapped = programPasses.passes.map((pass) => {
-							if (typeof pass.auxTextureId !== "string") return pass;
-							const nativeId = this.nativeTextureIds.get(pass.auxTextureId);
-							if (!nativeId) return pass;
-							changed = true;
-							return { ...pass, auxTextureId: nativeId };
-						});
-						return changed ? mapped : programPasses.passes;
-					})()
-				: programPasses.passes;
-		const rewritten = {
-			...programPasses,
-			passes: rewrittenPasses,
-			...(uploaded
-				? { sourceWidth: uploaded.width, sourceHeight: uploaded.height }
-				: {}),
-			sourceTextureId:
-				this.nativeTextureIds.get(submission.sourceTextureId) ??
-				submission.sourceTextureId,
-			...(submission.auxTextureId
-				? {
-						auxTextureId:
-							this.nativeTextureIds.get(submission.auxTextureId) ??
-							submission.auxTextureId,
-					}
-				: {}),
-		};
-		return decodeFrameReadbacks(
-			await this.invokeCommand("gpu_run_program_passes", {
-				submission: rewritten,
-				...(nativeGpuStep ? { nativeGpuStep } : {}),
-			}),
+		const { nativeGpuStep } = submission;
+		const rewritten = rewriteProgramSubmissionTextureIds(
+			submission,
+			(id) => this.nativeTextureIds.get(id),
+			uploaded,
 		);
+		const canDefer =
+			options?.deferToNextPresent === true &&
+			this.gpuPresentation &&
+			!this.fallbackActive &&
+			!this.exportActive &&
+			!this.exportPending &&
+			this.releasingPromise === null &&
+			!this.previewSessionDraining &&
+			!this.previewCache?.isSuspended?.() &&
+			!programSubmissionRequiresImmediateExecution(submission);
+		if (canDefer) {
+			if (options?.shouldDiscard?.() !== true) {
+				this.pendingPreviewProgramSubmissions.push({
+					submission: rewritten,
+					shouldDiscard: options?.shouldDiscard,
+					onExecutionFailed: options?.onDeferredExecutionFailed,
+				});
+				this.directQueue.clearLastSettledKey();
+			}
+			return [];
+		}
+		const priorEntries = this.takeActivePendingPreviewEntries();
+		const priorSubmissions = priorEntries.map((entry) => entry.submission);
+		try {
+			return decodeFrameReadbacks(
+				await this.invokeCommand("gpu_run_program_passes", {
+					submission: rewritten,
+					...(nativeGpuStep ? { nativeGpuStep } : {}),
+					...(priorSubmissions.length > 0 ? { priorSubmissions } : {}),
+				}),
+			);
+		} catch (error) {
+			if (priorEntries.length > 0) {
+				await this.failDeferredSubmissions(priorEntries, error);
+			}
+			throw error;
+		}
 	}
 
 	/** Release the named GPU resources a provider owns ("" clears all). */
@@ -1761,6 +1873,15 @@ export class NativeCompositor {
 	private async resetProgramResourcesInternal(
 		namespace?: string,
 	): Promise<void> {
+		if (!namespace) {
+			this.pendingPreviewProgramSubmissions.length = 0;
+		} else if (this.pendingPreviewProgramSubmissions.length > 0) {
+			this.pendingPreviewProgramSubmissions =
+				this.pendingPreviewProgramSubmissions.filter(
+					(entry) =>
+						!programSubmissionBelongsToNamespace(entry.submission, namespace),
+				);
+		}
 		await this.invokeCommand("gpu_reset_program_resources", {
 			namespace: namespace ?? null,
 		});
@@ -1779,9 +1900,21 @@ export class NativeCompositor {
 		if (!namespace) return;
 		await this.awaitSessionRelease();
 		await this.track(
-			this.invokeCommand("gpu_reset_program_resources", {
-				namespace,
-			}),
+			(async () => {
+				if (this.pendingPreviewProgramSubmissions.length > 0) {
+					this.pendingPreviewProgramSubmissions =
+						this.pendingPreviewProgramSubmissions.filter(
+							(entry) =>
+								!programSubmissionBelongsToNamespace(
+									entry.submission,
+									namespace,
+								),
+						);
+				}
+				await this.invokeCommand("gpu_reset_program_resources", {
+					namespace,
+				});
+			})(),
 		);
 	}
 
@@ -1841,6 +1974,7 @@ export class NativeCompositor {
 		for (const id of this.nativeTextureIds.keys()) {
 			this.uploadedSizes.delete(id);
 		}
+		this.pendingPreviewProgramSubmissions.length = 0;
 		this.nativeTextureIds.clear();
 		this.nativeTextureStates.clear();
 		this.lastSubmittedFrame = null;
@@ -2009,14 +2143,36 @@ export class NativeCompositor {
 			this.rewriteTextureIds(offsetFrame),
 			this.previewTransportLimits(),
 		);
+		let takenDeferredEntries: DeferredPreviewProgramSubmission[] = [];
 		try {
 			if (this.gpuPresentation && !this.gpuPresenter)
 				await this.ensurePreviewTransport();
 			if (this.gpuPresenter) {
-				const presented = await this.gpuPresenter.present(renderedFrame, () => {
-					if (isCurrent() && this.gpuPresenter?.browserReady)
-						queued.onSubmitted?.();
-				});
+				const presented = await this.gpuPresenter.present(
+					renderedFrame,
+					() => {
+						if (isCurrent() && this.gpuPresenter?.browserReady)
+							queued.onSubmitted?.();
+					},
+					() => {
+						takenDeferredEntries = this.takeActivePendingPreviewEntries();
+						return takenDeferredEntries.map((entry) => entry.submission);
+					},
+					(unconsumed) => {
+						if (unconsumed.length > 0 && takenDeferredEntries.length > 0) {
+							this.pendingPreviewProgramSubmissions.unshift(
+								...takenDeferredEntries,
+							);
+							takenDeferredEntries = [];
+						}
+					},
+					() => {
+						// Host confirmed `prepareSubmissions` already executed on the GPU
+						// (even if the presentation ring returned `starting` or `backpressure`).
+						takenDeferredEntries = [];
+					},
+				);
+				takenDeferredEntries = [];
 				if (!presented || !isCurrent()) return false;
 				this.lastRenderedFrame = renderedFrame;
 				this.lastSubmittedFrame = submittedFrame;
@@ -2025,6 +2181,7 @@ export class NativeCompositor {
 			}
 			if (this.gpuPresentation)
 				throw new Error("native GPU presenter unavailable");
+			await this.flushPendingPreviewProgramSubmissions();
 			const buffer = await this.invokeCommand<ArrayBuffer>("gpu_render_frame", {
 				frame: renderedFrame,
 			});
@@ -2032,6 +2189,14 @@ export class NativeCompositor {
 			this.presentBuffer(buffer, renderedFrame, submittedFrame);
 			return true;
 		} catch (error) {
+			if (takenDeferredEntries.length > 0) {
+				const failedEntries = takenDeferredEntries;
+				takenDeferredEntries = [];
+				await this.failDeferredSubmissions(failedEntries, error);
+			}
+			if (normalizeRenderError(error).code === "frame-preparation-failed") {
+				throw error instanceof RenderFailure ? error : new RenderFailure(error);
+			}
 			if (this.gpuPresentation) {
 				if (
 					!isCurrent() ||

@@ -966,13 +966,18 @@ fn drain_native_publications_inner(
 }
 
 #[tauri::command]
-pub fn gpu_drain_native_publications(
+pub async fn gpu_drain_native_publications(
     state: State<'_, RenderState>,
     expected_textures: Option<Vec<ExpectedPublicationTexture>>,
 ) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
-        drain_native_publications_inner(&state, expected_textures)?;
+        let state = state.inner().clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            drain_native_publications_inner(&state, expected_textures)
+        })
+        .await
+        .map_err(|error| format!("native publication drain task failed: {error}"))??;
     }
     #[cfg(not(target_os = "windows"))]
     let _ = (state, expected_textures);
@@ -1179,6 +1184,7 @@ pub async fn gpu_run_program_passes(
     mut submission: compositor::ProgramPassSubmission,
     request_id: Option<String>,
     native_gpu_step: Option<NativeGpuProgramStep>,
+    prior_submissions: Option<Vec<compositor::ProgramPassSubmission>>,
 ) -> Result<Response, super::error::RenderCommandError> {
     let state = state.inner().clone();
     #[cfg(target_os = "windows")]
@@ -1210,6 +1216,13 @@ pub async fn gpu_run_program_passes(
                 super::error::RenderCommandError::core(error, "gpu_run_program_passes", epoch)
                     .with_request(request_id.as_deref())
             };
+            if let Some(prior) = prior_submissions {
+                if !prior.is_empty() {
+                    rt.compositor
+                        .run_program_passes_batch(&rt.context, &prior)
+                        .map_err(core_error)?;
+                }
+            }
             if let Some(step) = native_gpu_step {
                 let step_error = |message: String| {
                     super::error::RenderCommandError::host(
@@ -1513,40 +1526,177 @@ pub async fn gpu_preview_stream_present(
     stream_id: String,
     frame: FrameDescriptor,
     sequence: u64,
-) -> Result<serde_json::Value, String> {
+    prepare_submissions: Option<Vec<compositor::ProgramPassSubmission>>,
+) -> Result<serde_json::Value, super::error::RenderCommandError> {
     #[cfg(target_os = "windows")]
     {
+        let prepare_submissions = prepare_submissions.unwrap_or_default();
         let state = state.inner().clone();
+        let mut prepare_consumed = false;
+        // When deferred prepare passes (e.g. optical-flow compute graphs) are
+        // attached, execute publication drain + `run_program_passes_batch` on
+        // `spawn_blocking` off the Win32 main UI thread so heavy CPU pass
+        // recording never stalls WebView2 COM / `poll_completions`, while
+        // ordinary frames with empty `prepare_submissions` keep the zero-hop
+        // direct path straight into `window.with_webview`.
+        if !prepare_submissions.is_empty() {
+            let prep_state = state.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let mut guard = prep_state.gpu.lock();
+                let epoch = prep_state.runtime_epoch_unchecked();
+                let runtime = guard.as_mut().ok_or_else(|| {
+                    super::error::RenderCommandError::host(
+                        "runtime-unavailable",
+                        "host GPU unavailable".into(),
+                        "gpu_preview_stream_present",
+                        epoch,
+                    )
+                })?;
+                drain_windows_publications(&prep_state, runtime).map_err(|error| {
+                    super::error::RenderCommandError::host(
+                        "publication-failed",
+                        error,
+                        "gpu_preview_stream_present",
+                        epoch,
+                    )
+                })?;
+                runtime
+                    .compositor
+                    .run_program_passes_batch(&runtime.context, &prepare_submissions)
+                    .map_err(|err| {
+                        super::error::RenderCommandError::prepare(
+                            err,
+                            "gpu_preview_stream_present",
+                            epoch,
+                        )
+                    })
+            })
+            .await
+            .map_err(|error| {
+                super::error::RenderCommandError::host(
+                    "task-failed",
+                    error.to_string(),
+                    "gpu_preview_stream_present",
+                    0,
+                )
+            })??;
+            prepare_consumed = true;
+        }
         let (sender, receiver) = tokio::sync::oneshot::channel();
         window
             .with_webview(move |_| {
                 let result = (|| {
                     let epoch = state.runtime_epoch_unchecked();
-                    if let Some(early) =
-                        super::webview_transport::check_ready_before_render(epoch, &stream_id)?
+                    if let Some(mut early) =
+                        super::webview_transport::check_ready_before_render(epoch, &stream_id)
+                            .map_err(|error| {
+                                super::error::RenderCommandError::host(
+                                    "gpu-failed",
+                                    error,
+                                    "gpu_preview_stream_present",
+                                    epoch,
+                                )
+                            })?
                     {
+                        if prepare_consumed {
+                            if let Some(obj) = early.as_object_mut() {
+                                obj.insert("prepareConsumed".into(), serde_json::Value::Bool(true));
+                            }
+                        }
                         return Ok(early);
                     }
                     let mut guard = state.gpu.lock();
-                    let runtime = guard.as_mut().ok_or("host GPU unavailable")?;
-                    drain_windows_publications(&state, runtime)?;
-                    super::webview_transport::present_frame(
+                    let runtime = guard.as_mut().ok_or_else(|| {
+                        super::error::RenderCommandError::host(
+                            "runtime-unavailable",
+                            "host GPU unavailable".into(),
+                            "gpu_preview_stream_present",
+                            epoch,
+                        )
+                    })?;
+                    let epoch = state.runtime_epoch_unchecked();
+                    drain_windows_publications(&state, runtime).map_err(|error| {
+                        super::error::RenderCommandError::host(
+                            "publication-failed",
+                            error,
+                            "gpu_preview_stream_present",
+                            epoch,
+                        )
+                    })?;
+                    let mut presented = super::webview_transport::present_frame(
                         runtime,
-                        state.runtime_epoch_unchecked(),
+                        epoch,
                         &stream_id,
                         &frame,
                         sequence,
+                        &[],
                     )
+                    .map_err(|error| match error {
+                        super::webview_transport::PresentStreamError::Host(message) => {
+                            super::error::RenderCommandError::host(
+                                "gpu-failed",
+                                message,
+                                "gpu_preview_stream_present",
+                                epoch,
+                            )
+                        }
+                        super::webview_transport::PresentStreamError::Prepare(err) => {
+                            super::error::RenderCommandError::prepare(
+                                err,
+                                "gpu_preview_stream_present",
+                                epoch,
+                            )
+                        }
+                        super::webview_transport::PresentStreamError::Render(err) => {
+                            super::error::RenderCommandError::core(
+                                err,
+                                "gpu_preview_stream_present",
+                                epoch,
+                            )
+                        }
+                    })?;
+                    if prepare_consumed {
+                        if let Some(obj) = presented.as_object_mut() {
+                            obj.insert("prepareConsumed".into(), serde_json::Value::Bool(true));
+                        }
+                    }
+                    Ok(presented)
                 })();
                 let _ = sender.send(result);
             })
-            .map_err(|e| e.to_string())?;
-        receiver.await.map_err(|e| e.to_string())?
+            .map_err(|error| {
+                super::error::RenderCommandError::host(
+                    "task-failed",
+                    error.to_string(),
+                    "gpu_preview_stream_present",
+                    0,
+                )
+            })?;
+        receiver.await.map_err(|error| {
+            super::error::RenderCommandError::host(
+                "task-failed",
+                error.to_string(),
+                "gpu_preview_stream_present",
+                0,
+            )
+        })?
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (window, state, stream_id, frame, sequence);
-        Err("GPU preview streaming unavailable on this platform".into())
+        let _ = (
+            window,
+            state,
+            stream_id,
+            frame,
+            sequence,
+            prepare_submissions,
+        );
+        Err(super::error::RenderCommandError::host(
+            "gpu-failed",
+            "GPU preview streaming unavailable on this platform".into(),
+            "gpu_preview_stream_present",
+            0,
+        ))
     }
 }
 

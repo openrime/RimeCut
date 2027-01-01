@@ -467,20 +467,34 @@ impl WindowsPublicationQueue {
             }
             batch
         };
-        for publication in batch.drain(..) {
-            if publication.generation
-                <= runtime
+        if !batch.is_empty() {
+            let mut newest_by_id = HashMap::<String, u64>::with_capacity(batch.len());
+            for publication in &batch {
+                let baseline = runtime
                     .planar_generations
                     .get(&publication.texture_id)
                     .copied()
-                    .unwrap_or(0)
-            {
-                continue;
+                    .unwrap_or(0);
+                let current_max = newest_by_id
+                    .get(&publication.texture_id)
+                    .copied()
+                    .unwrap_or(baseline);
+                if publication.generation > current_max {
+                    newest_by_id.insert(publication.texture_id.clone(), publication.generation);
+                }
             }
-            runtime
-                .planar_generations
-                .insert(publication.texture_id.clone(), publication.generation);
-            import_and_convert(runtime, publication)?;
+            let mut surviving = Vec::with_capacity(newest_by_id.len());
+            for publication in batch.drain(..) {
+                if newest_by_id
+                    .get(&publication.texture_id)
+                    .copied()
+                    .is_some_and(|newest| publication.generation == newest)
+                {
+                    newest_by_id.remove(&publication.texture_id);
+                    surviving.push(publication);
+                }
+            }
+            import_and_convert_planar_batch(runtime, surviving)?;
         }
         if !self.shared_pending.swap(false, Ordering::AcqRel) {
             return Ok(());
@@ -498,36 +512,20 @@ impl WindowsPublicationQueue {
 
         let poll_device = runtime.context.device().clone();
         for publication in pending {
-            import_and_convert(runtime, publication)?;
+            import_and_convert_shared(runtime, publication)?;
         }
         let _ = poll_device.poll(gpu::wgpu::PollType::Poll);
         Ok(())
     }
 }
 
-fn import_and_convert(
-    runtime: &mut RenderRuntime,
-    publication: PendingPublication,
+fn wait_publication_fence(
+    context: &gpu::GpuContext,
+    wait_fence: Option<(ID3D12Fence, u64)>,
 ) -> Result<(), String> {
-    let PendingPublication {
-        texture_id,
-        width,
-        height,
-        generation,
-        full_range,
-        is_10bit,
-        wait_fence,
-        source,
-        mut release,
-    } = publication;
-
     if let Some((fence, value)) = wait_fence {
-        if let Some(hal_device) = unsafe {
-            runtime
-                .context
-                .device()
-                .as_hal::<gpu::wgpu::hal::dx12::Api>()
-        } {
+        if let Some(hal_device) = unsafe { context.device().as_hal::<gpu::wgpu::hal::dx12::Api>() }
+        {
             // SAFETY: fence was validated and cloned on enqueue for this DX12 queue.
             unsafe {
                 hal_device
@@ -537,167 +535,219 @@ fn import_and_convert(
             }
         }
     }
+    Ok(())
+}
 
-    match source {
-        PublicationSource::Planar { resource, layer } => {
-            let imported = cached_planar_import(
-                &mut runtime.planar_imports,
-                &runtime.context,
-                &resource,
-                layer,
-                &texture_id,
-                generation,
-            )?;
-            let texture = &imported.texture;
-            if texture.width() != width || texture.height() != height {
-                return Err(
-                    "planar external texture layer or dimensions do not match descriptor".into(),
-                );
-            }
-            let output = runtime
+/// Batch all pending planar NV12/P010 -> RGBA conversions (e.g. front + rear
+/// stereo decoded frames) into a single `wgpu::CommandEncoder` and single
+/// `queue.submit` to avoid per-eye DX12 command-list submission overhead.
+fn import_and_convert_planar_batch(
+    runtime: &mut RenderRuntime,
+    publications: Vec<PendingPublication>,
+) -> Result<(), String> {
+    if publications.is_empty() {
+        return Ok(());
+    }
+    let mut encoder = runtime
+        .context
+        .device()
+        .create_command_encoder(&gpu::wgpu::CommandEncoderDescriptor::default());
+    let mut retired_entries = Vec::with_capacity(publications.len());
+
+    for publication in publications {
+        let PendingPublication {
+            texture_id,
+            width,
+            height,
+            generation,
+            full_range,
+            is_10bit: _,
+            wait_fence,
+            source,
+            release,
+        } = publication;
+        let PublicationSource::Planar { resource, layer } = source else {
+            return Err("expected planar external publication".into());
+        };
+        wait_publication_fence(&runtime.context, wait_fence)?;
+        let imported = cached_planar_import(
+            &mut runtime.planar_imports,
+            &runtime.context,
+            &resource,
+            layer,
+            &texture_id,
+            generation,
+        )?;
+        let texture = &imported.texture;
+        if texture.width() != width || texture.height() != height {
+            return Err(
+                "planar external texture layer or dimensions do not match descriptor".into(),
+            );
+        }
+        let output = runtime
+            .compositor
+            .reusable_texture(&texture_id, width, height)
+            .unwrap_or_else(|| {
+                runtime
+                    .context
+                    .create_render_texture(width, height, "native-planar-yuv-output")
+            });
+        let nv12 = texture.format() == gpu::wgpu::TextureFormat::NV12;
+        let p010 = texture.format() == gpu::wgpu::TextureFormat::P010;
+        let keep_luma = (nv12 || p010)
+            && super::state::native_publication_owner(&texture_id)
+                .is_some_and(|owner| runtime.analysis_luma_owners.contains(owner));
+        let luma = keep_luma.then(|| {
+            let format = if nv12 && full_range {
+                gpu::wgpu::TextureFormat::R8Unorm
+            } else {
+                gpu::wgpu::TextureFormat::R16Float
+            };
+            runtime
                 .compositor
-                .reusable_texture(&texture_id, width, height)
+                .reusable_frame_luma(&texture_id, width, height, format)
                 .unwrap_or_else(|| {
                     runtime
                         .context
-                        .create_render_texture(width, height, "native-planar-yuv-output")
-                });
-            let mut encoder = runtime
-                .context
-                .device()
-                .create_command_encoder(&gpu::wgpu::CommandEncoderDescriptor::default());
-            let nv12 = texture.format() == gpu::wgpu::TextureFormat::NV12;
-            let p010 = texture.format() == gpu::wgpu::TextureFormat::P010;
-            let keep_luma = (nv12 || p010)
-                && super::state::native_publication_owner(&texture_id)
-                    .is_some_and(|owner| runtime.analysis_luma_owners.contains(owner));
-            let luma = keep_luma.then(|| {
-                let format = if nv12 && full_range {
-                    gpu::wgpu::TextureFormat::R8Unorm
-                } else {
-                    gpu::wgpu::TextureFormat::R16Float
-                };
-                runtime
-                    .compositor
-                    .reusable_frame_luma(&texture_id, width, height, format)
-                    .unwrap_or_else(|| {
-                        runtime
-                            .context
-                            .device()
-                            .create_texture(&gpu::wgpu::TextureDescriptor {
-                                label: Some("native-frame-analysis-luma"),
-                                size: gpu::wgpu::Extent3d {
-                                    width,
-                                    height,
-                                    depth_or_array_layers: 1,
-                                },
-                                mip_level_count: 1,
-                                sample_count: 1,
-                                dimension: gpu::wgpu::TextureDimension::D2,
-                                format,
-                                usage: gpu::wgpu::TextureUsages::RENDER_ATTACHMENT
-                                    | gpu::wgpu::TextureUsages::TEXTURE_BINDING,
-                                view_formats: &[],
-                            })
-                    })
-            });
-            runtime.yuv_converter.encode_publication(
-                &runtime.context,
-                &mut encoder,
-                &imported.y,
-                &imported.uv,
-                &output,
-                full_range,
-                p010,
-                luma.as_ref(),
-            );
-            encoder.transition_resources(
-                std::iter::empty(),
-                std::iter::once(gpu::wgpu::TextureTransition {
-                    texture,
-                    selector: None,
-                    state: gpu::wgpu::TextureUses::PRESENT,
-                }),
-            );
-            runtime.context.queue().submit([encoder.finish()]);
-            // Notify the plugin immediately upon queue submission so it can enqueue
-            // its own GPU retirement fence signal without waiting for scene presentation.
-            release.retire(EXTERNAL_IMPORT_RETIRED_SUBMITTED);
-            runtime
-                .compositor
-                .upsert_texture(texture_id.clone(), output, width, height);
-            if let Some(luma) = luma {
-                runtime.compositor.set_native_frame_luma(&texture_id, luma);
-            }
-            Ok(())
-        }
-        PublicationSource::SharedPlanes {
-            y_handle,
-            uv_handle,
-        } => {
-            let (y_format, uv_format) = if is_10bit {
-                (
-                    gpu::wgpu::TextureFormat::R16Unorm,
-                    gpu::wgpu::TextureFormat::Rg16Unorm,
-                )
-            } else {
-                (
-                    gpu::wgpu::TextureFormat::R8Unorm,
-                    gpu::wgpu::TextureFormat::Rg8Unorm,
-                )
-            };
-            // SAFETY: plugin retains valid NT shared plane handles until `release_fn` runs.
-            let y_texture = unsafe {
-                runtime.context.import_d3d12_shared_texture_with_format(
-                    y_handle as *mut c_void,
-                    width,
-                    height,
-                    y_format,
-                )
-            }?;
-            // SAFETY: same lifetime invariant as `y_texture`.
-            let uv_texture = unsafe {
-                runtime.context.import_d3d12_shared_texture_with_format(
-                    uv_handle as *mut c_void,
-                    width / 2,
-                    height / 2,
-                    uv_format,
-                )
-            }?;
-            let output = match runtime
-                .compositor
-                .reusable_texture(&texture_id, width, height)
-            {
-                Some(existing) => {
-                    runtime.yuv_converter.convert_into(
-                        &runtime.context,
-                        &y_texture,
-                        &uv_texture,
-                        &existing,
-                    );
-                    existing
-                }
-                None => runtime.yuv_converter.convert(
-                    &runtime.context,
-                    &y_texture,
-                    &uv_texture,
-                    width,
-                    height,
-                ),
-            };
-            runtime
-                .compositor
-                .upsert_texture(texture_id, output, width, height);
+                        .device()
+                        .create_texture(&gpu::wgpu::TextureDescriptor {
+                            label: Some("native-frame-analysis-luma"),
+                            size: gpu::wgpu::Extent3d {
+                                width,
+                                height,
+                                depth_or_array_layers: 1,
+                            },
+                            mip_level_count: 1,
+                            sample_count: 1,
+                            dimension: gpu::wgpu::TextureDimension::D2,
+                            format,
+                            usage: gpu::wgpu::TextureUsages::RENDER_ATTACHMENT
+                                | gpu::wgpu::TextureUsages::TEXTURE_BINDING,
+                            view_formats: &[],
+                        })
+                })
+        });
+        runtime.yuv_converter.encode_publication(
+            &runtime.context,
+            &mut encoder,
+            &imported.y,
+            &imported.uv,
+            &output,
+            full_range,
+            p010,
+            luma.as_ref(),
+        );
+        encoder.transition_resources(
+            std::iter::empty(),
+            std::iter::once(gpu::wgpu::TextureTransition {
+                texture,
+                selector: None,
+                state: gpu::wgpu::TextureUses::PRESENT,
+            }),
+        );
+        runtime
+            .planar_generations
+            .insert(texture_id.clone(), generation);
+        retired_entries.push((texture_id, width, height, output, luma, release));
+    }
 
-            // Hold `y_texture` / `uv_texture` and invoke the plugin's `release_fn`
-            // only after the GPU finishes reading the shared planes.
-            runtime.context.queue().on_submitted_work_done(move || {
-                drop((y_texture, uv_texture));
-                release.retire(EXTERNAL_IMPORT_RETIRED_COMPLETED);
-            });
-            Ok(())
+    runtime.context.queue().submit([encoder.finish()]);
+    for (texture_id, width, height, output, luma, mut release) in retired_entries {
+        // Notify the plugin immediately upon queue submission so it can enqueue
+        // its own GPU retirement fence signal without waiting for scene presentation.
+        release.retire(EXTERNAL_IMPORT_RETIRED_SUBMITTED);
+        runtime
+            .compositor
+            .upsert_texture(texture_id.clone(), output, width, height);
+        if let Some(luma) = luma {
+            runtime.compositor.set_native_frame_luma(&texture_id, luma);
         }
     }
+    Ok(())
+}
+
+fn import_and_convert_shared(
+    runtime: &mut RenderRuntime,
+    publication: PendingPublication,
+) -> Result<(), String> {
+    let PendingPublication {
+        texture_id,
+        width,
+        height,
+        generation: _,
+        full_range: _,
+        is_10bit,
+        wait_fence,
+        source,
+        mut release,
+    } = publication;
+    wait_publication_fence(&runtime.context, wait_fence)?;
+    let PublicationSource::SharedPlanes {
+        y_handle,
+        uv_handle,
+    } = source
+    else {
+        return Err("expected shared-plane external publication".into());
+    };
+    let (y_format, uv_format) = if is_10bit {
+        (
+            gpu::wgpu::TextureFormat::R16Unorm,
+            gpu::wgpu::TextureFormat::Rg16Unorm,
+        )
+    } else {
+        (
+            gpu::wgpu::TextureFormat::R8Unorm,
+            gpu::wgpu::TextureFormat::Rg8Unorm,
+        )
+    };
+    // SAFETY: plugin retains valid NT shared plane handles until `release_fn` runs.
+    let y_texture = unsafe {
+        runtime.context.import_d3d12_shared_texture_with_format(
+            y_handle as *mut c_void,
+            width,
+            height,
+            y_format,
+        )
+    }?;
+    // SAFETY: same lifetime invariant as `y_texture`.
+    let uv_texture = unsafe {
+        runtime.context.import_d3d12_shared_texture_with_format(
+            uv_handle as *mut c_void,
+            width / 2,
+            height / 2,
+            uv_format,
+        )
+    }?;
+    let output = match runtime
+        .compositor
+        .reusable_texture(&texture_id, width, height)
+    {
+        Some(existing) => {
+            runtime.yuv_converter.convert_into(
+                &runtime.context,
+                &y_texture,
+                &uv_texture,
+                &existing,
+            );
+            existing
+        }
+        None => {
+            runtime
+                .yuv_converter
+                .convert(&runtime.context, &y_texture, &uv_texture, width, height)
+        }
+    };
+    runtime
+        .compositor
+        .upsert_texture(texture_id, output, width, height);
+
+    // Hold `y_texture` / `uv_texture` and invoke the plugin's `release_fn`
+    // only after the GPU finishes reading the shared planes.
+    runtime.context.queue().on_submitted_work_done(move || {
+        drop((y_texture, uv_texture));
+        release.retire(EXTERNAL_IMPORT_RETIRED_COMPLETED);
+    });
+    Ok(())
 }
 
 #[cfg(test)]

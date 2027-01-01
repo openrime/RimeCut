@@ -365,6 +365,12 @@ export interface PanoramaPresentedFrame {
 	/** False when the host dropped the frame (no presentation happened). */
 	readonly presented: boolean;
 	/**
+	 * True when deferred GPU preparation passes queued for this frame failed to
+	 * execute on the compositor, requiring the runtime to discard its session
+	 * and rebuild GPU state from scratch on retry.
+	 */
+	readonly preparationFailed?: boolean;
+	/**
 	 * Submit passes against the presented frame's source and return their
 	 * readbacks. Used for temporal/validation feedback that must observe the
 	 * result that was actually shown.
