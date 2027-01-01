@@ -32,7 +32,7 @@ use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager, State};
 use tokio::sync::oneshot;
 
-use crate::authorized_paths::{plain_display_path, AuthorizedPathRegistry};
+use crate::authorized_paths::{plain_display_path, AuthorizedPathRegistry, PathKey};
 use crate::plugins::native_plugin_search_paths;
 #[cfg(target_os = "windows")]
 use crate::rendering::state::RenderRuntime;
@@ -90,8 +90,7 @@ struct LoadedNativePlugin {
     telemetry_brands: Vec<[u8; 4]>,
     telemetry_signature: String,
     _library: Library,
-    #[cfg(target_os = "android")]
-    plugin_root: PathBuf,
+    plugin_root: Option<PathBuf>,
     #[cfg(target_os = "android")]
     _runtime_libraries: Vec<Library>,
 }
@@ -243,14 +242,13 @@ impl NativePluginRegistry {
                     }
                 };
                 #[cfg(target_os = "android")]
-                let plugin_root = candidate
+                let plugin_root = match candidate
                     .plugin_root
                     .or_else(|| native_plugin_root(&library_path))
-                    .ok_or_else(|| "Android native plugin package root is missing".to_owned());
-                #[cfg(target_os = "android")]
-                let plugin_root = match plugin_root {
-                    Ok(root) => root,
-                    Err(error) => {
+                {
+                    Some(root) => Some(root),
+                    None => {
+                        let error = "Android native plugin package root is missing".to_owned();
                         record_load_error(
                             &mut registry,
                             &plugin_key,
@@ -262,6 +260,8 @@ impl NativePluginRegistry {
                         continue;
                     }
                 };
+                #[cfg(not(target_os = "android"))]
+                let plugin_root = candidate.plugin_root;
                 #[cfg(target_os = "android")]
                 let library_path = match prepare_android_native_library(app, &library_path) {
                     Ok(path) => path,
@@ -293,11 +293,7 @@ impl NativePluginRegistry {
                     );
                     continue;
                 }
-                match registry.load(
-                    &library_path,
-                    #[cfg(target_os = "android")]
-                    Some(plugin_root),
-                ) {
+                match registry.load(&library_path, plugin_root) {
                     Ok(loaded_plugin_id) => {
                         if provides_codec {
                             let provider_id =
@@ -336,10 +332,27 @@ impl NativePluginRegistry {
         self: &Arc<Self>,
         plugin_id: &str,
         command: &str,
-        payload: Value,
+        mut payload: Value,
     ) -> Result<Value, String> {
+        let resolved_plugin_id = self
+            .codec_providers
+            .iter()
+            .find(|(provider_id, _)| provider_id == plugin_id)
+            .map(|(_, id)| id.as_str())
+            .unwrap_or(plugin_id);
+        if self.should_inject_plugin_root(resolved_plugin_id, command) {
+            if let Some(plugin_root) = self
+                .plugins
+                .get(resolved_plugin_id)
+                .and_then(|plugin| plugin.plugin_root.as_deref())
+            {
+                inject_plugin_root_into_value(&mut payload, plugin_root)?;
+            }
+        }
         let payload = serde_json::to_vec(&payload).map_err(|error| error.to_string())?;
-        let outcome = self.invoke_raw_owned(plugin_id, command, payload).await?;
+        let outcome = self
+            .invoke_raw_owned(resolved_plugin_id, command, payload)
+            .await?;
         if outcome.status != NATIVE_CALL_OK {
             return Err(format_native_error(outcome));
         }
@@ -442,25 +455,7 @@ impl NativePluginRegistry {
         let (android_payload, _android_fd, android_destination) =
             self.prepare_android_payload(plugin_id, command, &payload)?;
         #[cfg(target_os = "android")]
-        let mut payload = android_payload.unwrap_or(payload);
-        #[cfg(target_os = "android")]
-        if self.should_inject_plugin_root(plugin_id, command) {
-            let mut value: Value = serde_json::from_slice(&payload).map_err(|error| {
-                format!("invalid Android plugin initialization payload: {error}")
-            })?;
-            let object = value.as_object_mut().ok_or_else(|| {
-                "Android plugin initialization payload must be an object".to_owned()
-            })?;
-            let plugin = self
-                .plugins
-                .get(plugin_id)
-                .ok_or_else(|| format!("native plugin not loaded: {plugin_id}"))?;
-            object.insert(
-                "_rimecutPluginRoot".to_owned(),
-                Value::String(plugin.plugin_root.to_string_lossy().into_owned()),
-            );
-            payload = serde_json::to_vec(&value).map_err(|error| error.to_string())?;
-        }
+        let payload = android_payload.unwrap_or(payload);
         let binary_payload = BinaryPayloadV2::from_slice(&payload);
         if !binary_payload.is_compatible() {
             return Err("native binary payload ABI is incompatible".into());
@@ -611,19 +606,17 @@ impl NativePluginRegistry {
         decoded
     }
 
-    fn load(
-        &mut self,
-        path: &Path,
-        #[cfg(target_os = "android")] plugin_root: Option<PathBuf>,
-    ) -> Result<String, String> {
+    fn load(&mut self, path: &Path, plugin_root: Option<PathBuf>) -> Result<String, String> {
         #[cfg(target_os = "android")]
-        let plugin_root = plugin_root.ok_or_else(|| "Android plugin root is missing".to_owned())?;
+        let android_plugin_root = plugin_root
+            .as_deref()
+            .ok_or_else(|| "Android plugin root is missing".to_owned())?;
         #[cfg(target_os = "android")]
-        let plugin_id_hint = native_plugin_id_from_root(&plugin_root);
+        let plugin_id_hint = native_plugin_id_from_root(android_plugin_root);
         #[cfg(target_os = "android")]
         let runtime_libraries = preload_android_runtime_libraries(
             self._host_context.handle.clone(),
-            &plugin_root,
+            android_plugin_root,
             plugin_id_hint.as_deref(),
         )?;
         // initializer. RimeCut only scans explicit plugin directories and keeps
@@ -745,7 +738,6 @@ impl NativePluginRegistry {
                 telemetry_brands,
                 telemetry_signature,
                 _library: library,
-                #[cfg(target_os = "android")]
                 plugin_root,
                 #[cfg(target_os = "android")]
                 _runtime_libraries: runtime_libraries,
@@ -771,7 +763,6 @@ impl NativePluginRegistry {
         })
     }
 
-    #[cfg(target_os = "android")]
     fn should_inject_plugin_root(&self, plugin_id: &str, command: &str) -> bool {
         if plugin_id == "tracking" && matches!(command, "tracker_initialize_v2" | "tracker_init") {
             return true;
@@ -1343,6 +1334,20 @@ fn collect_authorized_input_dirs(raw_path: &Path, authorized: &Path) -> Vec<Path
     dirs
 }
 
+fn inject_plugin_root_into_value(payload: &mut Value, plugin_root: &Path) -> Result<(), String> {
+    if payload.is_null() {
+        *payload = Value::Object(serde_json::Map::new());
+    }
+    let object = payload
+        .as_object_mut()
+        .ok_or_else(|| "plugin initialization payload must be an object".to_owned())?;
+    object.insert(
+        "_rimecutPluginRoot".to_owned(),
+        Value::String(plain_display_path(plugin_root)),
+    );
+    Ok(())
+}
+
 fn resolve_authorized_sibling_output(
     out_raw: &str,
     input_dirs: &[PathBuf],
@@ -1361,7 +1366,11 @@ fn resolve_authorized_sibling_output(
         return None;
     }
     let out_parent = out_plain.parent()?;
-    if input_dirs.iter().any(|dir| dir.as_path() == out_parent) {
+    let out_parent_key = PathKey::from_normalized(out_parent);
+    if input_dirs
+        .iter()
+        .any(|dir| PathKey::from_normalized(dir) == out_parent_key)
+    {
         Some(out_plain)
     } else {
         None
@@ -1687,7 +1696,6 @@ struct DiscoveredNativeCandidate {
     declared_plugin_id: Option<String>,
     provides_codec: bool,
     expected_sha256: Option<String>,
-    #[cfg(target_os = "android")]
     plugin_root: Option<PathBuf>,
 }
 
@@ -1812,14 +1820,18 @@ fn resolve_native_plugin_candidate(
             if let Some(framework_binary) =
                 resolve_ios_embedded_framework_binary(executable, &artifact)
             {
+                let resolved_root = plugin_directory
+                    .canonicalize()
+                    .ok()
+                    .map(|canonical| PathBuf::from(plain_display_path(&canonical)))
+                    .unwrap_or_else(|| plugin_directory.to_path_buf());
                 return Some(DiscoveredNativeCandidate {
                     library_path: framework_binary,
                     manifest_id,
                     declared_plugin_id,
                     provides_codec,
                     expected_sha256,
-                    #[cfg(target_os = "android")]
-                    plugin_root: Some(plugin_directory.to_path_buf()),
+                    plugin_root: Some(resolved_root),
                 });
             }
         }
@@ -1839,7 +1851,6 @@ fn resolve_native_plugin_candidate(
         declared_plugin_id,
         provides_codec,
         expected_sha256,
-        #[cfg(target_os = "android")]
         plugin_root: Some(PathBuf::from(plain_display_path(&canonical_dir))),
     })
 }
@@ -3017,7 +3028,14 @@ fn native_timing_enabled() -> bool {
 fn host_call(operation: impl FnOnce() -> Result<(), String>) -> u32 {
     match catch_unwind(AssertUnwindSafe(operation)) {
         Ok(Ok(())) => HOST_CALL_OK,
-        Ok(Err(_)) | Err(_) => 1,
+        Ok(Err(error)) => {
+            eprintln!("[native-plugins] host callback failed: {error}");
+            1
+        }
+        Err(_) => {
+            eprintln!("[native-plugins] host callback panicked");
+            1
+        }
     }
 }
 
@@ -4093,6 +4111,41 @@ mod sibling_output_auth_tests {
         )
         .is_none());
 
+        #[cfg(windows)]
+        {
+            let upper_dirs = vec![PathBuf::from(
+                plain_display_path(&media_dir).to_ascii_uppercase(),
+            )];
+            assert!(
+                resolve_authorized_sibling_output(
+                    &sibling_out.to_string_lossy(),
+                    &upper_dirs,
+                    &auth
+                )
+                .is_some(),
+                "Windows sibling output check must be case-insensitive"
+            );
+        }
+
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn inject_plugin_root_populates_objects_and_null_payloads_and_rejects_arrays() {
+        let plugin_root = Path::new("/opt/rimecut/plugins/tracking");
+        let mut obj = serde_json::json!({ "model": "yolov8n" });
+        inject_plugin_root_into_value(&mut obj, plugin_root).expect("object payload");
+        assert_eq!(obj["model"], "yolov8n");
+        assert_eq!(obj["_rimecutPluginRoot"], plain_display_path(plugin_root));
+
+        let mut null_payload = Value::Null;
+        inject_plugin_root_into_value(&mut null_payload, plugin_root).expect("null payload");
+        assert_eq!(
+            null_payload["_rimecutPluginRoot"],
+            plain_display_path(plugin_root)
+        );
+
+        let mut array_payload = serde_json::json!([1, 2, 3]);
+        assert!(inject_plugin_root_into_value(&mut array_payload, plugin_root).is_err());
     }
 }

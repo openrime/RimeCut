@@ -801,7 +801,11 @@ export class PairedProducer {
 			head.durationUs > 0
 				? head.durationUs / 1_000_000
 				: this.frameDurationMs / 1000;
-		return dur > 0 && timeSecs >= ts && timeSecs < ts + dur;
+		if (dur <= 0) return false;
+		// Sample 0 covers `[0, ts + dur)` when the stream starts with a positive
+		// first presentation timestamp (e.g. B-frame reorder or MP4 edit-list offset).
+		const start = head.sampleIndex === 0 && ts > 0 ? 0 : ts;
+		return timeSecs >= start && timeSecs < ts + dur;
 	}
 
 	frameCoversTimeLoose(timeSecs: number): boolean {
@@ -830,6 +834,9 @@ export class PairedProducer {
 		if (this.seeking || this.seekQueue.busy) return false;
 		if (this.buffersReleased) return true;
 		if (this.heldPair === null) return false;
+		if (this.heldPair.sampleIndex === 0 && timeSecs >= 0) {
+			return false;
+		}
 		if (this.fifo.length > 0) {
 			const headSecs = this.fifo[0].timestampUs / 1_000_000;
 			if (timeSecs >= headSecs - BACKWARD_JUMP_TOLERANCE_US / 1_000_000) {
@@ -912,6 +919,18 @@ export class PairedProducer {
 		}
 		if (this.frameCoversTime(timeSecs)) {
 			return this.heldPair !== null ? entryToOutput(this.heldPair) : null;
+		}
+		// Sub-tolerance backward clock jitter (within BACKWARD_JUMP_TOLERANCE_US
+		// behind the held frame): keep presenting the held frame instead of
+		// prematurely dequeuing frame N+1.
+		if (this.heldPair !== null) {
+			const heldStart = this.heldPair.timestampUs / 1_000_000;
+			if (
+				timeSecs < heldStart &&
+				timeSecs >= heldStart - BACKWARD_JUMP_TOLERANCE_US / 1_000_000
+			) {
+				return entryToOutput(this.heldPair);
+			}
 		}
 		// Pre-9/26 behavior restored: no backward-jump early-return.
 		// Returning null here forced the caller (VideoCache playing branch)

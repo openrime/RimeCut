@@ -235,6 +235,7 @@ function ExportDialog({
 			DEFAULT_EXPORT_OPTIONS.resolutionHeight ?? 1080,
 		);
 	const [saveTarget, setSaveTarget] = useState<ExportSaveTarget | null>(null);
+	const [deliveryError, setDeliveryError] = useState<string | null>(null);
 	const canvasSize = activeProject.settings.canvasSize;
 	const router = featureRegistry.getCodecBackendRouter();
 	const [codecEpoch, setCodecEpoch] = useState(
@@ -480,6 +481,7 @@ function ExportDialog({
 	};
 	const beginExport = async () => {
 		setPending(null);
+		setDeliveryError(null);
 		if (!activeProject || !selectedEncoderSupported) return;
 		delete document.body.dataset.testExportDone;
 		document.body.dataset.testExportStarted = "true";
@@ -506,24 +508,34 @@ function ExportDialog({
 		}
 
 		if (result.success) {
-			// A pre-picked destination was streamed to directly; downloading
-			// the scratch copy would duplicate the file.
-			if (
-				!saveTarget &&
-				result.output &&
-				result.output.byteLength() > 0 &&
-				document.body.dataset.testSuppressDownload !== "true"
-			) {
-				await downloadStreamingExport(result.output);
+			let delivered = false;
+			try {
+				// A pre-picked destination was streamed to directly; downloading
+				// the scratch copy would duplicate the file.
+				if (
+					!saveTarget &&
+					result.output &&
+					result.output.byteLength() > 0 &&
+					document.body.dataset.testSuppressDownload !== "true"
+				) {
+					await downloadStreamingExport(result.output);
+				}
+				document.body.dataset.testExportBytes = String(
+					result.output?.byteLength() ?? 0,
+				);
+				delivered = true;
+			} catch (error) {
+				setDeliveryError(
+					error instanceof Error ? error.message : String(error),
+				);
+			} finally {
+				await result.output?.close().catch(() => undefined);
+				editor.project.clearExportState();
 			}
-			document.body.dataset.testExportBytes = String(
-				result.output?.byteLength() ?? 0,
-			);
-			await result.output?.close();
-
-			document.body.dataset.testExportDone = "true";
-			editor.project.clearExportState();
-			onOpenChange(false);
+			if (delivered) {
+				document.body.dataset.testExportDone = "true";
+				onOpenChange(false);
+			}
 		}
 	};
 
@@ -545,17 +557,19 @@ function ExportDialog({
 			<DialogTitle className="sr-only">
 				{isExporting
 					? activeTitle
-					: exportResult && !exportResult.success
+					: deliveryError || (exportResult && !exportResult.success)
 						? t("export.failed_heading")
 						: idleTitle}
 			</DialogTitle>
 			<DialogDescription className="sr-only">
 				{t("export.dialog_description")}
 			</DialogDescription>
-			{exportResult && !exportResult.success ? (
+			{deliveryError || (exportResult && !exportResult.success) ? (
 				<ExportError
-					error={exportResult.error || t("export.unknown_error")}
-					errorCode={exportResult.errorCode}
+					error={
+						deliveryError || exportResult?.error || t("export.unknown_error")
+					}
+					errorCode={deliveryError ? undefined : exportResult?.errorCode}
 					onRetry={handleExport}
 				/>
 			) : (

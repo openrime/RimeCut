@@ -121,28 +121,50 @@ impl PreviewStream {
         }
     }
 
-    fn wait_for_render_fence(&self) {
+    /// Wait for the latest signaled render fence. Returns `true` once the GPU
+    /// has reached the target value (or no fence work is pending), and `false`
+    /// if the bounded wait timed out with GPU work still potentially in flight.
+    fn wait_for_render_fence(&self) -> bool {
         let Some((fence, target)) = &self.render_fence else {
-            return;
+            return true;
         };
-        if target == &0 {
-            return;
+        if *target == 0 {
+            return true;
         }
         // SAFETY: `fence` is a live host D3D12 fence retained by `self`.
         // Waiting bounds GPU teardown before `input_target` and the dedicated
         // D3D11-on-12 presentation wrapper release their underlying resources.
         unsafe {
-            if fence.GetCompletedValue() >= *target {
-                return;
+            let completed = fence.GetCompletedValue();
+            if completed != u64::MAX && completed >= *target {
+                return true;
             }
-            if let Ok(event) =
+            let Ok(event) =
                 windows::Win32::System::Threading::CreateEventW(None, false, false, None)
-            {
-                if fence.SetEventOnCompletion(*target, event).is_ok() {
-                    let _ = windows::Win32::System::Threading::WaitForSingleObject(event, 2_000);
+            else {
+                return false;
+            };
+            let mut armed = false;
+            let mut reached = false;
+            if fence.SetEventOnCompletion(*target, event).is_ok() {
+                armed = true;
+                let status = windows::Win32::System::Threading::WaitForSingleObject(event, 2_000);
+                if status == windows::Win32::Foundation::WAIT_OBJECT_0 {
+                    reached = true;
                 }
+            }
+            if !reached {
+                let completed_after = fence.GetCompletedValue();
+                if completed_after != u64::MAX && completed_after >= *target {
+                    reached = true;
+                }
+            }
+            if !armed || reached {
                 let _ = windows::Win32::Foundation::CloseHandle(event);
             }
+            // On timeout with GPU work still pending, intentionally quarantine
+            // `event` so D3D12 cannot signal a recycled Win32 handle later.
+            reached
         }
     }
 }
@@ -151,7 +173,20 @@ impl Drop for PreviewStream {
     fn drop(&mut self) {
         self.alive.store(false, Ordering::Release);
         self.stop_browser_delivery();
-        self.wait_for_render_fence();
+        if !self.wait_for_render_fence() {
+            eprintln!(
+                "[webview-transport] PreviewStream render fence timed out during drop; quarantining live GPU targets"
+            );
+            if let Some(processor) = self.processor.take() {
+                std::mem::forget(processor);
+            }
+            if let Some(input_target) = self.input_target.take() {
+                std::mem::forget(input_target);
+            }
+            if let Some(render_fence) = self.render_fence.take() {
+                std::mem::forget(render_fence);
+            }
+        }
     }
 }
 

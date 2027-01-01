@@ -10,15 +10,17 @@ use std::{
 
 use parking_lot::Mutex;
 use rimecut_plugin_api::{
-    recording::{MAX_RECORDING_INPUTS, RecordingGroupV1, RecordingPatchV1},
+    recording::{RecordingGroupV1, RecordingPatchV1, MAX_RECORDING_INPUTS},
     telemetry::HostTelemetrySource,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager, State};
-use tauri_plugin_fs::FsExt;
 
-use crate::{native_plugins::NativePluginRegistry, rendering::commands::persistent_data_dir};
+use crate::{
+    authorized_paths::AuthorizedPathRegistry, native_plugins::NativePluginRegistry,
+    rendering::commands::persistent_data_dir,
+};
 
 pub const RECORDING_PREFIX: &str = "recording://";
 pub(crate) const MAX_INDEX_BYTES: u64 = 32 * 1024 * 1024;
@@ -255,6 +257,7 @@ pub struct ImportedRecording {
 #[tauri::command]
 pub async fn media_plan_recordings(
     app: AppHandle,
+    auth: State<'_, AuthorizedPathRegistry>,
     registry: State<'_, Arc<NativePluginRegistry>>,
     paths: Vec<PathBuf>,
 ) -> Result<Vec<ImportedRecording>, String> {
@@ -264,16 +267,16 @@ pub async fn media_plan_recordings(
     if paths.len() > MAX_RECORDING_INPUTS {
         return Err("too many sources in a recording import".into());
     }
+    let auth = auth.inner().clone();
     let registry = Arc::clone(registry.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        let scope = app.fs_scope();
         let mut inputs = Vec::with_capacity(paths.len());
         let mut readers = Vec::with_capacity(paths.len());
         for path in paths {
-            if !path.is_absolute() || !scope.is_allowed(&path) {
-                return Err("recording planning requires file-picker authorization".into());
-            }
-            let (input, file) = Input::open(path).map_err(|error| error.to_string())?;
+            let authorized = auth
+                .require_read(&app, &path)
+                .map_err(|_| "recording planning requires file-picker authorization".to_owned())?;
+            let (input, file) = Input::open(authorized).map_err(|error| error.to_string())?;
             readers.push(HostTelemetrySource::new(BufReader::new(file), input.length));
             inputs.push(input);
         }

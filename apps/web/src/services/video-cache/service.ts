@@ -1066,15 +1066,25 @@ export class VideoCache {
 		// in a row and the prewarm result being thrown away). Delayed release
 		// bridges the propagation window; the reconcile itself keeps the key
 		// alive once the clip lands.
+		let pinReleased = false;
 		const releasePin = (): void => {
+			if (pinReleased) return;
+			pinReleased = true;
 			const count = this.pinnedKeys.get(key) ?? 0;
 			if (count <= 1) this.pinnedKeys.delete(key);
 			else this.pinnedKeys.set(key, count - 1);
 		};
 		const pinHoldMs = VideoCache.WARMUP_PIN_HOLD_MS;
-		const heldPin = new Promise<void>((resolve) =>
-			setTimeout(resolve, pinHoldMs),
-		).then(releasePin);
+		let pinTimer: ReturnType<typeof setTimeout> | null = null;
+		let resolveHold!: () => void;
+		const heldPin = new Promise<void>((resolve) => {
+			resolveHold = resolve;
+			pinTimer = setTimeout(() => {
+				pinTimer = null;
+				releasePin();
+				resolve();
+			}, pinHoldMs);
+		});
 		this.warmupPinHolds.add(heldPin);
 		void heldPin.finally(() => this.warmupPinHolds.delete(heldPin));
 		try {
@@ -1097,9 +1107,14 @@ export class VideoCache {
 			pipeline.producer.pump();
 			return true;
 		} catch (error) {
-			// Drop the held pin immediately on failure; nothing to protect.
+			// Drop the held pin immediately on failure and cancel the hold timer
+			// so it cannot decrement a sibling caller's pin after WARMUP_PIN_HOLD_MS.
+			if (pinTimer !== null) {
+				clearTimeout(pinTimer);
+				pinTimer = null;
+			}
 			releasePin();
-			void heldPin;
+			resolveHold();
 			throw error;
 		}
 	}
