@@ -12,7 +12,6 @@ import {
 import { READ_ANNOTATIONS, APPROVAL_ANNOTATIONS } from "./annotations";
 import { processMediaAssets } from "@/lib/media/processing";
 import { pickHostFiles } from "@/lib/media/pick-host-files";
-import { authorizeProjectMediaLocator } from "@/services/storage/project-file-io";
 import { resolveMediaAsset } from "./media/resolve-media";
 import {
 	readMediaOrganization,
@@ -51,12 +50,8 @@ export function createPanelAssetTools(ctx: ToolContext): AgentTool[] {
 			async (args) => {
 				const editor = ctx.editor(),
 					projectId = editor.project.getActive().metadata.id;
-				const requestedPaths = args.paths as string[] | undefined;
-				if (requestedPaths && requestedPaths.length > 0) {
-					await authorizeProjectMediaLocator(requestedPaths);
-				}
-				const sources: MediaSource[] = requestedPaths
-					? requestedPaths.map((path) => ({
+				const sources: MediaSource[] = args.paths
+					? (args.paths as string[]).map((path) => ({
 							kind: "native-path",
 							path,
 						}))

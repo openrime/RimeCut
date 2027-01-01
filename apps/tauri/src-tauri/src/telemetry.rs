@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::ipc::Response;
 use tauri::{AppHandle, Manager, State};
+use tauri_plugin_fs::FsExt;
 
 use crate::native_plugins::{NativePluginRegistry, TelemetryPlugin};
 
@@ -768,7 +769,6 @@ fn read_cached(
 #[tauri::command]
 pub async fn media_extract_telemetry(
     app: AppHandle,
-    auth: State<'_, crate::authorized_paths::AuthorizedPathRegistry>,
     state: State<'_, Arc<NativePluginRegistry>>,
     path: String,
     mode: Option<TelemetryMode>,
@@ -778,18 +778,15 @@ pub async fn media_extract_telemetry(
     required_brand: Option<String>,
 ) -> Result<Response, String> {
     let registry = Arc::clone(state.inner());
-    let auth = auth.inner().clone();
     // Opening, parsing and closing all happen in this owned blocking task.
     // Cancelling the JS waiter cannot close a File still borrowed by a DLL.
     tauri::async_runtime::spawn_blocking(move || {
-        let path = if !path.starts_with("content://")
-            && !path.starts_with(crate::recording::RECORDING_PREFIX)
+        if !path.starts_with("content://") && !path.starts_with(crate::recording::RECORDING_PREFIX)
         {
-            let authorized = auth.require_read(&app, Path::new(&path))?;
-            crate::authorized_paths::plain_display_path(&authorized)
-        } else {
-            path
-        };
+            app.fs_scope()
+                .allow_file(&path)
+                .map_err(|error| error.to_string())?;
+        }
         let source = Source::open(&app, &path)?;
         let fingerprint = source.fingerprint()?;
         let brands = source_brands(&source)?;

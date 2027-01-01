@@ -32,14 +32,14 @@ use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager, State};
 use tokio::sync::oneshot;
 
-use crate::authorized_paths::{plain_display_path, AuthorizedPathRegistry, PathKey};
-use crate::plugins::native_plugin_search_paths;
+use crate::plugins::plugin_search_paths;
 #[cfg(target_os = "windows")]
 use crate::rendering::state::RenderRuntime;
 use crate::rendering::state::RenderState;
 use crate::rendering::texture_bridge;
 #[cfg(target_os = "android")]
 use gpu::native_codec as native_gpu;
+#[cfg(target_os = "android")]
 use sha2::{Digest, Sha256};
 
 #[cfg(target_os = "android")]
@@ -203,7 +203,7 @@ impl NativePluginRegistry {
         };
         let e2e_diagnostics = std::env::var_os("RIMECUT_E2E_WEBDRIVER").is_some();
         let current_exe = std::env::current_exe().ok();
-        for root in native_plugin_search_paths(app) {
+        for root in plugin_search_paths(app) {
             let candidates = discover_native_plugin_candidates(&root, current_exe.as_deref());
             if e2e_diagnostics {
                 eprintln!(
@@ -219,7 +219,6 @@ impl NativePluginRegistry {
                     .or_else(|| native_plugin_manifest_id(&library_path));
                 let declared_plugin_id = candidate.declared_plugin_id;
                 let provides_codec = candidate.provides_codec;
-                let expected_sha256 = candidate.expected_sha256;
                 let plugin_key = manifest_id
                     .clone()
                     .unwrap_or_else(|| library_path.display().to_string());
@@ -277,22 +276,6 @@ impl NativePluginRegistry {
                         continue;
                     }
                 };
-                if let Err(error) =
-                    verify_native_library_sha256(&library_path, expected_sha256.as_deref())
-                {
-                    record_load_error(
-                        &mut registry,
-                        &plugin_key,
-                        declared_plugin_id.as_deref(),
-                        provides_codec,
-                        &error,
-                    );
-                    eprintln!(
-                        "[native-plugins] integrity verification failed for {}: {error}",
-                        library_path.display()
-                    );
-                    continue;
-                }
                 match registry.load(&library_path, plugin_root) {
                     Ok(loaded_plugin_id) => {
                         if provides_codec {
@@ -1317,21 +1300,12 @@ fn copy_plugin_result(
     })
 }
 
-fn collect_authorized_input_dirs(raw_path: &Path, authorized: &Path) -> Vec<PathBuf> {
-    let mut dirs = Vec::new();
-    if let Some(parent) = authorized.parent() {
-        dirs.push(parent.to_path_buf());
+fn plain_display_path(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{unc}");
     }
-    if let Some(raw_parent) = raw_path.parent() {
-        if let Ok(normalized_raw_parent) =
-            crate::authorized_paths::normalize_absolute_path(raw_parent)
-        {
-            if !dirs.contains(&normalized_raw_parent) {
-                dirs.push(normalized_raw_parent);
-            }
-        }
-    }
-    dirs
+    text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned()
 }
 
 fn inject_plugin_root_into_value(payload: &mut Value, plugin_root: &Path) -> Result<(), String> {
@@ -1348,76 +1322,14 @@ fn inject_plugin_root_into_value(payload: &mut Value, plugin_root: &Path) -> Res
     Ok(())
 }
 
-fn resolve_authorized_sibling_output(
-    out_raw: &str,
-    input_dirs: &[PathBuf],
-    auth: &AuthorizedPathRegistry,
-) -> Option<PathBuf> {
-    let out_path = Path::new(out_raw);
-    if std::fs::symlink_metadata(out_path)
-        .map(|meta| meta.file_type().is_symlink())
-        .unwrap_or(false)
-    {
-        return None;
-    }
-    let out_canonical = std::fs::canonicalize(out_path).ok()?;
-    let out_plain = PathBuf::from(plain_display_path(&out_canonical));
-    if !out_plain.is_file() || auth.is_sensitive_app_data_path(&out_plain) {
-        return None;
-    }
-    let out_parent = out_plain.parent()?;
-    let out_parent_key = PathKey::from_normalized(out_parent);
-    if input_dirs
-        .iter()
-        .any(|dir| PathKey::from_normalized(dir) == out_parent_key)
-    {
-        Some(out_plain)
-    } else {
-        None
-    }
-}
-
 #[tauri::command]
 pub async fn native_plugin_invoke(
-    app: AppHandle,
-    auth: State<'_, AuthorizedPathRegistry>,
     state: State<'_, Arc<NativePluginRegistry>>,
     plugin_id: String,
     command: String,
     payload: Value,
 ) -> Result<Value, String> {
-    let mut authorized_input_dirs: Vec<PathBuf> = Vec::new();
-    if command == "export_begin" {
-        let out_path = payload
-            .get("config")
-            .and_then(|cfg| cfg.get("outputPath"))
-            .and_then(Value::as_str)
-            .or_else(|| payload.get("outputPath").and_then(Value::as_str));
-        if let Some(raw_path) = out_path {
-            if !raw_path.starts_with("content://") {
-                auth.require_write(Path::new(raw_path))?;
-            }
-        }
-    } else if let Some(raw_path) = payload.get("path").and_then(Value::as_str) {
-        if !raw_path.starts_with("content://")
-            && !raw_path.starts_with(crate::recording::RECORDING_PREFIX)
-        {
-            let input_path = Path::new(raw_path);
-            let authorized = auth.require_read(&app, input_path)?;
-            authorized_input_dirs = collect_authorized_input_dirs(input_path, &authorized);
-        }
-    }
-    let result = state.invoke(&plugin_id, &command, payload).await?;
-    if !authorized_input_dirs.is_empty() {
-        if let Some(out_raw) = result.get("path").and_then(Value::as_str) {
-            if let Some(out_plain) =
-                resolve_authorized_sibling_output(out_raw, &authorized_input_dirs, &auth)
-            {
-                let _ = auth.grant_read(Some(&app), &out_plain, true);
-            }
-        }
-    }
-    Ok(result)
+    state.invoke(&plugin_id, &command, payload).await
 }
 
 #[tauri::command]
@@ -1695,57 +1607,7 @@ struct DiscoveredNativeCandidate {
     manifest_id: Option<String>,
     declared_plugin_id: Option<String>,
     provides_codec: bool,
-    expected_sha256: Option<String>,
     plugin_root: Option<PathBuf>,
-}
-
-const REQUIRE_NATIVE_PLUGIN_SHA256_ENV: &str = "RIMECUT_NATIVE_PLUGIN_REQUIRE_SHA256";
-
-fn extract_manifest_sha256(native_section: &Value) -> Option<String> {
-    let field = native_section
-        .get("sha256")
-        .or_else(|| native_section.get("artifactSha256"))?;
-    if let Some(hex) = field.as_str() {
-        return Some(hex.trim().to_ascii_lowercase());
-    }
-    let map = field.as_object()?;
-    let target_key = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
-    map.get(&target_key)
-        .or_else(|| map.get(std::env::consts::OS))
-        .and_then(Value::as_str)
-        .map(|hex| hex.trim().to_ascii_lowercase())
-}
-
-fn verify_native_library_sha256(path: &Path, expected_sha256: Option<&str>) -> Result<(), String> {
-    let require_hash = std::env::var(REQUIRE_NATIVE_PLUGIN_SHA256_ENV).as_deref() == Ok("1");
-    let Some(expected) = expected_sha256 else {
-        if require_hash {
-            return Err(format!(
-                "native plugin {} is missing a manifest sha256 digest",
-                path.display()
-            ));
-        }
-        return Ok(());
-    };
-    if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(format!(
-            "native plugin {} has malformed manifest sha256 digest",
-            path.display()
-        ));
-    }
-    let bytes = std::fs::read(path)
-        .map_err(|error| format!("read native plugin artifact for sha256 verification: {error}"))?;
-    let digest = Sha256::digest(&bytes);
-    let actual: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-    if actual != expected.to_ascii_lowercase() {
-        return Err(format!(
-            "native plugin {} sha256 mismatch: expected {}, got {}",
-            path.display(),
-            expected.to_ascii_lowercase(),
-            actual
-        ));
-    }
-    Ok(())
 }
 
 fn discover_native_plugin_candidates(
@@ -1814,44 +1676,28 @@ fn resolve_native_plugin_candidate(
     }) {
         return None;
     }
-    let expected_sha256 = extract_manifest_sha256(native_section);
     if prefer_ios_framework {
         if let Some(executable) = current_exe {
             if let Some(framework_binary) =
                 resolve_ios_embedded_framework_binary(executable, &artifact)
             {
-                let resolved_root = plugin_directory
-                    .canonicalize()
-                    .ok()
-                    .map(|canonical| PathBuf::from(plain_display_path(&canonical)))
-                    .unwrap_or_else(|| plugin_directory.to_path_buf());
                 return Some(DiscoveredNativeCandidate {
                     library_path: framework_binary,
                     manifest_id,
                     declared_plugin_id,
                     provides_codec,
-                    expected_sha256,
-                    plugin_root: Some(resolved_root),
+                    plugin_root: Some(plugin_directory.to_path_buf()),
                 });
             }
         }
     }
-    let canonical_dir = plugin_directory.canonicalize().ok()?;
-    let raw_path = plugin_directory.join(artifact);
-    let canonical_path = raw_path.canonicalize().ok()?;
-    if !canonical_path.starts_with(&canonical_dir)
-        || !canonical_path.is_file()
-        || !is_native_library(&canonical_path)
-    {
-        return None;
-    }
-    Some(DiscoveredNativeCandidate {
-        library_path: PathBuf::from(plain_display_path(&canonical_path)),
+    let path = plugin_directory.join(artifact);
+    (path.is_file() && is_native_library(&path)).then(|| DiscoveredNativeCandidate {
+        library_path: path,
         manifest_id,
         declared_plugin_id,
         provides_codec,
-        expected_sha256,
-        plugin_root: Some(PathBuf::from(plain_display_path(&canonical_dir))),
+        plugin_root: Some(plugin_directory.to_path_buf()),
     })
 }
 
@@ -1862,7 +1708,6 @@ fn resolve_native_plugin_candidate(
 fn resolve_ios_embedded_framework_binary(executable: &Path, artifact: &Path) -> Option<PathBuf> {
     let exe_dir = executable.parent()?;
     let frameworks_dir = exe_dir.join("Frameworks");
-    let canonical_frameworks = frameworks_dir.canonicalize().ok()?;
     let raw_stem = artifact.file_stem()?.to_str()?;
     if raw_stem.is_empty()
         || raw_stem.contains(['/', '\\', '.'])
@@ -1875,10 +1720,8 @@ fn resolve_ios_embedded_framework_binary(executable: &Path, artifact: &Path) -> 
         let binary = frameworks_dir
             .join(format!("{candidate_name}.framework"))
             .join(candidate_name);
-        if let Ok(canonical_binary) = binary.canonicalize() {
-            if canonical_binary.starts_with(&canonical_frameworks) && canonical_binary.is_file() {
-                return Some(PathBuf::from(plain_display_path(&canonical_binary)));
-            }
+        if binary.is_file() {
+            return Some(binary);
         }
     }
     None
@@ -3189,13 +3032,7 @@ mod tests {
             .expect("write duplicate library");
 
         let discovered = native_library_paths(&root);
-        let expected = PathBuf::from(plain_display_path(
-            &canonical
-                .join(accepted_library_name())
-                .canonicalize()
-                .expect("canonical expected"),
-        ));
-        assert_eq!(discovered, vec![expected]);
+        assert_eq!(discovered, vec![canonical.join(accepted_library_name())]);
         fs::remove_dir_all(root).expect("remove test directory");
     }
 
@@ -3213,13 +3050,7 @@ mod tests {
         fs::write(native.join(accepted_library_name()), b"plugin").expect("write native library");
 
         let discovered = native_library_paths(&root);
-        let expected = PathBuf::from(plain_display_path(
-            &native
-                .join(accepted_library_name())
-                .canonicalize()
-                .expect("canonical expected"),
-        ));
-        assert_eq!(discovered, vec![expected]);
+        assert_eq!(discovered, vec![native.join(accepted_library_name())]);
         fs::remove_dir_all(root).expect("remove test directory");
     }
 
@@ -3239,76 +3070,6 @@ mod tests {
         fs::write(root.join(accepted_library_name()), b"outside").expect("write outside library");
 
         assert!(native_library_paths(&root).is_empty());
-        fs::remove_dir_all(root).expect("remove test directory");
-    }
-
-    #[test]
-    fn rejects_symlink_escape_and_sha256_mismatch_before_loading() {
-        let root = test_directory();
-        let plugin = root.join("example");
-        let native = plugin.join("dist").join("native");
-        fs::create_dir_all(&native).expect("create native directory");
-        let outside = root.join(accepted_library_name());
-        fs::write(&outside, b"outside-payload").expect("write outside payload");
-
-        let symlink_path = native.join(accepted_library_name());
-        #[cfg(unix)]
-        let symlink_created = std::os::unix::fs::symlink(&outside, &symlink_path).is_ok();
-        #[cfg(windows)]
-        let symlink_created = std::os::windows::fs::symlink_file(&outside, &symlink_path).is_ok();
-        #[cfg(not(any(unix, windows)))]
-        let symlink_created = false;
-
-        if symlink_created {
-            fs::write(
-                plugin.join("package.json"),
-                format!(
-                    r#"{{"rimecut-native":{{"artifact":"./dist/native/{}"}}}}"#,
-                    accepted_library_name()
-                ),
-            )
-            .expect("write package manifest");
-            assert!(
-                native_library_paths(&root).is_empty(),
-                "symlink pointing outside plugin directory must be rejected"
-            );
-            let _ = fs::remove_file(&symlink_path);
-        }
-
-        // Verify manifest SHA-256 enforcement.
-        let artifact = native.join(accepted_library_name());
-        let payload = b"authentic-native-bytes";
-        fs::write(&artifact, payload).expect("write artifact");
-        let expected_hash: String = Sha256::digest(payload)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
-        fs::write(
-            plugin.join("package.json"),
-            format!(
-                r#"{{"rimecut-native":{{"artifact":"./dist/native/{}","sha256":"{}"}}}}"#,
-                accepted_library_name(),
-                expected_hash
-            ),
-        )
-        .expect("write manifest with sha256");
-
-        let candidate =
-            resolve_native_plugin_candidate(&plugin, None, false).expect("resolve with hash");
-        assert_eq!(
-            candidate.expected_sha256.as_deref(),
-            Some(expected_hash.as_str())
-        );
-        assert!(verify_native_library_sha256(
-            &candidate.library_path,
-            candidate.expected_sha256.as_deref()
-        )
-        .is_ok());
-        assert!(
-            verify_native_library_sha256(&candidate.library_path, Some(&"0".repeat(64))).is_err()
-        );
-        assert!(verify_native_library_sha256(&candidate.library_path, Some("not-hex")).is_err());
-
         fs::remove_dir_all(root).expect("remove test directory");
     }
 
@@ -3719,10 +3480,7 @@ mod telemetry_capability_tests {
 
         let resolved =
             resolve_native_plugin_candidate(&plugin_dir, Some(&exe_path), true).expect("resolved");
-        let expected_framework = PathBuf::from(plain_display_path(
-            &framework_bin.canonicalize().expect("canonical framework"),
-        ));
-        assert_eq!(resolved.library_path, expected_framework);
+        assert_eq!(resolved.library_path, framework_bin);
         assert_eq!(
             resolved.manifest_id.as_deref(),
             Some("org.rimecut.native-apple")
@@ -4052,83 +3810,8 @@ pub(crate) fn resolve_codec_plugin_id_from_catalog(
 }
 
 #[cfg(test)]
-mod sibling_output_auth_tests {
+mod plugin_root_injection_tests {
     use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    #[test]
-    fn generic_sibling_output_grants_same_dir_file_and_rejects_other_dirs_or_sensitive_files() {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("clock")
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "rimecut-native-sibling-{}-{nanos}",
-            std::process::id()
-        ));
-        let media_dir = root.join("clips");
-        let other_dir = root.join("other");
-        let data_dir = root.join("appdata");
-        std::fs::create_dir_all(&media_dir).expect("media dir");
-        std::fs::create_dir_all(&other_dir).expect("other dir");
-        std::fs::create_dir_all(&data_dir).expect("data dir");
-
-        let input = media_dir.join("clip.bin");
-        let sibling_out = media_dir.join("clip-repaired.bin");
-        let escaped_out = other_dir.join("stolen.bin");
-        let secret = data_dir.join("network_sources.json");
-        std::fs::write(&input, b"in").expect("input");
-        std::fs::write(&sibling_out, b"out").expect("sibling");
-        std::fs::write(&escaped_out, b"other").expect("escaped");
-        std::fs::write(&secret, b"{}").expect("secret");
-
-        let auth = AuthorizedPathRegistry::default();
-        auth.configure(data_dir.clone(), None, data_dir.join("stage"), None);
-        let authorized_input =
-            crate::authorized_paths::normalize_absolute_path(&input).expect("norm input");
-        let input_dirs = collect_authorized_input_dirs(&input, &authorized_input);
-
-        assert!(resolve_authorized_sibling_output(
-            &sibling_out.to_string_lossy(),
-            &input_dirs,
-            &auth
-        )
-        .is_some());
-        assert!(resolve_authorized_sibling_output(
-            &escaped_out.to_string_lossy(),
-            &input_dirs,
-            &auth
-        )
-        .is_none());
-
-        let data_input_dirs = vec![
-            crate::authorized_paths::normalize_absolute_path(&data_dir).expect("norm data dir")
-        ];
-        assert!(resolve_authorized_sibling_output(
-            &secret.to_string_lossy(),
-            &data_input_dirs,
-            &auth
-        )
-        .is_none());
-
-        #[cfg(windows)]
-        {
-            let upper_dirs = vec![PathBuf::from(
-                plain_display_path(&media_dir).to_ascii_uppercase(),
-            )];
-            assert!(
-                resolve_authorized_sibling_output(
-                    &sibling_out.to_string_lossy(),
-                    &upper_dirs,
-                    &auth
-                )
-                .is_some(),
-                "Windows sibling output check must be case-insensitive"
-            );
-        }
-
-        let _ = std::fs::remove_dir_all(&root);
-    }
 
     #[test]
     fn inject_plugin_root_populates_objects_and_null_payloads_and_rejects_arrays() {

@@ -5,33 +5,15 @@
 	"windows": ["main"],
 	"permissions": [
 		"core:default",
-		"fs:read-files",
-		"fs:write-files",
-		"fs:deny-default",
-		{
-			"identifier": "fs:scope",
-			"allow": [
-				"$TEMP/rimecut_media_*",
-				"$TEMP/export_*",
-				"$CACHE/rimecut_media_*",
-				"$CACHE/export_*",
-				"$APPDATA/media/**",
-				"$APPLOCALDATA/media/**"
-			],
-			"deny": [
-				"$APPDATA/network_sources.json",
-				"$APPLOCALDATA/network_sources.json",
-				"$APPCONFIG/network_sources.json",
-				"$APPDATA/authorized-media-paths.json",
-				"$APPLOCALDATA/authorized-media-paths.json",
-				"$APPCONFIG/authorized-media-paths.json"
-			]
-		},
+		"fs:default",
+		"fs:allow-temp-write-recursive",
+		"fs:allow-temp-read-recursive",
 		"dialog:default",
 		{
 			"identifier": "http:default",
 			"allow": [{ "url": "http://*:*" }, { "url": "https://*:*" }]
 		},
-		"shell:allow-open"
+		"shell:allow-open",
+		"process:default"
 	]
 }

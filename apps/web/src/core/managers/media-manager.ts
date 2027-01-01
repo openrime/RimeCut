@@ -9,7 +9,6 @@ import { toast } from "sonner";
 import type { EditorSelectionSnapshot } from "@/lib/selection/editor-selection";
 import type { MediaAsset } from "@/lib/media/types";
 import { storageService } from "@/services/storage/service";
-import { authorizeProjectMediaLocator } from "@/services/storage/project-file-io";
 import { generateUUID } from "@/utils/id";
 import { waveformCache } from "@/services/waveform-cache/service";
 import { thumbnailStripCache } from "@/services/thumbnail-cache/service";
@@ -906,73 +905,22 @@ export class MediaManager {
 			const canonicalIds = bundle
 				? new Set((bundle.document.media ?? []).map((media) => media.mediaId))
 				: undefined;
-			const preAuthPathSet = new Set<string>();
-			for (const ref of bundle?.document.media ?? []) {
-				if (
-					ref.source &&
-					(ref.source.kind === "native-path" ||
-						ref.source.kind === "app-container-path") &&
-					ref.source.locator &&
-					!/^(?:recording:|content:|https?:|asset:)/i.test(ref.source.locator)
-				) {
-					preAuthPathSet.add(ref.source.locator);
-				}
-			}
-			for (const path of (await storageService.listProjectLocalMediaPaths?.({
-				projectId,
-				ids: canonicalIds ? [...canonicalIds] : undefined,
-			})) ?? []) {
-				preAuthPathSet.add(path);
-			}
-			if (preAuthPathSet.size > 0) {
-				await authorizeProjectMediaLocator([...preAuthPathSet]);
-			}
 			const rawAssets = canonicalIds
 				? (
 						await mapWithConcurrency([...canonicalIds], 8, async (id) => {
 							try {
-								return await storageService.loadMediaAsset({
-									projectId,
-									id,
-									allowUnauthorizedNativeSource: true,
-								});
+								return await storageService.loadMediaAsset({ projectId, id });
 							} catch (error) {
 								console.warn(`Media ${id} is offline`, error);
 								return null;
 							}
 						})
 					).filter((asset): asset is MediaAsset => asset !== null)
-				: await storageService.loadAllMediaAssets({
-						projectId,
-						allowUnauthorizedNativeSource: true,
-					});
+				: await storageService.loadAllMediaAssets({ projectId });
 			const current = () =>
 				generation === this.backgroundTaskGeneration &&
 				this.editor.project.getActiveOrNull?.()?.metadata.id === projectId;
 			if (!current()) return;
-			const remainingLocalPaths = rawAssets.flatMap((raw) =>
-				(raw.source.kind === "native-path" ||
-					raw.source.kind === "app-container-path") &&
-				raw.source.path &&
-				!preAuthPathSet.has(raw.source.path) &&
-				!/^(?:recording:|content:|https?:|asset:)/i.test(raw.source.path)
-					? [raw.source.path]
-					: [],
-			);
-			if (remainingLocalPaths.length > 0) {
-				const granted = await authorizeProjectMediaLocator(remainingLocalPaths);
-				if (!current()) return;
-				if (granted) {
-					await Promise.all(
-						remainingLocalPaths.map((path) =>
-							mediaInputSourceAdapter
-								.prepareWorkerSource?.(path)
-								.catch(() => undefined),
-						),
-					);
-					if (!current()) return;
-				}
-			}
 			const totalAssets = rawAssets.length;
 			let startedAssets = 0;
 			let finishedAssets = 0;

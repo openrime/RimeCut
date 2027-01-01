@@ -582,7 +582,6 @@ class StorageService {
 		id,
 		forWorker = false,
 		includeDisplayUrl = true,
-		allowUnauthorizedNativeSource = false,
 	}: {
 		projectId: string;
 		id: string;
@@ -590,8 +589,6 @@ class StorageService {
 		forWorker?: boolean;
 		/** Skip URL creation for consumers that only need media bytes. */
 		includeDisplayUrl?: boolean;
-		/** Allow project restore to keep declined/unapproved native paths visible as offline assets. */
-		allowUnauthorizedNativeSource?: boolean;
 	}): Promise<MediaAsset | null> {
 		const { mediaMetadataAdapter, mediaAssetsAdapter } =
 			this.getProjectMediaAdapters({ projectId });
@@ -630,20 +627,9 @@ class StorageService {
 				persistedSource.kind === "native-path" ||
 				persistedSource.kind === "app-container-path"
 			) {
-				if (allowUnauthorizedNativeSource) {
-					try {
-						await mediaInputSourceAdapter.prepareWorkerSource?.(
-							persistedSource.path,
-						);
-					} catch {
-						// Declined or unavailable native sources surface as offline
-						// assets during project restore instead of vanishing.
-					}
-				} else {
-					await mediaInputSourceAdapter.prepareWorkerSource?.(
-						persistedSource.path,
-					);
-				}
+				await mediaInputSourceAdapter.prepareWorkerSource?.(
+					persistedSource.path,
+				);
 			}
 			url = mediaInputSourceAdapter.createDisplayUrl(persistedSource);
 		}
@@ -662,46 +648,10 @@ class StorageService {
 		};
 	}
 
-	async listProjectLocalMediaPaths({
-		projectId,
-		ids,
-	}: {
-		projectId: string;
-		ids?: readonly string[];
-	}): Promise<string[]> {
-		try {
-			const { mediaMetadataAdapter } = this.getProjectMediaAdapters({
-				projectId,
-			});
-			const mediaIds = ids ? [...ids] : await mediaMetadataAdapter.list();
-			const records = await mapWithConcurrency(mediaIds, 8, (id) =>
-				mediaMetadataAdapter.get(id).catch(() => null),
-			);
-			const paths = new Set<string>();
-			for (const record of records) {
-				const source = record?.source;
-				if (
-					source &&
-					(source.kind === "native-path" ||
-						source.kind === "app-container-path") &&
-					source.path &&
-					!/^(?:recording:|content:|https?:|asset:)/i.test(source.path)
-				) {
-					paths.add(source.path);
-				}
-			}
-			return [...paths];
-		} catch {
-			return [];
-		}
-	}
-
 	async loadAllMediaAssets({
 		projectId,
-		allowUnauthorizedNativeSource = false,
 	}: {
 		projectId: string;
-		allowUnauthorizedNativeSource?: boolean;
 	}): Promise<MediaAsset[]> {
 		const { mediaMetadataAdapter } = this.getProjectMediaAdapters({
 			projectId,
@@ -709,11 +659,7 @@ class StorageService {
 
 		const mediaIds = await mediaMetadataAdapter.list();
 		const loaded = await mapWithConcurrency(mediaIds, 8, (id) =>
-			this.loadMediaAsset({
-				projectId,
-				id,
-				allowUnauthorizedNativeSource,
-			}),
+			this.loadMediaAsset({ projectId, id }),
 		);
 
 		return loaded.filter((item): item is MediaAsset => item !== null);

@@ -24,9 +24,9 @@ use rimecut_headless::{EngineError, EngineErrorCode};
 use serde::Serialize;
 use tauri::ipc::InvokeBody;
 use tauri::{AppHandle, Manager, State};
+use tauri_plugin_fs::FsExt;
 
 use super::HeadlessRuntime;
-use crate::authorized_paths::AuthorizedPathRegistry;
 
 const DELIVERY_STAGE_SUBDIR: &str = "deliver";
 #[cfg(target_os = "android")]
@@ -208,17 +208,18 @@ impl ByteExportSinkState {
 }
 
 fn normalized_sink_path_key(path: &Path) -> String {
-    let normalized = crate::authorized_paths::normalize_absolute_path(path)
-        .unwrap_or_else(|_| PathBuf::from(plain_display_path(path)));
-    let plain = plain_display_path(&normalized);
-    #[cfg(windows)]
-    {
-        plain.replace('/', "\\").to_ascii_lowercase()
-    }
-    #[cfg(not(windows))]
-    {
-        plain
-    }
+    let normalized = std::fs::canonicalize(path)
+        .or_else(|_| {
+            let parent = path
+                .parent()
+                .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no parent"))?;
+            let file_name = path
+                .file_name()
+                .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no filename"))?;
+            Ok::<PathBuf, std::io::Error>(std::fs::canonicalize(parent)?.join(file_name))
+        })
+        .unwrap_or_else(|_| path.to_path_buf());
+    plain_sink_path_key(&normalized)
 }
 
 fn plain_sink_path_key(path: &Path) -> String {
@@ -826,29 +827,38 @@ fn plain_display_path(path: &Path) -> String {
     text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned()
 }
 
+fn allow_local_file_in_scopes(app: &AppHandle, path: &Path) {
+    let _ = app.fs_scope().allow_file(path);
+    let _ = app.asset_protocol_scope().allow_file(path);
+}
+
 #[tauri::command]
 pub async fn export_write_file_buffer(
     request: tauri::ipc::Request<'_>,
-    auth: State<'_, AuthorizedPathRegistry>,
+    app: AppHandle,
     runtime: State<'_, HeadlessRuntime>,
 ) -> Result<u64, String> {
-    let mut options = parse_file_write_headers(request.headers())?;
-    options.path = auth.require_write(&options.path)?;
+    let options = parse_file_write_headers(request.headers())?;
     let bytes = if options.abort {
         Vec::new()
     } else {
         decode_binary_body(request.body())?.into_owned()
     };
+    let should_allow = options.is_final && !options.abort;
+    let final_path = options.path.clone();
     let sinks = Arc::clone(&runtime.byte_export_sinks);
-    tauri::async_runtime::spawn_blocking(move || sinks.apply_step(&options, &bytes))
+    let result = tauri::async_runtime::spawn_blocking(move || sinks.apply_step(&options, &bytes))
         .await
-        .map_err(|error| format!("export write task failed: {error}"))?
+        .map_err(|error| format!("export write task failed: {error}"))??;
+    if should_allow {
+        allow_local_file_in_scopes(&app, &final_path);
+    }
+    Ok(result)
 }
 
 #[tauri::command]
 pub fn headless_prepare_export_stage_path(
     app: AppHandle,
-    auth: State<'_, AuthorizedPathRegistry>,
     runtime: State<'_, HeadlessRuntime>,
     job_id: String,
     extension: String,
@@ -860,15 +870,13 @@ pub fn headless_prepare_export_stage_path(
         )
     })?;
     let stage_path = prepare_delivery_stage_path(&stage_root, &job_id, &extension)?;
-    auth.grant_write(Some(&app), &stage_path)
-        .map_err(|error| EngineError::new(EngineErrorCode::ExportFailed, error))?;
+    allow_local_file_in_scopes(&app, &stage_path);
     Ok(plain_display_path(&stage_path))
 }
 
 #[tauri::command]
 pub async fn headless_deliver_staged_export(
     app: AppHandle,
-    auth: State<'_, AuthorizedPathRegistry>,
     runtime: State<'_, HeadlessRuntime>,
     stage_path: String,
     mode: String,
@@ -916,8 +924,7 @@ pub async fn headless_deliver_staged_export(
                 )
             })?
             .map_err(|error| EngineError::new(EngineErrorCode::ExportFailed, error))?;
-            auth.grant_read(Some(&app), &final_path, false)
-                .map_err(|error| EngineError::new(EngineErrorCode::ExportFailed, error))?;
+            allow_local_file_in_scopes(&app, &final_path);
             Ok(DeliveredExportOutput {
                 destination: plain_display_path(&final_path),
                 byte_length,
@@ -934,9 +941,7 @@ pub async fn headless_deliver_staged_export(
                         "destination path is required for path export delivery",
                     )
                 })?;
-            let final_path = auth
-                .require_write(Path::new(target_raw))
-                .map_err(|error| EngineError::new(EngineErrorCode::ExportFailed, error))?;
+            let final_path = PathBuf::from(target_raw);
             let move_target = final_path.clone();
             let byte_length = tauri::async_runtime::spawn_blocking(move || {
                 move_or_copy_stage_to_path(&verified_stage, &move_target, &token)
@@ -949,6 +954,7 @@ pub async fn headless_deliver_staged_export(
                 )
             })?
             .map_err(|error| EngineError::new(EngineErrorCode::ExportFailed, error))?;
+            allow_local_file_in_scopes(&app, &final_path);
             Ok(DeliveredExportOutput {
                 destination: plain_display_path(&final_path),
                 byte_length,
