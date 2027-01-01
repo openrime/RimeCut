@@ -1,17 +1,17 @@
-use crate::{GpuContext, wgpu};
+use crate::{wgpu, GpuContext};
+use windows::core::Interface;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_VIDEO_SUPPORT, ID3D11Device,
-    ID3D11Multithread,
+    ID3D11Device, ID3D11Multithread, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+    D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
 };
 use windows::Win32::Graphics::Direct3D11on12::D3D11On12CreateDevice;
 use windows::Win32::Graphics::Direct3D12::{
-    D3D12_COMMAND_LIST_TYPE_DIRECT, D3D12_COMMAND_QUEUE_DESC, D3D12_FENCE_FLAG_NONE,
-    ID3D12CommandQueue, ID3D12Device, ID3D12Fence,
+    ID3D12CommandQueue, ID3D12Device, ID3D12Fence, D3D12_COMMAND_LIST_TYPE_DIRECT,
+    D3D12_COMMAND_QUEUE_DESC, D3D12_FENCE_FLAG_NONE,
 };
 use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
-use windows::core::Interface;
 
 /// Video API wrapper on the host's existing device and a command queue.
 /// This owns COM references, not a second independent GPU device.
@@ -168,14 +168,17 @@ impl WindowsExportFence {
         if completed >= self.last_signaled {
             return Ok(());
         }
-        // SAFETY: unnamed local event owned and closed before returning.
+        // SAFETY: unnamed local event owned and closed before returning unless
+        // the wait timed out while the D3D12 fence is still pending on it.
         let event = unsafe { CreateEventW(None, false, false, None) }
             .map_err(|error| format!("CreateEventW(export wait): {error}"))?;
+        let mut armed = false;
         let wait_result = unsafe {
             self.fence
                 .SetEventOnCompletion(self.last_signaled, event)
                 .map_err(|error| format!("SetEventOnCompletion(export wait): {error}"))
                 .and_then(|()| {
+                    armed = true;
                     let status = WaitForSingleObject(event, timeout_ms);
                     if status == WAIT_OBJECT_0 {
                         Ok(())
@@ -187,8 +190,16 @@ impl WindowsExportFence {
                     }
                 })
         };
-        // SAFETY: `event` was created above and `WaitForSingleObject` / error returned.
-        let _ = unsafe { CloseHandle(event) };
+        let completed_after = unsafe { self.fence.GetCompletedValue() };
+        let safe_to_close = !armed
+            || wait_result.is_ok()
+            || (completed_after != u64::MAX && completed_after >= self.last_signaled);
+        if safe_to_close {
+            // SAFETY: `event` was created above and is no longer referenced by
+            // `self.fence`. On timeout with pending GPU work we intentionally
+            // quarantine the handle so D3D12 cannot signal a recycled handle.
+            let _ = unsafe { CloseHandle(event) };
+        }
         wait_result
     }
 }
@@ -197,8 +208,8 @@ impl WindowsExportFence {
 mod tests {
     use super::*;
     use windows::Win32::Graphics::Direct3D11::{
-        D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_QUERY_DESC, D3D11_QUERY_EVENT,
-        D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, ID3D11Texture2D,
+        ID3D11Texture2D, D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_QUERY_DESC,
+        D3D11_QUERY_EVENT, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
     };
     use windows::Win32::Graphics::Direct3D11on12::ID3D11On12Device2;
     use windows::Win32::Graphics::Direct3D12::ID3D12Resource;

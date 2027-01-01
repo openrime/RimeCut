@@ -331,6 +331,10 @@ pub fn run() {
             let data_dir = commands::persistent_data_dir(app.handle())
                 .map_err(|error| std::io::Error::new(std::io::ErrorKind::Other, error))?;
             let stage_root = data_dir.join(EXPORT_STAGE_DIRECTORY);
+            let swept = headless::export_output::sweep_stale_export_stage_files(&stage_root);
+            if swept > 0 {
+                eprintln!("[export] swept {swept} orphaned staged export file(s)");
+            }
             headless.attach_export_stage_root(stage_root.clone());
 
             let cache_dir = app.path().app_cache_dir().ok();

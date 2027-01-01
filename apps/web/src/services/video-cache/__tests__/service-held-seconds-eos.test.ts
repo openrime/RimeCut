@@ -171,4 +171,41 @@ describe("VideoCache decode-clock signals", () => {
 			cache.clearAll();
 		}
 	});
+
+	test("failed warmUp cancels its hold timer and never double-decrements a sibling pin", async () => {
+		const origHold = (VideoCache as unknown as { WARMUP_PIN_HOLD_MS: number })
+			.WARMUP_PIN_HOLD_MS;
+		(
+			VideoCache as unknown as { WARMUP_PIN_HOLD_MS: number }
+		).WARMUP_PIN_HOLD_MS = 25;
+		const cache = new VideoCache();
+		const file = new File([], "fail-warmup.mp4", { type: "video/mp4" });
+		const source: MediaSource = { kind: "file", file };
+		try {
+			const pinnedKeys = (
+				cache as unknown as { pinnedKeys: Map<string, number> }
+			).pinnedKeys;
+			// Simulate a sibling caller holding an active pin on the same key.
+			pinnedKeys.set("fail-warmup", 1);
+
+			spyOn(currentProducer, "scrubSeek").mockRejectedValueOnce(
+				new Error("scrub failed"),
+			);
+			await expect(
+				cache.warmUp({ mediaId: "fail-warmup", source, time: 0 }),
+			).rejects.toThrow("scrub failed");
+			// Failed warmUp releases only its own pin immediately; sibling pin stays 1.
+			expect(pinnedKeys.get("fail-warmup")).toBe(1);
+
+			// After the hold window elapses, the cancelled timer must NOT decrement
+			// the sibling caller's pin.
+			await Bun.sleep(60);
+			expect(pinnedKeys.get("fail-warmup")).toBe(1);
+		} finally {
+			(
+				VideoCache as unknown as { WARMUP_PIN_HOLD_MS: number }
+			).WARMUP_PIN_HOLD_MS = origHold;
+			cache.clearAll();
+		}
+	});
 });

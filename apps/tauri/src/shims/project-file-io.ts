@@ -25,6 +25,8 @@ export async function pickProjectFileDestination(filename: string) {
 	};
 }
 
+const MAX_PROJECT_AUTHORIZE_BATCH = 512;
+
 /**
  * A project file itself never authorizes native filesystem access. User
  * confirmation and read-grant persistence are owned by the Rust host command.
@@ -42,7 +44,14 @@ export async function authorizeProjectMediaLocator(
 		)
 	)
 		return false;
-	return invokeCommand<boolean>("media_authorize_project_paths", {
-		paths: [...locators],
-	});
+	const unique = Array.from(new Set(locators));
+	for (let i = 0; i < unique.length; i += MAX_PROJECT_AUTHORIZE_BATCH) {
+		const batch = unique.slice(i, i + MAX_PROJECT_AUTHORIZE_BATCH);
+		const approved = await invokeCommand<boolean>(
+			"media_authorize_project_paths",
+			{ paths: batch },
+		);
+		if (!approved) return false;
+	}
+	return true;
 }

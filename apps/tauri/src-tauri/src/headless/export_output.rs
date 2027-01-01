@@ -561,6 +561,37 @@ pub(crate) fn prepare_delivery_stage_path(
     Ok(stage_path)
 }
 
+/// Remove orphaned staged export files left behind inside `<stage_root>/deliver`
+/// by an earlier crashed or interrupted export session.
+pub(crate) fn sweep_stale_export_stage_files(stage_root: &Path) -> usize {
+    let deliver_dir = stage_root.join(DELIVERY_STAGE_SUBDIR);
+    let Ok(canonical_root) = stage_root.canonicalize() else {
+        return 0;
+    };
+    let Ok(canonical_deliver) = deliver_dir.canonicalize() else {
+        return 0;
+    };
+    if !canonical_deliver.starts_with(&canonical_root) {
+        return 0;
+    }
+    let Ok(entries) = std::fs::read_dir(&canonical_deliver) else {
+        return 0;
+    };
+    let mut removed = 0usize;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_file() || meta.file_type().is_symlink() {
+            if std::fs::remove_file(&path).is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    removed
+}
+
 pub(crate) fn verify_delivery_stage_file(
     stage_root: &Path,
     stage_path: &Path,
@@ -956,13 +987,15 @@ pub async fn headless_deliver_staged_export(
                     serde_json::json!({ "path": stage_display }),
                 )
                 .await;
-            let _ = std::fs::remove_file(&verified_stage);
             save_result.map_err(|error| {
                 EngineError::new(
                     EngineErrorCode::ExportFailed,
                     format!("iOS photo-library export save failed: {error}"),
                 )
             })?;
+            // Only remove the staged export after Photos commit succeeds so
+            // failure can fall back to `mode: "path"` delivery cleanly.
+            let _ = std::fs::remove_file(&verified_stage);
             Ok(DeliveredExportOutput {
                 destination: "photos://library".to_owned(),
                 byte_length,
@@ -1350,6 +1383,15 @@ mod tests {
         let outside = dir.join("outside.mp4");
         std::fs::write(&outside, b"secret").expect("outside");
         assert!(verify_delivery_stage_file(&stage_root, &outside).is_err());
+        assert!(outside.exists());
+
+        let orphan1 = prepare_delivery_stage_path(&stage_root, "orphan-1", "mp4").expect("orphan1");
+        let orphan2 = sibling_temp_path(&orphan1, "orphan-tmp").expect("orphan2");
+        std::fs::write(&orphan1, b"stale-1").expect("write orphan1");
+        std::fs::write(&orphan2, b"stale-2").expect("write orphan2");
+        assert_eq!(sweep_stale_export_stage_files(&stage_root), 2);
+        assert!(!orphan1.exists());
+        assert!(!orphan2.exists());
         assert!(outside.exists());
 
         let _ = std::fs::remove_dir_all(&dir);

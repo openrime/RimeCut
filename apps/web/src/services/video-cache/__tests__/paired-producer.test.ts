@@ -184,6 +184,7 @@ class MockPairedDemuxerBackend {
 	readonly frameCount: number;
 	readonly gopSize: number;
 	readonly isDualTrack: boolean;
+	readonly firstPtsUs: number;
 
 	/** Recorded streamFrom calls: (fromSecs, trackIndex). */
 	readonly streamFromCalls: Array<{
@@ -202,18 +203,20 @@ class MockPairedDemuxerBackend {
 		frameCount: number;
 		isDualTrack: boolean;
 		gopSize?: number;
+		firstPtsUs?: number;
 	}) {
 		this.frameCount = opts.frameCount;
 		this.isDualTrack = opts.isDualTrack;
 		this.gopSize = opts.gopSize ?? 30;
+		this.firstPtsUs = opts.firstPtsUs ?? 0;
 	}
 
 	timeAtSample(index: number): number {
-		return index / 30;
+		return this.firstPtsUs / 1_000_000 + index / 30;
 	}
 
 	indexForTimestampUs(tsUs: number): number {
-		return Math.round(tsUs / (1_000_000 / 30));
+		return Math.round((tsUs - this.firstPtsUs) / (1_000_000 / 30));
 	}
 
 	distanceFromKeyframe(index: number): number {
@@ -221,7 +224,10 @@ class MockPairedDemuxerBackend {
 	}
 
 	findSampleAtTime(timeSecs: number): number {
-		return Math.floor(timeSecs * 30);
+		return Math.max(
+			0,
+			Math.floor((timeSecs - this.firstPtsUs / 1_000_000) * 30),
+		);
 	}
 
 	streamFrom(
@@ -1583,6 +1589,63 @@ describe("PairedProducer", () => {
 			expect(FakeVideoDecoder.instances).toHaveLength(1);
 			expect(fx.producer.buffered).toBe(3);
 			expect(fx.producer.headIndex).toBe(2);
+			fx.producer.dispose();
+		});
+
+		test("positive first-PTS sample 0 covers [0, ts+dur) without re-anchor or skipping frame 0", async () => {
+			FakeVideoDecoder.clearInstances();
+			const offsetUs = 33_333;
+			const backend = new MockPairedDemuxerBackend({
+				frameCount: 10,
+				isDualTrack: false,
+				gopSize: 10,
+				firstPtsUs: offsetUs,
+			});
+			for (let i = 0; i < 6; i++) {
+				backend.pendingChunks0.push(chunk(i, i === 0 ? "key" : "delta"));
+			}
+			const producer = new PairedProducer(
+				asBackend(backend),
+				dummyConfig,
+				null,
+				30,
+				() => {},
+			);
+			await producer.init(0);
+			const decoder = FakeVideoDecoder.instances[0];
+			if (!decoder) throw new Error("expected decoder");
+			for (let i = 0; i < 4; i++) {
+				decoder.emitOutput(offsetUs + Math.round((i * 1_000_000) / 30));
+			}
+			const first = producer.pullAtTime(0);
+			expect(first?.sampleIndex).toBe(0);
+			expect(producer.frameCoversTime(0)).toBe(true);
+			expect(producer.frameCoversTime(0.016)).toBe(true);
+			expect(producer.needsReanchor(0)).toBe(false);
+			expect(producer.needsReanchor(0.016)).toBe(false);
+			// Pulling at t=0.016 must keep holding sample 0 rather than dequeuing sample 1.
+			const stillFirst = producer.pullAtTime(0.016);
+			expect(stillFirst?.sampleIndex).toBe(0);
+			expect(producer.headIndex).toBe(1);
+			producer.dispose();
+		});
+
+		test("sub-tolerance backward clock jitter holds current frame instead of dequeuing N+1", async () => {
+			const fx = await build({ isDualTrack: false });
+			const decoder = fx.decoders[0];
+			for (let i = 0; i <= 5; i++) {
+				decoder.emitOutput(Math.round((i * 1_000_000) / 30));
+			}
+			expect(fx.producer.advanceTo(2 / 30)).toBe(true);
+			expect(fx.producer.peekCurrent()?.sampleIndex).toBe(2);
+			expect(fx.producer.headIndex).toBe(3);
+
+			// 2ms backward jitter (within BACKWARD_JUMP_TOLERANCE_US = 5ms) must keep
+			// sample 2 held rather than prematurely dequeuing sample 3.
+			const jittered = fx.producer.pullAtTime(2 / 30 - 0.002);
+			expect(jittered?.sampleIndex).toBe(2);
+			expect(fx.producer.peekCurrent()?.sampleIndex).toBe(2);
+			expect(fx.producer.headIndex).toBe(3);
 			fx.producer.dispose();
 		});
 	});

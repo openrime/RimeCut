@@ -38,10 +38,10 @@ const RIMECUT_TEMP_EXPORT_PREFIX: &str = "export_";
 static PERSIST_TMP_NONCE: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct PathKey(String);
+pub(crate) struct PathKey(String);
 
 impl PathKey {
-    fn from_normalized(path: &Path) -> Self {
+    pub(crate) fn from_normalized(path: &Path) -> Self {
         let plain = plain_display_path(path);
         #[cfg(windows)]
         {
@@ -716,6 +716,63 @@ pub async fn dialog_pick_save_path(
     }
 }
 
+fn is_foreign_os_absolute_path(trimmed: &str) -> bool {
+    #[cfg(windows)]
+    {
+        // POSIX absolute path (e.g. `/Users/alice/clip.mp4`) from a macOS/Linux
+        // `.rimp` project opened on Windows; keep it offline without blocking
+        // authorization of valid local paths in the same project.
+        trimmed.starts_with('/') && !trimmed.starts_with("//")
+    }
+    #[cfg(not(windows))]
+    {
+        // Windows drive-letter (`C:\...` or `C:/...`) or UNC (`\\server\share`)
+        // path from a Windows `.rimp` project opened on macOS/Linux/mobile.
+        let bytes = trimmed.as_bytes();
+        (bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && matches!(bytes[2], b'\\' | b'/'))
+            || trimmed.starts_with(r"\\")
+    }
+}
+
+fn filter_project_authorization_paths(
+    auth: &AuthorizedPathRegistry,
+    paths: &[String],
+) -> Option<Vec<PathBuf>> {
+    if paths.is_empty() || paths.len() > MAX_PROJECT_AUTHORIZE_BATCH {
+        return None;
+    }
+    let mut normalized_paths = Vec::with_capacity(paths.len());
+    for raw in paths {
+        let trimmed = raw.trim();
+        if trimmed.is_empty()
+            || trimmed.contains('\0')
+            || trimmed.starts_with("http://")
+            || trimmed.starts_with("https://")
+            || trimmed.starts_with("asset:")
+        {
+            return None;
+        }
+        // Android SAF `content://`, host `recording://`, and foreign-OS absolute
+        // locators cannot be granted on this host OS; skip them instead of
+        // aborting authorization for the remaining valid local assets.
+        if trimmed.starts_with("content://")
+            || trimmed.starts_with(crate::recording::RECORDING_PREFIX)
+            || is_foreign_os_absolute_path(trimmed)
+        {
+            continue;
+        }
+        let normalized = normalize_absolute_path(Path::new(trimmed)).ok()?;
+        if auth.is_sensitive_app_data_path(&normalized) {
+            return None;
+        }
+        normalized_paths.push(normalized);
+    }
+    Some(normalized_paths)
+}
+
 /// Request host-native user confirmation before authorizing local media paths
 /// referenced by an imported `.rimp` project file or legacy IndexedDB project.
 #[tauri::command]
@@ -725,38 +782,14 @@ pub async fn media_authorize_project_paths(
     auth: State<'_, AuthorizedPathRegistry>,
     paths: Vec<String>,
 ) -> Result<bool, String> {
-    if paths.is_empty() || paths.len() > MAX_PROJECT_AUTHORIZE_BATCH {
+    let Some(normalized_paths) = filter_project_authorization_paths(&auth, &paths) else {
         return Ok(false);
-    }
-    let mut normalized_paths = Vec::with_capacity(paths.len());
+    };
     let mut needs_prompt = Vec::new();
-    for raw in &paths {
-        let trimmed = raw.trim();
-        if trimmed.is_empty()
-            || trimmed.contains('\0')
-            || trimmed.starts_with("http://")
-            || trimmed.starts_with("https://")
-            || trimmed.starts_with("asset:")
-        {
-            return Ok(false);
-        }
-        // Android SAF `content://` and host `recording://` locators use their
-        // own platform grant boundaries rather than filesystem path grants.
-        if trimmed.starts_with("content://")
-            || trimmed.starts_with(crate::recording::RECORDING_PREFIX)
-        {
-            continue;
-        }
-        let Ok(normalized) = normalize_absolute_path(Path::new(trimmed)) else {
-            return Ok(false);
-        };
-        if auth.is_sensitive_app_data_path(&normalized) {
-            return Ok(false);
-        }
-        if auth.require_read(&app, &normalized).is_err() {
+    for normalized in &normalized_paths {
+        if auth.require_read(&app, normalized).is_err() {
             needs_prompt.push(normalized.clone());
         }
-        normalized_paths.push(normalized);
     }
 
     if needs_prompt.is_empty() {
@@ -985,6 +1018,54 @@ mod tests {
             let verbatim = PathBuf::from(format!(r"\\?\{}", plain_display_path(&secret)));
             assert!(registry.is_sensitive_app_data_path(&verbatim));
         }
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn project_authorization_filter_skips_foreign_os_paths_without_blocking_local_assets() {
+        let root = test_root("foreign-os-project-paths");
+        let data_dir = root.join("data");
+        let stage_root = data_dir.join("pool");
+        std::fs::create_dir_all(&data_dir).expect("data dir");
+        let local_clip = root.join("local.mp4");
+        std::fs::write(&local_clip, b"video").expect("local clip");
+        let secret = data_dir.join("network_sources.json");
+        std::fs::write(&secret, b"{}").expect("secret");
+
+        let registry = AuthorizedPathRegistry::default();
+        registry.configure(data_dir, None, stage_root, None);
+
+        let foreign = if cfg!(windows) {
+            "/Users/alice/Movies/clip.mp4".to_owned()
+        } else {
+            r"C:\Users\alice\Videos\clip.mp4".to_owned()
+        };
+        let batch = vec![
+            foreign,
+            "content://media/external/video/42".to_owned(),
+            "recording://abc/cam.mp4".to_owned(),
+            local_clip.to_string_lossy().into_owned(),
+        ];
+        let accepted = filter_project_authorization_paths(&registry, &batch)
+            .expect("foreign-OS paths should be skipped instead of failing the batch");
+        assert_eq!(accepted.len(), 1);
+        assert_eq!(
+            PathKey::from_normalized(&accepted[0]),
+            PathKey::from_normalized(
+                &normalize_absolute_path(&local_clip).expect("normalize local clip")
+            )
+        );
+
+        // Relative traversal and sensitive app-data files still reject the batch.
+        assert!(
+            filter_project_authorization_paths(&registry, &["../secret.mp4".to_owned()]).is_none()
+        );
+        assert!(filter_project_authorization_paths(
+            &registry,
+            &[secret.to_string_lossy().into_owned()]
+        )
+        .is_none());
 
         let _ = std::fs::remove_dir_all(&root);
     }
