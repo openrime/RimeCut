@@ -467,8 +467,6 @@ export class MainThreadPreviewDriver implements PreviewSurfaceDriver {
 	private lastFrame = -1;
 	private lastScene: RootNode | null = null;
 	private wasPlaying = false;
-	private playbackGateSettled = false;
-	private playbackGateSeekRevision = -1;
 	private lastVersion = -1;
 	private skipGrace = 0;
 	private renderTickCount = 0;
@@ -526,8 +524,6 @@ export class MainThreadPreviewDriver implements PreviewSurfaceDriver {
 		this.host.recordPresentedFrames([]);
 		this.renderer.setPreviewSessionId(this.previewSessionId);
 		this.active = true;
-		this.playbackGateSettled = false;
-		this.playbackGateSeekRevision = -1;
 		this.hasRendered = degraded;
 		styleSurfaceCanvas(outputCanvas, degraded);
 		this.outputCanvas = outputCanvas;
@@ -620,22 +616,12 @@ export class MainThreadPreviewDriver implements PreviewSurfaceDriver {
 			});
 
 			const isPlaying = editor.playback.getIsPlaying();
-			const isScrubbing = editor.playback.getIsScrubbing();
 			const spherePreview = editor.renderer.panoramaSphere;
 			const sphereRequest = spherePreview.takeRequest(
-				isPlaying && !isScrubbing,
+				isPlaying && !editor.playback.getIsScrubbing(),
 			);
 			const playJustStarted = isPlaying && !this.wasPlaying;
 			this.wasPlaying = isPlaying;
-			if (
-				decodeBackend !== "native" ||
-				!isPlaying ||
-				isScrubbing ||
-				playJustStarted ||
-				renderSeekRevision !== this.playbackGateSeekRevision
-			) {
-				this.playbackGateSettled = false;
-			}
 
 			const currentVersion = editor.renderer.renderVersion;
 			const versionChanged = currentVersion !== this.lastVersion;
@@ -696,16 +682,14 @@ export class MainThreadPreviewDriver implements PreviewSurfaceDriver {
 					: null;
 			if (gateSession) {
 				gateSession.setPlaybackState({
-					active: isPlaying,
-					scrubbing: isScrubbing,
+					active: editor.playback.getIsPlaying(),
+					scrubbing: editor.playback.getIsScrubbing(),
 					explicitSeek: false,
 				});
-				if (!this.playbackGateSettled) {
-					previewGate = {
-						session: gateSession,
-						generation: await gateSession.beginPreviewGate(),
-					};
-				}
+				previewGate = {
+					session: gateSession,
+					generation: await gateSession.beginPreviewGate(),
+				};
 			}
 
 			await this.hostGpuSession;
@@ -918,11 +902,9 @@ export class MainThreadPreviewDriver implements PreviewSurfaceDriver {
 				// this frame's owned nested snapshots exactly once.
 				releasePreparedFrame?.();
 				if (previewGate) {
-					const stillPlaying = editor.playback.getIsPlaying();
-					const stillScrubbing = editor.playback.getIsScrubbing();
 					previewGate.session.setPlaybackState({
-						active: stillPlaying,
-						scrubbing: stillScrubbing,
+						active: editor.playback.getIsPlaying(),
+						scrubbing: editor.playback.getIsScrubbing(),
 						explicitSeek: false,
 					});
 					try {
@@ -930,19 +912,7 @@ export class MainThreadPreviewDriver implements PreviewSurfaceDriver {
 							previewGate.generation,
 							previewSettled,
 						);
-						if (
-							decodeBackend === "native" &&
-							previewSettled &&
-							stillPlaying &&
-							!stillScrubbing &&
-							renderSeekRevision !== undefined &&
-							this.host.getSeekRevision() === renderSeekRevision
-						) {
-							this.playbackGateSettled = true;
-							this.playbackGateSeekRevision = renderSeekRevision;
-						}
 					} catch (error) {
-						this.playbackGateSettled = false;
 						previewGate.session.fail(
 							error instanceof Error ? error : new Error(String(error)),
 						);
@@ -1010,8 +980,6 @@ export class MainThreadPreviewDriver implements PreviewSurfaceDriver {
 
 	dispose(): void {
 		this.active = false;
-		this.playbackGateSettled = false;
-		this.playbackGateSeekRevision = -1;
 		this.deps.scopes.setWorkerSource(null);
 		clearPanoramaRuntimeTelemetry(this.previewSessionId);
 		if (this.host.isCurrentPreviewSession(this.previewSessionId)) {

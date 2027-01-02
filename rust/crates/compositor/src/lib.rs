@@ -14,9 +14,7 @@ mod texture_store;
 
 pub use background::rasterize_css_background;
 pub use blend_mode::BlendMode;
-pub use compositor::{
-    Compositor, CompositorError, PresentEncodeError, RenderFrameOptions, ScopeTap,
-};
+pub use compositor::{Compositor, CompositorError, RenderFrameOptions, ScopeTap};
 pub use frame::{
     CanvasClearDescriptor, CanvasTextureDescriptor, FrameDescriptor, FrameItemDescriptor,
     GlobeDescriptor, GlobeInspectorDescriptor, LayerDescriptor, LayerMaskDescriptor,

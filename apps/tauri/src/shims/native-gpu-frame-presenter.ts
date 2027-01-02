@@ -1,5 +1,4 @@
 import type { invoke } from "@tauri-apps/api/core";
-import type { ProgramPassSubmission } from "@rimecut/api";
 import type { FrameDescriptor } from "@/services/renderer/compositor/types";
 
 interface TextureStreamWebview {
@@ -24,7 +23,6 @@ const STREAM_START_TIMEOUT_MS = 5_000;
 const PRESENT_BACKPRESSURE_TIMEOUT_MS = 1_500;
 const STREAM_START_POLL_INTERVAL_MS = 4;
 const BACKPRESSURE_POLL_INTERVAL_MS = 1;
-const PREVIEW_RING_CAPACITY = 4;
 
 export interface NativeGpuFramePresenterOptions {
 	readonly startTimeoutMs?: number;
@@ -143,7 +141,7 @@ export class NativeGpuFramePresenter {
 				) as TrackProcessorConstructor;
 				this.reader = new Processor({
 					track,
-					maxBufferSize: PREVIEW_RING_CAPACITY,
+					maxBufferSize: 3,
 				}).readable.getReader();
 			});
 		// Starting a stream resolves only after its first native frame. Observe
@@ -154,24 +152,13 @@ export class NativeGpuFramePresenter {
 	async present(
 		frame: FrameDescriptor,
 		onSubmitted?: () => void,
-		takePrepareSubmissions?: () => ProgramPassSubmission[],
-		restorePrepareSubmissions?: (
-			unconsumed: readonly ProgramPassSubmission[],
-		) => void,
-		onPrepareConsumed?: () => void,
 	): Promise<boolean> {
 		if (this.disposed) return false;
 		// Serialize stream lifecycle + submission against DIRECT_RENDER_CONCURRENCY
 		// so a size change or initial open cannot close a sibling in-flight submit
 		// or signal D3D12 fences out of order, while browser delivery stays async.
 		const run = this.submitTail.then(() =>
-			this.presentSerialized(
-				frame,
-				onSubmitted,
-				takePrepareSubmissions,
-				restorePrepareSubmissions,
-				onPrepareConsumed,
-			),
+			this.presentSerialized(frame, onSubmitted),
 		);
 		this.submitTail = run.then(
 			() => undefined,
@@ -183,11 +170,6 @@ export class NativeGpuFramePresenter {
 	private async presentSerialized(
 		frame: FrameDescriptor,
 		onSubmitted?: () => void,
-		takePrepareSubmissions?: () => ProgramPassSubmission[],
-		restorePrepareSubmissions?: (
-			unconsumed: readonly ProgramPassSubmission[],
-		) => void,
-		onPrepareConsumed?: () => void,
 	): Promise<boolean> {
 		if (this.disposed) return false;
 		if (this.failure) throw this.failure;
@@ -199,7 +181,6 @@ export class NativeGpuFramePresenter {
 		const stream = this.stream;
 		const streamReady = this.streamReady;
 		if (!stream || !streamReady || this.disposed) return false;
-		let prepareSubmissions = takePrepareSubmissions?.() ?? [];
 		const sequence = ++this.sequence;
 		// WebCodecs keeps decode and presentation decoupled. Allow enough budget
 		// for WebView2's cold StartRequested handshake (especially on heavy 8K
@@ -212,19 +193,13 @@ export class NativeGpuFramePresenter {
 				ready: boolean;
 				starting?: boolean;
 				backpressure?: boolean;
-				prepareConsumed?: boolean;
 				sequence?: number;
 				epoch?: number;
 			}>("gpu_preview_stream_present", {
 				streamId: stream.streamId,
 				frame,
 				sequence,
-				...(prepareSubmissions.length > 0 ? { prepareSubmissions } : {}),
 			});
-			if (result.prepareConsumed && prepareSubmissions.length > 0) {
-				prepareSubmissions = [];
-				onPrepareConsumed?.();
-			}
 			if (result.ready) {
 				if (result.sequence !== sequence || result.epoch !== stream.epoch)
 					throw new Error("native preview submission identity mismatch");
@@ -236,9 +211,6 @@ export class NativeGpuFramePresenter {
 			const now = performance.now();
 			if (result.starting) {
 				if (now >= startDeadline) {
-					if (prepareSubmissions.length > 0) {
-						restorePrepareSubmissions?.(prepareSubmissions);
-					}
 					throw new Error(
 						`native preview stream did not start within ${this.startTimeoutMs}ms`,
 					);
@@ -246,9 +218,6 @@ export class NativeGpuFramePresenter {
 			} else {
 				backpressureDeadline ??= now + this.backpressureTimeoutMs;
 				if (now >= backpressureDeadline) {
-					if (prepareSubmissions.length > 0) {
-						restorePrepareSubmissions?.(prepareSubmissions);
-					}
 					throw new Error(
 						`native preview ring remained unavailable for ${this.backpressureTimeoutMs}ms`,
 					);
@@ -258,9 +227,6 @@ export class NativeGpuFramePresenter {
 				? STREAM_START_POLL_INTERVAL_MS
 				: BACKPRESSURE_POLL_INTERVAL_MS;
 			await new Promise<void>((resolve) => setTimeout(resolve, pollIntervalMs));
-		}
-		if (prepareSubmissions.length > 0) {
-			restorePrepareSubmissions?.(prepareSubmissions);
 		}
 		return false;
 	}
@@ -316,7 +282,7 @@ export class NativeGpuFramePresenter {
 				});
 				this.configuredSize = size;
 			}
-			if (this.pendingCopies.size >= PREVIEW_RING_CAPACITY) return;
+			if (this.pendingCopies.size >= 3) return;
 			this.device.queue.copyExternalImageToTexture(
 				{ source: picture },
 				{ texture: this.context.getCurrentTexture() },

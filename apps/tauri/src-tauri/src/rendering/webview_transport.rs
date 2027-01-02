@@ -61,122 +61,6 @@ struct TextureVtable {
 }
 
 const ENVIRONMENT12_IID: GUID = GUID::from_u128(0x96c27a45_f142_4873_80ad_9d0cd899b2b9);
-const PREVIEW_RING_CAPACITY: usize = 4;
-const COMPLETION_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_micros(500);
-
-/// High-resolution Win32 waitable timer (`CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`)
-/// allowing sub-millisecond completion polling on Windows 10 1803+ / 11 instead
-/// of falling back to Windows's default ~15.625 ms OS timer quantum.
-struct HighResPollTimer(windows_sys::Win32::Foundation::HANDLE);
-
-// SAFETY: the waitable timer handle is owned exclusively by the dedicated
-// completion-pump thread and closed once in `Drop`.
-unsafe impl Send for HighResPollTimer {}
-
-impl HighResPollTimer {
-    fn new() -> Option<Self> {
-        use windows_sys::Win32::System::Threading::{
-            CreateWaitableTimerExW, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS,
-        };
-        // SAFETY: unnamed, auto-reset high-resolution waitable timer with null
-        // security attributes and name; returns null if unsupported on older OS builds.
-        let handle = unsafe {
-            CreateWaitableTimerExW(
-                std::ptr::null(),
-                std::ptr::null(),
-                CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
-                TIMER_ALL_ACCESS,
-            )
-        };
-        if handle.is_null() {
-            None
-        } else {
-            Some(Self(handle))
-        }
-    }
-
-    fn wait(&self, duration: std::time::Duration) -> bool {
-        use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
-        use windows_sys::Win32::System::Threading::{SetWaitableTimer, WaitForSingleObject};
-        let ticks_100ns = (duration.as_nanos() / 100).max(1).min(i64::MAX as u128) as i64;
-        let due_time = -ticks_100ns;
-        // SAFETY: `self.0` is a live owned waitable timer handle and `due_time`
-        // points to a valid stack `i64`.
-        let set_ok = unsafe { SetWaitableTimer(self.0, &due_time, 0, None, std::ptr::null(), 0) };
-        if set_ok == 0 {
-            return false;
-        }
-        // SAFETY: bounded 50 ms wait on our owned timer handle.
-        unsafe { WaitForSingleObject(self.0, 50) == WAIT_OBJECT_0 }
-    }
-}
-
-impl Drop for HighResPollTimer {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            // SAFETY: `self.0` was created by `CreateWaitableTimerExW` and is
-            // closed exactly once here.
-            unsafe {
-                windows_sys::Win32::Foundation::CloseHandle(self.0);
-            }
-        }
-    }
-}
-
-struct CompletionPumpState {
-    alive: bool,
-    pending: u32,
-}
-
-struct CompletionPumpSignal {
-    state: parking_lot::Mutex<CompletionPumpState>,
-    wake: parking_lot::Condvar,
-}
-
-impl CompletionPumpSignal {
-    fn new() -> Self {
-        Self {
-            state: parking_lot::Mutex::new(CompletionPumpState {
-                alive: true,
-                pending: 0,
-            }),
-            wake: parking_lot::Condvar::new(),
-        }
-    }
-
-    fn increment_pending(&self) {
-        let mut state = self.state.lock();
-        state.pending = state.pending.saturating_add(1);
-        if state.pending == 1 {
-            self.wake.notify_one();
-        }
-    }
-
-    fn decrement_pending(&self) {
-        let mut state = self.state.lock();
-        state.pending = state.pending.saturating_sub(1);
-    }
-
-    fn shutdown(&self) {
-        let mut state = self.state.lock();
-        state.alive = false;
-        self.wake.notify_all();
-    }
-
-    fn is_alive(&self) -> bool {
-        self.state.lock().alive
-    }
-
-    /// Block with zero CPU while idle (`pending == 0 && alive`). Returns `false`
-    /// once shut down, or `true` when at least one pending GPU completion is active.
-    fn wait_until_active(&self) -> bool {
-        let mut state = self.state.lock();
-        while state.alive && state.pending == 0 {
-            self.wake.wait(&mut state);
-        }
-        state.alive
-    }
-}
 
 struct PreviewStream {
     // Drop GPU-dependent children (keyed-mutex leases, event queries, video
@@ -196,7 +80,8 @@ struct PreviewStream {
     epoch: u64,
     start_event_token: Option<i64>,
     started: Arc<AtomicBool>,
-    signal: Arc<CompletionPumpSignal>,
+    alive: Arc<AtomicBool>,
+    pending_count: Arc<AtomicU32>,
     closing: bool,
     stopped: bool,
 }
@@ -286,7 +171,7 @@ impl PreviewStream {
 
 impl Drop for PreviewStream {
     fn drop(&mut self) {
-        self.signal.shutdown();
+        self.alive.store(false, Ordering::Release);
         self.stop_browser_delivery();
         if !self.wait_for_render_fence() {
             eprintln!(
@@ -631,7 +516,8 @@ pub(super) fn initialize(
     unsafe { (stream_vtable.add_start)(raw_stream, Interface::as_raw(&handler), &mut event_token) }
         .ok()
         .map_err(|error| format!("TextureStream start handler: {error}"))?;
-    let signal = Arc::new(CompletionPumpSignal::new());
+    let alive = Arc::new(AtomicBool::new(true));
+    let pending_count = Arc::new(AtomicU32::new(0));
     PREVIEW_STREAM.with(|probe| {
         *probe.borrow_mut() = Some(PreviewStream {
             textures: Vec::new(),
@@ -647,63 +533,51 @@ pub(super) fn initialize(
             _presentation_device: presentation_device,
             input_target: None,
             render_fence: None,
-            pending: std::collections::VecDeque::with_capacity(PREVIEW_RING_CAPACITY),
-            completion_queries: Vec::with_capacity(PREVIEW_RING_CAPACITY),
-            signal: Arc::clone(&signal),
+            pending: std::collections::VecDeque::with_capacity(3),
+            completion_queries: Vec::with_capacity(3),
+            alive: alive.clone(),
+            pending_count: pending_count.clone(),
             closing: false,
             stopped: false,
         })
     });
-    start_completion_pump(window, signal);
+    start_completion_pump(window, alive, pending_count);
     Ok(serde_json::json!({ "streamId": stream_id, "epoch": epoch, "frameTransferred": false }))
 }
 
-fn start_completion_pump(window: tauri::WebviewWindow, signal: Arc<CompletionPumpSignal>) {
+fn start_completion_pump(
+    window: tauri::WebviewWindow,
+    alive: Arc<AtomicBool>,
+    pending: Arc<AtomicU32>,
+) {
     let scheduled = Arc::new(AtomicBool::new(false));
-    // One bounded, on-demand completion pump per stream: parks on a Condvar at
-    // 0% CPU while idle (`pending == 0`) and polls at 500 µs via a high-res
-    // Win32 waitable timer while GPU completions are in flight, keeping all
-    // COM access exclusively on the owning UI thread.
-    let pump_signal = Arc::clone(&signal);
-    let spawn_result = std::thread::Builder::new()
-        .name("rimecut-preview-completion".into())
-        .spawn(move || {
-            let timer = HighResPollTimer::new();
-            while pump_signal.wait_until_active() {
-                if !scheduled.swap(true, Ordering::AcqRel) {
-                    let scheduled = Arc::clone(&scheduled);
-                    let active = Arc::clone(&pump_signal);
-                    if window
-                        .run_on_main_thread(move || {
-                            if active.is_alive() {
-                                if let Err(error) = poll_completions() {
-                                    eprintln!("[gpu] native preview completion failed: {error}");
-                                    active.shutdown();
-                                }
-                            }
-                            scheduled.store(false, Ordering::Release);
-                        })
-                        .is_err()
-                    {
-                        pump_signal.shutdown();
-                        break;
-                    }
-                }
-                if !pump_signal.is_alive() {
-                    break;
-                }
-                if !timer
-                    .as_ref()
-                    .is_some_and(|t| t.wait(COMPLETION_POLL_INTERVAL))
-                {
-                    std::thread::sleep(std::time::Duration::from_millis(1));
-                }
+    // One bounded completion pump per stream, with COM access exclusively on
+    // the owning UI thread. No per-frame waiter or CPU spin/wait is created.
+    tauri::async_runtime::spawn(async move {
+        let mut ticks = tokio::time::interval(std::time::Duration::from_millis(2));
+        while alive.load(Ordering::Acquire) {
+            ticks.tick().await;
+            if pending.load(Ordering::Acquire) == 0 || scheduled.swap(true, Ordering::AcqRel) {
+                continue;
             }
-        });
-    if let Err(error) = spawn_result {
-        eprintln!("[gpu] failed to start native preview completion pump: {error}");
-        signal.shutdown();
-    }
+            let scheduled = scheduled.clone();
+            let active = alive.clone();
+            if window
+                .run_on_main_thread(move || {
+                    if active.load(Ordering::Acquire) {
+                        if let Err(error) = poll_completions() {
+                            eprintln!("[gpu] native preview completion failed: {error}");
+                            active.store(false, Ordering::Release);
+                        }
+                    }
+                    scheduled.store(false, Ordering::Release);
+                })
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
 }
 
 fn poll_completions() -> Result<(), String> {
@@ -763,7 +637,7 @@ fn poll_stream(stream: &mut PreviewStream) -> Result<(), String> {
                     .ok()
                     .map_err(|e| e.to_string())?;
             }
-            stream.signal.decrement_pending();
+            stream.pending_count.fetch_sub(1, Ordering::Release);
         }
     }
     Ok(())
@@ -819,33 +693,14 @@ pub(super) fn check_ready_before_render(
     })
 }
 
-pub(super) enum PresentStreamError {
-    Host(String),
-    Prepare(compositor::CompositorError),
-    Render(compositor::CompositorError),
-}
-
-impl From<String> for PresentStreamError {
-    fn from(message: String) -> Self {
-        Self::Host(message)
-    }
-}
-
-impl From<&str> for PresentStreamError {
-    fn from(message: &str) -> Self {
-        Self::Host(message.to_owned())
-    }
-}
-
 pub(super) fn present_frame(
     runtime: &mut RenderRuntime,
     epoch: u64,
     stream_id: &str,
     frame: &FrameDescriptor,
     sequence: u64,
-    prepare_submissions: &[compositor::ProgramPassSubmission],
-) -> Result<serde_json::Value, PresentStreamError> {
-    poll_completions().map_err(PresentStreamError::Host)?;
+) -> Result<serde_json::Value, String> {
+    poll_completions()?;
     PREVIEW_STREAM.with(|current| {
         let mut current = current.borrow_mut();
         let stream = current.as_mut().ok_or("native preview stream is closed")?;
@@ -865,12 +720,10 @@ pub(super) fn present_frame(
             let reused = avail_status.0 == 0 && !raw_texture.is_null();
             if !reused {
                 raw_texture = std::ptr::null_mut();
-                if stream.textures.len() >= PREVIEW_RING_CAPACITY {
-                    return Ok(serde_json::json!({"ready": false, "backpressure": true}));
-                }
+                if stream.textures.len() >= 3 { return Ok(serde_json::json!({"ready": false, "backpressure": true})); }
                 let create_status = (vtable.create_texture)(raw_stream, width, height, &mut raw_texture);
                 if create_status.0 != 0 {
-                    return Err(format!("CreateTexture failed: 0x{:08X}", create_status.0 as u32).into());
+                    return Err(format!("CreateTexture failed: 0x{:08X}", create_status.0 as u32));
                 }
             }
             if raw_texture.is_null() { return Err("preview ring returned no texture".into()); }
@@ -879,7 +732,7 @@ pub(super) fn present_frame(
             let mut raw_resource = std::ptr::null_mut();
             let res_status = (texture_vtable.get_resource)(raw_texture, &mut raw_resource);
             if res_status.0 != 0 {
-                return Err(format!("GetResource failed: 0x{:08X}", res_status.0 as u32).into());
+                return Err(format!("GetResource failed: 0x{:08X}", res_status.0 as u32));
             }
             if raw_resource.is_null() { return Err("preview slot returned no resource".into()); }
             let output: ID3D11Texture2D = windows::core::IUnknown::from_raw(raw_resource).cast().map_err(|e| e.to_string())?;
@@ -992,18 +845,8 @@ pub(super) fn present_frame(
             })?;
             let commands = runtime
                 .compositor
-                .encode_frame_into_present_texture_with_prepare(
-                    &runtime.context,
-                    prepare_submissions,
-                    frame,
-                    scene,
-                )
-                .map_err(|error| match error {
-                    compositor::PresentEncodeError::Prepare(err) => {
-                        PresentStreamError::Prepare(err)
-                    }
-                    compositor::PresentEncodeError::Render(err) => PresentStreamError::Render(err),
-                })?;
+                .encode_frame_into_present_texture(&runtime.context, frame, scene)
+                .map_err(|e| e.to_string())?;
             runtime.context.queue().submit([commands]);
             hal.raw_queue()
                 .Signal(&fence, sequence)
@@ -1027,9 +870,9 @@ pub(super) fn present_frame(
             let context=stream._device.GetImmediateContext().map_err(|e|e.to_string())?;
             context.End(&query);context.Flush();
             stream.pending.push_back(PendingPresentation{texture:texture.clone(),_resource:output,write,query});
-            stream.signal.increment_pending();
+            stream.pending_count.fetch_add(1,Ordering::Release);
             if !reused { stream.textures.push(texture); }
-            Ok(serde_json::json!({"ready": true, "streamId": stream_id, "sequence": sequence, "epoch": epoch, "width": width, "height": height, "timelineTimeSeconds": frame.time, "ringCapacity": PREVIEW_RING_CAPACITY, "allocatedSlots": stream.textures.len()}))
+            Ok(serde_json::json!({"ready": true, "streamId": stream_id, "sequence": sequence, "epoch": epoch, "width": width, "height": height, "timelineTimeSeconds": frame.time, "ringCapacity": 3, "allocatedSlots": stream.textures.len()}))
         }
     })
 }
@@ -1648,7 +1491,7 @@ mod tests {
                 }))
                 .cast(),
             );
-            let signal = Arc::new(CompletionPumpSignal::new());
+            let alive = Arc::new(AtomicBool::new(true));
             let stream = PreviewStream {
                 pending: std::collections::VecDeque::new(),
                 completion_queries: Vec::new(),
@@ -1664,7 +1507,8 @@ mod tests {
                 epoch: 1,
                 start_event_token: Some(77),
                 started,
-                signal: Arc::clone(&signal),
+                alive: alive.clone(),
+                pending_count: Arc::new(AtomicU32::new(0)),
                 closing: false,
                 stopped: false,
             };
@@ -1675,7 +1519,7 @@ mod tests {
                 .map_err(|_| "fence signal thread panicked".to_string())?;
 
             let fake_ref = &*(Interface::as_raw(&observer_unknown).cast::<FakeTextureStream>());
-            assert!(!signal.is_alive());
+            assert!(!alive.load(Ordering::Acquire));
             assert_eq!(
                 fake_ref.stop_calls.load(Ordering::Acquire),
                 1,
@@ -1696,57 +1540,5 @@ mod tests {
             drop(observer_unknown);
         }
         Ok(())
-    }
-
-    #[test]
-    fn completion_pump_signal_parks_when_idle_wakes_on_pending_and_exits_on_shutdown() {
-        let signal = Arc::new(CompletionPumpSignal::new());
-        let woke = Arc::new(AtomicU32::new(0));
-        let thread_signal = Arc::clone(&signal);
-        let thread_woke = Arc::clone(&woke);
-        let worker = std::thread::spawn(move || {
-            while thread_signal.wait_until_active() {
-                thread_woke.fetch_add(1, Ordering::AcqRel);
-                thread_signal.decrement_pending();
-            }
-        });
-
-        // Give the worker thread a moment to park while idle (pending == 0).
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        assert_eq!(woke.load(Ordering::Acquire), 0);
-
-        signal.increment_pending();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
-        while woke.load(Ordering::Acquire) < 1 && std::time::Instant::now() < deadline {
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-        assert_eq!(woke.load(Ordering::Acquire), 1);
-
-        signal.shutdown();
-        assert!(worker.join().is_ok());
-        assert!(!signal.is_alive());
-    }
-
-    #[test]
-    fn high_res_poll_timer_achieves_sub_os_tick_resolution() {
-        let timer = HighResPollTimer::new();
-        assert!(
-            timer.is_some(),
-            "Windows 10 1803+ / 11 should support CREATE_WAITABLE_TIMER_HIGH_RESOLUTION"
-        );
-        if let Some(timer) = timer {
-            let start = std::time::Instant::now();
-            for _ in 0..8 {
-                assert!(timer.wait(COMPLETION_POLL_INTERVAL));
-            }
-            let elapsed = start.elapsed();
-            // 8 waits on the default ~15.6 ms OS timer quantum would take ~125 ms.
-            // High-res 500 µs waits must finish well below that ceiling.
-            assert!(
-                elapsed < std::time::Duration::from_millis(60),
-                "expected 8x 500us high-res waits well under 60ms, got {:?}",
-                elapsed
-            );
-        }
     }
 }
