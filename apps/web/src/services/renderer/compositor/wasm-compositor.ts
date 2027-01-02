@@ -11,7 +11,10 @@ import { needsGamma22UploadInverse } from "@/lib/media/video-upload-transfer";
 import { compositionSampler } from "@/lib/status-bar/raf-sampler";
 import { injectionDispatcher } from "@/lib/plugins/dispatcher";
 import { LatestPresentQueue } from "../latest-present-queue";
-import { hasMissingFrameTextures } from "./frame-inspection";
+import {
+	buildCompositorFrameKey,
+	hasMissingFrameTextures,
+} from "./frame-inspection";
 import { collectFramePassShaders } from "./frame-shaders";
 import { namespaceIndependentFrame } from "./independent-frame";
 import {
@@ -593,9 +596,10 @@ export class WasmCompositor {
 	private renderDirect(frame: FrameDescriptor): boolean {
 		this.assertHealthy();
 		this.registerPluginShaders(collectFramePassShaders(frame));
-		const fingerprint = this.texturesChangedThisFrame
+		const frameKey = this.texturesChangedThisFrame
 			? null
-			: JSON.stringify(frame);
+			: buildCompositorFrameKey(frame);
+		const fingerprint = frameKey !== null ? JSON.stringify(frameKey) : null;
 		if (fingerprint !== null && fingerprint === this.lastFrameFingerprint) {
 			incrementCounter({ name: "frameSkipped" });
 			return true;

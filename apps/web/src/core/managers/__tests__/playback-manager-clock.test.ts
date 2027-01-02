@@ -221,5 +221,38 @@ for (const worker of [false, true]) {
 			manager.pause();
 			expect(updates).toEqual([mt(0.005), mt(0.02)]);
 		});
+
+		it("syncClockForRafFrame advances before preview render and deduplicates the same VSync rAF callback", async () => {
+			const { manager } = await playback(worker, 10, false);
+			const updates: number[] = [];
+			manager.onUpdate((time) => updates.push(time));
+
+			// Simulate PreviewCanvas useRafLoop firing ahead of PlaybackManager's
+			// own rAF callback with the exact same browser frameTime.
+			now += 40;
+			const rafTimestamp = now;
+			manager.syncClockForRafFrame(rafTimestamp);
+			expect(manager.getCurrentTime()).toBe(mt(0.04));
+			expect(updates).toEqual([mt(0.04)]);
+
+			// PlaybackManager's own rAF callback in the same VSync tick receives
+			// the identical timestamp and must not advance a second time or emit a
+			// duplicate update, while keeping the rAF timer scheduled.
+			now += 5;
+			const scheduledCallback = nextTick;
+			expect(scheduledCallback).not.toBeNull();
+			nextTick = null;
+			scheduledCallback?.(rafTimestamp);
+			expect(manager.getCurrentTime()).toBe(mt(0.04));
+			expect(updates).toEqual([mt(0.04)]);
+			expect(nextTick).not.toBeNull();
+
+			// Next VSync tick with a newer timestamp advances normally.
+			now += 35;
+			const nextRafTimestamp = now;
+			manager.syncClockForRafFrame(nextRafTimestamp);
+			expect(manager.getCurrentTime()).toBe(mt(0.08));
+			expect(updates).toEqual([mt(0.04), mt(0.08)]);
+		});
 	});
 }

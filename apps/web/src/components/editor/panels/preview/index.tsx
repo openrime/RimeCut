@@ -569,8 +569,16 @@ function PreviewCanvas({
 		lastFrameTime,
 	]);
 
+	const renderRafTick = useCallback(
+		({ frameTime }: { time: number; frameTime: number }) => {
+			editor.playback.syncClockForRafFrame?.(frameTime);
+			void render();
+		},
+		[editor, render],
+	);
+
 	renderPreviewRef.current = render;
-	useRafLoop(render);
+	useRafLoop(renderRafTick);
 
 	useEffect(() => {
 		const container = viewportRef.current;

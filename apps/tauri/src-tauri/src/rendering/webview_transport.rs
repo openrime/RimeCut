@@ -5,8 +5,9 @@ use std::cell::RefCell;
 use std::ffi::c_void;
 use std::sync::{
     atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
-    Arc,
+    Arc, Condvar, Mutex, OnceLock,
 };
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Direct3D11on12::ID3D11On12Device2;
@@ -19,6 +20,185 @@ use windows::Win32::Graphics::Dxgi::Common::{
 };
 use windows::Win32::Graphics::Dxgi::IDXGIKeyedMutex;
 use windows_core::{IUnknown, IUnknown_Vtbl, Interface, GUID, HRESULT};
+
+const HIGH_RES_POLL_INTERVAL_US: u64 = 500;
+
+/// Resolution-aware TextureStream slot ring capacity: 4 slots at <= 2560px so
+/// one converting slot never starves three in-flight browser copies, and 3
+/// slots above 2560px (4K) to keep VRAM conservative on 4 GiB GPUs.
+pub(super) fn preview_ring_capacity(width: u32, height: u32) -> usize {
+    if width.max(height) > 2560 {
+        3
+    } else {
+        4
+    }
+}
+
+pub(super) fn perf_enabled() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        std::env::var("RIMECUT_NATIVE_PREVIEW_PERF")
+            .is_ok_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+    })
+}
+
+#[derive(Default)]
+struct PreviewPerfWindow {
+    window_start: Option<Instant>,
+    frames: u64,
+    backpressure: u64,
+    webview_wait_us: u64,
+    gpu_lock_us: u64,
+    drain_pub_us: u64,
+    unwrap_render_us: u64,
+    blt_flush_us: u64,
+    flush_to_present_us: u64,
+    flush_to_present_samples: u64,
+}
+
+impl PreviewPerfWindow {
+    fn maybe_flush(&mut self, now: Instant) {
+        let start = *self.window_start.get_or_insert(now);
+        let elapsed = now.duration_since(start);
+        if elapsed < Duration::from_secs(1) {
+            return;
+        }
+        let secs = elapsed.as_secs_f64();
+        let n = self.frames.max(1) as f64;
+        let fp_n = self.flush_to_present_samples.max(1) as f64;
+        eprintln!(
+            "[native-preview-perf] fps={:.1} frames={} backpressure={} avg_ms(webview={:.2} lock={:.2} drain={:.2} render={:.2} blt={:.2} flush_to_present={:.2})",
+            self.frames as f64 / secs,
+            self.frames,
+            self.backpressure,
+            self.webview_wait_us as f64 / 1000.0 / n,
+            self.gpu_lock_us as f64 / 1000.0 / n,
+            self.drain_pub_us as f64 / 1000.0 / n,
+            self.unwrap_render_us as f64 / 1000.0 / n,
+            self.blt_flush_us as f64 / 1000.0 / n,
+            if self.flush_to_present_samples > 0 {
+                self.flush_to_present_us as f64 / 1000.0 / fp_n
+            } else {
+                0.0
+            },
+        );
+        *self = Self {
+            window_start: Some(now),
+            ..Self::default()
+        };
+    }
+}
+
+fn preview_perf() -> &'static Mutex<PreviewPerfWindow> {
+    static PERF: OnceLock<Mutex<PreviewPerfWindow>> = OnceLock::new();
+    PERF.get_or_init(|| Mutex::new(PreviewPerfWindow::default()))
+}
+
+pub(super) fn record_command_timings(
+    webview_wait_us: u64,
+    gpu_lock_us: u64,
+    drain_pub_us: u64,
+    ready: bool,
+    backpressure: bool,
+) {
+    if !perf_enabled() {
+        return;
+    }
+    if let Ok(mut perf) = preview_perf().lock() {
+        if backpressure {
+            perf.backpressure += 1;
+        }
+        if ready {
+            perf.frames += 1;
+            perf.webview_wait_us += webview_wait_us;
+            perf.gpu_lock_us += gpu_lock_us;
+            perf.drain_pub_us += drain_pub_us;
+        }
+        perf.maybe_flush(Instant::now());
+    }
+}
+
+fn record_present_stage_timings(unwrap_render_us: u64, blt_flush_us: u64) {
+    if !perf_enabled() {
+        return;
+    }
+    if let Ok(mut perf) = preview_perf().lock() {
+        perf.unwrap_render_us += unwrap_render_us;
+        perf.blt_flush_us += blt_flush_us;
+    }
+}
+
+fn record_flush_to_present(elapsed_us: u64) {
+    if !perf_enabled() {
+        return;
+    }
+    if let Ok(mut perf) = preview_perf().lock() {
+        perf.flush_to_present_us += elapsed_us;
+        perf.flush_to_present_samples += 1;
+    }
+}
+
+/// High-resolution waitable timer avoiding Windows' default 15.625 ms timer
+/// tick when polling D3D11 completion queries.
+struct HighResPollTimer {
+    handle: windows_sys::Win32::Foundation::HANDLE,
+}
+
+impl HighResPollTimer {
+    fn new() -> Option<Self> {
+        // SAFETY: passing null security attributes/name with
+        // `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION` creates an anonymous private
+        // timer owned by this struct until `CloseHandle` in `Drop`.
+        let handle = unsafe {
+            windows_sys::Win32::System::Threading::CreateWaitableTimerExW(
+                std::ptr::null(),
+                std::ptr::null(),
+                windows_sys::Win32::System::Threading::CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                windows_sys::Win32::System::Threading::TIMER_ALL_ACCESS,
+            )
+        };
+        if handle.is_null() {
+            None
+        } else {
+            Some(Self { handle })
+        }
+    }
+
+    fn sleep_micros(&self, micros: u64) {
+        let due_100ns = -((micros.max(1) as i64).saturating_mul(10));
+        // SAFETY: `self.handle` is a valid non-null waitable timer owned by `self`.
+        let armed = unsafe {
+            windows_sys::Win32::System::Threading::SetWaitableTimer(
+                self.handle,
+                &due_100ns,
+                0,
+                None,
+                std::ptr::null(),
+                0,
+            )
+        };
+        if armed != 0 {
+            // SAFETY: `self.handle` stays live across the bounded wait.
+            unsafe {
+                windows_sys::Win32::System::Threading::WaitForSingleObject(self.handle, 50);
+            }
+        } else {
+            std::thread::sleep(Duration::from_micros(micros));
+        }
+    }
+}
+
+impl Drop for HighResPollTimer {
+    fn drop(&mut self) {
+        if !self.handle.is_null() {
+            // SAFETY: `self.handle` is exclusively owned by `self` and closed once.
+            unsafe {
+                windows_sys::Win32::Foundation::CloseHandle(self.handle);
+            }
+            self.handle = std::ptr::null_mut();
+        }
+    }
+}
 
 // The method order comes from the official WebView2 1.0.4071-prerelease
 // WebView2Experimental.h. These prefixes never call an unlisted method.
@@ -64,12 +244,12 @@ const ENVIRONMENT12_IID: GUID = GUID::from_u128(0x96c27a45_f142_4873_80ad_9d0cd8
 
 struct PreviewStream {
     // Drop GPU-dependent children (keyed-mutex leases, event queries, video
-    // processor views, unwrapped render target, fence) before releasing the
-    // WebView2 TextureStream and D3D11-on-12 wrapper.
+    // processor views, per-slot unwrapped render targets, fence) before
+    // releasing the WebView2 TextureStream and D3D11-on-12 wrapper.
     pending: std::collections::VecDeque<PendingPresentation>,
     completion_queries: Vec<(usize, ID3D11Query)>,
     processor: Option<StreamProcessor>,
-    input_target: Option<(u32, u32, ID3D11Texture2D, gpu::wgpu::Texture)>,
+    input_targets: Vec<(usize, u32, u32, ID3D11Texture2D, gpu::wgpu::Texture)>,
     render_fence: Option<(ID3D12Fence, u64)>,
     textures: Vec<IUnknown>,
     _start_handler: IUnknown,
@@ -82,6 +262,7 @@ struct PreviewStream {
     started: Arc<AtomicBool>,
     alive: Arc<AtomicBool>,
     pending_count: Arc<AtomicU32>,
+    pending_wake: Arc<(Mutex<()>, Condvar)>,
     closing: bool,
     stopped: bool,
 }
@@ -91,6 +272,7 @@ struct PendingPresentation {
     _resource: ID3D11Texture2D,
     write: SharedTextureWrite,
     query: ID3D11Query,
+    submitted_at: Option<Instant>,
 }
 
 struct StreamProcessor {
@@ -101,7 +283,7 @@ struct StreamProcessor {
     enumerator: ID3D11VideoProcessorEnumerator,
     processor: ID3D11VideoProcessor,
     outputs: Vec<(usize, ID3D11VideoProcessorOutputView)>,
-    input: Option<(ID3D11Texture2D, ID3D11VideoProcessorInputView)>,
+    inputs: Vec<(usize, ID3D11VideoProcessorInputView)>,
 }
 
 impl PreviewStream {
@@ -172,6 +354,7 @@ impl PreviewStream {
 impl Drop for PreviewStream {
     fn drop(&mut self) {
         self.alive.store(false, Ordering::Release);
+        self.pending_wake.1.notify_all();
         self.stop_browser_delivery();
         if !self.wait_for_render_fence() {
             eprintln!(
@@ -180,8 +363,8 @@ impl Drop for PreviewStream {
             if let Some(processor) = self.processor.take() {
                 std::mem::forget(processor);
             }
-            if let Some(input_target) = self.input_target.take() {
-                std::mem::forget(input_target);
+            if !self.input_targets.is_empty() {
+                std::mem::forget(std::mem::take(&mut self.input_targets));
             }
             if let Some(render_fence) = self.render_fence.take() {
                 std::mem::forget(render_fence);
@@ -518,6 +701,7 @@ pub(super) fn initialize(
         .map_err(|error| format!("TextureStream start handler: {error}"))?;
     let alive = Arc::new(AtomicBool::new(true));
     let pending_count = Arc::new(AtomicU32::new(0));
+    let pending_wake = Arc::new((Mutex::new(()), Condvar::new()));
     PREVIEW_STREAM.with(|probe| {
         *probe.borrow_mut() = Some(PreviewStream {
             textures: Vec::new(),
@@ -531,17 +715,18 @@ pub(super) fn initialize(
             started,
             processor: None,
             _presentation_device: presentation_device,
-            input_target: None,
+            input_targets: Vec::with_capacity(4),
             render_fence: None,
-            pending: std::collections::VecDeque::with_capacity(3),
-            completion_queries: Vec::with_capacity(3),
+            pending: std::collections::VecDeque::with_capacity(4),
+            completion_queries: Vec::with_capacity(4),
             alive: alive.clone(),
             pending_count: pending_count.clone(),
+            pending_wake: pending_wake.clone(),
             closing: false,
             stopped: false,
         })
     });
-    start_completion_pump(window, alive, pending_count);
+    start_completion_pump(window, alive, pending_count, pending_wake);
     Ok(serde_json::json!({ "streamId": stream_id, "epoch": epoch, "frameTransferred": false }))
 }
 
@@ -549,35 +734,60 @@ fn start_completion_pump(
     window: tauri::WebviewWindow,
     alive: Arc<AtomicBool>,
     pending: Arc<AtomicU32>,
+    pending_wake: Arc<(Mutex<()>, Condvar)>,
 ) {
     let scheduled = Arc::new(AtomicBool::new(false));
-    // One bounded completion pump per stream, with COM access exclusively on
-    // the owning UI thread. No per-frame waiter or CPU spin/wait is created.
-    tauri::async_runtime::spawn(async move {
-        let mut ticks = tokio::time::interval(std::time::Duration::from_millis(2));
-        while alive.load(Ordering::Acquire) {
-            ticks.tick().await;
-            if pending.load(Ordering::Acquire) == 0 || scheduled.swap(true, Ordering::AcqRel) {
-                continue;
-            }
-            let scheduled = scheduled.clone();
-            let active = alive.clone();
-            if window
-                .run_on_main_thread(move || {
-                    if active.load(Ordering::Acquire) {
-                        if let Err(error) = poll_completions() {
-                            eprintln!("[gpu] native preview completion failed: {error}");
-                            active.store(false, Ordering::Release);
+    // One bounded high-resolution completion pump per stream, with COM access
+    // exclusively on the owning UI thread. Sleeps on a Condvar with zero CPU
+    // usage while idle, and wakes at sub-millisecond cadence (avoiding Windows'
+    // 15.625 ms default timer tick) while GPU conversion queries are pending.
+    let spawn_result = std::thread::Builder::new()
+        .name("rimecut-preview-poll".into())
+        .spawn(move || {
+            let timer = HighResPollTimer::new();
+            while alive.load(Ordering::Acquire) {
+                if pending.load(Ordering::Acquire) == 0 {
+                    if let Ok(guard) = pending_wake.0.lock() {
+                        if pending.load(Ordering::Acquire) == 0 && alive.load(Ordering::Acquire) {
+                            let _ = pending_wake
+                                .1
+                                .wait_timeout(guard, Duration::from_millis(50));
                         }
                     }
-                    scheduled.store(false, Ordering::Release);
-                })
-                .is_err()
-            {
-                break;
+                    continue;
+                }
+                if let Some(ref timer) = timer {
+                    timer.sleep_micros(HIGH_RES_POLL_INTERVAL_US);
+                } else {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                if !alive.load(Ordering::Acquire) {
+                    break;
+                }
+                if pending.load(Ordering::Acquire) == 0 || scheduled.swap(true, Ordering::AcqRel) {
+                    continue;
+                }
+                let scheduled = scheduled.clone();
+                let active = alive.clone();
+                if window
+                    .run_on_main_thread(move || {
+                        if active.load(Ordering::Acquire) {
+                            if let Err(error) = poll_completions() {
+                                eprintln!("[gpu] native preview completion failed: {error}");
+                                active.store(false, Ordering::Release);
+                            }
+                        }
+                        scheduled.store(false, Ordering::Release);
+                    })
+                    .is_err()
+                {
+                    break;
+                }
             }
-        }
-    });
+        });
+    if let Err(error) = spawn_result {
+        eprintln!("[gpu] failed to start preview completion pump thread: {error}");
+    }
 }
 
 fn poll_completions() -> Result<(), String> {
@@ -629,6 +839,9 @@ fn poll_stream(stream: &mut PreviewStream) -> Result<(), String> {
                 .pending
                 .pop_front()
                 .ok_or("missing completed preview slot")?;
+            if let Some(submitted_at) = ready.submitted_at {
+                record_flush_to_present(submitted_at.elapsed().as_micros() as u64);
+            }
             ready.write.release()?;
             let raw = Interface::as_raw(&stream._stream);
             let vtable = &**(raw as *const *const TextureStreamVtable);
@@ -715,12 +928,13 @@ pub(super) fn present_frame(
         unsafe {
             let raw_stream = Interface::as_raw(&stream._stream);
             let vtable = &**(raw_stream as *const *const TextureStreamVtable);
+            let ring_capacity = preview_ring_capacity(width, height);
             let mut raw_texture = std::ptr::null_mut();
             let avail_status = (vtable.available_texture)(raw_stream, &mut raw_texture);
             let reused = avail_status.0 == 0 && !raw_texture.is_null();
             if !reused {
                 raw_texture = std::ptr::null_mut();
-                if stream.textures.len() >= 3 { return Ok(serde_json::json!({"ready": false, "backpressure": true})); }
+                if stream.textures.len() >= ring_capacity { return Ok(serde_json::json!({"ready": false, "backpressure": true})); }
                 let create_status = (vtable.create_texture)(raw_stream, width, height, &mut raw_texture);
                 if create_status.0 != 0 {
                     return Err(format!("CreateTexture failed: 0x{:08X}", create_status.0 as u32));
@@ -757,11 +971,21 @@ pub(super) fn present_frame(
             hal.raw_device().GetDeviceRemovedReason().map_err(|e| {
                 format!("native preview device unavailable before render: {e}")
             })?;
+            let output_key = output.as_raw() as usize;
             if stream
-                .input_target
-                .as_ref()
-                .is_none_or(|(w, h, _, _)| *w != width || *h != height)
+                .input_targets
+                .first()
+                .is_some_and(|(_, w, h, _, _)| *w != width || *h != height)
             {
+                stream.input_targets.clear();
+            }
+            let target_index = if let Some(idx) = stream
+                .input_targets
+                .iter()
+                .position(|(key, w, h, _, _)| *key == output_key && *w == width && *h == height)
+            {
+                idx
+            } else {
                 let mut input = None;
                 stream
                     ._device
@@ -819,8 +1043,11 @@ pub(super) fn present_frame(
                         },
                     );
                 unwrap_guard.return_idle()?;
-                stream.input_target = Some((width, height, input, target));
-            }
+                stream
+                    .input_targets
+                    .push((output_key, width, height, input, target));
+                stream.input_targets.len() - 1
+            };
             if stream.render_fence.is_none() {
                 stream.render_fence = Some((
                     hal.raw_device()
@@ -834,10 +1061,8 @@ pub(super) fn present_frame(
                 .as_ref()
                 .map(|(fence, _)| fence.clone())
                 .ok_or("preview render fence missing")?;
-            let (_, _, input, scene) = stream
-                .input_target
-                .as_ref()
-                .ok_or("missing preview render target")?;
+            let (_, _, _, input, scene) = &stream.input_targets[target_index];
+            let t_render = perf_enabled().then(Instant::now);
             let (unwrap_guard, _raw) =
                 UnwrappedInputGuard::unwrap(&interop, input, hal.raw_queue())?;
             hal.raw_device().GetDeviceRemovedReason().map_err(|e| {
@@ -855,6 +1080,7 @@ pub(super) fn present_frame(
                 *tracked_value = sequence;
             }
             unwrap_guard.return_with_fence(&fence, sequence)?;
+            let t_blt = perf_enabled().then(Instant::now);
             let converted = stream
                 .processor
                 .as_mut()
@@ -862,17 +1088,25 @@ pub(super) fn present_frame(
                 .convert(input, &output, sequence as u32);
             converted?;
             (texture_vtable.set_timestamp)(raw_texture, sequence.saturating_mul(16_667)).ok().map_err(|e| e.to_string())?;
-            let key=output.as_raw() as usize;
+            let key=output_key;
             let query=if let Some((_,query))=stream.completion_queries.iter().find(|(id,_)|*id==key){query.clone()}else{
                 let mut query=None;stream._device.CreateQuery(&D3D11_QUERY_DESC{Query:D3D11_QUERY_EVENT,MiscFlags:0},Some(&mut query)).map_err(|e|e.to_string())?;
                 let query=query.ok_or("preview completion query missing")?;stream.completion_queries.push((key,query.clone()));query
             };
             let context=stream._device.GetImmediateContext().map_err(|e|e.to_string())?;
             context.End(&query);context.Flush();
-            stream.pending.push_back(PendingPresentation{texture:texture.clone(),_resource:output,write,query});
+            let flushed_at = perf_enabled().then(Instant::now);
+            if let (Some(t_render), Some(t_blt), Some(flushed_at)) = (t_render, t_blt, flushed_at) {
+                record_present_stage_timings(
+                    t_blt.duration_since(t_render).as_micros() as u64,
+                    flushed_at.duration_since(t_blt).as_micros() as u64,
+                );
+            }
+            stream.pending.push_back(PendingPresentation{texture:texture.clone(),_resource:output,write,query,submitted_at:flushed_at});
             stream.pending_count.fetch_add(1,Ordering::Release);
+            stream.pending_wake.1.notify_one();
             if !reused { stream.textures.push(texture); }
-            Ok(serde_json::json!({"ready": true, "streamId": stream_id, "sequence": sequence, "epoch": epoch, "width": width, "height": height, "timelineTimeSeconds": frame.time, "ringCapacity": 3, "allocatedSlots": stream.textures.len()}))
+            Ok(serde_json::json!({"ready": true, "streamId": stream_id, "sequence": sequence, "epoch": epoch, "width": width, "height": height, "timelineTimeSeconds": frame.time, "ringCapacity": ring_capacity, "allocatedSlots": stream.textures.len()}))
         }
     })
 }
@@ -943,8 +1177,8 @@ impl StreamProcessor {
                 context,
                 enumerator,
                 processor,
-                outputs: Vec::with_capacity(3),
-                input: None,
+                outputs: Vec::with_capacity(4),
+                inputs: Vec::with_capacity(4),
             })
         }
     }
@@ -957,24 +1191,20 @@ impl StreamProcessor {
         // SAFETY: input wrapper is acquired in COMMON and output slot owns
         // its keyed mutex. GPU lifetime is retained by submitted D3D commands.
         unsafe {
-            if self
-                .input
-                .as_ref()
-                .is_none_or(|(source, _)| source.as_raw() != input.as_raw())
+            let input_id = input.as_raw() as usize;
+            let view = if let Some((_, view)) = self.inputs.iter().find(|(key, _)| *key == input_id)
             {
+                view.clone()
+            } else {
                 let mut view = None;
                 self.video.CreateVideoProcessorInputView(input,&self.enumerator,&D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
                 FourCC:0,ViewDimension:D3D11_VPIV_DIMENSION_TEXTURE2D,
                 Anonymous:D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0 {Texture2D:D3D11_TEX2D_VPIV {MipSlice:0,ArraySlice:0}},
             },Some(&mut view)).map_err(|e| { let mut desc=D3D11_TEXTURE2D_DESC::default();input.GetDesc(&mut desc);format!("create preview input view {}x{} format={} bind={} layers={} misc={}: {e}",desc.Width,desc.Height,desc.Format.0,desc.BindFlags,desc.ArraySize,desc.MiscFlags) })?;
-                self.input = Some((input.clone(), view.ok_or("preview input view missing")?));
-            }
-            let view = self
-                .input
-                .as_ref()
-                .ok_or("preview input view missing")?
-                .1
-                .clone();
+                let view = view.ok_or("preview input view missing")?;
+                self.inputs.push((input_id, view.clone()));
+                view
+            };
             let id = output.as_raw() as usize;
             let target = if let Some((_, view)) = self.outputs.iter().find(|(key, _)| *key == id) {
                 view.clone()
@@ -1496,7 +1726,7 @@ mod tests {
                 pending: std::collections::VecDeque::new(),
                 completion_queries: Vec::new(),
                 processor: None,
-                input_target: None,
+                input_targets: Vec::new(),
                 render_fence: Some((fence.clone(), 7)),
                 textures: Vec::new(),
                 _start_handler: handler,
@@ -1509,6 +1739,7 @@ mod tests {
                 started,
                 alive: alive.clone(),
                 pending_count: Arc::new(AtomicU32::new(0)),
+                pending_wake: Arc::new((Mutex::new(()), Condvar::new())),
                 closing: false,
                 stopped: false,
             };
@@ -1540,5 +1771,20 @@ mod tests {
             drop(observer_unknown);
         }
         Ok(())
+    }
+
+    #[test]
+    fn preview_ring_capacity_adapts_for_vram_above_2560px() {
+        assert_eq!(preview_ring_capacity(1920, 960), 4);
+        assert_eq!(preview_ring_capacity(2560, 1440), 4);
+        assert_eq!(preview_ring_capacity(3840, 2160), 3);
+        assert_eq!(preview_ring_capacity(4096, 2048), 3);
+    }
+
+    #[test]
+    fn high_res_poll_timer_sleeps_without_panicking() {
+        if let Some(timer) = HighResPollTimer::new() {
+            timer.sleep_micros(500);
+        }
     }
 }

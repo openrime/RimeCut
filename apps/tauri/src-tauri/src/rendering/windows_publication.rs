@@ -467,20 +467,36 @@ impl WindowsPublicationQueue {
             }
             batch
         };
-        for publication in batch.drain(..) {
-            if publication.generation
-                <= runtime
+        if !batch.is_empty() {
+            // Keep only the newest accepted generation per texture ID within this
+            // batch; superseded older publications drop their guard as DISCARDED
+            // without wasting a planar YUV->RGBA pass.
+            let mut latest_by_id: HashMap<String, usize> = HashMap::with_capacity(batch.len());
+            let mut accepted: Vec<Option<PendingPublication>> = Vec::with_capacity(batch.len());
+            for publication in batch.drain(..) {
+                if publication.generation
+                    <= runtime
+                        .planar_generations
+                        .get(&publication.texture_id)
+                        .copied()
+                        .unwrap_or(0)
+                {
+                    continue;
+                }
+                runtime
                     .planar_generations
-                    .get(&publication.texture_id)
-                    .copied()
-                    .unwrap_or(0)
-            {
-                continue;
+                    .insert(publication.texture_id.clone(), publication.generation);
+                if let Some(&prev_idx) = latest_by_id.get(&publication.texture_id) {
+                    accepted[prev_idx] = None;
+                }
+                let idx = accepted.len();
+                latest_by_id.insert(publication.texture_id.clone(), idx);
+                accepted.push(Some(publication));
             }
-            runtime
-                .planar_generations
-                .insert(publication.texture_id.clone(), publication.generation);
-            import_and_convert(runtime, publication)?;
+            let planar_batch: Vec<PendingPublication> = accepted.into_iter().flatten().collect();
+            if !planar_batch.is_empty() {
+                import_and_convert_planar_batch(runtime, planar_batch)?;
+            }
         }
         if !self.shared_pending.swap(false, Ordering::AcqRel) {
             return Ok(());
@@ -503,6 +519,200 @@ impl WindowsPublicationQueue {
         let _ = poll_device.poll(gpu::wgpu::PollType::Poll);
         Ok(())
     }
+}
+
+/// Convert a batch of planar D3D12 publications (for example a stereo front+rear
+/// pair) inside one `CommandEncoder` and one `queue.submit`, reducing per-pair
+/// DX12 command-list and queue-submission overhead while preserving exact
+/// per-publication fence wait and `EXTERNAL_IMPORT_RETIRED_SUBMITTED` ordering.
+fn import_and_convert_planar_batch(
+    runtime: &mut RenderRuntime,
+    publications: Vec<PendingPublication>,
+) -> Result<(), String> {
+    struct PreparedPlanar {
+        cache_key: (usize, u32),
+        texture_id: String,
+        width: u32,
+        height: u32,
+        full_range: bool,
+        p010: bool,
+        wait_fence: Option<(ID3D12Fence, u64)>,
+        output: gpu::wgpu::Texture,
+        luma: Option<gpu::wgpu::Texture>,
+        release: PluginReleaseGuard,
+    }
+
+    let mut prepared = Vec::with_capacity(publications.len());
+    for publication in publications {
+        let PendingPublication {
+            texture_id,
+            width,
+            height,
+            generation,
+            full_range,
+            wait_fence,
+            source,
+            release,
+            ..
+        } = publication;
+        let PublicationSource::Planar { resource, layer } = source else {
+            return import_and_convert(
+                runtime,
+                PendingPublication {
+                    texture_id,
+                    width,
+                    height,
+                    generation,
+                    full_range,
+                    is_10bit: false,
+                    wait_fence,
+                    source,
+                    release,
+                },
+            );
+        };
+        let cache_key = (resource.as_raw() as usize, layer);
+        let (nv12, p010) = {
+            let imported = cached_planar_import(
+                &mut runtime.planar_imports,
+                &runtime.context,
+                &resource,
+                layer,
+                &texture_id,
+                generation,
+            )?;
+            let texture = &imported.texture;
+            if texture.width() != width || texture.height() != height {
+                return Err(
+                    "planar external texture layer or dimensions do not match descriptor".into(),
+                );
+            }
+            (
+                texture.format() == gpu::wgpu::TextureFormat::NV12,
+                texture.format() == gpu::wgpu::TextureFormat::P010,
+            )
+        };
+        let output = runtime
+            .compositor
+            .reusable_texture(&texture_id, width, height)
+            .unwrap_or_else(|| {
+                runtime
+                    .context
+                    .create_render_texture(width, height, "native-planar-yuv-output")
+            });
+        let keep_luma = (nv12 || p010)
+            && super::state::native_publication_owner(&texture_id)
+                .is_some_and(|owner| runtime.analysis_luma_owners.contains(owner));
+        let luma = keep_luma.then(|| {
+            let format = if nv12 && full_range {
+                gpu::wgpu::TextureFormat::R8Unorm
+            } else {
+                gpu::wgpu::TextureFormat::R16Float
+            };
+            runtime
+                .compositor
+                .reusable_frame_luma(&texture_id, width, height, format)
+                .unwrap_or_else(|| {
+                    runtime
+                        .context
+                        .device()
+                        .create_texture(&gpu::wgpu::TextureDescriptor {
+                            label: Some("native-frame-analysis-luma"),
+                            size: gpu::wgpu::Extent3d {
+                                width,
+                                height,
+                                depth_or_array_layers: 1,
+                            },
+                            mip_level_count: 1,
+                            sample_count: 1,
+                            dimension: gpu::wgpu::TextureDimension::D2,
+                            format,
+                            usage: gpu::wgpu::TextureUsages::RENDER_ATTACHMENT
+                                | gpu::wgpu::TextureUsages::TEXTURE_BINDING,
+                            view_formats: &[],
+                        })
+                })
+        });
+        prepared.push(PreparedPlanar {
+            cache_key,
+            texture_id,
+            width,
+            height,
+            full_range,
+            p010,
+            wait_fence,
+            output,
+            luma,
+            release,
+        });
+    }
+
+    if let Some(hal_device) = unsafe {
+        runtime
+            .context
+            .device()
+            .as_hal::<gpu::wgpu::hal::dx12::Api>()
+    } {
+        for item in &prepared {
+            if let Some((fence, value)) = &item.wait_fence {
+                // SAFETY: fence was validated and cloned on enqueue for this DX12 queue.
+                unsafe {
+                    hal_device
+                        .raw_queue()
+                        .Wait(fence, *value)
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+        }
+    }
+
+    let mut encoder = runtime
+        .context
+        .device()
+        .create_command_encoder(&gpu::wgpu::CommandEncoderDescriptor::default());
+    for item in &prepared {
+        let imported = runtime
+            .planar_imports
+            .get(&item.cache_key)
+            .ok_or("missing planar import")?;
+        runtime.yuv_converter.encode_publication(
+            &runtime.context,
+            &mut encoder,
+            &imported.y,
+            &imported.uv,
+            &item.output,
+            item.full_range,
+            item.p010,
+            item.luma.as_ref(),
+        );
+        encoder.transition_resources(
+            std::iter::empty(),
+            std::iter::once(gpu::wgpu::TextureTransition {
+                texture: &imported.texture,
+                selector: None,
+                state: gpu::wgpu::TextureUses::PRESENT,
+            }),
+        );
+    }
+    runtime.context.queue().submit([encoder.finish()]);
+
+    for mut item in prepared {
+        // Notify the plugin immediately upon queue submission so it can enqueue
+        // its own GPU retirement fence signal without waiting for scene presentation.
+        item.release.retire(EXTERNAL_IMPORT_RETIRED_SUBMITTED);
+        runtime.compositor.upsert_texture(
+            item.texture_id.clone(),
+            item.output,
+            item.width,
+            item.height,
+        );
+        if let Some(luma) = item.luma {
+            runtime
+                .compositor
+                .set_native_frame_luma(&item.texture_id, luma);
+        }
+    }
+    Ok(())
 }
 
 fn import_and_convert(

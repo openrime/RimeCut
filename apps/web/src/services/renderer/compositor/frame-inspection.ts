@@ -57,6 +57,45 @@ export function frameRequiresUniqueSubmission(frame: FrameDescriptor): boolean {
 	});
 }
 
+export interface CompositorFrameKey {
+	readonly width: number;
+	readonly height: number;
+	readonly clear: FrameDescriptor["clear"];
+	readonly items: FrameDescriptor["items"];
+	readonly time?: number;
+}
+
+/**
+ * Build a backend-neutral structural key for compositor frame deduplication.
+ *
+ * Shared by both `WasmCompositor` and `NativeCompositor` so composition FPS
+ * accounting and duplicate-frame short-circuiting obey one consistent rule:
+ * - Returns `null` when any pass requires a unique submission (readbacks,
+ *   persistent program resources, or output-tap captures).
+ * - Omits monotonic `frameIndex` so repeated ticks of an identical scene/time
+ *   deduplicate cleanly.
+ * - Includes `time` only when shader passes are present.
+ */
+export function buildCompositorFrameKey(
+	frame: FrameDescriptor,
+): CompositorFrameKey | null {
+	if (frameRequiresUniqueSubmission(frame)) return null;
+	return frameHasShaderPasses(frame)
+		? {
+				width: frame.width,
+				height: frame.height,
+				clear: frame.clear,
+				items: frame.items,
+				time: frame.time,
+			}
+		: {
+				width: frame.width,
+				height: frame.height,
+				clear: frame.clear,
+				items: frame.items,
+			};
+}
+
 function passesHaveMissingTexture(
 	passes: readonly EffectPass[] | undefined,
 	hasTexture: (textureId: string) => boolean,
