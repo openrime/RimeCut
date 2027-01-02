@@ -14,7 +14,6 @@ type QueueEntry<T> = {
 	generation: number;
 	key: string | null;
 	resolve(completed: boolean): void;
-	reject(error: unknown): void;
 };
 
 /**
@@ -60,13 +59,12 @@ export class LatestBoundedQueue<T> {
 			}
 		}
 
-		const { promise, resolve, reject } = createPromiseResolvers<boolean>();
+		const { promise, resolve } = createPromiseResolvers<boolean>();
 		const entry: QueueEntry<T> = {
 			value,
 			generation: this.generation,
 			key,
 			resolve,
-			reject,
 		};
 		if (this.active.size < this.options.concurrency) {
 			this.start(entry);
@@ -112,7 +110,6 @@ export class LatestBoundedQueue<T> {
 		if (entry.key !== null) this.activeKeys.add(entry.key);
 		let didComplete = false;
 		let settledKey: string | null = null;
-		let failure: { error: unknown } | null = null;
 		const operation = Promise.resolve()
 			.then(() =>
 				this.run(entry.value, () => entry.generation === this.generation),
@@ -126,8 +123,7 @@ export class LatestBoundedQueue<T> {
 						settledKey = entry.key;
 					}
 				},
-				(error: unknown) => {
-					failure = { error };
+				() => {
 					didComplete = false;
 				},
 			);
@@ -137,11 +133,7 @@ export class LatestBoundedQueue<T> {
 			if (entry.key !== null) this.activeKeys.delete(entry.key);
 			this.promotePending(settledKey);
 			this.resolveIdleIfSettled();
-			if (failure) {
-				entry.reject(failure.error);
-			} else {
-				entry.resolve(didComplete);
-			}
+			entry.resolve(didComplete);
 		});
 	}
 

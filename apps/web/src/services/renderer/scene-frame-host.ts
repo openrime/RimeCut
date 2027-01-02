@@ -53,7 +53,6 @@ import { createOffscreenCanvas } from "./canvas-utils";
 import {
 	compositorHost,
 	type RendererCompositor,
-	type RunProgramPassesOptions,
 } from "./compositor/compositor-host";
 import {
 	namespaceIndependentFrame,
@@ -162,7 +161,6 @@ export interface PrepareHostSceneFrameOptions {
 	readonly runProgramPasses?: (
 		submission: ProgramPassSubmission,
 		textures?: readonly TextureUploadDescriptor[],
-		options?: RunProgramPassesOptions,
 	) => Promise<readonly FrameReadback[]>;
 	/** Job-scoped video cache override (used by offline native export so it
 	 * decodes into its own isolated GPU sessions without touching preview). */
@@ -1621,36 +1619,6 @@ async function buildContributions({
 				// sample, one upload, no second materialization of the occurrence.
 				providerResources.set(sourceDescriptor.id, sourceDescriptor);
 			}
-			const prepareSourcePtsUs =
-				sampleSeconds === undefined ? 0 : Math.round(sampleSeconds * 1_000_000);
-			let deferredRollbackPromise: Promise<void> | null = null;
-			const onDeferredPrepareFailed = (): Promise<void> => {
-				if (deferredRollbackPromise) return deferredRollbackPromise;
-				options.resources.previewCaptures.cancel();
-				const rollback = injectionDispatcher
-					.dispatchAsync("render.framePresented", {
-						instanceKey: entry.occurrenceId,
-						surfaceId: scope,
-						sourceTextureId: scopedSourceId,
-						mediaAsset: {},
-						params: {},
-						frameIndex,
-						sourcePtsUs: prepareSourcePtsUs,
-						presented: false,
-						preparationFailed: true,
-					})
-					.then(
-						() => undefined,
-						(error) => {
-							console.warn(
-								"[scene-frame] deferred prepare rollback failed:",
-								error,
-							);
-						},
-					);
-				deferredRollbackPromise = rollback;
-				return rollback;
-			};
 			await injectionDispatcher.dispatchAsync("render.prepareFrame", {
 				panoramaInspection: options.panoramaPreviewOverrides?.get(
 					entry.elementId,
@@ -1773,15 +1741,6 @@ async function buildContributions({
 																		),
 																},
 																scoped.textures,
-																{
-																	deferToNextPresent: true,
-																	shouldDiscard: () =>
-																		options.resources.previewCaptures.isDiscarded(
-																			id,
-																		),
-																	onDeferredExecutionFailed:
-																		onDeferredPrepareFailed,
-																},
 															);
 															return stripScopedReadbacks(result ?? [], scope);
 														};
@@ -1964,10 +1923,6 @@ async function buildContributions({
 											: {}),
 									},
 									[...scoped.textures],
-									{
-										deferToNextPresent: true,
-										onDeferredExecutionFailed: onDeferredPrepareFailed,
-									},
 								);
 								return stripScopedReadbacks(submitted, scope);
 							},

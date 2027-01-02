@@ -17,29 +17,6 @@ export type ExportFrameLease = {
 	release(): void;
 };
 
-export interface RunProgramPassesOptions {
-	/**
-	 * Queue zero-readback, non-native-interop submissions onto the native
-	 * preview compositor so they execute inside the next `gpu_preview_stream_present`
-	 * command encoder instead of an isolated IPC + queue submit.
-	 */
-	readonly deferToNextPresent?: boolean;
-	/**
-	 * Optional predicate consulted right before a deferred submission is
-	 * consumed so unconsumed lookahead prefetches cancelled by pause/seek can
-	 * be dropped without running wasted GPU passes.
-	 */
-	readonly shouldDiscard?: () => boolean;
-	/**
-	 * Optional rollback callback invoked when a deferred submission fails to
-	 * execute on the GPU (for example, fused `gpu_preview_stream_present`
-	 * rejects with `frame-preparation-failed` or a prior batch flush fails),
-	 * allowing callers to invalidate affected provider sessions and queued work
-	 * so subsequent retries rebuild from fresh GPU state.
-	 */
-	readonly onDeferredExecutionFailed?: (error: unknown) => void | Promise<void>;
-}
-
 export interface RendererCompositor {
 	readonly nativeGpu?: boolean;
 	getPreviewTransportLimits?(): PreviewTransportLimits;
@@ -103,7 +80,6 @@ export interface RendererCompositor {
 	runProgramPasses?(
 		submission: ProgramPassSubmission,
 		textures?: readonly unknown[],
-		options?: RunProgramPassesOptions,
 	): Promise<readonly FrameReadback[]>;
 	downsampleLastFrameRgba?(
 		width: number,
@@ -391,14 +367,13 @@ class CompositorHost implements RendererCompositor {
 	async runProgramPasses(
 		submission: ProgramPassSubmission,
 		textures?: readonly unknown[],
-		options?: RunProgramPassesOptions,
 	): Promise<readonly FrameReadback[]> {
 		if (!this.provider.runProgramPasses) {
 			throw new Error(
 				"The active compositor cannot submit provider program passes",
 			);
 		}
-		return this.provider.runProgramPasses(submission, textures, options);
+		return this.provider.runProgramPasses(submission, textures);
 	}
 
 	async downsampleLastFrameRgba(

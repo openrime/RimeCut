@@ -167,14 +167,8 @@ export class CanvasRenderer {
 				previewCaptureKey:
 					!canvas2d && compositorHost.nativeGpu ? previewCaptureKey : undefined,
 				canvas2d,
-				runProgramPasses: (submission, textures, runOptions) =>
-					compositorHost.runProgramPasses(
-						submission,
-						textures,
-						!canvas2d && !exact && !projectCover && compositorHost.nativeGpu
-							? runOptions
-							: undefined,
-					),
+				runProgramPasses: (submission, textures) =>
+					compositorHost.runProgramPasses(submission, textures),
 			},
 		);
 		this.preparedEpochs.set(prepared, resourceEpoch);

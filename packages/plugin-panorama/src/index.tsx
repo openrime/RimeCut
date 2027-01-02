@@ -871,7 +871,6 @@ const panoramaFeature: RimeCutFeatureModule = {
 						sourcePtsUs: ctx.sourcePtsUs,
 						requestedStitchMode: preparedMode,
 						presented: ctx.presented,
-						...(ctx.preparationFailed ? { preparationFailed: true } : {}),
 						...(ctx.submitPasses
 							? {
 									submitPasses: (passes: readonly PanoramaRenderPass[]) =>
@@ -1110,11 +1109,12 @@ const panoramaFeature: RimeCutFeatureModule = {
 									"Panorama stereo sample unavailable during pass resolution",
 								);
 							hasSecondaryFrame = true;
-							auxTextureId =
-								rear.kind === "native-texture"
-									? rear.textureId
-									: `pano-rear:${sourceTextureId}`;
-							auxTextureSource = rear;
+							if (rear.kind === "native-texture") {
+								auxTextureId = rear.textureId;
+							} else {
+								auxTextureId = `pano-rear:${sourceTextureId}`;
+								auxTextureSource = rear;
+							}
 							auxTextureWidth = rear.width;
 							auxTextureHeight = rear.height;
 							rearPtsUs = Math.round(rear.timestamp * 1_000_000);

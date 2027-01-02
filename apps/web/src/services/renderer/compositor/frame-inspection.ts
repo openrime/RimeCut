@@ -1,44 +1,9 @@
-import type { ProgramPassSubmission } from "@rimecut/api";
 import type { EffectPass } from "@/lib/effects/types";
 import type {
 	FrameDescriptor,
 	LayerDescriptor,
 	LayerMaskDescriptor,
 } from "./types";
-
-/**
- * True when an offscreen `ProgramPassSubmission` cannot be coalesced into a
- * deferred presentation encoder because the caller awaits synchronous readback
- * data or host-locked native GPU interop execution.
- */
-export function programSubmissionRequiresImmediateExecution(
-	submission: ProgramPassSubmission,
-): boolean {
-	if (submission.nativeGpuStep !== undefined) return true;
-	return submission.passes.some(
-		(pass) => pass.readback !== undefined || pass.op === "readback",
-	);
-}
-
-/**
- * True when every pass in `submission` is scoped exclusively under `namespace`
- * (or a child `${namespace}/...` sub-scope) and can be discarded if that
- * namespace is reset before execution.
- */
-export function programSubmissionBelongsToNamespace(
-	submission: ProgramPassSubmission,
-	namespace: string,
-): boolean {
-	return (
-		submission.passes.length > 0 &&
-		submission.passes.every(
-			(pass) =>
-				typeof pass.namespace === "string" &&
-				(pass.namespace === namespace ||
-					pass.namespace.startsWith(`${namespace}/`)),
-		)
-	);
-}
 
 export function passRequiresUniqueSubmission(pass: EffectPass): boolean {
 	return (
@@ -75,83 +40,6 @@ export function frameHasShaderPasses(frame: FrameDescriptor): boolean {
 			layerHasShaderPasses(item.layerA) || layerHasShaderPasses(item.layerB)
 		);
 	});
-}
-
-function passUsesShaderTime(
-	pass: EffectPass,
-	isShaderTimeInvariant?: (shaderId: string) => boolean,
-): boolean {
-	if (!pass.shader) return false;
-	return isShaderTimeInvariant?.(pass.shader) !== true;
-}
-
-export function layerUsesShaderTime(
-	layer: LayerDescriptor,
-	isShaderTimeInvariant?: (shaderId: string) => boolean,
-): boolean {
-	return (
-		(layer.preTransformPasses?.some((pass) =>
-			passUsesShaderTime(pass, isShaderTimeInvariant),
-		) ??
-			false) ||
-		layer.effectPassGroups.some((group) =>
-			group.some((pass) => passUsesShaderTime(pass, isShaderTimeInvariant)),
-		) ||
-		(layer.globe
-			? layerUsesShaderTime(layer.globe.source, isShaderTimeInvariant)
-			: false)
-	);
-}
-
-/**
- * True when any active shader pass in `frame` can vary with `frame.time`
- * despite identical textures and pass uniforms/parameters. Registered plugin
- * shaders whose WGSL does not reference `.time` are excluded; built-in or
- * unregistered shaders remain conservatively time-dependent.
- */
-export function frameUsesShaderTime(
-	frame: FrameDescriptor,
-	isShaderTimeInvariant?: (shaderId: string) => boolean,
-): boolean {
-	return frame.items.some((item) => {
-		if (item.type === "sceneEffect") {
-			return item.effectPassGroups.some((group) =>
-				group.some((pass) => passUsesShaderTime(pass, isShaderTimeInvariant)),
-			);
-		}
-		if (item.type === "layer") {
-			return layerUsesShaderTime(item, isShaderTimeInvariant);
-		}
-		return (
-			layerUsesShaderTime(item.layerA, isShaderTimeInvariant) ||
-			layerUsesShaderTime(item.layerB, isShaderTimeInvariant)
-		);
-	});
-}
-
-/**
- * Canonical visual identity of a frame descriptor for repeat-tick skipping:
- * strips monotonic submission `frameIndex` and includes `time` only when at
- * least one shader pass in the frame depends on `frame.time`.
- */
-export function buildFrameVisualKeyFrame(
-	frame: FrameDescriptor,
-	isShaderTimeInvariant?: (shaderId: string) => boolean,
-): Omit<FrameDescriptor, "frameIndex" | "time"> & { time?: number } {
-	return frameUsesShaderTime(frame, isShaderTimeInvariant)
-		? {
-				width: frame.width,
-				height: frame.height,
-				clear: frame.clear,
-				items: frame.items,
-				time: frame.time,
-			}
-		: {
-				width: frame.width,
-				height: frame.height,
-				clear: frame.clear,
-				items: frame.items,
-			};
 }
 
 export function frameRequiresUniqueSubmission(frame: FrameDescriptor): boolean {
@@ -371,46 +259,4 @@ export function rewriteFrameTextureIds(
 		};
 	});
 	return changed ? { ...frame, items } : frame;
-}
-
-/**
- * Rewrite `sourceTextureId`, `auxTextureId`, and per-pass `auxTextureId` across
- * a `ProgramPassSubmission` using the same backend-neutral mapping policy as
- * `rewriteFrameTextureIds`, optionally overriding declared source dimensions
- * when a host transport capped an uploaded bitmap texture.
- */
-export function rewriteProgramSubmissionTextureIds(
-	submission: ProgramPassSubmission,
-	resolveTextureId: (textureId: string) => string | undefined,
-	uploadedSourceSize?: { readonly width: number; readonly height: number },
-): Omit<ProgramPassSubmission, "nativeGpuStep"> {
-	const { nativeGpuStep: _nativeGpuStep, ...programPasses } = submission;
-	let passesChanged = false;
-	const rewrittenPasses = programPasses.passes.map((pass) => {
-		if (typeof pass.auxTextureId !== "string") return pass;
-		const mappedId = resolveTextureId(pass.auxTextureId);
-		if (!mappedId || mappedId === pass.auxTextureId) return pass;
-		passesChanged = true;
-		return { ...pass, auxTextureId: mappedId };
-	});
-	return {
-		...programPasses,
-		passes: passesChanged ? rewrittenPasses : programPasses.passes,
-		...(uploadedSourceSize
-			? {
-					sourceWidth: uploadedSourceSize.width,
-					sourceHeight: uploadedSourceSize.height,
-				}
-			: {}),
-		sourceTextureId:
-			resolveTextureId(submission.sourceTextureId) ??
-			submission.sourceTextureId,
-		...(submission.auxTextureId
-			? {
-					auxTextureId:
-						resolveTextureId(submission.auxTextureId) ??
-						submission.auxTextureId,
-				}
-			: {}),
-	};
 }

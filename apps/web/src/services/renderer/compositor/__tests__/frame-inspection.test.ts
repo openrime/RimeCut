@@ -1,19 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
-	buildFrameVisualKeyFrame,
 	frameHasShaderPasses,
 	frameRequiresUniqueSubmission,
-	frameUsesShaderTime,
 	hasMissingFrameTextures,
-	programSubmissionBelongsToNamespace,
-	programSubmissionRequiresImmediateExecution,
 	rewriteFrameTextureIds,
-	rewriteProgramSubmissionTextureIds,
 } from "../frame-inspection";
-import {
-	PluginShaderRegistry,
-	wgslReadsFrameTime,
-} from "../plugin-shader-registry";
 import type { FrameDescriptor, LayerDescriptor } from "../types";
 
 function makeLayer(
@@ -213,144 +204,5 @@ describe("frame-inspection", () => {
 		expect(sceneEffect.effectPassGroups[0]?.[0]?.auxTextureId).toBe(
 			"native:rear",
 		);
-	});
-
-	test("classifies WGSL time invariance and omits monotonic frameIndex and invariant time from visual key", () => {
-		expect(
-			wgslReadsFrameTime(
-				"// u.time in line comment\n/* u.time in block comment */\n@fragment fn main() -> @location(0) vec4<f32> { let timeline = 1.0; return vec4<f32>(timeline); }",
-			),
-		).toBe(false);
-		expect(
-			wgslReadsFrameTime(
-				"struct U { time: f32 }; @group(1) @binding(0) var<uniform> u: U; @fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(u.time); }",
-			),
-		).toBe(true);
-
-		const registry = new PluginShaderRegistry();
-		registry.collectPendingEagerShaders([
-			[
-				{
-					id: "plugin:pano-projector",
-					wgslSource:
-						"@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }",
-				},
-				{
-					id: "plugin:animated-noise",
-					wgslSource:
-						"@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(params.time); }",
-				},
-			],
-		]);
-		expect(registry.isTimeInvariant("plugin:pano-projector")).toBe(true);
-		expect(registry.isTimeInvariant("plugin:animated-noise")).toBe(false);
-		expect(registry.isTimeInvariant("film_grain")).toBe(false);
-
-		const invariantFrame: FrameDescriptor = {
-			...makeFrame([
-				makeLayer("front", {
-					preTransformPasses: [
-						{ shader: "plugin:pano-projector", uniforms: {} },
-					],
-				}),
-			]),
-			frameIndex: 42,
-			time: 1.25,
-		};
-		expect(
-			frameUsesShaderTime(invariantFrame, (id) => registry.isTimeInvariant(id)),
-		).toBe(false);
-		const keyA = buildFrameVisualKeyFrame(invariantFrame, (id) =>
-			registry.isTimeInvariant(id),
-		);
-		const keyB = buildFrameVisualKeyFrame(
-			{ ...invariantFrame, frameIndex: 43, time: 1.258333 },
-			(id) => registry.isTimeInvariant(id),
-		);
-		expect(keyA).toEqual(keyB);
-		expect("frameIndex" in keyA).toBe(false);
-		expect("time" in keyA).toBe(false);
-
-		const grainFrame: FrameDescriptor = {
-			...makeFrame([
-				makeLayer("front", {
-					effectPassGroups: [[{ shader: "film_grain", uniforms: {} }]],
-				}),
-			]),
-			frameIndex: 42,
-			time: 1.25,
-		};
-		expect(
-			frameUsesShaderTime(grainFrame, (id) => registry.isTimeInvariant(id)),
-		).toBe(true);
-		expect(
-			buildFrameVisualKeyFrame(grainFrame, (id) => registry.isTimeInvariant(id))
-				.time,
-		).toBe(1.25);
-	});
-
-	test("classifies and rewrites ProgramPassSubmission records through shared backend-neutral helpers", () => {
-		const deferred = {
-			instanceKey: "occ",
-			frameIndex: 1,
-			sourceTextureId: "__scene:1:front",
-			sourceWidth: 3840,
-			sourceHeight: 3840,
-			auxTextureId: "__scene:1:rear",
-			passes: [
-				{
-					shader: "compute-a",
-					namespace: "__scene:1:disflow/abc",
-					auxTextureId: "__scene:1:rear",
-				},
-				{
-					shader: "compute-b",
-					namespace: "__scene:1:disflow/abc/sub",
-					auxTextureId: "local-tap",
-				},
-			],
-		};
-		expect(programSubmissionRequiresImmediateExecution(deferred)).toBe(false);
-		expect(
-			programSubmissionBelongsToNamespace(deferred, "__scene:1:disflow/abc"),
-		).toBe(true);
-		expect(
-			programSubmissionBelongsToNamespace(deferred, "__scene:2:disflow/abc"),
-		).toBe(false);
-
-		expect(
-			programSubmissionRequiresImmediateExecution({
-				...deferred,
-				passes: [{ shader: "", op: "readback" }],
-			}),
-		).toBe(true);
-		expect(
-			programSubmissionRequiresImmediateExecution({
-				...deferred,
-				nativeGpuStep: {
-					afterPasses: 1,
-					pluginId: "p",
-					operation: "op",
-					namespace: "ns",
-					buffers: [],
-				},
-			}),
-		).toBe(true);
-
-		const aliases = new Map<string, string>([
-			["__scene:1:front", "video:occ:frame:0"],
-			["__scene:1:rear", "video:occ:rear:frame:0"],
-		]);
-		const rewritten = rewriteProgramSubmissionTextureIds(
-			deferred,
-			(id) => aliases.get(id),
-			{ width: 2048, height: 2048 },
-		);
-		expect(rewritten.sourceTextureId).toBe("video:occ:frame:0");
-		expect(rewritten.auxTextureId).toBe("video:occ:rear:frame:0");
-		expect(rewritten.sourceWidth).toBe(2048);
-		expect(rewritten.sourceHeight).toBe(2048);
-		expect(rewritten.passes[0]?.auxTextureId).toBe("video:occ:rear:frame:0");
-		expect(rewritten.passes[1]?.auxTextureId).toBe("local-tap");
 	});
 });
