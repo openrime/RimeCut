@@ -507,7 +507,7 @@ export class PlaybackManager {
 	): MediaTime {
 		const heldSourceTicks =
 			round === "ceil" && Number.isFinite(seconds)
-				? (Math.ceil(seconds * TICKS_PER_SECOND - 1e-9) as MediaTime)
+				? ((Math.ceil(seconds * TICKS_PER_SECOND - 1e-9) + 0) as MediaTime)
 				: mediaTimeFromSeconds({ seconds });
 		const clipTicks = getClipTimeAtSourceTime({
 			sourceTime: (heldSourceTicks as number) - source.trimStart,
@@ -517,7 +517,7 @@ export class PlaybackManager {
 		const timelineTicks = source.timeOffset + clipTicks;
 		return (
 			round === "ceil" && Number.isFinite(timelineTicks)
-				? Math.ceil(timelineTicks - 1e-9)
+				? Math.ceil(timelineTicks - 1e-9) + 0
 				: timelineTicks
 		) as MediaTime;
 	}
