@@ -19,8 +19,7 @@ import type {
 	TextureUploadDescriptor,
 } from "@/services/renderer/compositor/types";
 import {
-	frameHasShaderPasses,
-	frameRequiresUniqueSubmission,
+	buildCompositorFrameKey,
 	rewriteFrameTextureIds,
 } from "@/services/renderer/compositor/frame-inspection";
 import { collectFramePassShaders } from "@/services/renderer/compositor/frame-shaders";
@@ -1233,23 +1232,10 @@ export class NativeCompositor {
 		frame: FrameDescriptor,
 		textures: readonly TextureUploadDescriptor[] | null,
 	): string | null {
-		if (frameRequiresUniqueSubmission(frame)) return null;
+		const keyFrame = buildCompositorFrameKey(frame);
+		if (keyFrame === null) return null;
 		const textureSig = this.textureFingerprint(textures);
 		if (textureSig === null) return null;
-		const keyFrame = frameHasShaderPasses(frame)
-			? {
-					width: frame.width,
-					height: frame.height,
-					clear: frame.clear,
-					items: frame.items,
-					time: frame.time,
-				}
-			: {
-					width: frame.width,
-					height: frame.height,
-					clear: frame.clear,
-					items: frame.items,
-				};
 		return JSON.stringify({
 			scale: resolvePreviewRenderScale(
 				frame.width,

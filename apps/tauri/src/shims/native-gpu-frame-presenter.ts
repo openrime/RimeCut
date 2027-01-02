@@ -24,6 +24,17 @@ const PRESENT_BACKPRESSURE_TIMEOUT_MS = 1_500;
 const STREAM_START_POLL_INTERVAL_MS = 4;
 const BACKPRESSURE_POLL_INTERVAL_MS = 1;
 
+function isNativePreviewPerfEnabled(): boolean {
+	try {
+		return (
+			typeof localStorage !== "undefined" &&
+			localStorage.getItem("rimecut.nativePreviewPerf") === "1"
+		);
+	} catch {
+		return false;
+	}
+}
+
 export interface NativeGpuFramePresenterOptions {
 	readonly startTimeoutMs?: number;
 	readonly backpressureTimeoutMs?: number;
@@ -60,6 +71,13 @@ export class NativeGpuFramePresenter {
 	private submitTail: Promise<void> = Promise.resolve();
 	private readonly startTimeoutMs: number;
 	private readonly backpressureTimeoutMs: number;
+	private perfWindowStart = 0;
+	private perfFrames = 0;
+	private perfPresentMs = 0;
+	private perfBackpressureRetries = 0;
+	private perfBackpressureMs = 0;
+	private perfCopySamples = 0;
+	private perfCopyToCloseMs = 0;
 
 	constructor(
 		readonly canvas: HTMLCanvasElement,
@@ -187,6 +205,10 @@ export class NativeGpuFramePresenter {
 		// dual-track media), while still failing over instead of stalling forever
 		// if the presentation ring stops returning slots.
 		const startDeadline = performance.now() + this.startTimeoutMs;
+		const perfEnabled = isNativePreviewPerfEnabled();
+		const presentStartMs = perfEnabled ? performance.now() : 0;
+		let backpressureStartMs: number | null = null;
+		let backpressureRetries = 0;
 		let backpressureDeadline: number | null = null;
 		while (!this.disposed && this.stream === stream) {
 			const result = await this.invokeCommand<{
@@ -203,6 +225,15 @@ export class NativeGpuFramePresenter {
 			if (result.ready) {
 				if (result.sequence !== sequence || result.epoch !== stream.epoch)
 					throw new Error("native preview submission identity mismatch");
+				if (perfEnabled) {
+					const doneMs = performance.now();
+					this.recordPresenterPerf(
+						doneMs - presentStartMs,
+						backpressureRetries,
+						backpressureStartMs !== null ? doneMs - backpressureStartMs : 0,
+						doneMs,
+					);
+				}
 				onSubmitted?.();
 				this.pendingPresentations.push({ stream, streamReady, frame });
 				this.startDeliveryPump();
@@ -216,6 +247,10 @@ export class NativeGpuFramePresenter {
 					);
 				}
 			} else {
+				backpressureRetries++;
+				if (perfEnabled && backpressureStartMs === null) {
+					backpressureStartMs = now;
+				}
 				backpressureDeadline ??= now + this.backpressureTimeoutMs;
 				if (now >= backpressureDeadline) {
 					throw new Error(
@@ -283,6 +318,7 @@ export class NativeGpuFramePresenter {
 				this.configuredSize = size;
 			}
 			if (this.pendingCopies.size >= 3) return;
+			const copyStartMs = isNativePreviewPerfEnabled() ? performance.now() : 0;
 			this.device.queue.copyExternalImageToTexture(
 				{ source: picture },
 				{ texture: this.context.getCurrentTexture() },
@@ -296,6 +332,10 @@ export class NativeGpuFramePresenter {
 				})
 				.finally(() => {
 					picture.close();
+					if (copyStartMs > 0) {
+						this.perfCopySamples++;
+						this.perfCopyToCloseMs += performance.now() - copyStartMs;
+					}
 					this.pendingCopies.delete(retained);
 				});
 			this.pendingCopies.add(retained);
@@ -303,6 +343,40 @@ export class NativeGpuFramePresenter {
 		} finally {
 			if (!queued) picture.close();
 		}
+	}
+
+	private recordPresenterPerf(
+		presentMs: number,
+		backpressureRetries: number,
+		backpressureMs: number,
+		nowMs: number,
+	): void {
+		if (this.perfWindowStart === 0) this.perfWindowStart = nowMs;
+		this.perfFrames++;
+		this.perfPresentMs += presentMs;
+		this.perfBackpressureRetries += backpressureRetries;
+		this.perfBackpressureMs += backpressureMs;
+		const elapsedMs = nowMs - this.perfWindowStart;
+		if (elapsedMs < 1000) return;
+		const frames = Math.max(1, this.perfFrames);
+		console.log("[native-preview-presenter-perf]", {
+			fps: ((this.perfFrames * 1000) / elapsedMs).toFixed(1),
+			frames: this.perfFrames,
+			avgPresentMs: (this.perfPresentMs / frames).toFixed(2),
+			backpressureRetries: this.perfBackpressureRetries,
+			avgBackpressureMs: (this.perfBackpressureMs / frames).toFixed(2),
+			avgCopyToCloseMs:
+				this.perfCopySamples > 0
+					? (this.perfCopyToCloseMs / this.perfCopySamples).toFixed(2)
+					: "0.00",
+		});
+		this.perfWindowStart = nowMs;
+		this.perfFrames = 0;
+		this.perfPresentMs = 0;
+		this.perfBackpressureRetries = 0;
+		this.perfBackpressureMs = 0;
+		this.perfCopySamples = 0;
+		this.perfCopyToCloseMs = 0;
 	}
 
 	private async closeStream(): Promise<void> {

@@ -59,6 +59,7 @@ export class PlaybackManager {
 	private playbackTimer: number | null = null;
 	private playbackStartWallTime = 0;
 	private playbackStartTime = 0 as MediaTime;
+	private lastClockRafTimestamp: number | null = null;
 	private timelineScopeBound = false;
 	private awaitingRenderSync = false;
 	private readonly prewarmedElementIds = new Set<string>();
@@ -91,6 +92,7 @@ export class PlaybackManager {
 		}
 
 		this.awaitingRenderSync = true;
+		this.lastClockRafTimestamp = null;
 		this.isPlaying = true;
 		videoCache.setPlaybackActive(true);
 		void this.prewarmCurrentVideoClip().finally(() => {
@@ -105,6 +107,7 @@ export class PlaybackManager {
 	pause(): void {
 		const wasPlaying = this.isPlaying;
 		this.isPlaying = false;
+		this.lastClockRafTimestamp = null;
 		videoCache.setPlaybackActive(false);
 		this.stopTimer();
 		this.notify();
@@ -171,6 +174,7 @@ export class PlaybackManager {
 			this.playbackStartTime = this.currentTime;
 		}
 		this.lastNotifiedFrame = -1;
+		this.lastClockRafTimestamp = null;
 		this.notify();
 		this.notifySeek(this.currentTime);
 		this.dispatchSeekEvent(this.currentTime);
@@ -319,17 +323,47 @@ export class PlaybackManager {
 	syncPlaybackOrigin(): void {
 		if (!this.awaitingRenderSync) return;
 		this.awaitingRenderSync = false;
+		this.lastClockRafTimestamp = null;
 		const now = performance.now();
 		this.playbackStartWallTime = now;
 		this.playbackStartTime = this.currentTime;
 	}
 
-	private updateTime = (): void => {
+	/**
+	 * Advance the playback clock for the current animation frame before preview
+	 * rendering reads `getCurrentTime()`. Deduplicated by `rafTimestamp` so the
+	 * manager's own `requestAnimationFrame` callback in the same VSync tick does
+	 * not double-step, eliminating the extra stale-timestamp render + continuation
+	 * cycle caused when `useRafLoop` registers ahead of `PlaybackManager.play()`.
+	 */
+	syncClockForRafFrame(rafTimestamp: number): void {
 		if (!this.isPlaying) return;
+		this.stepPlaybackClock(rafTimestamp);
+	}
+
+	private updateTime = (rafTimestamp?: number): void => {
+		if (!this.isPlaying) return;
+		const keepRunning = this.stepPlaybackClock(rafTimestamp);
+		if (keepRunning && this.isPlaying) {
+			this.playbackTimer = requestAnimationFrame(this.updateTime);
+		}
+	};
+
+	private stepPlaybackClock(rafTimestamp?: number): boolean {
+		if (!this.isPlaying) return false;
+		if (
+			typeof rafTimestamp === "number" &&
+			Number.isFinite(rafTimestamp) &&
+			this.lastClockRafTimestamp === rafTimestamp
+		) {
+			return true;
+		}
+		if (typeof rafTimestamp === "number" && Number.isFinite(rafTimestamp)) {
+			this.lastClockRafTimestamp = rafTimestamp;
+		}
 
 		if (this.awaitingRenderSync) {
-			this.playbackTimer = requestAnimationFrame(this.updateTime);
-			return;
+			return true;
 		}
 
 		const fps = this.editor.project.getActive()?.settings.fps;
@@ -394,7 +428,7 @@ export class PlaybackManager {
 			this.notify();
 			this.notifySeek(maxTime);
 			this.dispatchSeekEvent(maxTime);
-			return;
+			return false;
 		}
 
 		this.currentTime = newTime;
@@ -421,8 +455,8 @@ export class PlaybackManager {
 			this.notifyUpdate(newTime);
 			this.dispatchUpdateEvent(newTime);
 		}
-		this.playbackTimer = requestAnimationFrame(this.updateTime);
-	};
+		return true;
+	}
 
 	/**
 	 * The timeline time (ticks) of the frame the driving main-track video has

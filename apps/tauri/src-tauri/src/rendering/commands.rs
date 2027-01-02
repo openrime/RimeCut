@@ -857,27 +857,32 @@ fn cached_font(
 }
 
 #[tauri::command]
-pub fn gpu_release_texture(
+pub async fn gpu_release_texture(
     state: State<'_, RenderState>,
     id: String,
     retain_image: Option<bool>,
 ) -> Result<(), String> {
-    let mut guard = state.gpu.lock();
-    let rt = guard.as_mut().ok_or("GPU not initialized")?;
-    #[cfg(target_os = "windows")]
-    {
-        if retain_image.unwrap_or(false) {
-            // Retain the incoming picture too, even when it has not reached
-            // import yet. A producer's held response can still name this ID
-            // after its publication dependency is returned.
-            drain_windows_publications(&state, rt)?;
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = state.gpu.lock();
+        let rt = guard.as_mut().ok_or("GPU not initialized")?;
+        #[cfg(target_os = "windows")]
+        {
+            if retain_image.unwrap_or(false) {
+                // Retain the incoming picture too, even when it has not reached
+                // import yet. A producer's held response can still name this ID
+                // after its publication dependency is returned.
+                drain_windows_publications(&state, rt)?;
+            }
+            state.windows_publications.discard_texture(&id);
         }
-        state.windows_publications.discard_texture(&id);
-    }
-    if !retain_image.unwrap_or(false) {
-        rt.release_texture(&id);
-    }
-    Ok(())
+        if !retain_image.unwrap_or(false) {
+            rt.release_texture(&id);
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|error| format!("GPU texture release task failed: {error}"))?
 }
 
 /// Set demand for normalized Y alongside RGB for these decoder owners.
@@ -966,13 +971,18 @@ fn drain_native_publications_inner(
 }
 
 #[tauri::command]
-pub fn gpu_drain_native_publications(
+pub async fn gpu_drain_native_publications(
     state: State<'_, RenderState>,
     expected_textures: Option<Vec<ExpectedPublicationTexture>>,
 ) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
-        drain_native_publications_inner(&state, expected_textures)?;
+        let state = state.inner().clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            drain_native_publications_inner(&state, expected_textures)
+        })
+        .await
+        .map_err(|error| format!("native publication drain task failed: {error}"))??;
     }
     #[cfg(not(target_os = "windows"))]
     let _ = (state, expected_textures);
@@ -1518,9 +1528,12 @@ pub async fn gpu_preview_stream_present(
     {
         let state = state.inner().clone();
         let (sender, receiver) = tokio::sync::oneshot::channel();
+        let perf = super::webview_transport::perf_enabled();
+        let queued_at = perf.then(std::time::Instant::now);
         window
             .with_webview(move |_| {
                 let result = (|| {
+                    let entered_at = perf.then(std::time::Instant::now);
                     let epoch = state.runtime_epoch_unchecked();
                     if let Some(early) =
                         super::webview_transport::check_ready_before_render(epoch, &stream_id)?
@@ -1528,15 +1541,29 @@ pub async fn gpu_preview_stream_present(
                         return Ok(early);
                     }
                     let mut guard = state.gpu.lock();
+                    let locked_at = perf.then(std::time::Instant::now);
                     let runtime = guard.as_mut().ok_or("host GPU unavailable")?;
                     drain_windows_publications(&state, runtime)?;
-                    super::webview_transport::present_frame(
+                    let drained_at = perf.then(std::time::Instant::now);
+                    let value = super::webview_transport::present_frame(
                         runtime,
                         state.runtime_epoch_unchecked(),
                         &stream_id,
                         &frame,
                         sequence,
-                    )
+                    )?;
+                    if let (Some(queued_at), Some(entered_at), Some(locked_at), Some(drained_at)) =
+                        (queued_at, entered_at, locked_at, drained_at)
+                    {
+                        super::webview_transport::record_command_timings(
+                            entered_at.duration_since(queued_at).as_micros() as u64,
+                            locked_at.duration_since(entered_at).as_micros() as u64,
+                            drained_at.duration_since(locked_at).as_micros() as u64,
+                            value.get("ready").and_then(|v| v.as_bool()) == Some(true),
+                            value.get("backpressure").and_then(|v| v.as_bool()) == Some(true),
+                        );
+                    }
+                    Ok(value)
                 })();
                 let _ = sender.send(result);
             })

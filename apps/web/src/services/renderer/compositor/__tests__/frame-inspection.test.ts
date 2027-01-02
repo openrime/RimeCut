@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+	buildCompositorFrameKey,
 	frameHasShaderPasses,
 	frameRequiresUniqueSubmission,
 	hasMissingFrameTextures,
@@ -204,5 +205,65 @@ describe("frame-inspection", () => {
 		expect(sceneEffect.effectPassGroups[0]?.[0]?.auxTextureId).toBe(
 			"native:rear",
 		);
+	});
+
+	test("buildCompositorFrameKey omits monotonic frameIndex, gates time on shader passes, and rejects unique submissions", () => {
+		const plainA: FrameDescriptor = {
+			...makeFrame([makeLayer("front")]),
+			time: 0.016,
+			frameIndex: 10,
+		};
+		const plainB: FrameDescriptor = {
+			...makeFrame([makeLayer("front")]),
+			time: 0.033,
+			frameIndex: 11,
+		};
+		expect(buildCompositorFrameKey(plainA)).toEqual(
+			buildCompositorFrameKey(plainB),
+		);
+		expect(buildCompositorFrameKey(plainA)).not.toHaveProperty("frameIndex");
+		expect(buildCompositorFrameKey(plainA)).not.toHaveProperty("time");
+
+		const shaderSameTimeA: FrameDescriptor = {
+			...makeFrame([
+				makeLayer("front", {
+					preTransformPasses: [{ shader: "pano-direct", uniforms: {} }],
+				}),
+			]),
+			time: 0.5,
+			frameIndex: 20,
+		};
+		const shaderSameTimeB: FrameDescriptor = {
+			...shaderSameTimeA,
+			frameIndex: 21,
+		};
+		const shaderLaterTime: FrameDescriptor = {
+			...shaderSameTimeA,
+			time: 0.516,
+			frameIndex: 22,
+		};
+		expect(buildCompositorFrameKey(shaderSameTimeA)).toEqual(
+			buildCompositorFrameKey(shaderSameTimeB),
+		);
+		expect(buildCompositorFrameKey(shaderSameTimeA)).not.toEqual(
+			buildCompositorFrameKey(shaderLaterTime),
+		);
+
+		const uniqueFrame: FrameDescriptor = {
+			...makeFrame([
+				makeLayer("front", {
+					preTransformPasses: [
+						{
+							shader: "pano-direct",
+							uniforms: {},
+							captureId: "scope-tap",
+						},
+					],
+				}),
+			]),
+			time: 0.5,
+			frameIndex: 23,
+		};
+		expect(buildCompositorFrameKey(uniqueFrame)).toBeNull();
 	});
 });
