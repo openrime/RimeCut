@@ -385,6 +385,7 @@ function PreviewCanvas({
 		const unsubscribeSeek = editor.playback.onSeek(() => {
 			previewSeekRevisionRef.current++;
 			mainRenderGateRef.current.invalidate();
+			rendererRef.current?.cancelPreviewCaptures();
 			scopeService.invalidateSource();
 			const session = editor.getHeadlessSession();
 			if (session && isWorkerTrackingSession(session)) session.expectPreview();

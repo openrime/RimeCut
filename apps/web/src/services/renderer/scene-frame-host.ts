@@ -154,6 +154,12 @@ export interface PrepareHostSceneFrameOptions {
 	/** Stable Worker playback identity used to accept a capture across frames. */
 	readonly previewCaptureKey?: string;
 	/**
+	 * Optional liveness predicate checked across async boundaries before
+	 * issuing decode or provider preparation work, so an invalidated preview
+	 * render cannot read stale pre-seek timestamps after seek cancellation.
+	 */
+	readonly isCurrent?: () => boolean;
+	/**
 	 * Run provider passes in their own offscreen submission (no present, no
 	 * chain advance) and return their readbacks. Powers same-frame prepare and
 	 * presented-frame feedback through the common host interface.
@@ -2987,6 +2993,24 @@ async function materializeCubeLuts(
 	return result;
 }
 
+function cancelledPreparedSceneFrame(
+	request: SceneFrameRequest,
+): PreparedSceneFrame {
+	return {
+		frame: {
+			width: request.width,
+			height: request.height,
+			time: request.time,
+			clear: { color: [0, 0, 0, 0] },
+			items: [],
+		},
+		textures: [],
+		diagnostics: [],
+		audio: [],
+		release() {},
+	};
+}
+
 /**
  * Build a frame from the Rust scene-frame owner and materialize only host
  * resources (decoded video, images, stickers, gauge bitmaps, R8 mattes,
@@ -3012,12 +3036,18 @@ export async function prepareHostSceneFrame(
 			: undefined;
 	const captureGeneration = options.resources.previewCaptures.generation;
 	const captureId = await options.resources.previewCaptures.consume(captureKey);
+	if (options.isCurrent?.() === false) {
+		return cancelledPreparedSceneFrame(frameRequest);
+	}
 	options.resources.beginFrame(
 		options.projectId,
 		new Set(metadata.entries.map((entry) => entry.occurrenceId)),
 	);
 	await options.prepareMetadata?.(metadata);
 	await preparePixelMasks({ payload, projectId: options.projectId });
+	if (options.isCurrent?.() === false) {
+		return cancelledPreparedSceneFrame(frameRequest);
+	}
 	const mediaById = new Map(mediaAssets.map((asset) => [asset.id, asset]));
 	const decodedSamples = await acquireVideoSamples({
 		metadata,
@@ -3026,6 +3056,9 @@ export async function prepareHostSceneFrame(
 		exact: options.exact === true,
 		videoCache: options.videoCache,
 	});
+	if (options.isCurrent?.() === false) {
+		return cancelledPreparedSceneFrame(frameRequest);
+	}
 	const providerResources = new Map<string, TextureUploadDescriptor>();
 	const canvas2dDiagnostics: SceneFrameDiagnostic[] = [];
 	// One materializer instance for the whole frame: prepare derives the source

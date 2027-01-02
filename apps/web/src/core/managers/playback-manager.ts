@@ -503,14 +503,23 @@ export class PlaybackManager {
 	private timelineTimeForSource(
 		source: VideoClockSource,
 		seconds: number,
+		round: "nearest" | "ceil" = "nearest",
 	): MediaTime {
-		const heldSourceTicks = mediaTimeFromSeconds({ seconds });
+		const heldSourceTicks =
+			round === "ceil" && Number.isFinite(seconds)
+				? ((Math.ceil(seconds * TICKS_PER_SECOND - 1e-9) + 0) as MediaTime)
+				: mediaTimeFromSeconds({ seconds });
 		const clipTicks = getClipTimeAtSourceTime({
 			sourceTime: (heldSourceTicks as number) - source.trimStart,
 			retime: source.retime,
 			sourceStart: source.trimStart,
 		});
-		return (source.timeOffset + clipTicks) as MediaTime;
+		const timelineTicks = source.timeOffset + clipTicks;
+		return (
+			round === "ceil" && Number.isFinite(timelineTicks)
+				? Math.ceil(timelineTicks - 1e-9) + 0
+				: timelineTicks
+		) as MediaTime;
 	}
 
 	/**
@@ -557,10 +566,10 @@ export class PlaybackManager {
 		fps: FrameRate | null;
 	}): MediaTime | null {
 		const heldTime = this.timelineTimeForSource(source, heldSeconds);
-		const readyTime =
-			readySeconds === heldSeconds
-				? heldTime
-				: this.timelineTimeForSource(source, readySeconds);
+		// Ceiling-align the decode frontier so tick quantization never rounds
+		// `readySeconds` down into the held picture's `[timestamp, end - 1e-6)`
+		// validity interval (e.g. 59.94 fps 90 kHz MP4 or VFR durations).
+		const readyTime = this.timelineTimeForSource(source, readySeconds, "ceil");
 		const clipEndTicks = source.timeOffset + source.durationTicks;
 		const frameTicks = fps
 			? (TICKS_PER_SECOND * fps.denominator) / fps.numerator

@@ -479,4 +479,136 @@ describe("preview surface drivers", () => {
 		expect(thumbnailSurfaceStates).toEqual([true, false]);
 		expect(gpuCanvas.isRemoved()).toBe(true);
 	});
+
+	test("MainThreadPreviewDriver skips prepareAsync when seek invalidates during async gate setup", async () => {
+		const gpuCanvas = createMockCanvas();
+		const { wrapper } = createMockWrapper();
+		const renderGate = new PreviewRenderGate();
+		const gateReady = createPromiseResolvers<number>();
+		let prepareCalls = 0;
+
+		const session = {
+			surfaceKind: "offscreen-canvas",
+			configureTracking: () => {},
+			subscribeTrackingUpdates: () => ({ unsubscribe: () => {} }),
+			subscribePanoramaPose: () => ({ unsubscribe: () => {} }),
+			beginPreviewGate: () => gateReady.promise,
+			finishPreviewGate: async () => {},
+			setPlaybackState: () => {},
+			setThumbnailPreviewSurfaceActive: () => {},
+			detachSurface: async () => {},
+			fail: () => {},
+		} as unknown as WorkerSurfaceSession;
+
+		const renderer = {
+			fps: { numerator: 30, denominator: 1 },
+			setPreviewSessionId: () => {},
+			getOutputCanvas: () => gpuCanvas.canvas,
+			prepareAsync: async () => {
+				prepareCalls++;
+				throw new Error(
+					"stale render must not prepare after seek invalidation",
+				);
+			},
+			renderPrepared: () => true,
+		} as unknown as CanvasRenderer;
+
+		const editor = {
+			getHeadlessSession: () => session,
+			renderer: {
+				isDegraded: false,
+				renderVersion: 1,
+				contentRevision: 1,
+				previewSurface: new WorkerPreviewSurfaceController(),
+				panoramaSphere: {
+					takeRequest: () => null,
+					bindOwner: () => {},
+					getRequest: () => null,
+					present: () => {},
+				},
+				getPreviewRenderTree: () => ({ params: { projectId: "proj-1" } }),
+				canPresentPreviewRenderTree: () => true,
+				invalidate: () => {},
+				recordPresentedSourceFrames: () => {},
+			},
+			playback: {
+				getIsPlaying: () => true,
+				getIsScrubbing: () => false,
+				getCurrentTime: () => 120_000,
+				syncPlaybackOrigin: () => {},
+			},
+			project: {
+				getActive: () => ({
+					metadata: { id: "proj-1" },
+					settings: { fps: { numerator: 30, denominator: 1 } },
+				}),
+				getActiveOrNull: () => ({ metadata: { id: "proj-1" } }),
+			},
+		} as unknown as EditorCore;
+
+		const host: PreviewDriverHost = {
+			editor,
+			width: 1920,
+			height: 1080,
+			renderGate,
+			sphereCapture: {
+				owns: () => false,
+				release: async () => {},
+				draw: async () => null,
+				reusePreparedSourceTap: () => {},
+			} as unknown as PanoramaSphereCapture,
+			getActiveRenderer: () => renderer,
+			getOrCreateDegradedCanvas: () => gpuCanvas.canvas,
+			getDegradedCanvas: () => gpuCanvas.canvas,
+			getDegradedCompositor: () => ({}) as Canvas2dPreviewCompositor,
+			getSeekRevision: () => 0,
+			isCurrentPreviewSession: () => true,
+			onPreviewSessionAttach: () => {},
+			onPreviewSessionRelease: () => {},
+			recordPresentedFrames: () => {},
+			onWorkerFallback: () => {},
+			reportFallbackPresented: () => {},
+			reportPreviewFailure: () => {},
+			reportDeduplicatedError: () => {},
+			scheduleContinuation: () => {},
+		};
+
+		const driver = new MainThreadPreviewDriver(
+			"main-gpu",
+			session,
+			renderer,
+			host,
+			{
+				compositor: {
+					installed: { nativeGpu: true } as never,
+					ensureGpuReady: async () => {},
+					debugQueueSnapshot: () => null,
+					releaseSurfaceProgramResources: async () => {},
+				},
+				scopes: {
+					setWorkerSource: () => {},
+					sourceRevision: () => 1,
+				},
+				transitions: {
+					hasActiveAnimations: () => false,
+					tickAnimations: () => {},
+				},
+				sampler: { tick: () => {} },
+				createPreviewSessionId: () => "preview-native-seek-cancel",
+			},
+		);
+
+		expect(driver.mount(wrapper)).toBe(true);
+		const renderPromise = driver.renderFrame({
+			lastFrameTime: 100_000,
+			scopePanelVisible: false,
+			decodeBackend: "native",
+		});
+		// Seek invalidates renderGate while beginPreviewGate is still pending.
+		renderGate.invalidate();
+		gateReady.resolve(1);
+		await renderPromise;
+		expect(prepareCalls).toBe(0);
+		driver.dispose();
+	});
 });

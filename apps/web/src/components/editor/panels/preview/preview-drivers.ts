@@ -693,7 +693,11 @@ export class MainThreadPreviewDriver implements PreviewSurfaceDriver {
 			}
 
 			await this.hostGpuSession;
-			if (this.host.getActiveRenderer() !== this.renderer) return;
+			if (
+				this.host.getActiveRenderer() !== this.renderer ||
+				generation !== renderGate.generation
+			)
+				return;
 
 			const prepared = await this.renderer.prepareAsync({
 				node: renderTree,
@@ -709,6 +713,9 @@ export class MainThreadPreviewDriver implements PreviewSurfaceDriver {
 								height,
 							])
 						: undefined,
+				isCurrent: () =>
+					this.host.getActiveRenderer() === this.renderer &&
+					generation === renderGate.generation,
 				panoramaSphere: !degraded ? (sphereRequest ?? undefined) : undefined,
 				panoramaOutputTapRequested: scopePanelVisible,
 			});
