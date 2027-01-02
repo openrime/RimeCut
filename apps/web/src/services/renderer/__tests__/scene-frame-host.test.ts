@@ -1903,3 +1903,47 @@ test("preview attachment and exact submitted frame identity reach observations a
 		resources.dispose();
 	}
 });
+
+test("prepareHostSceneFrame aborts before video decode when invalidated during previewCaptures.consume", async () => {
+	let decodeCalls = 0;
+	setRendererVideoCache({
+		getFrameAt: async () => {
+			decodeCalls++;
+			return null;
+		},
+		getExactFrameAt: async () => {
+			decodeCalls++;
+			return null;
+		},
+		hasSecondaryTrack: () => false,
+		releaseSourceOwner: () => {},
+	});
+	const resources = new HostSceneResources();
+	let releaseCapture!: () => void;
+	const captureDone = new Promise<void>((resolve) => {
+		releaseCapture = resolve;
+	});
+	let current = true;
+	resources.previewCaptures.schedule(1, "capture-key-1", async () => {
+		await captureDone;
+	});
+	try {
+		const pending = prepareHostSceneFrame(videoRequest(), [VIDEO_ASSET], {
+			resources,
+			exact: false,
+			previewCaptureKey: "capture-key-1",
+			isCurrent: () => current,
+		});
+		// Seek invalidates the render and cancels pending captures while consume() awaits.
+		current = false;
+		resources.previewCaptures.cancel();
+		releaseCapture();
+		const prepared = await pending;
+		expect(decodeCalls).toBe(0);
+		expect(prepared.frame.items).toEqual([]);
+		expect(prepared.textures).toEqual([]);
+		prepared.release();
+	} finally {
+		resources.dispose();
+	}
+});

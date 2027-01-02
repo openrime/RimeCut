@@ -254,5 +254,21 @@ for (const worker of [false, true]) {
 			expect(manager.getCurrentTime()).toBe(mt(0.08));
 			expect(updates).toEqual([mt(0.04), mt(0.08)]);
 		});
+
+		it("ceiling-aligns sub-tick decode frontiers so quantized requests never stall inside the held frame", async () => {
+			const { manager, decode } = await playback(worker);
+			// 59.94 fps in 90 kHz MP4 timescale: 1501 / 90000 = 2001.333... core ticks.
+			// Nearest rounding gives 2001 ticks (1501/90000 - 2.78us), which falls
+			// strictly inside [0, end - 1e-6) and would pin the playhead forever if
+			// no lookahead is buffered. Ceiling alignment advances to 2002 ticks.
+			const subTickFrontierSeconds = 1501 / 90_000;
+			decode(subTickFrontierSeconds);
+			tick(0.05);
+			const clampedTicks = manager.getCurrentTime();
+			expect(clampedTicks as number).toBe(2002);
+			expect((clampedTicks as number) / 120_000).toBeGreaterThanOrEqual(
+				subTickFrontierSeconds - 1e-6,
+			);
+		});
 	});
 }

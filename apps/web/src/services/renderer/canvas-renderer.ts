@@ -94,6 +94,10 @@ export class CanvasRenderer {
 		this.sceneResources.previewSessionId = id;
 	}
 
+	cancelPreviewCaptures(): void {
+		this.sceneResources.previewCaptures.cancel();
+	}
+
 	getOutputCanvas(): HTMLCanvasElement {
 		compositorHost.ensureInitialized({
 			width: this.width,
@@ -116,6 +120,7 @@ export class CanvasRenderer {
 		panoramaSphere,
 		panoramaOutputTapRequested,
 		previewCaptureKey,
+		isCurrent,
 	}: {
 		node: RootNode;
 		time: number;
@@ -125,6 +130,7 @@ export class CanvasRenderer {
 		panoramaSphere?: PrepareHostSceneFrameOptions["panoramaSphere"];
 		panoramaOutputTapRequested?: boolean;
 		previewCaptureKey?: string;
+		isCurrent?: () => boolean;
 	}): Promise<PreparedSceneFrame> {
 		// A codec switch can replace the compositor without replacing this
 		// renderer. Plugin capture/readback happens during prepare, before the
@@ -166,6 +172,7 @@ export class CanvasRenderer {
 				panoramaOutputTapRequested,
 				previewCaptureKey:
 					!canvas2d && compositorHost.nativeGpu ? previewCaptureKey : undefined,
+				isCurrent,
 				canvas2d,
 				runProgramPasses: (submission, textures) =>
 					compositorHost.runProgramPasses(submission, textures),
