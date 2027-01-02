@@ -23,6 +23,8 @@ const STREAM_START_TIMEOUT_MS = 5_000;
 const PRESENT_BACKPRESSURE_TIMEOUT_MS = 1_500;
 const STREAM_START_POLL_INTERVAL_MS = 4;
 const BACKPRESSURE_POLL_INTERVAL_MS = 1;
+const MAX_IN_FLIGHT_BROWSER_COPIES = 4;
+const MAX_STREAM_BUFFER_SIZE = 6;
 
 function isNativePreviewPerfEnabled(): boolean {
 	try {
@@ -63,6 +65,7 @@ export class NativeGpuFramePresenter {
 	private streamReady: Promise<void> | null = null;
 	private readonly context: GPUCanvasContext;
 	private readonly pendingCopies = new Set<Promise<void>>();
+	private readonly copySlotWaiters: Array<() => void> = [];
 	private readonly pendingPresentations: PendingPresentation[] = [];
 	private deliveryPump: Promise<void> | null = null;
 	private configuredSize: string | null = null;
@@ -159,7 +162,7 @@ export class NativeGpuFramePresenter {
 				) as TrackProcessorConstructor;
 				this.reader = new Processor({
 					track,
-					maxBufferSize: 3,
+					maxBufferSize: MAX_STREAM_BUFFER_SIZE,
 				}).readable.getReader();
 			});
 		// Starting a stream resolves only after its first native frame. Observe
@@ -274,6 +277,18 @@ export class NativeGpuFramePresenter {
 		});
 	}
 
+	private waitForCopySlot(): Promise<void> {
+		return new Promise<void>((resolve) => {
+			this.copySlotWaiters.push(resolve);
+		});
+	}
+
+	private notifyCopySlot(): void {
+		while (this.copySlotWaiters.length > 0) {
+			this.copySlotWaiters.shift()?.();
+		}
+	}
+
 	private async drainPresentations(): Promise<void> {
 		while (!this.disposed && this.pendingPresentations.length > 0) {
 			const pending = this.pendingPresentations.shift();
@@ -281,6 +296,13 @@ export class NativeGpuFramePresenter {
 			if (this.stream !== pending.stream) continue;
 			try {
 				await pending.streamReady;
+				while (
+					!this.disposed &&
+					this.stream === pending.stream &&
+					this.pendingCopies.size >= MAX_IN_FLIGHT_BROWSER_COPIES
+				) {
+					await this.waitForCopySlot();
+				}
 				if (this.disposed || this.stream !== pending.stream) continue;
 				const result = await this.reader?.read();
 				if (!result || result.done)
@@ -317,7 +339,6 @@ export class NativeGpuFramePresenter {
 				});
 				this.configuredSize = size;
 			}
-			if (this.pendingCopies.size >= 3) return;
 			const copyStartMs = isNativePreviewPerfEnabled() ? performance.now() : 0;
 			this.device.queue.copyExternalImageToTexture(
 				{ source: picture },
@@ -337,6 +358,7 @@ export class NativeGpuFramePresenter {
 						this.perfCopyToCloseMs += performance.now() - copyStartMs;
 					}
 					this.pendingCopies.delete(retained);
+					this.notifyCopySlot();
 				});
 			this.pendingCopies.add(retained);
 			queued = true;
@@ -382,6 +404,7 @@ export class NativeGpuFramePresenter {
 	private async closeStream(): Promise<void> {
 		const stream = this.stream;
 		this.stream = null;
+		this.notifyCopySlot();
 		if (stream) {
 			for (
 				let index = this.pendingPresentations.length - 1;
@@ -407,6 +430,7 @@ export class NativeGpuFramePresenter {
 
 	async dispose(): Promise<void> {
 		this.disposed = true;
+		this.notifyCopySlot();
 		await this.submitTail.catch(() => undefined);
 		await this.preparing?.catch(() => undefined);
 		await this.closeStream();

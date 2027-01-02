@@ -23,14 +23,19 @@ use windows_core::{IUnknown, IUnknown_Vtbl, Interface, GUID, HRESULT};
 
 const HIGH_RES_POLL_INTERVAL_US: u64 = 500;
 
-/// Resolution-aware TextureStream slot ring capacity: 4 slots at <= 2560px so
-/// one converting slot never starves three in-flight browser copies, and 3
-/// slots above 2560px (4K) to keep VRAM conservative on 4 GiB GPUs.
+/// Resolution-aware TextureStream slot ring capacity: 6 slots at <= 1920px
+/// (~10 MB/slot at 1920x960) and 5 slots at <= 2560px so heavy GPU compute
+/// workloads like DISFLOW (~20-24 ms flush-to-present) never saturate the
+/// presentation ring with backpressure retries while browser copies drain,
+/// and 3 slots above 2560px (4K) to keep VRAM conservative on 4 GiB GPUs.
 pub(super) fn preview_ring_capacity(width: u32, height: u32) -> usize {
-    if width.max(height) > 2560 {
+    let max_dim = width.max(height);
+    if max_dim > 2560 {
         3
+    } else if max_dim > 1920 {
+        5
     } else {
-        4
+        6
     }
 }
 
@@ -242,6 +247,74 @@ struct TextureVtable {
 
 const ENVIRONMENT12_IID: GUID = GUID::from_u128(0x96c27a45_f142_4873_80ad_9d0cd899b2b9);
 
+struct CompletionPumpState {
+    alive: bool,
+    pending: u32,
+}
+
+/// Synchronizes pending-frame transitions and shutdown with the same mutex
+/// used by the `Condvar`, preventing lost wakeups when the UI thread submits
+/// work or shuts down between the polling thread's idle check and parking.
+struct CompletionPumpSignal {
+    state: Mutex<CompletionPumpState>,
+    wake: Condvar,
+}
+
+impl CompletionPumpSignal {
+    fn new() -> Self {
+        Self {
+            state: Mutex::new(CompletionPumpState {
+                alive: true,
+                pending: 0,
+            }),
+            wake: Condvar::new(),
+        }
+    }
+
+    fn increment_pending(&self) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.pending = state.pending.saturating_add(1);
+        if state.pending == 1 {
+            self.wake.notify_one();
+        }
+    }
+
+    fn decrement_pending(&self) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.pending = state.pending.saturating_sub(1);
+    }
+
+    fn has_pending(&self) -> bool {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).pending > 0
+    }
+
+    fn is_alive(&self) -> bool {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).alive
+    }
+
+    fn shutdown(&self) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.alive = false;
+        self.wake.notify_all();
+    }
+
+    fn wait_until_active(&self) -> bool {
+        self.wait_until_active_with_hook(|| {})
+    }
+
+    fn wait_until_active_with_hook(&self, before_park_lock: impl FnOnce()) -> bool {
+        if self.has_pending() {
+            return self.is_alive();
+        }
+        before_park_lock();
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        while state.alive && state.pending == 0 {
+            state = self.wake.wait(state).unwrap_or_else(|e| e.into_inner());
+        }
+        state.alive
+    }
+}
+
 struct PreviewStream {
     // Drop GPU-dependent children (keyed-mutex leases, event queries, video
     // processor views, per-slot unwrapped render targets, fence) before
@@ -260,9 +333,7 @@ struct PreviewStream {
     epoch: u64,
     start_event_token: Option<i64>,
     started: Arc<AtomicBool>,
-    alive: Arc<AtomicBool>,
-    pending_count: Arc<AtomicU32>,
-    pending_wake: Arc<(Mutex<()>, Condvar)>,
+    signal: Arc<CompletionPumpSignal>,
     closing: bool,
     stopped: bool,
 }
@@ -353,8 +424,7 @@ impl PreviewStream {
 
 impl Drop for PreviewStream {
     fn drop(&mut self) {
-        self.alive.store(false, Ordering::Release);
-        self.pending_wake.1.notify_all();
+        self.signal.shutdown();
         self.stop_browser_delivery();
         if !self.wait_for_render_fence() {
             eprintln!(
@@ -699,9 +769,7 @@ pub(super) fn initialize(
     unsafe { (stream_vtable.add_start)(raw_stream, Interface::as_raw(&handler), &mut event_token) }
         .ok()
         .map_err(|error| format!("TextureStream start handler: {error}"))?;
-    let alive = Arc::new(AtomicBool::new(true));
-    let pending_count = Arc::new(AtomicU32::new(0));
-    let pending_wake = Arc::new((Mutex::new(()), Condvar::new()));
+    let signal = Arc::new(CompletionPumpSignal::new());
     PREVIEW_STREAM.with(|probe| {
         *probe.borrow_mut() = Some(PreviewStream {
             textures: Vec::new(),
@@ -715,72 +783,56 @@ pub(super) fn initialize(
             started,
             processor: None,
             _presentation_device: presentation_device,
-            input_targets: Vec::with_capacity(4),
+            input_targets: Vec::with_capacity(6),
             render_fence: None,
-            pending: std::collections::VecDeque::with_capacity(4),
-            completion_queries: Vec::with_capacity(4),
-            alive: alive.clone(),
-            pending_count: pending_count.clone(),
-            pending_wake: pending_wake.clone(),
+            pending: std::collections::VecDeque::with_capacity(6),
+            completion_queries: Vec::with_capacity(6),
+            signal: Arc::clone(&signal),
             closing: false,
             stopped: false,
         })
     });
-    start_completion_pump(window, alive, pending_count, pending_wake);
+    start_completion_pump(window, signal);
     Ok(serde_json::json!({ "streamId": stream_id, "epoch": epoch, "frameTransferred": false }))
 }
 
-fn start_completion_pump(
-    window: tauri::WebviewWindow,
-    alive: Arc<AtomicBool>,
-    pending: Arc<AtomicU32>,
-    pending_wake: Arc<(Mutex<()>, Condvar)>,
-) {
+fn start_completion_pump(window: tauri::WebviewWindow, signal: Arc<CompletionPumpSignal>) {
     let scheduled = Arc::new(AtomicBool::new(false));
     // One bounded high-resolution completion pump per stream, with COM access
-    // exclusively on the owning UI thread. Sleeps on a Condvar with zero CPU
-    // usage while idle, and wakes at sub-millisecond cadence (avoiding Windows'
-    // 15.625 ms default timer tick) while GPU conversion queries are pending.
+    // exclusively on the owning UI thread. Parks on a mutex-synchronized Condvar
+    // with zero CPU usage while idle, and wakes immediately on submission or
+    // shutdown (polling at sub-millisecond cadence while GPU queries are active).
     let spawn_result = std::thread::Builder::new()
         .name("rimecut-preview-poll".into())
         .spawn(move || {
             let timer = HighResPollTimer::new();
-            while alive.load(Ordering::Acquire) {
-                if pending.load(Ordering::Acquire) == 0 {
-                    if let Ok(guard) = pending_wake.0.lock() {
-                        if pending.load(Ordering::Acquire) == 0 && alive.load(Ordering::Acquire) {
-                            let _ = pending_wake
-                                .1
-                                .wait_timeout(guard, Duration::from_millis(50));
-                        }
-                    }
-                    continue;
-                }
+            while signal.wait_until_active() {
                 if let Some(ref timer) = timer {
                     timer.sleep_micros(HIGH_RES_POLL_INTERVAL_US);
                 } else {
                     std::thread::sleep(Duration::from_millis(1));
                 }
-                if !alive.load(Ordering::Acquire) {
+                if !signal.is_alive() {
                     break;
                 }
-                if pending.load(Ordering::Acquire) == 0 || scheduled.swap(true, Ordering::AcqRel) {
+                if !signal.has_pending() || scheduled.swap(true, Ordering::AcqRel) {
                     continue;
                 }
                 let scheduled = scheduled.clone();
-                let active = alive.clone();
+                let active = Arc::clone(&signal);
                 if window
                     .run_on_main_thread(move || {
-                        if active.load(Ordering::Acquire) {
+                        if active.is_alive() {
                             if let Err(error) = poll_completions() {
                                 eprintln!("[gpu] native preview completion failed: {error}");
-                                active.store(false, Ordering::Release);
+                                active.shutdown();
                             }
                         }
                         scheduled.store(false, Ordering::Release);
                     })
                     .is_err()
                 {
+                    signal.shutdown();
                     break;
                 }
             }
@@ -850,7 +902,7 @@ fn poll_stream(stream: &mut PreviewStream) -> Result<(), String> {
                     .ok()
                     .map_err(|e| e.to_string())?;
             }
-            stream.pending_count.fetch_sub(1, Ordering::Release);
+            stream.signal.decrement_pending();
         }
     }
     Ok(())
@@ -1103,8 +1155,7 @@ pub(super) fn present_frame(
                 );
             }
             stream.pending.push_back(PendingPresentation{texture:texture.clone(),_resource:output,write,query,submitted_at:flushed_at});
-            stream.pending_count.fetch_add(1,Ordering::Release);
-            stream.pending_wake.1.notify_one();
+            stream.signal.increment_pending();
             if !reused { stream.textures.push(texture); }
             Ok(serde_json::json!({"ready": true, "streamId": stream_id, "sequence": sequence, "epoch": epoch, "width": width, "height": height, "timelineTimeSeconds": frame.time, "ringCapacity": ring_capacity, "allocatedSlots": stream.textures.len()}))
         }
@@ -1177,8 +1228,8 @@ impl StreamProcessor {
                 context,
                 enumerator,
                 processor,
-                outputs: Vec::with_capacity(4),
-                inputs: Vec::with_capacity(4),
+                outputs: Vec::with_capacity(6),
+                inputs: Vec::with_capacity(6),
             })
         }
     }
@@ -1721,7 +1772,7 @@ mod tests {
                 }))
                 .cast(),
             );
-            let alive = Arc::new(AtomicBool::new(true));
+            let signal = Arc::new(CompletionPumpSignal::new());
             let stream = PreviewStream {
                 pending: std::collections::VecDeque::new(),
                 completion_queries: Vec::new(),
@@ -1737,9 +1788,7 @@ mod tests {
                 epoch: 1,
                 start_event_token: Some(77),
                 started,
-                alive: alive.clone(),
-                pending_count: Arc::new(AtomicU32::new(0)),
-                pending_wake: Arc::new((Mutex::new(()), Condvar::new())),
+                signal: Arc::clone(&signal),
                 closing: false,
                 stopped: false,
             };
@@ -1750,7 +1799,7 @@ mod tests {
                 .map_err(|_| "fence signal thread panicked".to_string())?;
 
             let fake_ref = &*(Interface::as_raw(&observer_unknown).cast::<FakeTextureStream>());
-            assert!(!alive.load(Ordering::Acquire));
+            assert!(!signal.is_alive());
             assert_eq!(
                 fake_ref.stop_calls.load(Ordering::Acquire),
                 1,
@@ -1775,8 +1824,9 @@ mod tests {
 
     #[test]
     fn preview_ring_capacity_adapts_for_vram_above_2560px() {
-        assert_eq!(preview_ring_capacity(1920, 960), 4);
-        assert_eq!(preview_ring_capacity(2560, 1440), 4);
+        assert_eq!(preview_ring_capacity(1920, 960), 6);
+        assert_eq!(preview_ring_capacity(1920, 1080), 6);
+        assert_eq!(preview_ring_capacity(2560, 1440), 5);
         assert_eq!(preview_ring_capacity(3840, 2160), 3);
         assert_eq!(preview_ring_capacity(4096, 2048), 3);
     }
@@ -1786,5 +1836,68 @@ mod tests {
         if let Some(timer) = HighResPollTimer::new() {
             timer.sleep_micros(500);
         }
+    }
+
+    #[test]
+    fn completion_pump_signal_does_not_lose_wakeup_between_idle_check_and_park() {
+        let signal = Arc::new(CompletionPumpSignal::new());
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (submitted_tx, submitted_rx) = std::sync::mpsc::channel();
+
+        // Inject a pending-frame submission between the waiter's idle check and
+        // acquiring the Condvar mutex; because `increment_pending` updates state
+        // under the same mutex, the waiter must observe `pending == 1` and return
+        // immediately without parking or losing the wakeup.
+        let waiter_signal = Arc::clone(&signal);
+        let race_worker = std::thread::spawn(move || {
+            waiter_signal.wait_until_active_with_hook(|| {
+                let _ = entered_tx.send(());
+                let _ = submitted_rx.recv();
+            })
+        });
+
+        assert!(
+            entered_rx.recv_timeout(Duration::from_secs(2)).is_ok(),
+            "waiter did not reach pre-park hook"
+        );
+        let submitted_at = Instant::now();
+        signal.increment_pending();
+        let _ = submitted_tx.send(());
+
+        let active = race_worker.join().expect("race worker panicked");
+        assert!(active, "waiter should wake as active after submission");
+        assert!(
+            submitted_at.elapsed() < Duration::from_millis(50),
+            "wakeup was lost or delayed past 50ms: {:?}",
+            submitted_at.elapsed()
+        );
+
+        // Drain back to idle, let a waiter park inside `Condvar::wait`, then
+        // verify both `increment_pending` and `shutdown` wake it promptly.
+        signal.decrement_pending();
+        let park_signal = Arc::clone(&signal);
+        let wake_worker = std::thread::spawn(move || park_signal.wait_until_active());
+        std::thread::sleep(Duration::from_millis(5));
+        let wake_at = Instant::now();
+        signal.increment_pending();
+        assert!(
+            wake_worker.join().expect("wake worker panicked"),
+            "parked waiter should wake on increment_pending"
+        );
+        assert!(
+            wake_at.elapsed() < Duration::from_millis(50),
+            "parked waiter wakeup was delayed: {:?}",
+            wake_at.elapsed()
+        );
+
+        signal.decrement_pending();
+        let shutdown_signal = Arc::clone(&signal);
+        let shutdown_worker = std::thread::spawn(move || shutdown_signal.wait_until_active());
+        std::thread::sleep(Duration::from_millis(5));
+        signal.shutdown();
+        assert!(
+            !shutdown_worker.join().expect("shutdown worker panicked"),
+            "parked waiter should exit cleanly on shutdown"
+        );
     }
 }
