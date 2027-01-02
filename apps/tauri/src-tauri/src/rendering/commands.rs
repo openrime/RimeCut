@@ -1561,6 +1561,23 @@ pub async fn gpu_preview_stream_present(
                             drained_at.duration_since(locked_at).as_micros() as u64,
                             value.get("ready").and_then(|v| v.as_bool()) == Some(true),
                             value.get("backpressure").and_then(|v| v.as_bool()) == Some(true),
+                            value.get("backpressureReason").and_then(|v| v.as_str()),
+                            value
+                                .get("width")
+                                .and_then(|v| v.as_u64())
+                                .and_then(|v| u32::try_from(v).ok()),
+                            value
+                                .get("height")
+                                .and_then(|v| v.as_u64())
+                                .and_then(|v| u32::try_from(v).ok()),
+                            value
+                                .get("ringCapacity")
+                                .and_then(|v| v.as_u64())
+                                .and_then(|v| usize::try_from(v).ok()),
+                            value
+                                .get("allocatedSlots")
+                                .and_then(|v| v.as_u64())
+                                .and_then(|v| usize::try_from(v).ok()),
                         );
                     }
                     Ok(value)

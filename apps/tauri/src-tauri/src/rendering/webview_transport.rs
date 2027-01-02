@@ -2,10 +2,11 @@
 use super::state::RenderRuntime;
 use compositor::FrameDescriptor;
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::sync::{
     atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
-    Arc, Condvar, Mutex, OnceLock,
+    Arc, Mutex, OnceLock,
 };
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::RECT;
@@ -21,13 +22,13 @@ use windows::Win32::Graphics::Dxgi::Common::{
 use windows::Win32::Graphics::Dxgi::IDXGIKeyedMutex;
 use windows_core::{IUnknown, IUnknown_Vtbl, Interface, GUID, HRESULT};
 
-const HIGH_RES_POLL_INTERVAL_US: u64 = 500;
+const WAIT_TIMEOUT_HRESULT: i32 = 0x0000_0102;
 
 /// Resolution-aware TextureStream slot ring capacity: 6 slots at <= 1920px
 /// (~10 MB/slot at 1920x960) and 5 slots at <= 2560px so heavy GPU compute
-/// workloads like DISFLOW (~20-24 ms flush-to-present) never saturate the
-/// presentation ring with backpressure retries while browser copies drain,
-/// and 3 slots above 2560px (4K) to keep VRAM conservative on 4 GiB GPUs.
+/// workloads like DISFLOW never saturate the presentation ring while browser
+/// copies drain, and 3 slots above 2560px (4K) to keep VRAM conservative on
+/// 4 GiB GPUs.
 pub(super) fn preview_ring_capacity(width: u32, height: u32) -> usize {
     let max_dim = width.max(height);
     if max_dim > 2560 {
@@ -51,14 +52,19 @@ pub(super) fn perf_enabled() -> bool {
 struct PreviewPerfWindow {
     window_start: Option<Instant>,
     frames: u64,
-    backpressure: u64,
+    backpressure_ring: u64,
+    backpressure_mutex: u64,
+    last_width: u32,
+    last_height: u32,
+    last_ring_capacity: usize,
+    last_allocated_slots: usize,
     webview_wait_us: u64,
     gpu_lock_us: u64,
     drain_pub_us: u64,
     unwrap_render_us: u64,
     blt_flush_us: u64,
-    flush_to_present_us: u64,
-    flush_to_present_samples: u64,
+    gpu_done_us: u64,
+    gpu_done_samples: u64,
 }
 
 impl PreviewPerfWindow {
@@ -70,25 +76,35 @@ impl PreviewPerfWindow {
         }
         let secs = elapsed.as_secs_f64();
         let n = self.frames.max(1) as f64;
-        let fp_n = self.flush_to_present_samples.max(1) as f64;
+        let gd_n = self.gpu_done_samples.max(1) as f64;
         eprintln!(
-            "[native-preview-perf] fps={:.1} frames={} backpressure={} avg_ms(webview={:.2} lock={:.2} drain={:.2} render={:.2} blt={:.2} flush_to_present={:.2})",
+            "[native-preview-perf] fps={:.1} frames={} size={}x{} cap={} alloc={} backpressure={}(ring={} mutex={}) avg_ms(webview={:.2} lock={:.2} drain={:.2} render={:.2} blt={:.2} gpu_done={:.2})",
             self.frames as f64 / secs,
             self.frames,
-            self.backpressure,
+            self.last_width,
+            self.last_height,
+            self.last_ring_capacity,
+            self.last_allocated_slots,
+            self.backpressure_ring + self.backpressure_mutex,
+            self.backpressure_ring,
+            self.backpressure_mutex,
             self.webview_wait_us as f64 / 1000.0 / n,
             self.gpu_lock_us as f64 / 1000.0 / n,
             self.drain_pub_us as f64 / 1000.0 / n,
             self.unwrap_render_us as f64 / 1000.0 / n,
             self.blt_flush_us as f64 / 1000.0 / n,
-            if self.flush_to_present_samples > 0 {
-                self.flush_to_present_us as f64 / 1000.0 / fp_n
+            if self.gpu_done_samples > 0 {
+                self.gpu_done_us as f64 / 1000.0 / gd_n
             } else {
                 0.0
             },
         );
         *self = Self {
             window_start: Some(now),
+            last_width: self.last_width,
+            last_height: self.last_height,
+            last_ring_capacity: self.last_ring_capacity,
+            last_allocated_slots: self.last_allocated_slots,
             ..Self::default()
         };
     }
@@ -99,19 +115,41 @@ fn preview_perf() -> &'static Mutex<PreviewPerfWindow> {
     PERF.get_or_init(|| Mutex::new(PreviewPerfWindow::default()))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn record_command_timings(
     webview_wait_us: u64,
     gpu_lock_us: u64,
     drain_pub_us: u64,
     ready: bool,
     backpressure: bool,
+    backpressure_reason: Option<&str>,
+    width: Option<u32>,
+    height: Option<u32>,
+    ring_capacity: Option<usize>,
+    allocated_slots: Option<usize>,
 ) {
     if !perf_enabled() {
         return;
     }
     if let Ok(mut perf) = preview_perf().lock() {
+        if let Some(w) = width {
+            perf.last_width = w;
+        }
+        if let Some(h) = height {
+            perf.last_height = h;
+        }
+        if let Some(cap) = ring_capacity {
+            perf.last_ring_capacity = cap;
+        }
+        if let Some(alloc) = allocated_slots {
+            perf.last_allocated_slots = alloc;
+        }
         if backpressure {
-            perf.backpressure += 1;
+            if backpressure_reason == Some("mutex") {
+                perf.backpressure_mutex += 1;
+            } else {
+                perf.backpressure_ring += 1;
+            }
         }
         if ready {
             perf.frames += 1;
@@ -133,75 +171,13 @@ fn record_present_stage_timings(unwrap_render_us: u64, blt_flush_us: u64) {
     }
 }
 
-fn record_flush_to_present(elapsed_us: u64) {
+fn record_gpu_done(elapsed_us: u64) {
     if !perf_enabled() {
         return;
     }
     if let Ok(mut perf) = preview_perf().lock() {
-        perf.flush_to_present_us += elapsed_us;
-        perf.flush_to_present_samples += 1;
-    }
-}
-
-/// High-resolution waitable timer avoiding Windows' default 15.625 ms timer
-/// tick when polling D3D11 completion queries.
-struct HighResPollTimer {
-    handle: windows_sys::Win32::Foundation::HANDLE,
-}
-
-impl HighResPollTimer {
-    fn new() -> Option<Self> {
-        // SAFETY: passing null security attributes/name with
-        // `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION` creates an anonymous private
-        // timer owned by this struct until `CloseHandle` in `Drop`.
-        let handle = unsafe {
-            windows_sys::Win32::System::Threading::CreateWaitableTimerExW(
-                std::ptr::null(),
-                std::ptr::null(),
-                windows_sys::Win32::System::Threading::CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
-                windows_sys::Win32::System::Threading::TIMER_ALL_ACCESS,
-            )
-        };
-        if handle.is_null() {
-            None
-        } else {
-            Some(Self { handle })
-        }
-    }
-
-    fn sleep_micros(&self, micros: u64) {
-        let due_100ns = -((micros.max(1) as i64).saturating_mul(10));
-        // SAFETY: `self.handle` is a valid non-null waitable timer owned by `self`.
-        let armed = unsafe {
-            windows_sys::Win32::System::Threading::SetWaitableTimer(
-                self.handle,
-                &due_100ns,
-                0,
-                None,
-                std::ptr::null(),
-                0,
-            )
-        };
-        if armed != 0 {
-            // SAFETY: `self.handle` stays live across the bounded wait.
-            unsafe {
-                windows_sys::Win32::System::Threading::WaitForSingleObject(self.handle, 50);
-            }
-        } else {
-            std::thread::sleep(Duration::from_micros(micros));
-        }
-    }
-}
-
-impl Drop for HighResPollTimer {
-    fn drop(&mut self) {
-        if !self.handle.is_null() {
-            // SAFETY: `self.handle` is exclusively owned by `self` and closed once.
-            unsafe {
-                windows_sys::Win32::Foundation::CloseHandle(self.handle);
-            }
-            self.handle = std::ptr::null_mut();
-        }
+        perf.gpu_done_us += elapsed_us;
+        perf.gpu_done_samples += 1;
     }
 }
 
@@ -247,79 +223,12 @@ struct TextureVtable {
 
 const ENVIRONMENT12_IID: GUID = GUID::from_u128(0x96c27a45_f142_4873_80ad_9d0cd899b2b9);
 
-struct CompletionPumpState {
-    alive: bool,
-    pending: u32,
-}
-
-/// Synchronizes pending-frame transitions and shutdown with the same mutex
-/// used by the `Condvar`, preventing lost wakeups when the UI thread submits
-/// work or shuts down between the polling thread's idle check and parking.
-struct CompletionPumpSignal {
-    state: Mutex<CompletionPumpState>,
-    wake: Condvar,
-}
-
-impl CompletionPumpSignal {
-    fn new() -> Self {
-        Self {
-            state: Mutex::new(CompletionPumpState {
-                alive: true,
-                pending: 0,
-            }),
-            wake: Condvar::new(),
-        }
-    }
-
-    fn increment_pending(&self) {
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        state.pending = state.pending.saturating_add(1);
-        if state.pending == 1 {
-            self.wake.notify_one();
-        }
-    }
-
-    fn decrement_pending(&self) {
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        state.pending = state.pending.saturating_sub(1);
-    }
-
-    fn has_pending(&self) -> bool {
-        self.state.lock().unwrap_or_else(|e| e.into_inner()).pending > 0
-    }
-
-    fn is_alive(&self) -> bool {
-        self.state.lock().unwrap_or_else(|e| e.into_inner()).alive
-    }
-
-    fn shutdown(&self) {
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        state.alive = false;
-        self.wake.notify_all();
-    }
-
-    fn wait_until_active(&self) -> bool {
-        self.wait_until_active_with_hook(|| {})
-    }
-
-    fn wait_until_active_with_hook(&self, before_park_lock: impl FnOnce()) -> bool {
-        if self.has_pending() {
-            return self.is_alive();
-        }
-        before_park_lock();
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        while state.alive && state.pending == 0 {
-            state = self.wake.wait(state).unwrap_or_else(|e| e.into_inner());
-        }
-        state.alive
-    }
-}
-
 struct PreviewStream {
-    // Drop GPU-dependent children (keyed-mutex leases, event queries, video
-    // processor views, per-slot unwrapped render targets, fence) before
-    // releasing the WebView2 TextureStream and D3D11-on-12 wrapper.
-    pending: std::collections::VecDeque<PendingPresentation>,
+    // Drop GPU-dependent children (event queries, video processor views,
+    // per-slot unwrapped render targets, fence) before releasing the WebView2
+    // TextureStream and D3D11-on-12 wrapper.
+    perf_queries: VecDeque<(ID3D11Query, Instant)>,
+    last_blt_query: Option<ID3D11Query>,
     completion_queries: Vec<(usize, ID3D11Query)>,
     processor: Option<StreamProcessor>,
     input_targets: Vec<(usize, u32, u32, ID3D11Texture2D, gpu::wgpu::Texture)>,
@@ -333,17 +242,7 @@ struct PreviewStream {
     epoch: u64,
     start_event_token: Option<i64>,
     started: Arc<AtomicBool>,
-    signal: Arc<CompletionPumpSignal>,
-    closing: bool,
     stopped: bool,
-}
-
-struct PendingPresentation {
-    texture: IUnknown,
-    _resource: ID3D11Texture2D,
-    write: SharedTextureWrite,
-    query: ID3D11Query,
-    submitted_at: Option<Instant>,
 }
 
 struct StreamProcessor {
@@ -385,7 +284,7 @@ impl PreviewStream {
             return true;
         }
         // SAFETY: `fence` is a live host D3D12 fence retained by `self`.
-        // Waiting bounds GPU teardown before `input_target` and the dedicated
+        // Waiting bounds GPU teardown before `input_targets` and the dedicated
         // D3D11-on-12 presentation wrapper release their underlying resources.
         unsafe {
             let completed = fence.GetCompletedValue();
@@ -420,15 +319,53 @@ impl PreviewStream {
             reached
         }
     }
+
+    /// Wait for the latest flushed D3D11On12 VideoProcessorBlt query during
+    /// teardown so `processor` and `input_targets` never drop while the
+    /// dedicated presentation queue still references them.
+    fn wait_for_blt_query(&self) -> bool {
+        let Some(query) = &self.last_blt_query else {
+            return true;
+        };
+        // SAFETY: `self._device` and `query` are live on the owning UI thread.
+        unsafe {
+            let Ok(context) = self._device.GetImmediateContext() else {
+                return false;
+            };
+            let deadline = Instant::now() + Duration::from_secs(2);
+            loop {
+                let mut completed = 0u32;
+                if context
+                    .GetData(
+                        query,
+                        Some((&mut completed as *mut u32).cast()),
+                        4,
+                        D3D11_ASYNC_GETDATA_DONOTFLUSH.0 as u32,
+                    )
+                    .is_err()
+                {
+                    return false;
+                }
+                if completed != 0 {
+                    return true;
+                }
+                if Instant::now() >= deadline {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+    }
 }
 
 impl Drop for PreviewStream {
     fn drop(&mut self) {
-        self.signal.shutdown();
         self.stop_browser_delivery();
-        if !self.wait_for_render_fence() {
+        let render_idle = self.wait_for_render_fence();
+        let blt_idle = self.wait_for_blt_query();
+        if !render_idle || !blt_idle {
             eprintln!(
-                "[webview-transport] PreviewStream render fence timed out during drop; quarantining live GPU targets"
+                "[webview-transport] PreviewStream GPU wait timed out during drop (render_idle={render_idle} blt_idle={blt_idle}); quarantining live GPU targets"
             );
             if let Some(processor) = self.processor.take() {
                 std::mem::forget(processor);
@@ -439,13 +376,27 @@ impl Drop for PreviewStream {
             if let Some(render_fence) = self.render_fence.take() {
                 std::mem::forget(render_fence);
             }
+            if let Some(query) = self.last_blt_query.take() {
+                std::mem::forget(query);
+            }
+            if !self.completion_queries.is_empty() {
+                std::mem::forget(std::mem::take(&mut self.completion_queries));
+            }
+            if !self.perf_queries.is_empty() {
+                std::mem::forget(std::mem::take(&mut self.perf_queries));
+            }
         }
     }
 }
 
+enum KeyedMutexAcquire {
+    Acquired(SharedTextureWrite),
+    Busy,
+}
+
 struct SharedTextureWrite(IDXGIKeyedMutex, bool);
 impl SharedTextureWrite {
-    fn acquire(resource: &ID3D11Texture2D) -> Result<Self, String> {
+    fn try_acquire(resource: &ID3D11Texture2D) -> Result<KeyedMutexAcquire, String> {
         let mutex: IDXGIKeyedMutex = resource
             .cast()
             .map_err(|error| format!("TextureStream shared mutex: {error}"))?;
@@ -454,18 +405,22 @@ impl SharedTextureWrite {
         let status = unsafe {
             (D3dInterface::vtable(&mutex).AcquireSync)(D3dInterface::as_raw(&mutex), 0, 0)
         };
-        if status.0 != 0 {
-            return Err(format!(
+        if status.0 == 0 {
+            Ok(KeyedMutexAcquire::Acquired(Self(mutex, true)))
+        } else if status.0 == WAIT_TIMEOUT_HRESULT {
+            Ok(KeyedMutexAcquire::Busy)
+        } else {
+            Err(format!(
                 "TextureStream AcquireSync: 0x{:08X}",
                 status.0 as u32
-            ));
+            ))
         }
-        Ok(Self(mutex, true))
     }
     fn release(&mut self) -> Result<(), String> {
         if self.1 {
-            // SAFETY: this guard owns the acquired mutex; release only after
-            // the GPU conversion completion query or on an abort path.
+            // SAFETY: this guard owns the acquired mutex; releasing before
+            // `ID3D11DeviceContext::Flush()` orders the keyed-mutex handoff on
+            // the GPU strictly after the preceding `VideoProcessorBlt`.
             unsafe { self.0.ReleaseSync(0) }
                 .map_err(|error| format!("TextureStream ReleaseSync: {error}"))?;
             self.1 = false;
@@ -633,7 +588,6 @@ thread_local! {
     // UI-thread COM objects stay on the owning WebView thread. A repeated
     // experiment releases its previous resources before replacing them.
     static PREVIEW_STREAM: RefCell<Option<PreviewStream>> = const { RefCell::new(None) };
-    static RETIRED_STREAMS: RefCell<Vec<PreviewStream>> = const { RefCell::new(Vec::new()) };
 }
 static NEXT_STREAM: AtomicU64 = AtomicU64::new(1);
 
@@ -769,7 +723,7 @@ pub(super) fn initialize(
     unsafe { (stream_vtable.add_start)(raw_stream, Interface::as_raw(&handler), &mut event_token) }
         .ok()
         .map_err(|error| format!("TextureStream start handler: {error}"))?;
-    let signal = Arc::new(CompletionPumpSignal::new());
+    let _ = window;
     PREVIEW_STREAM.with(|probe| {
         *probe.borrow_mut() = Some(PreviewStream {
             textures: Vec::new(),
@@ -785,139 +739,47 @@ pub(super) fn initialize(
             _presentation_device: presentation_device,
             input_targets: Vec::with_capacity(6),
             render_fence: None,
-            pending: std::collections::VecDeque::with_capacity(6),
+            perf_queries: VecDeque::with_capacity(6),
+            last_blt_query: None,
             completion_queries: Vec::with_capacity(6),
-            signal: Arc::clone(&signal),
-            closing: false,
             stopped: false,
         })
     });
-    start_completion_pump(window, signal);
     Ok(serde_json::json!({ "streamId": stream_id, "epoch": epoch, "frameTransferred": false }))
 }
 
-fn start_completion_pump(window: tauri::WebviewWindow, signal: Arc<CompletionPumpSignal>) {
-    let scheduled = Arc::new(AtomicBool::new(false));
-    // One bounded high-resolution completion pump per stream, with COM access
-    // exclusively on the owning UI thread. Parks on a mutex-synchronized Condvar
-    // with zero CPU usage while idle, and wakes immediately on submission or
-    // shutdown (polling at sub-millisecond cadence while GPU queries are active).
-    let spawn_result = std::thread::Builder::new()
-        .name("rimecut-preview-poll".into())
-        .spawn(move || {
-            let timer = HighResPollTimer::new();
-            while signal.wait_until_active() {
-                if let Some(ref timer) = timer {
-                    timer.sleep_micros(HIGH_RES_POLL_INTERVAL_US);
-                } else {
-                    std::thread::sleep(Duration::from_millis(1));
-                }
-                if !signal.is_alive() {
-                    break;
-                }
-                if !signal.has_pending() || scheduled.swap(true, Ordering::AcqRel) {
-                    continue;
-                }
-                let scheduled = scheduled.clone();
-                let active = Arc::clone(&signal);
-                if window
-                    .run_on_main_thread(move || {
-                        if active.is_alive() {
-                            if let Err(error) = poll_completions() {
-                                eprintln!("[gpu] native preview completion failed: {error}");
-                                active.shutdown();
-                            }
-                        }
-                        scheduled.store(false, Ordering::Release);
-                    })
-                    .is_err()
-                {
-                    signal.shutdown();
-                    break;
-                }
-            }
-        });
-    if let Err(error) = spawn_result {
-        eprintln!("[gpu] failed to start preview completion pump thread: {error}");
+fn drain_perf_queries(stream: &mut PreviewStream) {
+    if stream.perf_queries.is_empty() {
+        return;
     }
-}
-
-fn poll_completions() -> Result<(), String> {
-    PREVIEW_STREAM.with(|current| {
-        let mut current = current.borrow_mut();
-        if let Some(stream) = current.as_mut() {
-            poll_stream(stream)?;
-        }
-        Ok::<_, String>(())
-    })?;
-    RETIRED_STREAMS.with(|retired| {
-        let mut retired = retired.borrow_mut();
-        retired.retain_mut(|stream| match poll_stream(stream) {
-            Ok(()) => !stream.pending.is_empty(),
-            Err(error) => {
-                eprintln!("[gpu] retired native preview completion failed: {error}");
-                false
-            }
-        });
-        Ok(())
-    })
-}
-
-fn poll_stream(stream: &mut PreviewStream) -> Result<(), String> {
-    // SAFETY: the UI-thread owner retains the immediate context, queries
-    // and stream. A query only reports readiness; no pixel bytes are mapped.
+    // SAFETY: UI-thread owner retains `_device` and queued D3D11 event queries.
     unsafe {
-        let context = stream
-            ._device
-            .GetImmediateContext()
-            .map_err(|e| e.to_string())?;
-        loop {
-            let Some(front) = stream.pending.front() else {
-                break;
-            };
+        let Ok(context) = stream._device.GetImmediateContext() else {
+            return;
+        };
+        while let Some((query, submitted_at)) = stream.perf_queries.front() {
             let mut completed = 0u32;
-            context
-                .GetData(
-                    &front.query,
-                    Some((&mut completed as *mut u32).cast()),
-                    4,
-                    D3D11_ASYNC_GETDATA_DONOTFLUSH.0 as u32,
-                )
-                .map_err(|e| e.to_string())?;
-            if completed == 0 {
+            let status = context.GetData(
+                query,
+                Some((&mut completed as *mut u32).cast()),
+                4,
+                D3D11_ASYNC_GETDATA_DONOTFLUSH.0 as u32,
+            );
+            if status.is_err() || completed == 0 {
                 break;
             }
-            let mut ready = stream
-                .pending
-                .pop_front()
-                .ok_or("missing completed preview slot")?;
-            if let Some(submitted_at) = ready.submitted_at {
-                record_flush_to_present(submitted_at.elapsed().as_micros() as u64);
-            }
-            ready.write.release()?;
-            let raw = Interface::as_raw(&stream._stream);
-            let vtable = &**(raw as *const *const TextureStreamVtable);
-            if !stream.closing {
-                (vtable.present_texture)(raw, Interface::as_raw(&ready.texture))
-                    .ok()
-                    .map_err(|e| e.to_string())?;
-            }
-            stream.signal.decrement_pending();
+            record_gpu_done(submitted_at.elapsed().as_micros() as u64);
+            stream.perf_queries.pop_front();
         }
     }
-    Ok(())
 }
 
 fn retire_stream(mut stream: PreviewStream) {
-    stream.closing = true;
     // Stop browser delivery and unregister StartRequested immediately on the
-    // owning WebView thread, while retaining active GPU writes until queries complete.
+    // owning WebView thread, then drop (awaiting GPU render fence + last blit
+    // query before releasing COM children).
     stream.stop_browser_delivery();
-    if stream.pending.is_empty() {
-        drop(stream);
-    } else {
-        RETIRED_STREAMS.with(|retired| retired.borrow_mut().push(stream));
-    }
+    drop(stream);
 }
 
 pub(super) fn close(stream_id: &str) {
@@ -942,7 +804,6 @@ pub(super) fn check_ready_before_render(
     epoch: u64,
     stream_id: &str,
 ) -> Result<Option<serde_json::Value>, String> {
-    poll_completions()?;
     PREVIEW_STREAM.with(|current| {
         let current = current.borrow();
         let stream = current.as_ref().ok_or("native preview stream is closed")?;
@@ -965,18 +826,22 @@ pub(super) fn present_frame(
     frame: &FrameDescriptor,
     sequence: u64,
 ) -> Result<serde_json::Value, String> {
-    poll_completions()?;
     PREVIEW_STREAM.with(|current| {
         let mut current = current.borrow_mut();
         let stream = current.as_mut().ok_or("native preview stream is closed")?;
         if stream.stream_id != stream_id || stream.epoch != epoch { return Err("native preview stream belongs to a retired GPU session".into()); }
         if !stream.started.load(Ordering::Acquire) { return Ok(serde_json::json!({"ready": false, "starting": true})); }
         if frame.width == 0 || frame.height == 0 || sequence == 0 { return Err("invalid native preview frame".into()); }
+        if perf_enabled() {
+            drain_perf_queries(stream);
+        }
         let width = frame.width.checked_add(1).ok_or("preview width overflow")? & !1;
         let height = frame.height.checked_add(1).ok_or("preview height overflow")? & !1;
-        // SAFETY: this is confined to the owning WebView UI thread. Texture
-        //Stream hands out only new/released slots; keyed mutexes order GPU
-        // writes against browser sampling, with no CPU completion wait.
+        // SAFETY: this is confined to the owning WebView UI thread. TextureStream
+        // hands out only new/released slots; IDXGIKeyedMutex::ReleaseSync(0)
+        // flushed before PresentTexture orders our D3D11On12 VideoProcessorBlt
+        // strictly ahead of WebView2 Chromium's AcquireSync(0) on the GPU without
+        // blocking PresentTexture on a CPU completion query.
         unsafe {
             let raw_stream = Interface::as_raw(&stream._stream);
             let vtable = &**(raw_stream as *const *const TextureStreamVtable);
@@ -986,7 +851,17 @@ pub(super) fn present_frame(
             let reused = avail_status.0 == 0 && !raw_texture.is_null();
             if !reused {
                 raw_texture = std::ptr::null_mut();
-                if stream.textures.len() >= ring_capacity { return Ok(serde_json::json!({"ready": false, "backpressure": true})); }
+                if stream.textures.len() >= ring_capacity {
+                    return Ok(serde_json::json!({
+                        "ready": false,
+                        "backpressure": true,
+                        "backpressureReason": "ring",
+                        "width": width,
+                        "height": height,
+                        "ringCapacity": ring_capacity,
+                        "allocatedSlots": stream.textures.len(),
+                    }));
+                }
                 let create_status = (vtable.create_texture)(raw_stream, width, height, &mut raw_texture);
                 if create_status.0 != 0 {
                     return Err(format!("CreateTexture failed: 0x{:08X}", create_status.0 as u32));
@@ -1002,18 +877,25 @@ pub(super) fn present_frame(
             }
             if raw_resource.is_null() { return Err("preview slot returned no resource".into()); }
             let output: ID3D11Texture2D = windows::core::IUnknown::from_raw(raw_resource).cast().map_err(|e| e.to_string())?;
-            // GetAvailableTexture can still expose an allocated slot until
-            // PresentTexture is called. Our GPU writer reserves it earlier;
-            // never acquire its keyed mutex twice on the same native device.
-            if stream.pending.iter().any(|pending| pending._resource.as_raw() == output.as_raw()) {
-                return Ok(serde_json::json!({"ready": false, "backpressure": true}));
-            }
             let mut desc = D3D11_TEXTURE2D_DESC::default(); output.GetDesc(&mut desc);
             if desc.Width != width || desc.Height != height { return Err("native preview stream dimensions changed; reopen the stream".into()); }
             if stream.processor.as_ref().is_none_or(|processor| processor.width != width || processor.height != height) {
                 stream.processor = Some(StreamProcessor::new(&stream._device, width, height)?);
             }
-            let write = SharedTextureWrite::acquire(&output)?;
+            let mut write = match SharedTextureWrite::try_acquire(&output)? {
+                KeyedMutexAcquire::Acquired(guard) => guard,
+                KeyedMutexAcquire::Busy => {
+                    return Ok(serde_json::json!({
+                        "ready": false,
+                        "backpressure": true,
+                        "backpressureReason": "mutex",
+                        "width": width,
+                        "height": height,
+                        "ringCapacity": ring_capacity,
+                        "allocatedSlots": stream.textures.len(),
+                    }));
+                }
+            };
             let interop: ID3D11On12Device2 = stream._device.cast().map_err(|e| e.to_string())?;
             let hal = runtime
                 .context
@@ -1140,23 +1022,50 @@ pub(super) fn present_frame(
                 .convert(input, &output, sequence as u32);
             converted?;
             (texture_vtable.set_timestamp)(raw_texture, sequence.saturating_mul(16_667)).ok().map_err(|e| e.to_string())?;
-            let key=output_key;
-            let query=if let Some((_,query))=stream.completion_queries.iter().find(|(id,_)|*id==key){query.clone()}else{
-                let mut query=None;stream._device.CreateQuery(&D3D11_QUERY_DESC{Query:D3D11_QUERY_EVENT,MiscFlags:0},Some(&mut query)).map_err(|e|e.to_string())?;
-                let query=query.ok_or("preview completion query missing")?;stream.completion_queries.push((key,query.clone()));query
+            // Release the DXGI keyed mutex BEFORE Flush() and PresentTexture():
+            // D3D11On12 orders ReleaseSync(0) on the dedicated D3D12 DIRECT
+            // queue strictly after VideoProcessorBlt, so WebView2 Chromium's
+            // AcquireSync(0) synchronizes purely on the GPU without stalling
+            // PresentTexture (or colliding with GetAvailableTexture) on a CPU
+            // event query.
+            write.release()?;
+            let key = output_key;
+            let query = if let Some((_, query)) = stream.completion_queries.iter().find(|(id, _)| *id == key) {
+                query.clone()
+            } else {
+                let mut query = None;
+                stream
+                    ._device
+                    .CreateQuery(
+                        &D3D11_QUERY_DESC {
+                            Query: D3D11_QUERY_EVENT,
+                            MiscFlags: 0,
+                        },
+                        Some(&mut query),
+                    )
+                    .map_err(|e| e.to_string())?;
+                let query = query.ok_or("preview completion query missing")?;
+                stream.completion_queries.push((key, query.clone()));
+                query
             };
-            let context=stream._device.GetImmediateContext().map_err(|e|e.to_string())?;
-            context.End(&query);context.Flush();
+            let context = stream._device.GetImmediateContext().map_err(|e| e.to_string())?;
+            context.End(&query);
+            context.Flush();
+            (vtable.present_texture)(raw_stream, Interface::as_raw(&texture))
+                .ok()
+                .map_err(|e| e.to_string())?;
             let flushed_at = perf_enabled().then(Instant::now);
             if let (Some(t_render), Some(t_blt), Some(flushed_at)) = (t_render, t_blt, flushed_at) {
                 record_present_stage_timings(
                     t_blt.duration_since(t_render).as_micros() as u64,
                     flushed_at.duration_since(t_blt).as_micros() as u64,
                 );
+                stream.perf_queries.push_back((query.clone(), flushed_at));
             }
-            stream.pending.push_back(PendingPresentation{texture:texture.clone(),_resource:output,write,query,submitted_at:flushed_at});
-            stream.signal.increment_pending();
-            if !reused { stream.textures.push(texture); }
+            stream.last_blt_query = Some(query);
+            if !reused {
+                stream.textures.push(texture);
+            }
             Ok(serde_json::json!({"ready": true, "streamId": stream_id, "sequence": sequence, "epoch": epoch, "width": width, "height": height, "timelineTimeSeconds": frame.time, "ringCapacity": ring_capacity, "allocatedSlots": stream.textures.len()}))
         }
     })
@@ -1772,9 +1681,9 @@ mod tests {
                 }))
                 .cast(),
             );
-            let signal = Arc::new(CompletionPumpSignal::new());
             let stream = PreviewStream {
-                pending: std::collections::VecDeque::new(),
+                perf_queries: VecDeque::new(),
+                last_blt_query: None,
                 completion_queries: Vec::new(),
                 processor: None,
                 input_targets: Vec::new(),
@@ -1788,8 +1697,6 @@ mod tests {
                 epoch: 1,
                 start_event_token: Some(77),
                 started,
-                signal: Arc::clone(&signal),
-                closing: false,
                 stopped: false,
             };
 
@@ -1799,7 +1706,6 @@ mod tests {
                 .map_err(|_| "fence signal thread panicked".to_string())?;
 
             let fake_ref = &*(Interface::as_raw(&observer_unknown).cast::<FakeTextureStream>());
-            assert!(!signal.is_alive());
             assert_eq!(
                 fake_ref.stop_calls.load(Ordering::Acquire),
                 1,
@@ -1832,72 +1738,202 @@ mod tests {
     }
 
     #[test]
-    fn high_res_poll_timer_sleeps_without_panicking() {
-        if let Some(timer) = HighResPollTimer::new() {
-            timer.sleep_micros(500);
+    fn keyed_mutex_release_flush_synchronizes_cross_device_consumer_without_cpu_query_wait(
+    ) -> Result<(), String> {
+        use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+        use windows::Win32::Graphics::Dxgi::{
+            IDXGIResource1, DXGI_SHARED_RESOURCE_READ, DXGI_SHARED_RESOURCE_WRITE,
+        };
+
+        let context =
+            pollster::block_on(gpu::GpuContext::new_native()).map_err(|e| e.to_string())?;
+        let on12 = gpu::native_codec::WindowsOn12Device::new_with_dedicated_queue(&context)?;
+        let producer_device: ID3D11Device1 = on12.device().cast().map_err(|e| e.to_string())?;
+
+        // SAFETY: both D3D11 devices and shared NT handle stay live for the
+        // duration of this hardware synchronization test; handle is closed once.
+        unsafe {
+            let mut consumer_device = None;
+            let mut consumer_ctx = None;
+            D3D11CreateDevice(
+                None,
+                D3D_DRIVER_TYPE_HARDWARE,
+                windows::Win32::Foundation::HMODULE::default(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut consumer_device),
+                None,
+                Some(&mut consumer_ctx),
+            )
+            .map_err(|e| format!("create consumer D3D11 device: {e}"))?;
+            let consumer_device = consumer_device.ok_or("consumer D3D11 device missing")?;
+            let consumer_ctx = consumer_ctx.ok_or("consumer D3D11 context missing")?;
+
+            let width = 128u32;
+            let height = 128u32;
+            let mut shared_nv12 = None;
+            consumer_device
+                .CreateTexture2D(
+                    &D3D11_TEXTURE2D_DESC {
+                        Width: width,
+                        Height: height,
+                        MipLevels: 1,
+                        ArraySize: 1,
+                        Format: DXGI_FORMAT_NV12,
+                        SampleDesc: DXGI_SAMPLE_DESC {
+                            Count: 1,
+                            Quality: 0,
+                        },
+                        Usage: D3D11_USAGE_DEFAULT,
+                        BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0)
+                            as u32,
+                        MiscFlags: (D3D11_RESOURCE_MISC_SHARED_NTHANDLE.0
+                            | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX.0)
+                            as u32,
+                        ..Default::default()
+                    },
+                    None,
+                    Some(&mut shared_nv12),
+                )
+                .map_err(|e| format!("create shared NV12: {e}"))?;
+            let consumer_nv12 = shared_nv12.ok_or("shared NV12 missing")?;
+            let dxgi_res: IDXGIResource1 = consumer_nv12.cast().map_err(|e| e.to_string())?;
+            let nt_handle = dxgi_res
+                .CreateSharedHandle(
+                    None,
+                    DXGI_SHARED_RESOURCE_READ.0 | DXGI_SHARED_RESOURCE_WRITE.0,
+                    None,
+                )
+                .map_err(|e| format!("CreateSharedHandle: {e}"))?;
+            let producer_nv12: ID3D11Texture2D = producer_device
+                .OpenSharedResource1(nt_handle)
+                .map_err(|e| format!("OpenSharedResource1: {e}"))?;
+            let _ = windows::Win32::Foundation::CloseHandle(nt_handle);
+
+            let consumer_mutex: IDXGIKeyedMutex =
+                consumer_nv12.cast().map_err(|e| e.to_string())?;
+            let mut staging = None;
+            consumer_device
+                .CreateTexture2D(
+                    &D3D11_TEXTURE2D_DESC {
+                        Width: width,
+                        Height: height,
+                        MipLevels: 1,
+                        ArraySize: 1,
+                        Format: DXGI_FORMAT_NV12,
+                        SampleDesc: DXGI_SAMPLE_DESC {
+                            Count: 1,
+                            Quality: 0,
+                        },
+                        Usage: D3D11_USAGE_STAGING,
+                        CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+                        ..Default::default()
+                    },
+                    None,
+                    Some(&mut staging),
+                )
+                .map_err(|e| format!("create consumer staging: {e}"))?;
+            let staging = staging.ok_or("staging missing")?;
+
+            let mut processor = StreamProcessor::new(on12.device(), width, height)?;
+            let producer_ctx = on12
+                .device()
+                .GetImmediateContext()
+                .map_err(|e| e.to_string())?;
+
+            // Alternating solid BGRA colors (red, green, blue, white) across 8 frames
+            // verify that ReleaseSync(0) + Flush() synchronizes the cross-device
+            // consumer purely on the GPU with zero producer-side CPU query wait.
+            let frames: [([u8; 4], u8); 4] = [
+                ([0, 0, 255, 255], 82),      // red
+                ([0, 255, 0, 255], 145),     // green
+                ([255, 0, 0, 255], 41),      // blue
+                ([255, 255, 255, 255], 235), // white
+            ];
+
+            for step in 0..8u32 {
+                let (bgra, expected_y) = frames[(step as usize) % frames.len()];
+                let mut pixels = vec![0u8; (width * height * 4) as usize];
+                for chunk in pixels.chunks_exact_mut(4) {
+                    chunk.copy_from_slice(&bgra);
+                }
+                let mut input = None;
+                on12.device()
+                    .CreateTexture2D(
+                        &D3D11_TEXTURE2D_DESC {
+                            Width: width,
+                            Height: height,
+                            MipLevels: 1,
+                            ArraySize: 1,
+                            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                            SampleDesc: DXGI_SAMPLE_DESC {
+                                Count: 1,
+                                Quality: 0,
+                            },
+                            Usage: D3D11_USAGE_DEFAULT,
+                            BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0)
+                                as u32,
+                            ..Default::default()
+                        },
+                        Some(&D3D11_SUBRESOURCE_DATA {
+                            pSysMem: pixels.as_ptr().cast(),
+                            SysMemPitch: width * 4,
+                            SysMemSlicePitch: width * height * 4,
+                        }),
+                        Some(&mut input),
+                    )
+                    .map_err(|e| format!("create frame input: {e}"))?;
+                let input = input.ok_or("frame input missing")?;
+
+                // Producer acquires keyed mutex, blits, releases keyed mutex, and flushes
+                // immediately without any CPU D3D11_QUERY_EVENT wait.
+                let mut write = match SharedTextureWrite::try_acquire(&producer_nv12)? {
+                    KeyedMutexAcquire::Acquired(guard) => guard,
+                    KeyedMutexAcquire::Busy => {
+                        return Err(format!(
+                            "step {step}: producer keyed mutex unexpectedly busy"
+                        ));
+                    }
+                };
+                processor.convert(&input, &producer_nv12, step + 1)?;
+                write.release()?;
+                producer_ctx.Flush();
+
+                // Consumer immediately acquires the shared keyed mutex on its
+                // separate D3D11 device and reads back the converted NV12 luma.
+                let status = (D3dInterface::vtable(&consumer_mutex).AcquireSync)(
+                    D3dInterface::as_raw(&consumer_mutex),
+                    0,
+                    5_000,
+                );
+                if status.0 != 0 {
+                    return Err(format!(
+                        "step {step}: consumer AcquireSync failed: 0x{:08X}",
+                        status.0 as u32
+                    ));
+                }
+                consumer_ctx.CopyResource(&staging, &consumer_nv12);
+                consumer_mutex
+                    .ReleaseSync(0)
+                    .map_err(|e| format!("step {step}: consumer ReleaseSync failed: {e}"))?;
+                consumer_ctx.Flush();
+
+                let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+                consumer_ctx
+                    .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
+                    .map_err(|e| format!("step {step}: Map failed: {e}"))?;
+                let observed_y = *mapped
+                    .pData
+                    .cast::<u8>()
+                    .add(((height / 2) * mapped.RowPitch + (width / 2)) as usize);
+                consumer_ctx.Unmap(&staging, 0);
+                assert!(
+                    observed_y.abs_diff(expected_y) <= 3,
+                    "step {step}: observed luma {observed_y}, expected {expected_y}"
+                );
+            }
         }
-    }
-
-    #[test]
-    fn completion_pump_signal_does_not_lose_wakeup_between_idle_check_and_park() {
-        let signal = Arc::new(CompletionPumpSignal::new());
-        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
-        let (submitted_tx, submitted_rx) = std::sync::mpsc::channel();
-
-        // Inject a pending-frame submission between the waiter's idle check and
-        // acquiring the Condvar mutex; because `increment_pending` updates state
-        // under the same mutex, the waiter must observe `pending == 1` and return
-        // immediately without parking or losing the wakeup.
-        let waiter_signal = Arc::clone(&signal);
-        let race_worker = std::thread::spawn(move || {
-            waiter_signal.wait_until_active_with_hook(|| {
-                let _ = entered_tx.send(());
-                let _ = submitted_rx.recv();
-            })
-        });
-
-        assert!(
-            entered_rx.recv_timeout(Duration::from_secs(2)).is_ok(),
-            "waiter did not reach pre-park hook"
-        );
-        let submitted_at = Instant::now();
-        signal.increment_pending();
-        let _ = submitted_tx.send(());
-
-        let active = race_worker.join().expect("race worker panicked");
-        assert!(active, "waiter should wake as active after submission");
-        assert!(
-            submitted_at.elapsed() < Duration::from_millis(50),
-            "wakeup was lost or delayed past 50ms: {:?}",
-            submitted_at.elapsed()
-        );
-
-        // Drain back to idle, let a waiter park inside `Condvar::wait`, then
-        // verify both `increment_pending` and `shutdown` wake it promptly.
-        signal.decrement_pending();
-        let park_signal = Arc::clone(&signal);
-        let wake_worker = std::thread::spawn(move || park_signal.wait_until_active());
-        std::thread::sleep(Duration::from_millis(5));
-        let wake_at = Instant::now();
-        signal.increment_pending();
-        assert!(
-            wake_worker.join().expect("wake worker panicked"),
-            "parked waiter should wake on increment_pending"
-        );
-        assert!(
-            wake_at.elapsed() < Duration::from_millis(50),
-            "parked waiter wakeup was delayed: {:?}",
-            wake_at.elapsed()
-        );
-
-        signal.decrement_pending();
-        let shutdown_signal = Arc::clone(&signal);
-        let shutdown_worker = std::thread::spawn(move || shutdown_signal.wait_until_active());
-        std::thread::sleep(Duration::from_millis(5));
-        signal.shutdown();
-        assert!(
-            !shutdown_worker.join().expect("shutdown worker panicked"),
-            "parked waiter should exit cleanly on shutdown"
-        );
+        Ok(())
     }
 }
