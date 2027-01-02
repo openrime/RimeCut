@@ -530,7 +530,9 @@ fn import_and_convert_planar_batch(
     publications: Vec<PendingPublication>,
 ) -> Result<(), String> {
     struct PreparedPlanar {
-        cache_key: (usize, u32),
+        imported_texture: gpu::wgpu::Texture,
+        y_view: gpu::wgpu::TextureView,
+        uv_view: gpu::wgpu::TextureView,
         texture_id: String,
         width: u32,
         height: u32,
@@ -571,8 +573,10 @@ fn import_and_convert_planar_batch(
                 },
             );
         };
-        let cache_key = (resource.as_raw() as usize, layer);
-        let (nv12, p010) = {
+        // Clone and retain the imported GPU texture and plane views per batch
+        // entry so later cache insertions in the same batch cannot evict an
+        // earlier low-generation entry when `planar_imports` is full.
+        let (imported_texture, y_view, uv_view, nv12, p010) = {
             let imported = cached_planar_import(
                 &mut runtime.planar_imports,
                 &runtime.context,
@@ -588,6 +592,9 @@ fn import_and_convert_planar_batch(
                 );
             }
             (
+                texture.clone(),
+                imported.y.clone(),
+                imported.uv.clone(),
                 texture.format() == gpu::wgpu::TextureFormat::NV12,
                 texture.format() == gpu::wgpu::TextureFormat::P010,
             )
@@ -634,7 +641,9 @@ fn import_and_convert_planar_batch(
                 })
         });
         prepared.push(PreparedPlanar {
-            cache_key,
+            imported_texture,
+            y_view,
+            uv_view,
             texture_id,
             width,
             height,
@@ -671,15 +680,11 @@ fn import_and_convert_planar_batch(
         .device()
         .create_command_encoder(&gpu::wgpu::CommandEncoderDescriptor::default());
     for item in &prepared {
-        let imported = runtime
-            .planar_imports
-            .get(&item.cache_key)
-            .ok_or("missing planar import")?;
         runtime.yuv_converter.encode_publication(
             &runtime.context,
             &mut encoder,
-            &imported.y,
-            &imported.uv,
+            &item.y_view,
+            &item.uv_view,
             &item.output,
             item.full_range,
             item.p010,
@@ -688,7 +693,7 @@ fn import_and_convert_planar_batch(
         encoder.transition_resources(
             std::iter::empty(),
             std::iter::once(gpu::wgpu::TextureTransition {
-                texture: &imported.texture,
+                texture: &item.imported_texture,
                 selector: None,
                 state: gpu::wgpu::TextureUses::PRESENT,
             }),
@@ -1506,6 +1511,167 @@ mod tests {
             assert!(queue.planar_deferred.lock().is_empty());
             assert!(queue.planar.is_empty());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn batched_planar_drain_retains_imports_across_full_cache_eviction() -> Result<(), String> {
+        use super::MAX_PLANAR_IMPORTS;
+        use gpu::{wgpu, GpuContext};
+        use windows::Win32::Graphics::Direct3D12::{ID3D12Resource, D3D12_FENCE_FLAG_NONE};
+
+        let context = pollster::block_on(async {
+            let instance = GpuContext::create_instance().await;
+            GpuContext::new_with_instance_and_surface(instance, None).await
+        })
+        .map_err(|e| e.to_string())?;
+
+        let make_nv12 = |label: &'static str, width: u32, height: u32, layers: u32| {
+            context.device().create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: layers,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::NV12,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+        };
+
+        let filler = make_nv12("full-cache-filler", 16, 16, MAX_PLANAR_IMPORTS as u32);
+        let front_tex = make_nv12("batch-front-nv12", 64, 64, 1);
+        let rear_tex = make_nv12("batch-rear-nv12", 64, 64, 1);
+
+        // SAFETY: all textures and fences stay live on the same DX12 test device.
+        let (filler_res, front_res, rear_res, front_sub, front_con, rear_sub, rear_con) = unsafe {
+            let device = context
+                .device()
+                .as_hal::<wgpu::hal::dx12::Api>()
+                .ok_or("DX12 required")?
+                .raw_device()
+                .clone();
+            let raw_res = |tex: &wgpu::Texture| -> Result<ID3D12Resource, String> {
+                Ok(tex
+                    .as_hal::<wgpu::hal::dx12::Api>()
+                    .ok_or("DX12 texture required")?
+                    .raw_resource()
+                    .clone())
+            };
+            let create_fence = || -> Result<ID3D12Fence, String> {
+                device
+                    .CreateFence(0, D3D12_FENCE_FLAG_NONE)
+                    .map_err(|e| e.to_string())
+            };
+            (
+                raw_res(&filler)?,
+                raw_res(&front_tex)?,
+                raw_res(&rear_tex)?,
+                create_fence()?,
+                create_fence()?,
+                create_fence()?,
+                create_fence()?,
+            )
+        };
+
+        let publications = WindowsPublicationQueue::default();
+        publications.bind_context(&context);
+
+        let mut runtime = super::RenderRuntime {
+            compositor: compositor::Compositor::new(&context),
+            effects: effects::EffectPipeline::new(&context),
+            masks: masks::MaskFeatherPipeline::new(&context),
+            yuv_converter: gpu::YuvConverter::new(&context),
+            context,
+            readback_ring: None,
+            overlay: None,
+            video_device: None,
+            planar_generations: Default::default(),
+            analysis_luma_owners: Default::default(),
+            planar_imports: Default::default(),
+            export_targets: Vec::new(),
+            export_fence: None,
+            pending_export_submission: None,
+        };
+
+        // Pre-fill all 128 cache slots with higher generations (> 1) so inserting
+        // two new generation-1 allocations in one batch forces eviction of the
+        // first low-generation entry when the second is inserted.
+        for layer in 0..MAX_PLANAR_IMPORTS {
+            super::cached_planar_import(
+                &mut runtime.planar_imports,
+                &runtime.context,
+                &filler_res,
+                layer as u32,
+                &format!("cached-owner-{layer}"),
+                100 + layer as u64,
+            )?;
+        }
+        assert_eq!(runtime.planar_imports.len(), MAX_PLANAR_IMPORTS);
+
+        publications.enqueue_external(
+            "batch-front".into(),
+            make_planar_desc(
+                front_res.as_raw() as usize as u64,
+                &front_sub,
+                &front_con,
+                1,
+                1,
+            ),
+            64,
+            64,
+        )?;
+        publications.enqueue_external(
+            "batch-rear".into(),
+            make_planar_desc(
+                rear_res.as_raw() as usize as u64,
+                &rear_sub,
+                &rear_con,
+                1,
+                1,
+            ),
+            64,
+            64,
+        )?;
+
+        publications.drain(&mut runtime)?;
+        assert_eq!(runtime.planar_imports.len(), MAX_PLANAR_IMPORTS);
+        assert!(
+            !runtime
+                .planar_imports
+                .contains_key(&(front_res.as_raw() as usize, 0)),
+            "inserting batch-rear at generation 1 should evict batch-front from the full cache"
+        );
+        assert!(
+            runtime
+                .planar_imports
+                .contains_key(&(rear_res.as_raw() as usize, 0)),
+            "batch-rear should remain cached after drain"
+        );
+        assert_eq!(unsafe { front_sub.GetCompletedValue() }, 1);
+        assert_eq!(unsafe { rear_sub.GetCompletedValue() }, 1);
+        runtime
+            .context
+            .device()
+            .poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: Some(std::time::Duration::from_secs(5)),
+            })
+            .map_err(|e| e.to_string())?;
+        assert_eq!(unsafe { front_con.GetCompletedValue() }, 1);
+        assert_eq!(unsafe { rear_con.GetCompletedValue() }, 1);
+        assert!(runtime
+            .compositor
+            .reusable_texture("batch-front", 64, 64)
+            .is_some());
+        assert!(runtime
+            .compositor
+            .reusable_texture("batch-rear", 64, 64)
+            .is_some());
         Ok(())
     }
 }

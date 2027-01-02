@@ -328,3 +328,121 @@ test("disposed GPU presenter drains an already queued copy", async () => {
 	expect(calls.filter((call) => call === "close-picture")).toHaveLength(1);
 	expect(await presenter.present(frame)).toBe(false);
 });
+
+test("retains the final frame across a full browser-copy backlog until a copy completes", async () => {
+	const copied: string[] = [];
+	const closed: string[] = [];
+	let capturedMaxBufferSize: number | undefined;
+	const copyCompletions: Array<ReturnType<typeof Promise.withResolvers<void>>> =
+		[];
+	let streamController!: ReadableStreamDefaultController<VideoFrame>;
+	const readable = new ReadableStream<VideoFrame>({
+		start(controller) {
+			streamController = controller;
+		},
+	});
+	const track = { stop() {} };
+	globalValue("chrome", {
+		webview: {
+			getTextureStream() {
+				return Promise.resolve({
+					getVideoTracks: () => [track],
+					getTracks: () => [track],
+				} as unknown as MediaStream);
+			},
+		},
+	});
+	globalValue(
+		"MediaStreamTrackProcessor",
+		class {
+			readable = readable;
+			constructor(options: { maxBufferSize?: number }) {
+				capturedMaxBufferSize = options.maxBufferSize;
+			}
+		},
+	);
+	globalValue("navigator", {
+		gpu: { getPreferredCanvasFormat: () => "bgra8unorm" },
+	});
+	globalValue("GPUTextureUsage", { RENDER_ATTACHMENT: 1, COPY_DST: 2 });
+	const canvas = {
+		width: 0,
+		height: 0,
+		getContext: () => ({
+			configure() {},
+			getCurrentTexture: () => ({}),
+			unconfigure() {},
+		}),
+	} as unknown as HTMLCanvasElement;
+	const device = {
+		queue: {
+			copyExternalImageToTexture(source: { source: { id: string } }) {
+				copied.push(source.source.id);
+			},
+			onSubmittedWorkDone: () => {
+				const resolver = Promise.withResolvers<void>();
+				copyCompletions.push(resolver);
+				return resolver.promise;
+			},
+		},
+	} as unknown as GPUDevice;
+	const makePicture = (id: string) =>
+		({
+			id,
+			close() {
+				closed.push(id);
+			},
+		}) as unknown as VideoFrame;
+	const invokeCommand = (async (
+		command: string,
+		args?: Record<string, unknown>,
+	) => {
+		if (command === "gpu_preview_stream_open")
+			return { streamId: "stream-6", epoch: 1 };
+		if (command === "gpu_preview_stream_present") {
+			const sequence = args?.sequence as number;
+			streamController.enqueue(makePicture(`frame-${sequence}`));
+			return { ready: true, epoch: 1, sequence };
+		}
+		return undefined;
+	}) as typeof invoke;
+
+	const presenter = new NativeGpuFramePresenter(canvas, device, invokeCommand);
+	for (let index = 1; index <= 5; index++) {
+		expect(await presenter.present({ ...frame, time: index })).toBe(true);
+	}
+	for (let count = 0; count < 40 && copied.length < 4; count++) {
+		await Promise.resolve();
+	}
+	// Four copies are still unresolved; the fifth and final frame must stay
+	// pending rather than being silently closed and discarded.
+	expect(capturedMaxBufferSize).toBe(6);
+	expect(copied).toEqual(["frame-1", "frame-2", "frame-3", "frame-4"]);
+	expect(closed).toEqual([]);
+
+	// Completing one in-flight browser copy must unblock and copy the fifth frame.
+	copyCompletions[0]?.resolve();
+	for (let count = 0; count < 40 && copied.length < 5; count++) {
+		await Promise.resolve();
+	}
+	expect(copied).toEqual([
+		"frame-1",
+		"frame-2",
+		"frame-3",
+		"frame-4",
+		"frame-5",
+	]);
+	expect(closed).toEqual(["frame-1"]);
+
+	for (const resolver of copyCompletions.slice(1)) {
+		resolver.resolve();
+	}
+	await presenter.dispose();
+	expect(closed).toEqual([
+		"frame-1",
+		"frame-2",
+		"frame-3",
+		"frame-4",
+		"frame-5",
+	]);
+});
